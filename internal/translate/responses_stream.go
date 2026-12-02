@@ -519,7 +519,9 @@ func (s *anthToRespStream) handleError(data map[string]interface{}) {
 		typ = "api_error"
 	}
 	resp := s.responseSkeleton("failed")
-	resp["error"] = map[string]interface{}{"type": typ, "message": msg}
+	// The Responses spec's ErrorObject is {code, message}; strict clients (Grok Build's serde) require
+	// code, so the Anthropic error type travels as code.
+	resp["error"] = map[string]interface{}{"code": typ, "message": msg}
 	s.completed = true
 	s.send(s.event("response.failed", map[string]interface{}{
 		"type": "response.failed", "response": resp,

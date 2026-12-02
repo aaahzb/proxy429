@@ -1,8 +1,9 @@
 package translate
 
-// responses_seq_test.go — the Responses stream numbering contract: every synthesized event carries
-// sequence_number, starting at 0 and increasing by exactly 1 per event. Strict Responses clients
-// (official SDK validation, Grok CLI's serde) reject a stream without it.
+// responses_seq_test.go — the Responses stream contract toward strict clients: every synthesized
+// event carries sequence_number, starting at 0 and increasing by exactly 1 per event, and the
+// terminal response.failed's error object is shaped as the spec's ErrorObject ({code, message}).
+// Grok Build's serde types (the pinned async-openai fork) require all of these.
 
 import (
 	"encoding/json"
@@ -98,6 +99,43 @@ func TestResponsesStreamSequenceNumbersInterrupted(t *testing.T) {
 	assertSeqNumbers(t, names, datas)
 	if names[len(names)-1] != "response.failed" {
 		t.Errorf("末事件=%q, want response.failed", names[len(names)-1])
+	}
+}
+
+// TestResponsesStreamFailedErrorObject: the synthetic response.failed carries its error as the
+// Responses spec's ErrorObject ({code, message}). Grok Build's serde requires both fields; a
+// missing code makes the terminal failure event itself unparseable.
+func TestResponsesStreamFailedErrorObject(t *testing.T) {
+	rec := httptest.NewRecorder()
+	tw := newTranslatingWriter(rec, true, "gpt-5-codex", nil)
+	tw.Header().Set("Content-Type", "text/event-stream")
+	tw.WriteHeader(200)
+	// Upstream error event mid-stream → handleError synthesizes response.failed.
+	sse := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"m\",\"usage\":{}}}\n\n" +
+		"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n"
+	if _, err := tw.Write([]byte(sse)); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	tw.finish()
+
+	names, datas := respStreamEvents(t, rec.Body.String())
+	assertSeqNumbers(t, names, datas)
+	if last := names[len(names)-1]; last != "response.failed" {
+		t.Fatalf("末事件=%q, want response.failed", last)
+	}
+	resp := jsonutil.AsObj(datas[len(datas)-1]["response"])
+	if jsonutil.ObjStr(resp, "status") != "failed" {
+		t.Fatalf("failed response.status=%q, want failed", jsonutil.ObjStr(resp, "status"))
+	}
+	errObj := jsonutil.AsObj(resp["error"])
+	if errObj == nil {
+		t.Fatalf("response.error 缺失")
+	}
+	if code := jsonutil.ObjStr(errObj, "code"); code != "overloaded_error" {
+		t.Errorf("error.code=%q, want overloaded_error（严格客户端要求 code 必填）", code)
+	}
+	if msg := jsonutil.ObjStr(errObj, "message"); msg != "Overloaded" {
+		t.Errorf("error.message=%q, want Overloaded", msg)
 	}
 }
 
