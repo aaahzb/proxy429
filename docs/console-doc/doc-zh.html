@@ -171,7 +171,7 @@ experimental_bearer_token = "proxy429"</pre>
       <p><b>Codex 报 503 且代理侧零日志</b>：系统代理把发往 127.0.0.1 的请求劫走了。让 <code>NO_PROXY</code> 包含 <code>127.0.0.1</code> 后重启 Codex。Windows 和 macOS 的一键脚本会自动写入并持久化，Linux 脚本会给出提示。</p>
       <h4>接入 Grok Build</h4>
       <p>Grok Build 也走 Responses 协议，接入路径与 Codex 相同：配置页底部的「Grok 一键配置」按上方编辑框实时生成两行命令，安装免交互，执行后自动备份并改写 <code>~/.grok/config.toml</code>（认 <code>GROK_HOME</code> 环境变量）。下拉可以选路由里的模型名、自己命名，或选「（还原默认 Grok 配置）」：该命令先确认，再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）；重复执行安装只会替换上次脚本管理的条目，文件其余内容保留（整个文件以 UTF-8、无 BOM、LF 换行写回）。备份在 <code>~/.grok/backup-proxy429/</code>。改完重启 Grok（配置只在启动时读取）。</p>
-      <p>写出的每个 <code>[model.&lt;name&gt;]</code> 目录条目都带 <code>api_backend = "responses"</code>、占位 <code>api_key</code>（真实 key 由代理注入）、配置的 <code>context_window</code>，以及 <code>reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</code>。这份档位菜单决定 effort 能不能显示：不写 <code>reasoning_efforts</code> 时 Grok 根本不发思考强度，对话里也没有 effort 可显示。代理默认把 Grok 菜单所选的档位原样回显到响应的 <code>reasoning.effort</code>，Grok 按它记录并逐轮展示；路由配了 <code>effort</code> 钉位、且翻译后的请求体是 adaptive thinking 时，回显改为跟随钉位实际发送的档位（钉到 <code>max</code> 时在 Grok 里选 <code>high</code> 也显示 max；预算型 thinking 的请求体不会被钉位改写，回显仍是所选档位）。想让 Grok 的档位选择真正生效，给它的模型名配一条不带 <code>effort</code> 的路由。脚本还会写一个 <code>[model.&lt;name&gt;-search]</code> 目录条目（<code>supports_backend_search = true</code>，只带搜索所需字段）并把 <code>[models] web_search</code> 指过去，这是 Grok 后端直连搜索的开关；搜索条目的线路与所选模型一致。手动配置示例：</p>
+      <p>写出的每个 <code>[model.&lt;name&gt;]</code> 目录条目都带 <code>api_backend = "responses"</code>、占位 <code>api_key</code>（真实 key 由代理注入）、配置的 <code>context_window</code>，以及 <code>reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</code>。这份档位菜单决定 effort 能不能显示：不写 <code>reasoning_efforts</code> 时 Grok 根本不发思考强度，对话里也没有 effort 可显示。代理默认把 Grok 菜单所选的档位原样回显到响应的 <code>reasoning.effort</code>，Grok 按它记录并逐轮展示；路由配了 <code>effort</code> 钉位、且翻译后的请求体是 adaptive thinking 时，回显改为跟随钉位实际发送的档位（钉到 <code>max</code> 时在 Grok 里选 <code>high</code> 也显示 max；预算型 thinking 的请求体不会被钉位改写，回显仍是所选档位）。想让 Grok 的档位选择真正生效，给它的模型名配一条不带 <code>effort</code> 的路由。脚本还会写一个 <code>[model.&lt;name&gt;-search]</code> 目录条目（<code>supports_backend_search = true</code>，只带搜索所需字段）并把 <code>[models] web_search</code> 指过去，这是 Grok 后端直连搜索的开关；搜索条目的线路与所选模型一致。想让 Grok 自带的内置模型（如 <code>grok-4.6</code>）选中后也走本代理，把同样的路由字段写到带引号的 <code>[model."grok-4.6"]</code> 下并省略 <code>model</code>/<code>name</code>：线上模型名与显示名沿用内置定义，无需 xAI 登录（控制台的「接管内置模型」输入框会把它写进一键命令，默认接管 grok-4.6,grok-4.5；清空后重跑命令即移除覆盖）。手动配置示例：</p>
       <pre data-copy="复制" data-done="已复制">[models]
 default = "fable"
 default_reasoning_effort = "high"
@@ -192,7 +192,14 @@ name = "fable-search"
 base_url = "http://127.0.0.1:8081/v1"
 api_backend = "responses"
 api_key = "proxy429"
-supports_backend_search = true</pre>
+supports_backend_search = true
+
+[model."grok-4.6"]
+base_url = "http://127.0.0.1:8081/v1"
+api_backend = "responses"
+api_key = "proxy429"
+context_window = 262144
+reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</pre>
       <h4>模型名与思考映射</h4>
       <p>Codex 发来的 model 名照常参与 routes 匹配。思考形态的查表用的是客户端原始 model 名，发生在路由改写之前。想让映射表生效，就把 Codex 的 model 直接填成目标模型名。</p>
       <p>模型分两类。adaptive 类按 <code>thinking:adaptive</code> 加 <code>output_config.effort</code> 表达思考，包括 <code>fable-5</code>、<code>mythos-5</code>、<code>mythos-preview</code>、<code>sonnet-5</code>、<code>opus-4-8</code>、<code>opus-4-7</code>、<code>opus-4-6</code>、<code>sonnet-4-6</code>。其余模型按 <code>budget_tokens</code> 表达。</p>

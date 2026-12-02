@@ -2,7 +2,7 @@ package logview
 
 // grok-setup.ps1 / grok-setup.sh are published both as standalone scripts and embedded (grokSetupPS1/grokSetupSH),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes BAKED anchors per the query parameters
-// (base/model/catalog/search/ctx) and hands the result down; the config page gives the user only a one-line
+// (base/model/catalog/search/ctx/native) and hands the result down; the config page gives the user only a one-line
 // irm|iex / curl|bash pull command. If the anchor format is ever changed, the server-side baking silently breaks —
 // this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
 
@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -70,9 +71,9 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 	}
 }
 
-// TestGrokScriptHandlerBake verifies the five-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
+// TestGrokScriptHandlerBake verifies the six-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
 func TestGrokScriptHandlerBake(t *testing.T) {
-	qs := "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable,opus&search=fable-search:fable&ctx=131072"
+	qs := "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable,opus&search=fable-search:fable&ctx=131072&native=grok-4.6,grok-4.5"
 
 	code, body := serveCodexScript(t, grokScriptHandler(grokSetupPS1, grokPS1Anchors, false), "/__groksetup.ps1"+qs)
 	if code != http.StatusOK {
@@ -84,6 +85,7 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 		"$BAKED_CATALOG  = 'fable,opus'",
 		"$BAKED_SEARCH   = 'fable-search:fable'",
 		"$BAKED_CONTEXT_WINDOW = '131072'",
+		"$BAKED_NATIVE   = 'grok-4.6,grok-4.5'",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("ps1 烤制结果缺少 %q", want)
@@ -103,6 +105,7 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 		"BAKED_CATALOG='fable,opus'",
 		"BAKED_SEARCH='fable-search:fable'",
 		"BAKED_CONTEXT_WINDOW='131072'",
+		"BAKED_NATIVE='grok-4.6,grok-4.5'",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 烤制结果缺少 %q", want)
@@ -117,7 +120,7 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("sh 无 ctx 状态码 = %d（应为 200）", code)
 	}
-	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "CONTEXT_WINDOW=262144"} {
+	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "CONTEXT_WINDOW=262144", "BAKED_NATIVE=''"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 缺省下发缺少 %q（缺省时锚点应留空、默认值兜底）", want)
 		}
@@ -128,19 +131,26 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 func TestGrokScriptHandlerValidation(t *testing.T) {
 	ps1 := grokScriptHandler(grokSetupPS1, grokPS1Anchors, false)
 	bad := map[string]string{
-		"model 含单引号":      "/__groksetup.ps1?model=x'y",
-		"model 含 *":       "/__groksetup.ps1?model=*fable*",
-		"base 非 http(s)":  "/__groksetup.ps1?base=javascript:x",
-		"catalog 空段":      "/__groksetup.ps1?catalog=a,,b",
-		"catalog 含空格":     "/__groksetup.ps1?catalog=a%20b",
-		"catalog 保留名":     "/__groksetup.ps1?catalog=__restore__",
-		"catalog 超 64 段":  "/__groksetup.ps1?catalog=" + string(bytes.Repeat([]byte("a,"), 65)) + "a",
-		"search 缺冒号":      "/__groksetup.ps1?search=fable-search",
-		"search 多冒号":      "/__groksetup.ps1?search=a:b:c",
-		"search 空 entry":  "/__groksetup.ps1?search=:fable",
-		"search wire 含引号": "/__groksetup.ps1?search=fable-search%3Ax%27y",
-		"ctx 非数字":         "/__groksetup.ps1?ctx=abc",
-		"ctx 越界":          "/__groksetup.ps1?ctx=100",
+		"model 含单引号":       "/__groksetup.ps1?model=x'y",
+		"model 含 *":        "/__groksetup.ps1?model=*fable*",
+		"base 非 http(s)":   "/__groksetup.ps1?base=javascript:x",
+		"catalog 空段":       "/__groksetup.ps1?catalog=a,,b",
+		"catalog 含空格":      "/__groksetup.ps1?catalog=a%20b",
+		"catalog 保留名":      "/__groksetup.ps1?catalog=__restore__",
+		"catalog 超 64 段":   "/__groksetup.ps1?catalog=" + string(bytes.Repeat([]byte("a,"), 65)) + "a",
+		"search 缺冒号":       "/__groksetup.ps1?search=fable-search",
+		"search 多冒号":       "/__groksetup.ps1?search=a:b:c",
+		"search 空 entry":   "/__groksetup.ps1?search=:fable",
+		"search wire 含引号":  "/__groksetup.ps1?search=fable-search%3Ax%27y",
+		"ctx 非数字":          "/__groksetup.ps1?ctx=abc",
+		"ctx 越界":           "/__groksetup.ps1?ctx=100",
+		"native 含引号":       "/__groksetup.ps1?native=grok%22x",
+		"native 含空格":       "/__groksetup.ps1?native=a%20b",
+		"native 空段":        "/__groksetup.ps1?native=grok..4",
+		"native 前导点":       "/__groksetup.ps1?native=.grok",
+		"native 保留名":       "/__groksetup.ps1?native=__restore__",
+		"native 超 64 个":    "/__groksetup.ps1?native=" + strings.Repeat("a,", 64) + "a",
+		"native 超 4000 字符": "/__groksetup.ps1?native=" + strings.Repeat(strings.Repeat("a", 64)+",", 63) + strings.Repeat("a", 64),
 	}
 	for name, target := range bad {
 		if code, _ := serveCodexScript(t, ps1, target); code != http.StatusBadRequest {

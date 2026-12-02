@@ -27,6 +27,14 @@ The written catalog entries carry:
   - a separate "<default>-search" entry with supports_backend_search = true,
     pointed to by [models] web_search, so Grok's hosted web_search runs through
     the same route (the proxy translates it to the upstream's native search).
+
+Optional built-in takeover (BAKED_NATIVE, or the interactive prompt): each id
+(e.g. grok-4.6) gets a quoted [model."<id>"] override that only sets base_url,
+api_backend, api_key, context_window and reasoning_efforts. Everything else
+(wire model id, display name) inherits from the built-in definition, so
+selecting the native model in Grok's picker sends requests through the proxy -
+no xAI login or key needed (the placeholder api_key satisfies credential
+resolution). Clear the list and re-run to remove the overrides again.
 #>
 
 # This script often runs via irm | iex in the user's current session, where exit
@@ -47,12 +55,15 @@ $DEFAULT_EFFORT   = 'high'
 # the corresponding prompts, so paste-and-run works. BAKED_MODEL = __restore__
 # goes straight to restore; BAKED_CATALOG is a comma-separated model list (one
 # representative name per routes pattern), all written as [model.<name>]
-# entries; BAKED_SEARCH is "<entry>:<wire-model>" for the web_search entry.
+# entries; BAKED_SEARCH is "<entry>:<wire-model>" for the web_search entry;
+# BAKED_NATIVE is a comma-separated list of built-in model ids to redirect
+# (quoted overrides).
 $BAKED_BASE_URL = ''
 $BAKED_MODEL    = ''
 $BAKED_CATALOG  = ''
 $BAKED_SEARCH   = ''
 $BAKED_CONTEXT_WINDOW = ''
+$BAKED_NATIVE   = ''
 
 $ContextWindow = 262144
 if ($BAKED_CONTEXT_WINDOW -ne '') { $ContextWindow = [int]$BAKED_CONTEXT_WINDOW }
@@ -153,10 +164,11 @@ function Format-Val {
 
 # ---------------------------------------------------------------- managed sections
 
-# One [model.<name>] table per catalog name, plus the web_search entry. All
-# proxy-managed: re-running the script replaces them wholesale.
+# One [model.<name>] table per catalog name, plus the web_search entry, plus a
+# quoted [model."<id>"] override per built-in id. All proxy-managed: re-running
+# the script replaces them wholesale.
 function Build-ModelSections {
-    param([string[]]$Names, [string]$SearchEntry, [string]$SearchWire)
+    param([string[]]$Names, [string]$SearchEntry, [string]$SearchWire, [string[]]$Native)
     $sb = [System.Text.StringBuilder]::new()
     foreach ($n in $Names) {
         [void]$sb.AppendLine('')
@@ -177,6 +189,17 @@ function Build-ModelSections {
     [void]$sb.AppendLine('api_backend = "responses"')
     [void]$sb.AppendLine("api_key = `"$BEARER_TOKEN`"")
     [void]$sb.AppendLine('supports_backend_search = true')
+    # built-in takeovers: quoted keys, only the routing fields are overridden so
+    # the wire model id and display name stay the native ones
+    foreach ($n in $Native) {
+        [void]$sb.AppendLine('')
+        [void]$sb.AppendLine("[model.`"$n`"]")
+        [void]$sb.AppendLine("base_url = `"$($script:BaseUrl)`"")
+        [void]$sb.AppendLine('api_backend = "responses"')
+        [void]$sb.AppendLine("api_key = `"$BEARER_TOKEN`"")
+        [void]$sb.AppendLine("context_window = $ContextWindow")
+        [void]$sb.AppendLine($EFFORTS_LINE)
+    }
     # AppendLine uses Environment.NewLine (CRLF on Windows PowerShell 5.1); the rest of the
     # config is handled as LF only, so normalize here instead of writing a mixed-line-ending file
     return (($sb.ToString() -replace "`r`n", "`n").TrimEnd("`n") + "`n")
@@ -252,8 +275,22 @@ function Invoke-Proxy429Restore {
 # set, every managed [model.<id>] section is replaced with fresh entries, and
 # everything else keeps its content (the whole file is rewritten: UTF-8 without
 # BOM, LF line endings).
+# Asked in Invoke-Proxy429Main (before the built-in takeover question) and again in
+# Invoke-Proxy429Install when BaseUrl is still empty; keeping this one prompt in
+# order preserves piped-input automation (the takeover prompt comes after it).
+function Read-BaseUrl {
+    Write-Host ''
+    Write-Dim 'Address of the proxy Responses listener (responses_listen in the proxy config; the template defaults to 127.0.0.1:8081)'
+    try {
+        $script:BaseUrl = (Read-Host "base_url [default $DEFAULT_BASE_URL]").Trim()
+    } catch {
+        Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
+    }
+    if ($script:BaseUrl -eq '') { $script:BaseUrl = $DEFAULT_BASE_URL }
+}
+
 function Invoke-Proxy429Install {
-    param([string[]]$Catalog, [string]$SearchEntry, [string]$SearchWire)
+    param([string[]]$Catalog, [string]$SearchEntry, [string]$SearchWire, [string[]]$Native)
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
 
@@ -263,15 +300,8 @@ function Invoke-Proxy429Install {
 
     if ($BAKED_BASE_URL -ne '') {
         $script:BaseUrl = $BAKED_BASE_URL
-    } else {
-        Write-Host ''
-        Write-Dim 'Address of the proxy Responses listener (responses_listen in the proxy config; the template defaults to 127.0.0.1:8081)'
-        try {
-            $script:BaseUrl = (Read-Host "base_url [default $DEFAULT_BASE_URL]").Trim()
-        } catch {
-            Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
-        }
-        if ($script:BaseUrl -eq '') { $script:BaseUrl = $DEFAULT_BASE_URL }
+    } elseif ($script:BaseUrl -eq '') {
+        Read-BaseUrl
     }
     $script:BaseUrl = $script:BaseUrl.TrimEnd('/')
     if ($script:BaseUrl -notmatch '^https?://') {
@@ -307,8 +337,11 @@ function Invoke-Proxy429Install {
     # ---- managed id set: previous manifest + this run's entries
 
     $Managed = @(Read-ManagedFromManifest)
-    foreach ($n in $Catalog) { if ($Managed -notcontains $n) { $Managed += $n } }
-    if ($Managed -notcontains $SearchEntry) { $Managed += $SearchEntry }
+    # TOML table keys are case-sensitive, so every managed-set comparison uses the
+    # case-sensitive -c* operators (same behavior as the sh script and the page JS)
+    foreach ($n in $Catalog) { if ($Managed -cnotcontains $n) { $Managed += $n } }
+    foreach ($n in $Native) { if ($Managed -cnotcontains $n) { $Managed += $n } }
+    if ($Managed -cnotcontains $SearchEntry) { $Managed += $SearchEntry }
 
     $Out    = New-Object System.Collections.Generic.List[string]
     $Report = New-Object System.Collections.Generic.List[string]
@@ -343,20 +376,30 @@ function Invoke-Proxy429Install {
                 if (-not $seenEffort)  { $Out.Add("default_reasoning_effort = `"$DEFAULT_EFFORT`""); $seenEffort = $true }
                 $inModels = $false
             }
-            $hdr = $trimmed
-            $close = $hdr.IndexOf(']')
-            if ($close -gt 0) { $hdr = $hdr.Substring(0, $close + 1) }
-            $hdr = $hdr.TrimStart('[').TrimEnd(']').Trim().Replace('"','').Replace("'",'')
+            $rawHdr = $trimmed
+            $close = $rawHdr.IndexOf(']')
+            if ($close -gt 0) { $rawHdr = $rawHdr.Substring(0, $close + 1) }
+            $rawHdr = $rawHdr.TrimStart('[').TrimEnd(']').Trim()
+            $hdr = $rawHdr.Replace('"','').Replace("'",'')
             $skipSection = $false
             $entryID = ''
-            if ($hdr -like 'model.*') { $entryID = $hdr.Substring(6) }
-            if ($entryID -ne '' -and ($Managed -contains $entryID)) {
+            if ($hdr -clike 'model.*') { $entryID = $hdr.Substring(6) }
+            # A managed id matches only when the header denotes the same TOML key this
+            # script writes: the literal quoted "model.<id>", or bare model.<id> when
+            # the id has no dot (a bare dotted key like [model.grok-4.6] is a nested
+            # table, not the literal key, and stays as user content)
+            $managedHit = $false
+            if ($entryID -ne '' -and ($Managed -ccontains $entryID)) {
+                if ($rawHdr -ceq "model.`"$entryID`"") { $managedHit = $true }
+                elseif ($entryID -notmatch '\.' -and $rawHdr -ceq "model.$entryID") { $managedHit = $true }
+            }
+            if ($managedHit) {
                 $skipSection = $true
                 # drop the blank separator line that preceded the replaced section, so repeated
                 # runs do not pile up empty lines where managed sections used to be
                 if ($Out.Count -gt 0 -and $Out[$Out.Count - 1] -eq '') { $Out.RemoveAt($Out.Count - 1) }
                 $Report.Add("Replaced old [$hdr]")
-            } elseif ($hdr -eq 'models') {
+            } elseif ($hdr -ceq 'models') {
                 $inModels = $true
                 $modelsFound = $true
                 $seenDefault = $false
@@ -421,7 +464,7 @@ function Invoke-Proxy429Install {
 
     # ---- append fresh managed sections
 
-    $sectionsText = Build-ModelSections -Names $Catalog -SearchEntry $SearchEntry -SearchWire $SearchWire
+    $sectionsText = Build-ModelSections -Names $Catalog -SearchEntry $SearchEntry -SearchWire $SearchWire -Native $Native
     if ($Out.Count -gt 0 -and $Out[$Out.Count - 1] -ne '') { $Out.Add('') }
     foreach ($sl in ($sectionsText.TrimEnd("`n") -split "`n")) { $Out.Add($sl) }
 
@@ -435,11 +478,18 @@ function Invoke-Proxy429Install {
     # ---- manifest for the next run's cleanup (original_config_existed is derivable from
     # whether the backup holds a config.toml, so the manifest only has to carry the id set)
 
+    # Atomic (tmp + move) and LF, like the config: an in-place write can be seen
+    # and replayed half-done by a sync-client filter driver, and CRLF would make
+    # the sh script read the last id with a trailing CR.
     $orig = if (Test-Path -LiteralPath $BackupConfig) { '1' } else { '0' }
-    Set-Content -LiteralPath $Manifest -Encoding ASCII -Value @(
-        "original_config_existed=$orig",
-        ('managed_models=' + (($Managed | Where-Object { $_ }) -join ','))
-    )
+    $managedLine = 'managed_models=' + (($Managed | Where-Object { $_ }) -join ',')
+    $tmpManifest = $Manifest + '.proxy429-tmp.' + $PID
+    [System.IO.File]::WriteAllText($tmpManifest, ("original_config_existed=$orig`n" + $managedLine + "`n"), $utf8NoBom)
+    Move-Item -LiteralPath $tmpManifest -Destination $Manifest -Force
+    $readBack = Get-Content -LiteralPath $Manifest | Where-Object { $_ -like 'managed_models=*' } | Select-Object -First 1
+    if ($readBack -ne $managedLine) {
+        Die "manifest readback mismatch at $Manifest (got '$readBack'); a sync client may be interfering with files in this directory. The config was written; clean up the manifest manually before re-running."
+    }
 
     # ---- report
 
@@ -448,6 +498,7 @@ function Invoke-Proxy429Install {
     Write-Ok "config.toml written: $ConfigPath"
     Write-Dim  "  default = $($script:ModelSlug), web_search = $SearchEntry"
     Write-Dim  "  model entries: $($Catalog -join ', ')  (+ $SearchEntry)"
+    if ($Native.Count -gt 0) { Write-Dim "  built-in takeovers: $($Native -join ', ')" }
     Write-Dim  "  base_url = $($script:BaseUrl), context_window = $ContextWindow"
     Write-Host ''
     Write-Ok 'Configuration complete.'
@@ -474,6 +525,7 @@ function Invoke-Proxy429Main {
     $catalog = @()
     $searchEntry = ''
     $searchWire = ''
+    $native = @()
 
     if ($BAKED_MODEL -ne '') {
         $script:ModelSlug = $BAKED_MODEL
@@ -484,6 +536,7 @@ function Invoke-Proxy429Main {
             $searchEntry = $sp[0]
             $searchWire = $sp[1]
         }
+        if ($BAKED_NATIVE -ne '') { $native = @($BAKED_NATIVE -split ',') }
         Write-Ok "Target model (set by the web-console variant): $($script:ModelSlug)"
     } else {
         Write-Host ''
@@ -515,6 +568,20 @@ function Invoke-Proxy429Main {
             '9' { Invoke-Proxy429Restore; return }
         }
         $catalog = @($script:ModelSlug)
+
+        # base_url is asked before the takeover question so existing piped input
+        # keeps feeding the prompts in order
+        if ($BAKED_BASE_URL -eq '') { Read-BaseUrl }
+
+        $nativeAns = ''
+        try {
+            $nativeAns = (Read-Host 'Redirect built-in Grok models too? Enter comma-separated ids (e.g. grok-4.6,grok-4.5); empty = no takeover (removes overrides written by an earlier run)').Trim()
+        } catch {
+            # The question is optional: piped input that ends here (e.g. the old
+            # printf '1\n<base_url>\n' automation) means "no takeover", not an error
+            $nativeAns = ''
+        }
+        if ($nativeAns -ne '') { $native = @($nativeAns -split ',') }
     }
 
     # Entry ids become [model.<id>] table names and are pattern-matched by the proxy routes,
@@ -526,21 +593,43 @@ function Invoke-Proxy429Main {
     $clean = @()
     foreach ($n in $catalog) {
         $n = $n.Trim()
-        if ($n -notmatch $nameRE -or $n -eq '__restore__') {
+        if ($n -notmatch $nameRE -or $n -ceq '__restore__') {
             Die "Invalid catalog entry '$n' (allowed: letters, digits, _ and -, at most 64; __restore__ reserved)."
         }
-        if ($clean -notcontains $n) { $clean += $n }
+        if ($clean -cnotcontains $n) { $clean += $n }
     }
     if ($clean.Count -eq 0) { Die 'Catalog is empty.' }
-    if ($clean -notcontains $script:ModelSlug) { $clean += $script:ModelSlug }
+    if ($clean -cnotcontains $script:ModelSlug) { $clean += $script:ModelSlug }
     $catalog = $clean
 
+    # Built-in ids keep their dots (grok-4.6) and become quoted [model."<id>"] keys;
+    # dots must separate non-empty segments
+    $nativeRE = '^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$'
+    $cleanNative = @()
+    foreach ($n in $native) {
+        $n = $n.Trim()
+        if ($n -eq '') { continue }
+        if ($n -ceq '__restore__' -or $n.Length -gt 64 -or $n -notmatch $nativeRE) {
+            Die "Invalid built-in model id '$n' (allowed: letters, digits, _, - and .; dots must separate non-empty segments; at most 64; __restore__ reserved)."
+        }
+        if ($cleanNative -cnotcontains $n) { $cleanNative += $n }
+    }
+    # A built-in override and a catalog entry with the same id would be the same
+    # TOML table and merge; refuse instead of guessing which one the user meant.
+    foreach ($n in $cleanNative) {
+        if ($catalog -ccontains $n) {
+            Die "Built-in model id '$n' collides with a catalog entry of the same name; remove it from one of the two lists and re-run (no files were modified)."
+        }
+    }
+    $native = $cleanNative
+
     if ($searchEntry -eq '') { $searchEntry = $script:ModelSlug + '-search' }
-    # The search entry id must not shadow a catalog entry: same table name would merge
-    while ($catalog -contains $searchEntry) { $searchEntry += '-search' }
+    # The search entry id must not shadow a catalog entry or a built-in override:
+    # same table name would merge
+    while (($catalog -ccontains $searchEntry) -or ($native -ccontains $searchEntry)) { $searchEntry += '-search' }
     if ($searchWire -eq '') { $searchWire = $script:ModelSlug + '-search' }
 
-    Invoke-Proxy429Install -Catalog $catalog -SearchEntry $searchEntry -SearchWire $searchWire
+    Invoke-Proxy429Install -Catalog $catalog -SearchEntry $searchEntry -SearchWire $searchWire -Native $native
 }
 
 # ---------------------------------------------------------------- entry point

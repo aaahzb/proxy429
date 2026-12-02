@@ -139,7 +139,7 @@ Grok Build (xAI's terminal agent) also speaks the Responses protocol, so it uses
 
 ### One-click setup (recommended)
 
-The 「Grok 一键配置」 (Grok one-click setup) area sits right below the Codex area on the Config tab. It generates two commands live from the editor above (address from `responses_listen`, model names from `routes`, catalog and context window from the inputs; the area is greyed with the same 「是，添加并保存」 add-and-save button when `responses_listen` is unset):
+The 「Grok 一键配置」 (Grok one-click setup) area sits right below the Codex area on the Config tab. It generates two commands live from the editor above (address from `responses_listen`, model names from `routes`, catalog, context window and the built-in takeover list from the inputs; the area is greyed with the same 「是，添加并保存」 add-and-save button when `responses_listen` is unset):
 
 - Windows: paste `irm 'http://<this proxy>/__groksetup.ps1?...' | iex` into a PowerShell window and hit enter
 - macOS / Linux: paste `bash <(curl -fsSL 'http://<this proxy>/__groksetup.sh?...')` into a terminal and hit enter
@@ -151,6 +151,7 @@ What gets written, and why:
 - `[model.<name>]` per catalog entry: `model`/`name`, `base_url` (the console's Responses address + `/v1`), `api_backend = "responses"`, `api_key = "proxy429"` (placeholder; the proxy injects the real key), `context_window` (the input's value), and `reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]`. **The effort menu is what makes effort visible at all**: without `reasoning_efforts` Grok never sends a reasoning effort and its conversations show none. By default the proxy echoes the effort selected in Grok's menu as the response's `reasoning.effort`, and Grok records and displays that value per assistant turn (the pin bullet below covers when the echo diverges).
 - Route `effort` pins win on adaptive-thinking bodies: a route pinned to `max` sends max whatever Grok's menu says, and the echoed effort reports that pinned level (Grok shows max even when `high` was selected). Budget-thinking, disabled-thinking and no-thinking bodies pass through byte-for-byte (see the pin rules above), so their echo stays Grok's selection. To make Grok's selection take effect, give the Grok model name a route without an `effort` pin — route names are shared with Claude Code, so consider a dedicated name (e.g. `grokgpt`) plus a dedicated route.
 - `[model.<name>-search]` with `supports_backend_search = true`, plus `[models] web_search` pointing at it: Grok's backend-side web search. The search entry routes wherever the selected model routes (when the selected model name itself matches a `-search` route, the search entry follows that route).
+- One quoted `[model."<id>"]` override per id in the 「接管内置模型」 (Take over built-in models) input — comma-separated built-in ids, defaulting to `grok-4.6,grok-4.5`. The override sets only `base_url`, `api_backend`, `api_key`, `context_window` and `reasoning_efforts`; the wire model id and display name inherit from the built-in definition, so selecting the native model in Grok's own picker sends requests to this proxy **with no xAI login and no `XAI_API_KEY`** (the placeholder `api_key` satisfies credential resolution). Grok routes by model name as usual, so the built-in id must match a route pattern (e.g. `grok*`). Clear the input and re-run the same command to remove the overrides again — the manifest makes them managed like any catalog entry.
 - `[models] default` = the selected name, and `default_reasoning_effort = "high"` inserted only when absent.
 
 ### Manual setup
@@ -179,7 +180,7 @@ api_key = "proxy429"
 supports_backend_search = true
 ```
 
-`base_url` must carry `/v1` (Grok POSTs `.../v1/responses`), `api_backend` must be `"responses"`. Without `reasoning_efforts` on a model entry Grok sends no `reasoning.effort` and the conversation shows no effort. With `supports_backend_search` (on a `api_backend = "responses"` entry) and `[models] web_search` pointing at that entry, Grok can run web searches server-side; if the selected model's name needs a different wire model or route, give the search entry its own `model` value — the entry name (what `web_search` references) and the wire model name are independent.
+`base_url` must carry `/v1` (Grok POSTs `.../v1/responses`), `api_backend` must be `"responses"`. Without `reasoning_efforts` on a model entry Grok sends no `reasoning.effort` and the conversation shows no effort. With `supports_backend_search` (on a `api_backend = "responses"` entry) and `[models] web_search` pointing at that entry, Grok can run web searches server-side; if the selected model's name needs a different wire model or route, give the search entry its own `model` value — the entry name (what `web_search` references) and the wire model name are independent. To take over a **built-in** model manually, write the same routing fields under a quoted key — `[model."grok-4.6"]` — and omit `model`/`name`: the built-in wire id and display name are inherited, so selecting the model in Grok's own picker goes through the proxy without any xAI login.
 
 ---
 
