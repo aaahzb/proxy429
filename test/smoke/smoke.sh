@@ -370,6 +370,23 @@ echo "compact effort log lines: $clog (want 1)"
 grep -qF "f.compactSavePct?' '+esc(f.compactSavePct):''" "$OUT/page.html" || { echo "COMPACT-SAVE BADGE JS MISSING in served page"; efok=0; }
 [ "$efok" = 1 ] && echo "EFFORT SMOKE PASS" || { echo "EFFORT SMOKE FAIL"; exit 1; }
 
+# --- sequence_number: every translated Responses SSE event carries the Responses API's per-stream
+# event counter, 0-based and +1 per event (strict clients validate it). r1/r2 are live translations
+# through the Responses port; their raw bodies must number every event exactly 0..N-1 in order.
+seqok=1
+for f in r1 r2; do
+  body="$OUT/$f.resp"
+  seqnev=$(grep -c '^event: response\.' "$body" | tr -d ' ')
+  seqnum=$(grep -c '"sequence_number":' "$body" | tr -d ' ')
+  seqvals=$(grep -o '"sequence_number":[0-9]*' "$body" | sed 's/.*://' | tr '\n' ' ')
+  seqwant=$(awk -v n="${seqnev:-0}" 'BEGIN{for(i=0;i<n;i++) printf "%d ", i}')
+  echo "seq $f: events=$seqnev numbered=$seqnum values=[$seqvals]"
+  [ "${seqnev:-0}" -ge 5 ] || { echo "SEQ $f: TOO FEW EVENTS"; seqok=0; }
+  [ "${seqnev:-0}" = "${seqnum:-0}" ] || { echo "SEQ $f: NOT EVERY EVENT NUMBERED"; seqok=0; }
+  [ "$seqvals" = "$seqwant" ] || { echo "SEQ $f: VALUES NOT 0..N-1 IN ORDER"; seqok=0; }
+done
+[ "$seqok" = 1 ] && echo "SEQUENCE SMOKE PASS" || { echo "SEQUENCE SMOKE FAIL"; exit 1; }
+
 # --- token in/out column: a completed stream shows 18/50 (mock message_start 10+5+3=18, message_delta ends at 50);
 # the /slow mock holds 1.5s after message_start so an in-flight row shows the head's 18 with the tail still "-",
 # and a downstream cancel in that window archives the same 18/- (the display keeps it while the aggregates roll

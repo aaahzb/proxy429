@@ -1,7 +1,9 @@
 package translate
 
 // responses_stream.go — real-time Anthropic Messages SSE → OpenAI Responses SSE translation.
-// Mirrors cc-switch streaming_codex_anthropic.rs's state machine and codex_responses_sse.rs's event shapes.
+// Mirrors cc-switch streaming_codex_anthropic.rs's state machine and codex_responses_sse.rs's event
+// shapes, plus the Responses API's per-event sequence_number (cc-switch never sends it; strict clients
+// require it, so a future "re-align with cc-switch" must not drop it).
 //
 // The translating ResponseWriter sits between the new listener-port handler and the main handler: the main pipeline writes
 // Anthropic SSE (or JSON/error bodies on anomalies) into it; here it's parsed block by block and transcribed live per the Responses event lifecycle
@@ -24,14 +26,24 @@ func respSSEEvent(event string, data map[string]interface{}) string {
 	return "event: " + event + "\ndata: " + string(b) + "\n\n"
 }
 
-func respOutputItemAdded(outputIndex int, item map[string]interface{}) string {
-	return respSSEEvent("response.output_item.added", map[string]interface{}{
+// event formats one SSE block and stamps its sequence_number. The Responses API numbers every
+// streamed event from 0, +1 per event, and strict clients deserialize it as required (Grok
+// CLI/pager's Rust serde hard-fails without it). Every synthesized event passes through here,
+// including the backfilled one-shot path.
+func (s *anthToRespStream) event(event string, data map[string]interface{}) string {
+	data["sequence_number"] = s.seq
+	s.seq++
+	return respSSEEvent(event, data)
+}
+
+func (s *anthToRespStream) outputItemAdded(outputIndex int, item map[string]interface{}) string {
+	return s.event("response.output_item.added", map[string]interface{}{
 		"type": "response.output_item.added", "output_index": outputIndex, "item": item,
 	})
 }
 
-func respOutputItemDone(outputIndex int, item map[string]interface{}) string {
-	return respSSEEvent("response.output_item.done", map[string]interface{}{
+func (s *anthToRespStream) outputItemDone(outputIndex int, item map[string]interface{}) string {
+	return s.event("response.output_item.done", map[string]interface{}{
 		"type": "response.output_item.done", "output_index": outputIndex, "item": item,
 	})
 }
@@ -106,6 +118,7 @@ type anthToRespStream struct {
 	triple          *SearchTriple          // Search-envelope attribution triple (injected by translatingWriter after routing is settled; nil = no envelopes)
 	lastSearchUse   map[string]interface{} // The most recent server_tool_use block (paired into an envelope when the result block arrives)
 	stripThinking   bool                   // convertOff2Low: strip thinking/redacted_thinking blocks (the downstream sees a thinking-off response)
+	seq             int                    // sequence_number for the next event (Responses streams number every event from 0)
 }
 
 func newAnthToRespStream(emit func(string), model string, reg *toolRegistry) *anthToRespStream {
@@ -186,10 +199,10 @@ func (s *anthToRespStream) handleMessageStart(msg map[string]interface{}) {
 		return
 	}
 	s.responseStarted = true
-	s.send(respSSEEvent("response.created", map[string]interface{}{
+	s.send(s.event("response.created", map[string]interface{}{
 		"type": "response.created", "response": s.responseSkeleton("in_progress"),
 	}))
-	s.send(respSSEEvent("response.in_progress", map[string]interface{}{
+	s.send(s.event("response.in_progress", map[string]interface{}{
 		"type": "response.in_progress", "response": s.responseSkeleton("in_progress"),
 	}))
 }
@@ -204,8 +217,8 @@ func (s *anthToRespStream) allocOutputIndex() int {
 // These two events are deferred from content_block_start to the first preamble-diverging delta (or back-filled at block end),
 // so a Kimi empty-search preamble can be silently dropped wholesale (see kimiSearchPreamble).
 func (s *anthToRespStream) emitTextStart(bs *blockState) {
-	s.send(respOutputItemAdded(bs.outputIndex, respMessageItem(bs.itemID, "in_progress", "")))
-	s.send(respSSEEvent("response.content_part.added", map[string]interface{}{
+	s.send(s.outputItemAdded(bs.outputIndex, respMessageItem(bs.itemID, "in_progress", "")))
+	s.send(s.event("response.content_part.added", map[string]interface{}{
 		"type": "response.content_part.added", "item_id": bs.itemID,
 		"output_index": bs.outputIndex, "content_index": 0,
 		"part": map[string]interface{}{"type": "output_text", "text": "", "annotations": []interface{}{}},
@@ -214,7 +227,7 @@ func (s *anthToRespStream) emitTextStart(bs *blockState) {
 
 // emitTextDelta emits one output_text.delta.
 func (s *anthToRespStream) emitTextDelta(bs *blockState, t string) {
-	s.send(respSSEEvent("response.output_text.delta", map[string]interface{}{
+	s.send(s.event("response.output_text.delta", map[string]interface{}{
 		"type": "response.output_text.delta", "item_id": bs.itemID,
 		"output_index": bs.outputIndex, "content_index": 0, "delta": t,
 	}))
@@ -252,11 +265,11 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 			bs.signature = jsonutil.ObjStr(cb, "data")
 		}
 		bs.itemID = fmt.Sprintf("rs_%s_%d", s.responseID, itemNum)
-		s.send(respOutputItemAdded(bs.outputIndex, map[string]interface{}{
+		s.send(s.outputItemAdded(bs.outputIndex, map[string]interface{}{
 			"id": bs.itemID, "type": "reasoning", "status": "in_progress", "summary": []interface{}{},
 		}))
 		if bs.kind == bkThinking {
-			s.send(respSSEEvent("response.reasoning_summary_part.added", map[string]interface{}{
+			s.send(s.event("response.reasoning_summary_part.added", map[string]interface{}{
 				"type": "response.reasoning_summary_part.added", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "summary_index": 0,
 				"part": map[string]interface{}{"type": "summary_text", "text": ""},
@@ -276,7 +289,7 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 				bs.startInput = b
 			}
 		}
-		s.send(respOutputItemAdded(bs.outputIndex,
+		s.send(s.outputItemAdded(bs.outputIndex,
 			toolCallItemFromRegistry(s.reg, bs.itemID, "in_progress", bs.callID, bs.name, "")))
 	case "server_tool_use":
 		// The query may not be given at start (Kimi often sends only id/name in the field, the query arriving
@@ -292,8 +305,8 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 		// Complete at start: added+done sent immediately; nothing more at stop.
 		bs.kind = bkInstantDone
 		if item := webSearchCallItem(cb, s.responseID, itemNum); item != nil {
-			s.send(respOutputItemAdded(bs.outputIndex, item))
-			s.send(respOutputItemDone(bs.outputIndex, item))
+			s.send(s.outputItemAdded(bs.outputIndex, item))
+			s.send(s.outputItemDone(bs.outputIndex, item))
 			s.items = append(s.items, item)
 		}
 		// Search-block envelope: when the result block arrives it's bagged with the preceding server_tool_use, riding along as an extra
@@ -307,8 +320,8 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 					"encrypted_content": enc,
 				}
 				envIdx := s.allocOutputIndex()
-				s.send(respOutputItemAdded(envIdx, envItem))
-				s.send(respOutputItemDone(envIdx, envItem))
+				s.send(s.outputItemAdded(envIdx, envItem))
+				s.send(s.outputItemDone(envIdx, envItem))
 				s.items = append(s.items, envItem)
 			}
 			s.lastSearchUse = nil
@@ -352,7 +365,7 @@ func (s *anthToRespStream) handleBlockDelta(index int, delta map[string]interfac
 		t := jsonutil.ObjStr(delta, "thinking")
 		bs.accum += t
 		if t != "" {
-			s.send(respSSEEvent("response.reasoning_summary_text.delta", map[string]interface{}{
+			s.send(s.event("response.reasoning_summary_text.delta", map[string]interface{}{
 				"type": "response.reasoning_summary_text.delta", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "summary_index": 0, "delta": t,
 			}))
@@ -368,7 +381,7 @@ func (s *anthToRespStream) handleBlockDelta(index int, delta map[string]interfac
 		// bkSearchUse argument fragments only accumulate (web_search_call has no argument-stream concept; they're
 		// assembled into action.query at stop), they can't go through function_call_arguments.delta.
 		if t != "" && bs.kind == bkToolUse && bs.name != "Read" && !s.reg.isCustomTool(bs.name) {
-			s.send(respSSEEvent("response.function_call_arguments.delta", map[string]interface{}{
+			s.send(s.event("response.function_call_arguments.delta", map[string]interface{}{
 				"type": "response.function_call_arguments.delta", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "delta": t,
 			}))
@@ -399,25 +412,25 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 			s.emitTextDelta(bs, bs.accum)
 			bs.heldText = false
 		}
-		s.send(respSSEEvent("response.output_text.done", map[string]interface{}{
+		s.send(s.event("response.output_text.done", map[string]interface{}{
 			"type": "response.output_text.done", "item_id": bs.itemID,
 			"output_index": bs.outputIndex, "content_index": 0, "text": bs.accum,
 		}))
-		s.send(respSSEEvent("response.content_part.done", map[string]interface{}{
+		s.send(s.event("response.content_part.done", map[string]interface{}{
 			"type": "response.content_part.done", "item_id": bs.itemID,
 			"output_index": bs.outputIndex, "content_index": 0,
 			"part": map[string]interface{}{"type": "output_text", "text": bs.accum, "annotations": []interface{}{}},
 		}))
 		item := respMessageItem(bs.itemID, "completed", bs.accum)
-		s.send(respOutputItemDone(bs.outputIndex, item))
+		s.send(s.outputItemDone(bs.outputIndex, item))
 		s.items = append(s.items, item)
 	case bkThinking, bkRedactedThinking:
 		if bs.kind == bkThinking {
-			s.send(respSSEEvent("response.reasoning_summary_text.done", map[string]interface{}{
+			s.send(s.event("response.reasoning_summary_text.done", map[string]interface{}{
 				"type": "response.reasoning_summary_text.done", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "summary_index": 0, "text": bs.accum,
 			}))
-			s.send(respSSEEvent("response.reasoning_summary_part.done", map[string]interface{}{
+			s.send(s.event("response.reasoning_summary_part.done", map[string]interface{}{
 				"type": "response.reasoning_summary_part.done", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "summary_index": 0,
 				"part": map[string]interface{}{"type": "summary_text", "text": bs.accum},
@@ -431,7 +444,7 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 			blk = map[string]interface{}{"type": "redacted_thinking", "data": bs.signature}
 		}
 		item := respReasoningItem(bs.itemID, bs.accum, encodeThinkingEnvelope(blk))
-		s.send(respOutputItemDone(bs.outputIndex, item))
+		s.send(s.outputItemDone(bs.outputIndex, item))
 		s.items = append(s.items, item)
 	case bkSearchUse:
 		// Completing input: input_json_delta accumulation first, falling back to start's own (same priority as bkToolUse).
@@ -448,8 +461,8 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 		// The block is complete only once input finalizes: the web_search_call item ships now (only with a query),
 		// and it's recorded as the most recent search call for the immediately following result block's envelope pairing.
 		if item := webSearchCallItem(bs.searchBlk, s.responseID, bs.outputIndex); item != nil {
-			s.send(respOutputItemAdded(bs.outputIndex, item))
-			s.send(respOutputItemDone(bs.outputIndex, item))
+			s.send(s.outputItemAdded(bs.outputIndex, item))
+			s.send(s.outputItemDone(bs.outputIndex, item))
 			s.items = append(s.items, item)
 		}
 		s.lastSearchUse = bs.searchBlk
@@ -470,17 +483,17 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 		item := toolCallItemFromRegistry(s.reg, bs.itemID, "completed", bs.callID, bs.name, args)
 		if s.reg.isCustomTool(bs.name) {
 			// custom tool: unwrapped into a bare string at closing time, sent as custom_tool_call_input.done.
-			s.send(respSSEEvent("response.custom_tool_call_input.done", map[string]interface{}{
+			s.send(s.event("response.custom_tool_call_input.done", map[string]interface{}{
 				"type": "response.custom_tool_call_input.done", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "input": jsonutil.ObjStr(item, "input"),
 			}))
 		} else {
-			s.send(respSSEEvent("response.function_call_arguments.done", map[string]interface{}{
+			s.send(s.event("response.function_call_arguments.done", map[string]interface{}{
 				"type": "response.function_call_arguments.done", "item_id": bs.itemID,
 				"output_index": bs.outputIndex, "arguments": args,
 			}))
 		}
-		s.send(respOutputItemDone(bs.outputIndex, item))
+		s.send(s.outputItemDone(bs.outputIndex, item))
 		s.items = append(s.items, item)
 	}
 }
@@ -490,7 +503,7 @@ func (s *anthToRespStream) handleMessageStop() {
 		return
 	}
 	s.completed = true
-	s.send(respSSEEvent("response.completed", map[string]interface{}{
+	s.send(s.event("response.completed", map[string]interface{}{
 		"type": "response.completed", "response": s.buildFinalResponse(),
 	}))
 }
@@ -508,7 +521,7 @@ func (s *anthToRespStream) handleError(data map[string]interface{}) {
 	resp := s.responseSkeleton("failed")
 	resp["error"] = map[string]interface{}{"type": typ, "message": msg}
 	s.completed = true
-	s.send(respSSEEvent("response.failed", map[string]interface{}{
+	s.send(s.event("response.failed", map[string]interface{}{
 		"type": "response.failed", "response": resp,
 	}))
 }
@@ -779,7 +792,7 @@ func (tw *translatingWriter) finishBuffered() {
 	}
 	// The client wanted streaming but got a one-shot JSON: back-fill the canonical event sequence (created → item add/done → completed).
 	emit := tw.conv.emit
-	emit(respSSEEvent("response.created", map[string]interface{}{
+	emit(tw.conv.event("response.created", map[string]interface{}{
 		"type": "response.created", "response": map[string]interface{}{
 			"id": respObj["id"], "object": "response", "created_at": 0,
 			"status": "in_progress", "model": respObj["model"], "output": []interface{}{},
@@ -787,10 +800,10 @@ func (tw *translatingWriter) finishBuffered() {
 	}))
 	for i, it := range jsonutil.AsArr(respObj["output"]) {
 		item := jsonutil.AsObj(it)
-		emit(respOutputItemAdded(i, item))
-		emit(respOutputItemDone(i, item))
+		emit(tw.conv.outputItemAdded(i, item))
+		emit(tw.conv.outputItemDone(i, item))
 	}
-	emit(respSSEEvent("response.completed", map[string]interface{}{
+	emit(tw.conv.event("response.completed", map[string]interface{}{
 		"type": "response.completed", "response": respObj,
 	}))
 }
