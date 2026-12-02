@@ -476,7 +476,7 @@ func TestAnthToRespStreamAllBlocks(t *testing.T) {
 	if dec == nil || jsonutil.ObjStr(dec, "signature") != "sig_abc" {
 		t.Errorf("reasoning 信封还原失败: %v", dec)
 	}
-	// Real search: the call item's action carries query, the result item's action carries sources.
+	// Real search: the call item's action carries query, the result item's action carries the paired query and sources.
 	var wsActions []map[string]interface{}
 	for _, it := range output {
 		if jsonutil.ObjStr(jsonutil.AsObj(it), "type") == "web_search_call" {
@@ -714,7 +714,7 @@ func TestAnthropicToResponsesObjectDropsEmptySearch(t *testing.T) {
 }
 
 // TestAnthropicToResponsesObjectKeepsRealSearch verifies real search's structured items are unaffected:
-// the call item carries query, the result item carries sources; the query echo text line is deleted whole (no longer enters the output).
+// the call item carries query, the result item carries the paired query and sources; the query echo text line is deleted whole (no longer enters the output).
 func TestAnthropicToResponsesObjectKeepsRealSearch(t *testing.T) {
 	msg := map[string]interface{}{
 		"id": "msg_k3", "model": "k3-256k", "stop_reason": "end_turn",

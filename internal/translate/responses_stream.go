@@ -48,11 +48,14 @@ func (s *anthToRespStream) outputItemDone(outputIndex int, item map[string]inter
 	})
 }
 
-func respMessageItem(itemID, status, text string) map[string]interface{} {
+func respMessageItem(itemID, status, text string, annotations []interface{}) map[string]interface{} {
+	if annotations == nil {
+		annotations = []interface{}{}
+	}
 	content := []interface{}{}
 	if status == "completed" {
 		content = []interface{}{map[string]interface{}{
-			"type": "output_text", "text": text, "annotations": []interface{}{},
+			"type": "output_text", "text": text, "annotations": annotations,
 		}}
 	}
 	return map[string]interface{}{
@@ -104,21 +107,22 @@ type blockState struct {
 // When emit is nil (client stream:false) it only maintains internal state and assembles the JSON with buildFinalResponse at the end.
 // reg is the request-side tool registry: tool_use blocks recover their custom/namespace/tool_search identities from it.
 type anthToRespStream struct {
-	emit            func(string)
-	model           string
-	reg             *toolRegistry
-	responseID      string
-	responseStarted bool
-	completed       bool
-	nextOutputIndex int
-	blocks          map[int]*blockState
-	items           []map[string]interface{} // Completed output items (in completion order)
-	usage           map[string]interface{}
-	stopReason      string
-	triple          *SearchTriple          // Search-envelope attribution triple (injected by translatingWriter after routing is settled; nil = no envelopes)
-	lastSearchUse   map[string]interface{} // The most recent server_tool_use block (paired into an envelope when the result block arrives)
-	stripThinking   bool                   // convertOff2Low: strip thinking/redacted_thinking blocks (the downstream sees a thinking-off response)
-	seq             int                    // sequence_number for the next event (Responses streams number every event from 0)
+	emit             func(string)
+	model            string
+	reg              *toolRegistry
+	responseID       string
+	responseStarted  bool
+	completed        bool
+	nextOutputIndex  int
+	blocks           map[int]*blockState
+	items            []map[string]interface{} // Completed output items (in completion order)
+	usage            map[string]interface{}
+	stopReason       string
+	triple           *SearchTriple          // Search-envelope attribution triple (injected by translatingWriter after routing is settled; nil = no envelopes)
+	lastSearchUse    map[string]interface{} // The most recent server_tool_use block: envelope pairing and the result item's query source
+	pendingCitations []webCitation          // Sources from the result blocks since the last completed text block, attached to it as url_citation annotations
+	stripThinking    bool                   // convertOff2Low: strip thinking/redacted_thinking blocks (the downstream sees a thinking-off response)
+	seq              int                    // sequence_number for the next event (Responses streams number every event from 0)
 }
 
 func newAnthToRespStream(emit func(string), model string, reg *toolRegistry) *anthToRespStream {
@@ -217,7 +221,7 @@ func (s *anthToRespStream) allocOutputIndex() int {
 // These two events are deferred from content_block_start to the first preamble-diverging delta (or back-filled at block end),
 // so a Kimi empty-search preamble can be silently dropped wholesale (see kimiSearchPreamble).
 func (s *anthToRespStream) emitTextStart(bs *blockState) {
-	s.send(s.outputItemAdded(bs.outputIndex, respMessageItem(bs.itemID, "in_progress", "")))
+	s.send(s.outputItemAdded(bs.outputIndex, respMessageItem(bs.itemID, "in_progress", "", nil)))
 	s.send(s.event("response.content_part.added", map[string]interface{}{
 		"type": "response.content_part.added", "item_id": bs.itemID,
 		"output_index": bs.outputIndex, "content_index": 0,
@@ -304,11 +308,13 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 	case "web_search_tool_result":
 		// Complete at start: added+done sent immediately; nothing more at stop.
 		bs.kind = bkInstantDone
-		if item := webSearchCallItem(cb, s.responseID, itemNum); item != nil {
+		pairedQuery := jsonutil.ObjStr(jsonutil.AsObj(s.lastSearchUse["input"]), "query")
+		if item := webSearchCallItem(cb, s.responseID, itemNum, pairedQuery); item != nil {
 			s.send(s.outputItemAdded(bs.outputIndex, item))
 			s.send(s.outputItemDone(bs.outputIndex, item))
 			s.items = append(s.items, item)
 		}
+		s.pendingCitations = mergeCitations(s.pendingCitations, citationsFromSearchResult(cb))
 		// Search-block envelope: when the result block arrives it's bagged with the preceding server_tool_use, riding along as an extra
 		// reasoning item (kept by the client, restored on next-turn replay; see searchEnvelopePrefix).
 		if s.lastSearchUse != nil {
@@ -416,12 +422,14 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 			"type": "response.output_text.done", "item_id": bs.itemID,
 			"output_index": bs.outputIndex, "content_index": 0, "text": bs.accum,
 		}))
+		annotations := citationAnnotations(s.pendingCitations, bs.accum)
+		s.pendingCitations = nil
 		s.send(s.event("response.content_part.done", map[string]interface{}{
 			"type": "response.content_part.done", "item_id": bs.itemID,
 			"output_index": bs.outputIndex, "content_index": 0,
-			"part": map[string]interface{}{"type": "output_text", "text": bs.accum, "annotations": []interface{}{}},
+			"part": map[string]interface{}{"type": "output_text", "text": bs.accum, "annotations": annotations},
 		}))
-		item := respMessageItem(bs.itemID, "completed", bs.accum)
+		item := respMessageItem(bs.itemID, "completed", bs.accum, annotations)
 		s.send(s.outputItemDone(bs.outputIndex, item))
 		s.items = append(s.items, item)
 	case bkThinking, bkRedactedThinking:
@@ -459,8 +467,8 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 			}
 		}
 		// The block is complete only once input finalizes: the web_search_call item ships now (only with a query),
-		// and it's recorded as the most recent search call for the immediately following result block's envelope pairing.
-		if item := webSearchCallItem(bs.searchBlk, s.responseID, bs.outputIndex); item != nil {
+		// and it's recorded as the most recent search call, feeding the following result block's envelope pairing and its item's query.
+		if item := webSearchCallItem(bs.searchBlk, s.responseID, bs.outputIndex, ""); item != nil {
 			s.send(s.outputItemAdded(bs.outputIndex, item))
 			s.send(s.outputItemDone(bs.outputIndex, item))
 			s.items = append(s.items, item)

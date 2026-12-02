@@ -10,11 +10,89 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"proxy429/internal/jsonutil"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
+
+// sanitizeSearchDomains repairs hosted-search domain filters into the form Anthropic accepts (bare
+// ASCII hostname with an optional path, no scheme or wildcard) and drops entries it cannot repair,
+// so a loose client-side filter can't turn the whole upstream request into a 400.
+func sanitizeSearchDomains(v interface{}) []interface{} {
+	var out []interface{}
+	seen := map[string]bool{}
+	for _, e := range jsonutil.AsArr(v) {
+		s, ok := e.(string)
+		if !ok {
+			continue
+		}
+		if d, ok := repairSearchDomain(s); ok && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// repairSearchDomain lowercases an entry and strips the scheme, leading wildcard dot, userinfo,
+// port, query/fragment and trailing dot; the host must then be plain hostname labels (IPs and
+// non-ASCII are refused by the API, single-label names can't match a public site).
+func repairSearchDomain(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if strings.ContainsAny(s, " \t\r\n") {
+		return "", false
+	}
+	if i := strings.Index(s, "://"); i >= 0 && strings.IndexByte(s, '/') == i+1 {
+		s = s[i+3:]
+	}
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	host, path := s, ""
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		host, path = s[:i], s[i:]
+	}
+	if i := strings.LastIndexByte(host, '@'); i >= 0 {
+		host = host[i+1:]
+	}
+	if i := strings.IndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+	host = strings.TrimRight(strings.TrimLeft(host, "*."), ".")
+	labels := strings.Split(host, ".")
+	if len(labels) < 2 || len(host) > 253 {
+		return "", false
+	}
+	numeric := true
+	for _, l := range labels {
+		if len(l) == 0 || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return "", false
+		}
+		for i := 0; i < len(l); i++ {
+			c := l[i]
+			if c >= '0' && c <= '9' {
+				continue
+			}
+			if c >= 'a' && c <= 'z' || c == '-' {
+				numeric = false
+				continue
+			}
+			return "", false
+		}
+	}
+	if numeric {
+		return "", false
+	}
+	path = strings.TrimRight(strings.ReplaceAll(path, "*", ""), "/")
+	for i := 0; i < len(path); i++ {
+		if path[i] < 0x21 || path[i] > 0x7e || path[i] == '\\' {
+			return "", false
+		}
+	}
+	return host + path, true
+}
 
 // Mirrors cc-switch's same-named constant. The marker string stays verbatim; client/model sides may match it literally.
 const (
@@ -88,7 +166,29 @@ func buildToolRegistry(tools []interface{}) *toolRegistry {
 			if mu := jsonutil.ToInt64(tm["max_uses"]); mu > 0 {
 				tool["max_uses"] = mu
 			}
+			// Grok Build's hosted web_search carries filters.{allowed,excluded}_domains; Anthropic's managed
+			// search takes at most one list: a raw allowlist wins and is never swapped for the excluded list,
+			// even when none of its entries survive sanitizing (the request 400s on empty lists too).
+			if filters := jsonutil.AsObj(tm["filters"]); filters != nil {
+				if raw := jsonutil.AsArr(filters["allowed_domains"]); len(raw) > 0 {
+					if allowed := sanitizeSearchDomains(raw); len(allowed) > 0 {
+						tool["allowed_domains"] = allowed
+					} else {
+						log.Printf("[Responses] web_search filters.allowed_domains has no usable entry, filters omitted")
+					}
+				} else if raw := jsonutil.AsArr(filters["excluded_domains"]); len(raw) > 0 {
+					if blocked := sanitizeSearchDomains(raw); len(blocked) > 0 {
+						tool["blocked_domains"] = blocked
+					} else {
+						log.Printf("[Responses] web_search filters.excluded_domains has no usable entry, filters omitted")
+					}
+				}
+			}
 			reg.tools = append(reg.tools, tool)
+		default:
+			if typ := jsonutil.ObjStr(tm, "type"); typ != "" {
+				log.Printf("[Responses] hosted tool type %q has no Anthropic translation, dropped", typ)
+			}
 		}
 	}
 	return reg

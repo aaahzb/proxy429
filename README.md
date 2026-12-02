@@ -21,7 +21,7 @@ Inspect live model requests and responses, explore captured payloads, and monito
 
 ## English
 
-Proxy429 is a local LLM API proxy for Claude Code, Codex CLI, and compatible OpenAI/Anthropic API clients. It retries requests through transient upstream failures, routes and translates between API formats, and shows the traffic between your agent and its model provider in a local web console.
+Proxy429 is a local LLM API proxy for Claude Code, Codex CLI, Grok Build, and compatible OpenAI/Anthropic API clients. It retries requests through transient upstream failures, routes and translates between API formats, and shows the traffic between your agent and its model provider in a local web console.
 
 ![Proxy429 status page showing live traffic statistics and activity](docs/screenshot-status.jpg)
 
@@ -30,7 +30,7 @@ Proxy429 is a local LLM API proxy for Claude Code, Codex CLI, and compatible Ope
 1. **Download and launch** the release for your operating system. Proxy429 creates its configuration file on first launch.
 2. **Configure your client** to use the local proxy:
    - Claude Code: `http://127.0.0.1:8080`
-   - Codex CLI (Responses API): `http://127.0.0.1:8081`
+   - Codex CLI / Grok Build (Responses API): `http://127.0.0.1:8081`
 
    The console's configuration page can generate setup commands for Codex based on the current configuration.
 3. **Inspect traffic** at `http://127.0.0.1:8080/__logs`.
@@ -150,7 +150,7 @@ Issues and pull requests are welcome. When reporting a bug, include the stream I
 
 ## 中文
 
-Proxy429 是一个面向 Claude Code、Codex CLI 及兼容 OpenAI/Anthropic API 客户端的本地 LLM API 代理。它能扛过上游的临时故障并自动重试，在 API 格式之间做路由与翻译，并在本地网页控制台中展示你的 Agent 与模型提供商之间的流量。
+Proxy429 是一个面向 Claude Code、Codex CLI、Grok Build 及兼容 OpenAI/Anthropic API 客户端的本地 LLM API 代理。它能扛过上游的临时故障并自动重试，在 API 格式之间做路由与翻译，并在本地网页控制台中展示你的 Agent 与模型提供商之间的流量。
 
 ![Proxy429 状态页：上游字节计数、token 与缓存命中统计，以及近 48 小时活跃度热图](docs/screenshot-status.jpg)
 
@@ -159,7 +159,7 @@ Proxy429 是一个面向 Claude Code、Codex CLI 及兼容 OpenAI/Anthropic API 
 1. **下载并运行：** 从下方 Release 页面下载对应操作系统的版本。首次运行时，Proxy429 会自动生成配置文件。
 2. **配置客户端**使用本地代理：
    - Claude Code：`http://127.0.0.1:8080`
-   - Codex CLI（Responses API）：`http://127.0.0.1:8081`
+   - Codex CLI / Grok Build（Responses API）：`http://127.0.0.1:8081`
 
    控制台的配置页面可以根据当前配置生成 Codex 设置命令。
 3. **查看请求流量：** 打开 `http://127.0.0.1:8080/__logs`。

@@ -22,6 +22,7 @@
 # literal key) — a green run proves variable expansion works end to end on the real startup path.
 # Pattern arrays: smoke-sf is written as "pattern": ["smoke-sf", "smoke-sf-alt"] (desugared into two route copies at
 # load) — a green run proves array expansion works end to end alongside vars.
+# Grok Build compat: r3 sends the harness's search request shape (fired last, so the pinned flight ids above stay stable).
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
@@ -447,6 +448,37 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 echo "$cancelled" | grep -q '"tokens":"18/-"' || { echo "INTERRUPTED ROW MUST KEEP 18/- (got: ${cancelled:-no smoke-slow 499 row})"; tokok=0; }
 [ "$tokok" = 1 ] && echo "TOKENS SMOKE PASS" || { echo "TOKENS SMOKE FAIL"; exit 1; }
+
+# --- Grok Build compat: the harness-search request shape through the search-shaped mock must translate into
+# items Grok's strict serde accepts (paired query on the result item's action, url_citation spanning the answer
+# text in UTF-16 units — the mock's 😀 makes 26 differ from the rune/byte counts — and filters repaired then
+# mapped to allowed_domains upstream). Fired at the very end so the pinned flight ids above (17..25) stay stable.
+grokok=1
+cat > "$OUT/r3.json" <<'EOF'
+{"model":"smoke-rs","stream":true,"prompt_cache_key":"smoke-grok-sess","input":"groky search","tools":[{"type":"web_search","filters":{"allowed_domains":["example.com","https://Example.com/"]}}],"store":false,"temperature":0.1,"top_p":0.95,"max_output_tokens":8192}
+EOF
+code=$(curl -s -o "$OUT/r3.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/responses" -H "Content-Type: application/json" --data-binary "@$OUT/r3.json")
+echo "responses r3 -> HTTP $code"
+[ "$code" = "200" ] || { echo "R3 HTTP NOT 200"; grokok=0; }
+grep -q '"type":"web_search_call"' "$OUT/r3.resp" || { echo "R3 NO web_search_call ITEM"; grokok=0; }
+grep -qF '"action":{"query":"smoke","sources":[{"type":"url","url":"https://example.com/smoke"}],"type":"search"}' "$OUT/r3.resp" || { echo "R3 RESULT ITEM MISSING PAIRED QUERY (Grok serde requires it)"; grokok=0; }
+grep -qF '"end_index":26,"start_index":0,"title":"Smoke Result","type":"url_citation","url":"https://example.com/smoke"' "$OUT/r3.resp" || { echo "R3 URL_CITATION ANNOTATION MISSING/WRONG SPAN"; grokok=0; }
+grep -q 'Result 1: smoke summary' "$OUT/r3.resp" || { echo "R3 ANSWER TEXT LOST"; grokok=0; }
+# Upstream body: allowed_domains mapped through; blocked_domains must not ride along (Anthropic rejects both).
+rid=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 10 "http://127.0.0.1:18083/__recentflights" > "$OUT/recent3.json"
+  rid=$(sed 's/},{/}\n{/g' "$OUT/recent3.json" | grep '"model":"smoke-rs"' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+  [ -n "$rid" ] && break
+  sleep 0.2
+done
+[ -n "$rid" ] || { echo "R3 ROW MISSING in recentflights"; grokok=0; }
+if [ -n "$rid" ]; then
+  r3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$rid&side=up")
+  echo "$r3up" | grep -qF '"allowed_domains":["example.com"]' || { echo "R3 FILTERS NOT MAPPED UPSTREAM"; grokok=0; }
+  echo "$r3up" | grep -q 'blocked_domains' && { echo "R3 BLOCKED_DOMAINS LEAKED"; grokok=0; }
+fi
+[ "$grokok" = 1 ] && echo "GROK COMPAT SMOKE PASS" || { echo "GROK COMPAT SMOKE FAIL"; exit 1; }
 
 echo "page classifier(codex) log lines: $(grep -c 'classifier(codex)' "$OUT/data.json")"
 [ "$clsok" = 1 ] && echo "CLS SMOKE PASS" || { echo "CLS SMOKE FAIL"; exit 1; }

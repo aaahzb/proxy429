@@ -1745,7 +1745,8 @@ func anthropicToResponsesObject(msg map[string]interface{}, model string, reg *t
 
 	var output []interface{}
 	var textParts []interface{}
-	var lastSearchUse map[string]interface{} // The most recent server_tool_use block (paired into an envelope when the result block arrives)
+	var lastSearchUse map[string]interface{} // The most recent server_tool_use block: envelope pairing and the result item's query source
+	var pendingCitations []webCitation       // Sources from the result blocks since the last text part, attached to that part as url_citation annotations
 	flushText := func() {
 		if len(textParts) == 0 {
 			return
@@ -1767,8 +1768,9 @@ func anthropicToResponsesObject(msg map[string]interface{}, model string, reg *t
 			// Search query echo lines are deleted whole (see stripSearchQueryEcho); the block is dropped if nothing remains.
 			if t := stripSearchQueryEcho(jsonutil.ObjStr(blk, "text")); strings.TrimSpace(t) != "" {
 				textParts = append(textParts, map[string]interface{}{
-					"type": "output_text", "text": t, "annotations": []interface{}{},
+					"type": "output_text", "text": t, "annotations": citationAnnotations(pendingCitations, t),
 				})
+				pendingCitations = nil
 			}
 		case "tool_use":
 			flushText()
@@ -1807,23 +1809,27 @@ func anthropicToResponsesObject(msg map[string]interface{}, model string, reg *t
 		case "server_tool_use", "web_search_tool_result":
 			// Search-related blocks: paired into a web_search_call item (the block is complete at start; see the streaming path's same logic).
 			flushText()
-			if item := webSearchCallItem(blk, responseID, len(output)); item != nil {
+			pairedQuery := jsonutil.ObjStr(jsonutil.AsObj(lastSearchUse["input"]), "query")
+			if item := webSearchCallItem(blk, responseID, len(output), pairedQuery); item != nil {
 				output = append(output, item)
 			}
 			// Search-block envelope: when the result block arrives it's bagged with the preceding server_tool_use, riding along as an extra
 			// reasoning item — kept by the client, restored on next-turn replay (see searchEnvelopePrefix).
 			if jsonutil.ObjStr(blk, "type") == "server_tool_use" {
 				lastSearchUse = blk
-			} else if lastSearchUse != nil {
-				if enc := encodeSearchEnvelope(triple, lastSearchUse, blk); enc != "" {
-					output = append(output, map[string]interface{}{
-						"id":                fmt.Sprintf("rs_%s_env%d", responseID, len(output)),
-						"type":              "reasoning",
-						"summary":           []interface{}{},
-						"encrypted_content": enc,
-					})
+			} else {
+				pendingCitations = mergeCitations(pendingCitations, citationsFromSearchResult(blk))
+				if lastSearchUse != nil {
+					if enc := encodeSearchEnvelope(triple, lastSearchUse, blk); enc != "" {
+						output = append(output, map[string]interface{}{
+							"id":                fmt.Sprintf("rs_%s_env%d", responseID, len(output)),
+							"type":              "reasoning",
+							"summary":           []interface{}{},
+							"encrypted_content": enc,
+						})
+					}
+					lastSearchUse = nil
 				}
-				lastSearchUse = nil
 			}
 		}
 	}
@@ -1945,10 +1951,11 @@ func holdSearchQueryEchoText(accum string) bool {
 }
 
 // webSearchCallItem converts Anthropic server_tool_use / web_search_tool_result blocks into
-// Responses web_search_call items. server_tool_use (with query) becomes a completed search call;
-// the web_search_tool_result block itself doesn't become a separate item (the result can't be fully expressed in server_tool_use's action;
-// v1 merges the result's source URLs into action.sources).
-func webSearchCallItem(blk map[string]interface{}, responseID string, idx int) map[string]interface{} {
+// Responses web_search_call items. The result item's action carries pairedQuery (empty when
+// unknown) plus the result's source URLs: Grok Build's strict serde types the search action's
+// query as a required String, so an omitted key makes the whole item (and with it the turn)
+// unparseable.
+func webSearchCallItem(blk map[string]interface{}, responseID string, idx int, pairedQuery string) map[string]interface{} {
 	switch jsonutil.ObjStr(blk, "type") {
 	case "server_tool_use":
 		if jsonutil.ObjStr(blk, "name") != "web_search" {
@@ -1967,7 +1974,6 @@ func webSearchCallItem(blk map[string]interface{}, responseID string, idx int) m
 			"action": map[string]interface{}{"type": "search", "query": q},
 		}
 	case "web_search_tool_result":
-		// Result block: the source URL list extracted, presented as a completed call item's sources.
 		var sources []interface{}
 		for _, r := range jsonutil.AsArr(blk["content"]) {
 			rm := jsonutil.AsObj(r)
@@ -1982,10 +1988,77 @@ func webSearchCallItem(blk map[string]interface{}, responseID string, idx int) m
 			"id":     fmt.Sprintf("ws_%s_%d", responseID, idx),
 			"type":   "web_search_call",
 			"status": "completed",
-			"action": map[string]interface{}{"type": "search", "sources": sources},
+			"action": map[string]interface{}{"type": "search", "query": pairedQuery, "sources": sources},
 		}
 	}
 	return nil
+}
+
+type webCitation struct{ url, title string }
+
+// citationsFromSearchResult dedupes by URL (first occurrence wins); an empty title falls back to the URL.
+func citationsFromSearchResult(blk map[string]interface{}) []webCitation {
+	var out []webCitation
+	seen := map[string]bool{}
+	for _, r := range jsonutil.AsArr(blk["content"]) {
+		rm := jsonutil.AsObj(r)
+		u := jsonutil.ObjStr(rm, "url")
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		if t := jsonutil.ObjStr(rm, "title"); t != "" {
+			out = append(out, webCitation{url: u, title: t})
+		} else {
+			out = append(out, webCitation{url: u, title: u})
+		}
+	}
+	return out
+}
+
+func mergeCitations(pending, cits []webCitation) []webCitation {
+	for _, c := range cits {
+		dup := false
+		for _, p := range pending {
+			if p.url == c.url {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			pending = append(pending, c)
+		}
+	}
+	return pending
+}
+
+// citationAnnotations spans each annotation over the whole part (0..UTF-16 length): the translation
+// has no finer span information.
+func citationAnnotations(cits []webCitation, text string) []interface{} {
+	out := []interface{}{}
+	if len(cits) == 0 {
+		return out
+	}
+	end := utf16Len(text)
+	for _, c := range cits {
+		out = append(out, map[string]interface{}{
+			"type": "url_citation", "url": c.url, "title": c.title,
+			"start_index": 0, "end_index": end,
+		})
+	}
+	return out
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
 }
 
 // searchBlocksFromResponsesItem restores search structures from replayed history into Anthropic content blocks.
