@@ -122,6 +122,7 @@ type anthToRespStream struct {
 	lastSearchUse    map[string]interface{} // The most recent server_tool_use block: envelope pairing and the result item's query source
 	pendingCitations []webCitation          // Sources from the result blocks since the last completed text block, attached to it as url_citation annotations
 	stripThinking    bool                   // convertOff2Low: strip thinking/redacted_thinking blocks (the downstream sees a thinking-off response)
+	reasoning        map[string]interface{} // Reasoning configuration echoed back in the response object (client effort/summary, or the route-pinned level actually applied)
 	seq              int                    // sequence_number for the next event (Responses streams number every event from 0)
 }
 
@@ -144,10 +145,14 @@ func (s *anthToRespStream) send(ev string) {
 
 // responseSkeleton builds the response skeleton carried by response.created/in_progress.
 func (s *anthToRespStream) responseSkeleton(status string) map[string]interface{} {
-	return map[string]interface{}{
+	skeleton := map[string]interface{}{
 		"id": s.responseID, "object": "response", "created_at": 0,
 		"status": status, "model": s.model, "output": []interface{}{},
 	}
+	if s.reasoning != nil {
+		skeleton["reasoning"] = s.reasoning
+	}
+	return skeleton
 }
 
 // handleEvent handles one Anthropic SSE event block (event name + data JSON).
@@ -554,6 +559,12 @@ func (s *anthToRespStream) buildFinalResponse() map[string]interface{} {
 		"usage":      buildResponsesUsage(s.usage),
 		"error":      nil,
 	}
+	if s.reasoning != nil {
+		// The Responses spec puts the reasoning configuration on the response object itself;
+		// Grok Build reads response.reasoning.effort back as each assistant item's per-turn
+		// effort (conversation_responses.rs), and without it the conversation shows none.
+		result["reasoning"] = s.reasoning
+	}
 	if incompleteReason != "" {
 		result["incomplete_details"] = map[string]interface{}{"reason": incompleteReason}
 	}
@@ -661,6 +672,43 @@ func (tw *translatingWriter) SetDownTap(f FlightTap) {
 func (tw *translatingWriter) SetSearchTriple(url, api, model string) {
 	tw.triple = NewSearchTriple(url, model, api)
 	tw.conv.triple = tw.triple
+}
+
+// SetReasoningEcho installs the client's reasoning configuration (effort/summary) to echo
+// back in every translated response object. The Responses spec carries the reasoning
+// configuration on the response, and Grok Build's client records response.reasoning.effort
+// as each assistant item's per-turn effort — omitting it leaves the conversation without
+// any effort display. Called before the main pipeline runs.
+func (tw *translatingWriter) SetReasoningEcho(reasoning map[string]interface{}) {
+	tw.conv.reasoning = reasoning
+}
+
+// SetReasoningEffort overrides the echoed effort with the level actually applied upstream
+// (route effort pin / compactEffort rewriting the body). The main handler injects it after
+// routing settles, mirroring SetSearchTriple; the Anthropic port's writer lacks this method
+// so the handler's type assertion skips it naturally.
+func (tw *translatingWriter) SetReasoningEffort(level string) {
+	if level == "" {
+		return
+	}
+	if tw.conv.reasoning == nil {
+		tw.conv.reasoning = map[string]interface{}{}
+	}
+	tw.conv.reasoning["effort"] = level
+}
+
+// ClearReasoningEffort removes the echoed effort when a later body-side rewrite makes it stale:
+// the one-shot thinking-off fallback turns thinking off after the echo was installed, so claiming
+// an effort would misreport what the upstream ran. A reasoning object left with other keys
+// (summary) still echoes; an empty one is dropped entirely.
+func (tw *translatingWriter) ClearReasoningEffort() {
+	if tw.conv.reasoning == nil {
+		return
+	}
+	delete(tw.conv.reasoning, "effort")
+	if len(tw.conv.reasoning) == 0 {
+		tw.conv.reasoning = nil
+	}
 }
 
 func (tw *translatingWriter) WriteHeader(status int) { tw.status = status }
@@ -794,6 +842,9 @@ func (tw *translatingWriter) finishBuffered() {
 		return
 	}
 	respObj := anthropicToResponsesObject(msg, tw.model, tw.reg, tw.triple, tw.stripThinking)
+	if tw.conv.reasoning != nil {
+		respObj["reasoning"] = tw.conv.reasoning
+	}
 	if !tw.clientStream {
 		b, _ := json.Marshal(respObj)
 		tw.writeDstHeader(http.StatusOK, "application/json")
@@ -802,11 +853,15 @@ func (tw *translatingWriter) finishBuffered() {
 	}
 	// The client wanted streaming but got a one-shot JSON: back-fill the canonical event sequence (created → item add/done → completed).
 	emit := tw.conv.emit
+	created := map[string]interface{}{
+		"id": respObj["id"], "object": "response", "created_at": 0,
+		"status": "in_progress", "model": respObj["model"], "output": []interface{}{},
+	}
+	if tw.conv.reasoning != nil {
+		created["reasoning"] = tw.conv.reasoning
+	}
 	emit(tw.conv.event("response.created", map[string]interface{}{
-		"type": "response.created", "response": map[string]interface{}{
-			"id": respObj["id"], "object": "response", "created_at": 0,
-			"status": "in_progress", "model": respObj["model"], "output": []interface{}{},
-		},
+		"type": "response.created", "response": created,
 	}))
 	for i, it := range jsonutil.AsArr(respObj["output"]) {
 		item := jsonutil.AsObj(it)

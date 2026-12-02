@@ -402,7 +402,9 @@ func wireEffort(effort string) string {
 // forceAdaptiveEffort rewrites the top-level output_config of an adaptive-thinking request body to exactly
 // {"effort":"<level>"} whatever effort the body carried. mid normalizes to medium. Returns the new body and the
 // wire level; changed=false means body is returned untouched (thinking not adaptive, malformed body, unknown
-// level, or already at that level — no pointless badge).
+// level, or already at that level — no pointless badge). A non-empty level means the pin holds either way (a
+// rewrite happened, or the adaptive body already sat at the target); an empty level means it does not apply,
+// so callers must not claim it.
 func forceAdaptiveEffort(body []byte, effort string) (out []byte, level string, changed bool) {
 	if effort == "" {
 		return body, "", false
@@ -437,7 +439,7 @@ func forceAdaptiveEffort(body []byte, effort string) (out []byte, level string, 
 		return body, "", false
 	}
 	if len(ocVal) > 0 && effortWordOf(ocVal) == effort {
-		return body, "", false
+		return body, effort, false
 	}
 	if !json.Valid(body) {
 		return body, "", false
@@ -967,34 +969,35 @@ func injectAfterMarker(body []byte, instruction string) ([]byte, bool) {
 // response side lives with the caller: when the client never asked for thinking it flags stripThinking so the
 // returning thinking blocks are stripped and the client keeps seeing a thinking-off response. All edits are
 // positional via jsonutil.SetTopLevelJSONValue.
-// body: the request body; level: the effective level. Returns (newBody, rewritten).
-func rewriteSearchThinking(body []byte, level string) ([]byte, bool) {
+// body: the request body; level: the effective level. Returns (newBody, applied, rewritten), where applied is the
+// effort word the rewritten body carries upstream ("off" when thinking was disabled) and "" when nothing applied.
+func rewriteSearchThinking(body []byte, level string) ([]byte, string, bool) {
 	if level == "" {
-		return body, false
+		return body, "", false
 	}
 	if level == "off" {
 		nb, ok := jsonutil.SetTopLevelJSONValue(body, "thinking", []byte(`{"type":"disabled"}`))
 		if !ok {
-			return body, false
+			return body, "", false
 		}
 		nb, _ = jsonutil.SetTopLevelJSONValue(nb, "output_config", nil)
-		return nb, true
+		return nb, "off", true
 	}
 	if level == "mid" { // The user-facing enum says mid; the effort tables say medium.
 		level = "medium"
 	}
 	effort := translate.CodexEffortToAnthropic(level)
 	if effort == "" {
-		return body, false // Unknown level (config validation should have caught it): leave the body alone
+		return body, "", false // Unknown level (config validation should have caught it): leave the body alone
 	}
 	nb, ok := jsonutil.SetTopLevelJSONValue(body, "thinking", []byte(`{"type":"adaptive"}`))
 	if !ok {
-		return body, false
+		return body, "", false
 	}
 	nb, _ = jsonutil.SetTopLevelJSONValue(nb, "output_config", []byte(fmt.Sprintf(`{"effort":%q}`, effort)))
 	nb, _ = jsonutil.SetTopLevelJSONValue(nb, "temperature", nil) // Thinking-on forbids sampling knobs upstream-side
 	nb, _ = jsonutil.SetTopLevelJSONValue(nb, "top_p", nil)
-	return nb, true
+	return nb, effort, true
 }
 
 // rewriteResponseModel rewrites the "model" field value in SSE data: lines back to origModel.

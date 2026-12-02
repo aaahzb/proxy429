@@ -172,39 +172,43 @@ func TestRewriteSearchThinking(t *testing.T) {
 		body         string
 		level        string
 		wantOK       bool
+		wantApplied  string
 		wantContains []string
 		wantAbsent   []string
 	}{
-		{"off keeps disabled, drops output_config, keeps sampling", base, "off", true,
+		{"off keeps disabled, drops output_config, keeps sampling", base, "off", true, "off",
 			[]string{`"thinking":{"type":"disabled"}`, `"temperature":1`, `"top_p":0.9`},
 			[]string{`"output_config"`, `"budget_tokens"`}},
-		{"low rewrites to adaptive low", base, "low", true,
+		{"low rewrites to adaptive low", base, "low", true, "low",
 			[]string{`"thinking":{"type":"adaptive"}`, `"effort":"low"`},
 			[]string{`"temperature"`, `"top_p"`, `"budget_tokens"`}},
-		{"mid maps to medium", base, "mid", true,
+		{"mid maps to medium", base, "mid", true, "medium",
 			[]string{`"effort":"medium"`}, nil},
-		{"high rewrites to adaptive high", base, "high", true,
+		{"high rewrites to adaptive high", base, "high", true, "high",
 			[]string{`"effort":"high"`}, nil},
-		{"max rewrites to adaptive max", base, "max", true,
+		{"max rewrites to adaptive max", base, "max", true, "max",
 			[]string{`"thinking":{"type":"adaptive"}`, `"effort":"max"`},
 			[]string{`"budget_tokens"`, `"temperature"`}},
-		{"an enabled+budget request still gets the adaptive shape", `{"model":"M","max_tokens":64000,"thinking":{"type":"enabled","budget_tokens":4096},"messages":[]}`, "max", true,
+		{"an enabled+budget request still gets the adaptive shape", `{"model":"M","max_tokens":64000,"thinking":{"type":"enabled","budget_tokens":4096},"messages":[]}`, "max", true, "max",
 			[]string{`"thinking":{"type":"adaptive"}`, `"effort":"max"`},
 			[]string{`"budget_tokens"`}},
-		{"an adaptive request only changes level", `{"model":"M","max_tokens":64000,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"},"messages":[]}`, "high", true,
+		{"an adaptive request only changes level", `{"model":"M","max_tokens":64000,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"},"messages":[]}`, "high", true, "high",
 			[]string{`"thinking":{"type":"adaptive"}`, `"effort":"high"`},
 			[]string{`"budget_tokens"`}},
-		{"tiny max_tokens no longer blocks the rewrite", `{"model":"M","max_tokens":64,"thinking":{"type":"disabled"},"messages":[]}`, "low", true,
+		{"tiny max_tokens no longer blocks the rewrite", `{"model":"M","max_tokens":64,"thinking":{"type":"disabled"},"messages":[]}`, "low", true, "low",
 			[]string{`"thinking":{"type":"adaptive"}`, `"effort":"low"`}, nil},
-		{"empty level is a no-op", base, "", false, nil, nil},
-		{"unknown level is a no-op", base, "banana", false, nil, nil},
+		{"empty level is a no-op", base, "", false, "", nil, nil},
+		{"unknown level is a no-op", base, "banana", false, "", nil, nil},
 	}
 	for _, tc := range cases {
-		out, ok := rewriteSearchThinking([]byte(tc.body), tc.level)
+		out, applied, ok := rewriteSearchThinking([]byte(tc.body), tc.level)
 
 		if ok != tc.wantOK {
 			t.Errorf("%s: ok = %v, want %v (out=%s)", tc.name, ok, tc.wantOK, out)
 			continue
+		}
+		if applied != tc.wantApplied {
+			t.Errorf("%s: applied = %q, want %q", tc.name, applied, tc.wantApplied)
 		}
 		if !ok {
 			if !bytes.Equal(out, []byte(tc.body)) {

@@ -48,16 +48,18 @@ func TestForceAdaptiveEffort(t *testing.T) {
 			wantContains: []string{`"effort":"low"`},
 		},
 		{
-			name:        "already at the target level is a no-op",
+			name:        "already at the target level is a no-op that still reports the level",
 			body:        `{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"max"},"messages":[]}`,
 			effort:      "max",
 			wantChanged: false,
+			wantLevel:   "max", // the pin holds without a rewrite — callers still need the applied level
 		},
 		{
 			name:        "mid target equals a medium body",
 			body:        `{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"medium"},"messages":[]}`,
 			effort:      "mid",
 			wantChanged: false,
+			wantLevel:   "medium",
 		},
 		{
 			name:         "medium body is raised to high",

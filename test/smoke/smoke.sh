@@ -480,6 +480,85 @@ if [ -n "$rid" ]; then
 fi
 [ "$grokok" = 1 ] && echo "GROK COMPAT SMOKE PASS" || { echo "GROK COMPAT SMOKE FAIL"; exit 1; }
 
+# --- Grok one-click setup: the served page carries the generator box and the real exe bakes/serves the
+# scripts (valid input 200 with the baked anchor; quote injection rejected 400). Script behavior itself is
+# covered by the templates' Go tests and the repo scripts' functional tests.
+grokgui=1
+grep -qF 'id="grokBox"' "$OUT/page.html" || { echo "GROK BOX MISSING in served page"; grokgui=0; }
+grep -qF 'genGrokCmds' "$OUT/page.html" || { echo "GROK CMD JS MISSING in served page"; grokgui=0; }
+code=$(curl -s -o "$OUT/groksetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.ps1?model=fable&catalog=fable&search=fable-search%3Afable-search&ctx=131072")
+[ "$code" = "200" ] || { echo "GROKSETUP PS1 HTTP $code"; grokgui=0; }
+grep -qF "\$BAKED_MODEL    = 'fable'" "$OUT/groksetup.ps1" || { echo "GROKSETUP PS1 NOT BAKED"; grokgui=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=x%27y")
+[ "$code" = "400" ] || { echo "GROKSETUP SH BAD-INPUT NOT 400 (got $code)"; grokgui=0; }
+[ "$grokgui" = 1 ] && echo "GROK SETUP UI SMOKE PASS" || { echo "GROK SETUP UI SMOKE FAIL"; exit 1; }
+
+# --- Grok setup script negative fixture: the TOML scanner must not mistake headers quoted inside a multi-line
+# string or an array for real sections (the fixture hides [model.fake]/[models] in a string and a `]` in an array
+# comment), must replace the stale managed section wholesale, keep user tables and multi-line string content
+# intact (the file is rewritten as a whole - UTF-8 no BOM, LF - so content survives, not bytes), and stay
+# idempotent when the same baked command runs twice. Baked anchors are patched in at runtime, same format the
+# server bakes.
+grokscript=1
+GH="$OUT/grokh"
+rm -rf "$GH"; mkdir -p "$GH"
+cat > "$GH/config.toml" <<'EOF'
+# user-level settings kept across setups
+[models]
+default = "old"
+web_search = "old-search"
+
+[model.old]
+model = "old"
+base_url = "http://example.invalid/v1"
+api_key = "sk-user"
+context_window = 100000
+
+[ui]
+theme = "dark"
+
+[extra]
+note = """
+[model.fake]
+[models]
+default = "inside-string"
+"""
+list = [
+  "a",   # a comment with a ] bracket and a [ bracket
+  "b",
+]
+
+[model.fable]
+model = "stale-fable"
+base_url = "http://stale.invalid"
+reasoning_efforts = [
+  "low",
+  "high",
+]
+EOF
+sed -e "s|^BAKED_BASE_URL=''$|BAKED_BASE_URL='http://127.0.0.1:18084/v1'|" \
+    -e "s|^BAKED_MODEL=''$|BAKED_MODEL='fable'|" \
+    -e "s|^BAKED_CATALOG=''$|BAKED_CATALOG='fable'|" \
+    -e "s|^BAKED_SEARCH=''$|BAKED_SEARCH='fable-search:fable-search'|" \
+    -e "s|^BAKED_CONTEXT_WINDOW=''$|BAKED_CONTEXT_WINDOW='131072'|" \
+    internal/logview/scripts/grok-setup.sh > "$OUT/grok-baked.sh"
+GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install.log" 2>&1 || { echo "GROK SCRIPT INSTALL FAILED"; tail -5 "$OUT/grok-install.log"; grokscript=0; }
+cfg="$GH/config.toml"
+grep -qF '[model.fable]' "$cfg" || { echo "GROK SCRIPT: fable entry missing"; grokscript=0; }
+grep -qF 'reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]' "$cfg" || { echo "GROK SCRIPT: effort menu missing"; grokscript=0; }
+grep -qF 'stale-fable' "$cfg" && { echo "GROK SCRIPT: stale managed section survived"; grokscript=0; }
+grep -qF '[model.old]' "$cfg" && grep -qF 'theme = "dark"' "$cfg" || { echo "GROK SCRIPT: user tables lost"; grokscript=0; }
+[ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: header inside multi-line string was treated as a section"; grokscript=0; }
+grep -qF 'default = "inside-string"' "$cfg" || { echo "GROK SCRIPT: multi-line string content lost"; grokscript=0; }
+grep -qF '# a comment with a ] bracket and a [ bracket' "$cfg" || { echo "GROK SCRIPT: array comment lost"; grokscript=0; }
+grep -qF 'default = "fable"' "$cfg" || { echo "GROK SCRIPT: [models] default not rewritten"; grokscript=0; }
+grep -qF 'web_search = "fable-search"' "$cfg" || { echo "GROK SCRIPT: [models] web_search not rewritten"; grokscript=0; }
+grep -q $'\r' "$cfg" && { echo "GROK SCRIPT: output carries CR"; grokscript=0; }
+[ -f "$GH/backup-proxy429/config.toml" ] || { echo "GROK SCRIPT: backup missing"; grokscript=0; }
+GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; grokscript=0; }
+[ "$(grep -cF '[model.fable]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
+[ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
+
 echo "page classifier(codex) log lines: $(grep -c 'classifier(codex)' "$OUT/data.json")"
 [ "$clsok" = 1 ] && echo "CLS SMOKE PASS" || { echo "CLS SMOKE FAIL"; exit 1; }
 if [ "$pairs" = "$want" ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL (want [$want])"; exit 1; fi

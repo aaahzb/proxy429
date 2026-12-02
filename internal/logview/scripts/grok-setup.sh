@@ -1,0 +1,613 @@
+#!/usr/bin/env bash
+# Grok Build <-> Proxy429 one-click setup (macOS / Linux)
+#
+# Usage:
+#   bash ./grok-setup.sh
+#   (usually without saving to disk: the web console Grok section gives you
+#     bash <(curl -fsSL <proxy-address>/__groksetup.sh?...)
+#   with the address/model baked in for the current config - the install runs
+#   without prompts; the restore variant asks for confirmation)
+#
+# Menu (interactive variant without baked parameters):
+#   1 = use codex-fable (matches the codex-fable* route group in the shipped config template)
+#   3 = custom model name (one representative name per routes pattern)
+#   9 = restore the pre-install backup (discards edits made after installation)
+#
+# Same logic as grok-setup.ps1 (Windows): backup/restore + surgical config.toml
+# rewrite (section-aware line scanner) + atomic write. The proxy does not
+# verify the client token (each route's api field injects the real upstream
+# key), so api_key is a placeholder and there is no key prompt.
+#
+# The written catalog entries carry:
+#   - api_backend = "responses" (routed through the proxy's Responses listener)
+#   - context_window (Grok defaults custom entries to 200,000 tokens without it)
+#   - reasoning_efforts (without a menu Grok never sends reasoning.effort, so the
+#     conversation shows no effort; the proxy echoes the effort back - the pinned
+#     level when a route pin applies, else the client's selection)
+#   - a separate "<default>-search" entry with supports_backend_search = true,
+#     pointed to by [models] web_search, so Grok's hosted web_search runs through
+#     the same route (the proxy translates it to the upstream's native search).
+
+set -uo pipefail
+
+# The whole script is wrapped in { }: bash reads the entire block before
+# executing, so Ctrl+C under bash <(curl ...) does not make curl report (23).
+{
+
+trap 'printf "\nCancelled.\n"; exit 130' INT
+
+SCRIPT_VERSION='1.0.0'
+DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
+BACKUP_DIRNAME='backup-proxy429'
+BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
+DEFAULT_MODEL='codex-fable'
+EFFORTS_LINE='reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]'
+DEFAULT_EFFORT='high'
+
+# The command shown on the web console fetches a baked variant from this proxy:
+# these empty strings get replaced with real values (replacement anchors, do not
+# change the format). Non-empty values skip the corresponding prompts, so
+# paste-and-run works. BAKED_MODEL = __restore__ goes straight to restore;
+# BAKED_CATALOG is a comma-separated model list (one representative name per
+# routes pattern), all written as [model.<name>] entries; BAKED_SEARCH is
+# "<entry>:<wire-model>" for the web_search entry.
+BAKED_BASE_URL=''
+BAKED_MODEL=''
+BAKED_CATALOG=''
+BAKED_SEARCH=''
+BAKED_CONTEXT_WINDOW=''
+
+MODEL_SLUG=''   # chosen from the menu or baked in
+BASE_URL=''     # asked at install time or baked in
+
+CONTEXT_WINDOW=262144
+[ -n "$BAKED_CONTEXT_WINDOW" ] && CONTEXT_WINDOW="$BAKED_CONTEXT_WINDOW"
+
+# ---------------------------------------------------------------- output helpers
+
+if [ -t 1 ]; then
+  C_RST=$'\033[0m'; C_B=$'\033[1m'; C_RED=$'\033[31m'
+  C_GRN=$'\033[32m'; C_YEL=$'\033[33m'; C_DIM=$'\033[2m'
+else
+  C_RST=''; C_B=''; C_RED=''; C_GRN=''; C_YEL=''; C_DIM=''
+fi
+
+info() { printf '%s\n' "$*"; }
+ok()   { printf '%s[OK]%s %s\n' "$C_GRN" "$C_RST" "$*"; }
+warn() { printf '%s[!]%s  %s\n' "$C_YEL" "$C_RST" "$*"; }
+dim()  { printf '%s%s%s\n' "$C_DIM" "$*" "$C_RST"; }
+die()  { printf '\n%s[X] %s%s\n' "$C_RED" "$*" "$C_RST" >&2; exit 1; }
+head1(){ printf '\n%s%s%s\n' "$C_B" "$*" "$C_RST"; }
+
+# Read user input: when stdin is a pipe (printf ... | script, automated tests)
+# read stdin first; when it is a terminal or exhausted, read /dev/tty.
+# Compatible with both curl ... | bash and bash <(curl ...).
+read_tty() {
+  local __var="$1" __prompt="$2" __ans='' __got=1
+  if [ ! -t 0 ]; then
+    printf '%s' "$__prompt"
+    if IFS= read -r __ans; then __got=0; fi
+  fi
+  if [ "$__got" -ne 0 ] && [ -r /dev/tty ]; then
+    printf '%s' "$__prompt" > /dev/tty
+    IFS= read -r __ans < /dev/tty || __ans=''
+  fi
+  eval "$__var=\$__ans"
+}
+
+# ---------------------------------------------------------------- paths
+
+GROK_HOME_DIR="${GROK_HOME:-$HOME/.grok}"
+CONFIG_PATH="$GROK_HOME_DIR/config.toml"
+BACKUP_DIR="$GROK_HOME_DIR/$BACKUP_DIRNAME"
+BACKUP_CONFIG="$BACKUP_DIR/config.toml"
+MANIFEST="$BACKUP_DIR/manifest.txt"
+
+# ---------------------------------------------------------------- TOML scanner
+
+# Character-by-character state machine: track bracket depth and multi-line
+# strings to recognize real section headers
+_depth=0
+_mlstate=''
+
+_scan_line() {
+  # local arguments are expanded before assignment (bash 3.2); ${#line} cannot
+  # share one statement with line="$1"
+  local line="$1"
+  local n=${#line} i=0 c c3 instr=''
+  while [ "$i" -lt "$n" ]; do
+    c="${line:$i:1}"
+    if [ -n "$_mlstate" ]; then
+      c3="${line:$i:3}"
+      if [ "$_mlstate" = basic ] && [ "$c3" = '"""' ]; then
+        _mlstate=''; i=$((i+3)); continue
+      fi
+      if [ "$_mlstate" = literal ] && [ "$c3" = "'''" ]; then
+        _mlstate=''; i=$((i+3)); continue
+      fi
+      if [ "$_mlstate" = basic ] && [ "$c" = '\' ]; then i=$((i+2)); continue; fi
+      i=$((i+1)); continue
+    fi
+    if [ -n "$instr" ]; then
+      if [ "$instr" = basic ]; then
+        if [ "$c" = '\' ]; then i=$((i+2)); continue; fi
+        [ "$c" = '"' ] && instr=''
+      else
+        [ "$c" = "'" ] && instr=''
+      fi
+      i=$((i+1)); continue
+    fi
+    c3="${line:$i:3}"
+    if [ "$c3" = '"""' ]; then _mlstate=basic; i=$((i+3)); continue; fi
+    if [ "$c3" = "'''" ]; then _mlstate=literal; i=$((i+3)); continue; fi
+    case "$c" in
+      '#') return 0 ;;
+      '"') instr=basic ;;
+      "'") instr=literal ;;
+      '[') _depth=$((_depth+1)) ;;
+      ']') [ "$_depth" -gt 0 ] && _depth=$((_depth-1)) ;;
+    esac
+    i=$((i+1))
+  done
+  return 0
+}
+
+_trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+_key_of() {
+  local l k
+  l=$(_trim "$1")
+  case "$l" in
+    '#'*|'') printf ''; return ;;
+    *=*) ;;
+    *) printf ''; return ;;
+  esac
+  k=$(_trim "${l%%=*}")
+  k="${k#\"}"; k="${k%\"}"
+  k="${k#\'}"; k="${k%\'}"
+  printf '%s' "$k"
+}
+
+_val_of() {
+  local l="$1"
+  case "$l" in
+    *=*) printf '%s' "$(_trim "${l#*=}")" ;;
+    *) printf '' ;;
+  esac
+}
+
+truncate_val() {
+  local v="$1"
+  if [ "${#v}" -gt 58 ]; then printf '%s...' "${v:0:58}"; else printf '%s' "$v"; fi
+}
+
+_has_id() {
+  # $1 = id, $2 = " id1 id2 " set
+  case "$2" in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+_valid_name() {
+  # [model.<id>] table names must be TOML bare keys and are matched by the
+  # proxy routes patterns: letters, digits, _ and - only, at most 64
+  case "$1" in
+    ''|__restore__) return 1 ;;
+  esac
+  [ "${#1}" -le 64 ] || return 1
+  case "$1" in
+    *[!A-Za-z0-9_-]*) return 1 ;;
+  esac
+  return 0
+}
+
+# ---------------------------------------------------------------- restore (menu 9)
+
+do_restore() {
+  head1 'Restore the pre-install Grok config (the backup taken at first install)'
+  [ -d "$BACKUP_DIR" ] || die "Backup directory not found:
+  $BACKUP_DIR
+Nothing to restore - this script was probably never run, or was already restored."
+
+  local had_config=0
+  [ -f "$BACKUP_CONFIG" ] && had_config=1
+
+  local n=1
+  info ''
+  info 'The following will be performed:'
+  if [ "$had_config" -eq 1 ]; then
+    [ -f "$BACKUP_CONFIG" ] || die "Backup is corrupt: missing $BACKUP_CONFIG"
+    info "  $n. Delete current $CONFIG_PATH"; n=$((n+1))
+    info "     ${C_YEL}(changes made to this file after installation will be lost)${C_RST}"
+    info "  $n. Restore config.toml from backup"; n=$((n+1))
+  else
+    info "  $n. Delete $CONFIG_PATH"; n=$((n+1))
+    info "     ${C_DIM}(this file did not exist before installation)${C_RST}"
+  fi
+  info "  $n. Delete backup directory $BACKUP_DIR"
+  info ''
+
+  local ans=''
+  read_tty ans 'Proceed with restore? Type y to continue, anything else to cancel: '
+  case "$ans" in
+    y|Y|yes|YES) ;;
+    *) info 'Cancelled; no files were modified.'; exit 0 ;;
+  esac
+
+  if [ "$had_config" -eq 1 ]; then
+    cp "$BACKUP_CONFIG" "$CONFIG_PATH" || die 'Failed to restore config.toml'
+    ok 'config.toml restored'
+  else
+    rm -f "$CONFIG_PATH"
+    ok 'config.toml deleted (it did not exist before installation)'
+  fi
+
+  rm -rf "$BACKUP_DIR"
+  ok 'backup directory cleaned up'
+
+  info ''
+  ok 'Restore complete; Grok config is back to its pre-install state.'
+  info ''
+  warn 'Restart Grok for this to take effect (config.toml is only read at session start)'
+  exit 0
+}
+
+# ---------------------------------------------------------------- install / update
+
+# Rewrites the config: [models] default/web_search/default_reasoning_effort are
+# set, every managed [model.<id>] section is replaced with fresh entries, and
+# everything else keeps its content (the whole file is rewritten: UTF-8 without
+# BOM, LF line endings).
+do_install() {
+  head1 "Configuring Grok for the proxy (default model: $MODEL_SLUG)"
+
+  # ---- proxy address (the real upstream key lives in the proxy config; no API key needed here)
+
+  if [ -n "$BAKED_BASE_URL" ]; then
+    # web-console variant: the address is baked in for the current config; skip the prompt
+    BASE_URL="$BAKED_BASE_URL"
+  else
+    info ''
+    dim 'Address of the proxy Responses listener (responses_listen in the proxy config; the template defaults to 127.0.0.1:8081)'
+    BASE_URL=''
+    read_tty BASE_URL "base_url [default $DEFAULT_BASE_URL]: "
+    [ -z "$BASE_URL" ] && BASE_URL="$DEFAULT_BASE_URL"
+  fi
+  while [ "${BASE_URL%/}" != "$BASE_URL" ]; do BASE_URL="${BASE_URL%/}"; done
+  case "$BASE_URL" in
+    http://*|https://*) ;;
+    *) die 'base_url must start with http:// or https://; exiting (no files were modified).' ;;
+  esac
+  case "$BASE_URL" in
+    *'"'*) die 'base_url must not contain double quotes.' ;;
+  esac
+
+  # ---- backup (first run only; later runs keep the original pre-install backup)
+
+  if [ ! -d "$BACKUP_DIR" ]; then
+    mkdir -p "$BACKUP_DIR" || die "Cannot create backup directory: $BACKUP_DIR"
+    if [ -f "$CONFIG_PATH" ]; then
+      cp "$CONFIG_PATH" "$BACKUP_CONFIG" || die 'Failed to back up config.toml'
+      ok "Backed up config.toml -> $BACKUP_CONFIG"
+    else
+      warn 'config.toml does not exist; a new one will be created'
+    fi
+  else
+    dim "Existing backup kept: $BACKUP_DIR"
+  fi
+  ORIG_EXISTED=0
+  [ -f "$BACKUP_CONFIG" ] && ORIG_EXISTED=1
+
+  # ---- read the original file
+
+  NLINES=0
+  LINES=()
+  if [ -f "$CONFIG_PATH" ]; then
+    while IFS= read -r __l || [ -n "$__l" ]; do
+      __l="${__l%$'\r'}"   # normalize CRLF configs to LF before processing
+      LINES[$NLINES]="$__l"; NLINES=$((NLINES+1))
+    done < "$CONFIG_PATH"
+  fi
+
+  # ---- managed id set: previous manifest + this run's entries
+
+  MANAGED=' '
+  if [ -f "$MANIFEST" ]; then
+    prev=$(sed -n 's/^managed_models=//p' "$MANIFEST" 2>/dev/null | head -n 1)
+    if [ -n "$prev" ]; then
+      old_ifs="$IFS"; IFS=','
+      for id in $prev; do
+        id=$(_trim "$id")
+        [ -n "$id" ] || continue
+        _has_id "$id" "$MANAGED" || MANAGED="$MANAGED$id "
+      done
+      IFS="$old_ifs"
+    fi
+  fi
+  for id in $CATALOG_IDS; do
+    _has_id "$id" "$MANAGED" || MANAGED="$MANAGED$id "
+  done
+  _has_id "$SEARCH_ENTRY" "$MANAGED" || MANAGED="$MANAGED$SEARCH_ENTRY "
+
+  OUT=()
+  NOUT=0
+  REPORT=()
+  NREPORT=0
+  out_add() { OUT[$NOUT]="$1"; NOUT=$((NOUT+1)); }
+  rep_add() { REPORT[$NREPORT]="$1"; NREPORT=$((NREPORT+1)); }
+
+  _depth=0
+  _mlstate=''
+  IDX=0
+  IN_MODELS=0
+  MODELS_FOUND=0
+  SEEN_DEFAULT=0
+  SEEN_SEARCH=0
+  SEEN_EFFORT=0
+  SKIP_SECTION=0
+
+  consume_block() {
+    # swallow one complete assignment (including multi-line arrays/strings) starting at IDX, advancing IDX
+    while [ "$IDX" -lt "$NLINES" ]; do
+      _scan_line "${LINES[$IDX]-}"
+      IDX=$((IDX+1))
+      if [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then break; fi
+    done
+  }
+
+  flush_models_keys() {
+    if [ "$SEEN_DEFAULT" -eq 0 ]; then out_add "default = \"$MODEL_SLUG\""; SEEN_DEFAULT=1; fi
+    if [ "$SEEN_SEARCH" -eq 0 ]; then out_add "web_search = \"$SEARCH_ENTRY\""; SEEN_SEARCH=1; fi
+    if [ "$SEEN_EFFORT" -eq 0 ]; then out_add "default_reasoning_effort = \"$DEFAULT_EFFORT\""; SEEN_EFFORT=1; fi
+  }
+
+  while [ "$IDX" -lt "$NLINES" ]; do
+    line="${LINES[$IDX]-}"
+    trimmed=$(_trim "$line")
+
+    # a leading [ is a section header only at bracket depth 0 outside multi-line strings
+    is_header=0
+    if [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      case "$trimmed" in '['*) is_header=1 ;; esac
+    fi
+
+    if [ "$is_header" -eq 1 ]; then
+      if [ "$IN_MODELS" -eq 1 ]; then
+        flush_models_keys
+        IN_MODELS=0
+      fi
+      hdr="$trimmed"
+      hdr="${hdr%%]*}"
+      while [ "${hdr#[}" != "$hdr" ]; do hdr="${hdr#[}"; done   # also handles [[array-table]] headers
+      hdr=$(_trim "$hdr")
+      hdr=$(printf '%s' "$hdr" | tr -d '"'"'")
+      SKIP_SECTION=0
+      entry_id=''
+      case "$hdr" in
+        model.*) entry_id="${hdr#model.}" ;;
+      esac
+      if [ -n "$entry_id" ] && _has_id "$entry_id" "$MANAGED"; then
+        SKIP_SECTION=1
+        # drop the blank separator line that preceded the replaced section, so repeated
+        # runs do not pile up empty lines where managed sections used to be
+        if [ "$NOUT" -gt 0 ] && [ "${OUT[$((NOUT-1))]}" = '' ]; then NOUT=$((NOUT-1)); fi
+        rep_add "Replaced old [$hdr]"
+      elif [ "$hdr" = 'models' ]; then
+        IN_MODELS=1
+        MODELS_FOUND=1
+        SEEN_DEFAULT=0
+        SEEN_SEARCH=0
+        SEEN_EFFORT=0
+      fi
+      _scan_line "$line"
+      IDX=$((IDX+1))
+      [ "$SKIP_SECTION" -eq 0 ] && out_add "$line"
+      continue
+    fi
+
+    if [ "$SKIP_SECTION" -eq 1 ]; then
+      _scan_line "$line"; IDX=$((IDX+1)); continue
+    fi
+
+    if [ "$IN_MODELS" -eq 1 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        default)
+          oldv=$(_val_of "$trimmed")
+          newv="\"$MODEL_SLUG\""
+          consume_block
+          out_add "default = $newv"
+          SEEN_DEFAULT=1
+          [ "$oldv" != "$newv" ] && rep_add "Rewrote default: $(truncate_val "$oldv") -> $newv"
+          continue
+          ;;
+        web_search)
+          oldv=$(_val_of "$trimmed")
+          newv="\"$SEARCH_ENTRY\""
+          consume_block
+          out_add "web_search = $newv"
+          SEEN_SEARCH=1
+          [ "$oldv" != "$newv" ] && rep_add "Rewrote web_search: $(truncate_val "$oldv") -> $newv"
+          continue
+          ;;
+        default_reasoning_effort)
+          SEEN_EFFORT=1
+          rep_add "Kept default_reasoning_effort = $(truncate_val "$(_val_of "$trimmed")")"
+          ;;
+      esac
+    fi
+
+    out_add "$line"
+    _scan_line "$line"
+    IDX=$((IDX+1))
+  done
+
+  if [ "$IN_MODELS" -eq 1 ]; then
+    flush_models_keys
+  fi
+
+  # No [models] table at all: append one. (Appending, not prepending: in TOML a
+  # bare key after a table header belongs to that table, so a prepended [models]
+  # would swallow any pre-existing top-level keys.)
+  if [ "$MODELS_FOUND" -eq 0 ]; then
+    out_add ''
+    out_add '[models]'
+    out_add "default = \"$MODEL_SLUG\""
+    out_add "web_search = \"$SEARCH_ENTRY\""
+    out_add "default_reasoning_effort = \"$DEFAULT_EFFORT\""
+  fi
+
+  # ---- append fresh managed sections
+
+  if [ "$NOUT" -gt 0 ] && [ "${OUT[$((NOUT-1))]}" != '' ]; then out_add ''; fi
+  for n in $CATALOG_IDS; do
+    out_add ''
+    out_add "[model.$n]"
+    out_add "model = \"$n\""
+    out_add "name = \"$n\""
+    out_add "base_url = \"$BASE_URL\""
+    out_add 'api_backend = "responses"'
+    out_add "api_key = \"$BEARER_TOKEN\""
+    out_add "context_window = $CONTEXT_WINDOW"
+    out_add "$EFFORTS_LINE"
+  done
+  out_add ''
+  out_add "[model.$SEARCH_ENTRY]"
+  out_add "model = \"$SEARCH_WIRE\""
+  out_add "name = \"$SEARCH_ENTRY\""
+  out_add "base_url = \"$BASE_URL\""
+  out_add 'api_backend = "responses"'
+  out_add "api_key = \"$BEARER_TOKEN\""
+  out_add 'supports_backend_search = true'
+
+  # ---- atomic write (tmp first, then mv)
+
+  TMP_CONFIG="$CONFIG_PATH.proxy429-tmp.$$"
+  : > "$TMP_CONFIG" || die "Cannot write temporary file: $TMP_CONFIG"
+  i=0
+  while [ "$i" -lt "$NOUT" ]; do
+    printf '%s\n' "${OUT[$i]}" >> "$TMP_CONFIG"
+    i=$((i+1))
+  done
+  mv -f "$TMP_CONFIG" "$CONFIG_PATH" || die "Cannot replace $CONFIG_PATH"
+
+  # ---- manifest for the next run's cleanup
+
+  {
+    printf 'original_config_existed=%s\n' "$ORIG_EXISTED"
+    printf 'managed_models=%s\n' "$(printf '%s' "$MANAGED" | tr ' ' ',' | sed 's/^,//; s/,$//')"
+  } > "$MANIFEST"
+
+  # ---- report
+
+  info ''
+  i=0
+  while [ "$i" -lt "$NREPORT" ]; do dim "  - ${REPORT[$i]}"; i=$((i+1)); done
+  ok "config.toml written: $CONFIG_PATH"
+  dim "  default = $MODEL_SLUG, web_search = $SEARCH_ENTRY"
+  dim "  model entries: $(printf '%s' "$CATALOG_IDS" | sed 's/^ //; s/ $//; s/ /, /g')  (+ $SEARCH_ENTRY)"
+  dim "  base_url = $BASE_URL, context_window = $CONTEXT_WINDOW"
+  info ''
+  ok 'Configuration complete.'
+  info ''
+  warn 'Restart Grok / start a new session for this to take effect (config.toml is only read at session start)'
+}
+
+# ---------------------------------------------------------------- menu + entry
+
+CATALOG_IDS=' '   # " id1 id2 " (validated names only, spaces are separators)
+SEARCH_ENTRY=''
+SEARCH_WIRE=''
+
+_add_catalog() {
+  _has_id "$1" "$CATALOG_IDS" && return 0
+  CATALOG_IDS="$CATALOG_IDS$1 "
+}
+
+main() {
+  head1 "Grok Build <-> Proxy429 one-click setup  v$SCRIPT_VERSION"
+  dim "Grok config directory: $GROK_HOME_DIR"
+
+  # The .grok directory is the only hard prerequisite (every file we touch lives in it)
+  [ -d "$GROK_HOME_DIR" ] || die "Grok config directory not found:
+  $GROK_HOME_DIR
+Please install and run Grok Build once (the first run creates this directory), or set
+the GROK_HOME environment variable and retry."
+
+  if [ "$BAKED_MODEL" = '__restore__' ]; then
+    # web-console variant (restore): skip the menu and go straight to restore
+    do_restore
+  fi
+
+  if [ -n "$BAKED_MODEL" ]; then
+    # web-console variant: the model was chosen on the page and baked in; skip the menu
+    MODEL_SLUG="$BAKED_MODEL"
+    if [ -n "$BAKED_CATALOG" ]; then
+      old_ifs="$IFS"; IFS=','
+      for n in $BAKED_CATALOG; do _add_catalog "$(_trim "$n")"; done
+      IFS="$old_ifs"
+    else
+      _add_catalog "$MODEL_SLUG"
+    fi
+    if [ -n "$BAKED_SEARCH" ]; then
+      case "$BAKED_SEARCH" in
+        *:*)
+          SEARCH_ENTRY="${BAKED_SEARCH%%:*}"
+          SEARCH_WIRE="${BAKED_SEARCH#*:}"
+          ;;
+        *) die "BAKED_SEARCH must be <entry>:<wire-model>; got '$BAKED_SEARCH'." ;;
+      esac
+    fi
+    ok "Target model (set by the web-console variant): $MODEL_SLUG"
+  else
+    info ''
+    info 'Choose an action:'
+    info "  1. Use $DEFAULT_MODEL (matches the $DEFAULT_MODEL* route group in the shipped config template)"
+    info '  3. Custom model name (matched against the proxy routes patterns)'
+    info '  9. Restore the pre-install backup (discards edits made after installation)'
+    info ''
+
+    CHOICE=''
+    ATTEMPT=0
+    while :; do
+      read_tty CHOICE 'Enter 1 / 3 / 9: '
+      case "$CHOICE" in
+        1|3|9) break ;;
+      esac
+      ATTEMPT=$((ATTEMPT+1))
+      [ "$ATTEMPT" -ge 3 ] && die 'Invalid choice; exiting (no files were modified).'
+      warn 'Invalid input; please enter 1, 3 or 9.'
+    done
+
+    case "$CHOICE" in
+      1) MODEL_SLUG="$DEFAULT_MODEL" ;;
+      3) read_tty MODEL_SLUG 'Enter a model name (matched against the proxy routes patterns): ' ;;
+      9) do_restore ;;
+    esac
+    MODEL_SLUG=$(_trim "$MODEL_SLUG")
+    _add_catalog "$MODEL_SLUG"
+  fi
+
+  _valid_name "$MODEL_SLUG" || die "Invalid model name '$MODEL_SLUG' (allowed: letters, digits, _ and -, at most 64)."
+  for n in $CATALOG_IDS; do
+    _valid_name "$n" || die "Invalid catalog entry '$n' (allowed: letters, digits, _ and -, at most 64; __restore__ reserved)."
+  done
+  _has_id "$MODEL_SLUG" "$CATALOG_IDS" || _add_catalog "$MODEL_SLUG"
+
+  [ -n "$SEARCH_ENTRY" ] || SEARCH_ENTRY="$MODEL_SLUG-search"
+  # The search entry id must not shadow a catalog entry (the same table name would merge)
+  while _has_id "$SEARCH_ENTRY" "$CATALOG_IDS"; do SEARCH_ENTRY="$SEARCH_ENTRY-search"; done
+  [ -n "$SEARCH_WIRE" ] || SEARCH_WIRE="$MODEL_SLUG-search"
+
+  do_install
+}
+
+main
+exit 0
+}

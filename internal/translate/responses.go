@@ -253,6 +253,13 @@ func serveResponses(next http.HandlerFunc, w http.ResponseWriter, r *http.Reques
 	clientStream, _ := body["stream"].(bool)
 	origModel, _ := body["model"].(string)
 
+	// Reasoning echo: the client's reasoning configuration (effort/summary) travels back in the
+	// translated response object (SetReasoningEcho). The main handler may still override the echoed
+	// effort afterwards - the route pin with the level it applies, the search thinking rewrite with
+	// its own level, the one-shot thinking-off fallback by clearing it - so the echo always matches
+	// the body finally sent upstream.
+	reasoningEcho := responsesReasoningEcho(body)
+
 	// Session identifier (for the status page's "cache age" column): Codex always carries prompt_cache_key (= session UUID),
 	// second choice client_metadata.thread_id (same value as the former in Codex). Read-only; the request body isn't modified.
 	convID, _ := body["prompt_cache_key"].(string)
@@ -363,6 +370,7 @@ func serveResponses(next http.HandlerFunc, w http.ResponseWriter, r *http.Reques
 	}
 
 	tw := newTranslatingWriter(w, clientStream, origModel, reg)
+	tw.SetReasoningEcho(reasoningEcho)
 	// convertOff2Low implicit-upgrade stream (downstream explicit thinking-off → low): thinking blocks are stripped on return (streaming by the conv
 	// state machine, non-streaming by finishBuffered wholesale conversion); the downstream still sees a thinking-off response; usage
 	// untouched, passed through truthfully. History-fallback thinking-on (at the downstream-requested level) doesn't strip: the downstream asked for thinking; blocks ride the return
@@ -1278,6 +1286,29 @@ func reasoningExplicitlyDisabled(effort string) bool {
 		return true
 	}
 	return false
+}
+
+// responsesReasoningEcho extracts the client's reasoning configuration (the Responses spec's
+// reasoning object) for echoing back in the translated response object. Only the two string
+// fields are carried; the echo mirrors what the client sent because clients parse it back
+// into the same enums they serialized from (Grok Build reads response.reasoning.effort as
+// each assistant item's per-turn effort).
+func responsesReasoningEcho(body map[string]interface{}) map[string]interface{} {
+	r := jsonutil.AsObj(body["reasoning"])
+	if r == nil {
+		return nil
+	}
+	echo := map[string]interface{}{}
+	if e := jsonutil.ObjStr(r, "effort"); e != "" {
+		echo["effort"] = e
+	}
+	if s := jsonutil.ObjStr(r, "summary"); s != "" {
+		echo["summary"] = s
+	}
+	if len(echo) == 0 {
+		return nil
+	}
+	return echo
 }
 
 // responsesThinkMode extracts a Responses request body's thinking config, for the status page's 「API」 column thinking-value display

@@ -363,17 +363,30 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		pinEffort = c.CompactEffort
 	}
 	if pinEffort != "" && n2lMode != translate.N2LStealth {
-		if nb, level, changed := forceAdaptiveEffort(body, pinEffort); changed {
-			from := f.Think
-			if compactPin {
-				log.Printf("[effort] #%d compact adaptive thinking effort forced %q -> %q (compactEffort beats the route pin)", f.ID, from, level)
-			} else {
-				log.Printf("[effort] #%d adaptive thinking effort forced %q -> %q", f.ID, from, level)
+		if nb, level, changed := forceAdaptiveEffort(body, pinEffort); level != "" {
+			if changed {
+				from := f.Think
+				if compactPin {
+					log.Printf("[effort] #%d compact adaptive thinking effort forced %q -> %q (compactEffort beats the route pin)", f.ID, from, level)
+				} else {
+					log.Printf("[effort] #%d adaptive thinking effort forced %q -> %q", f.ID, from, level)
+				}
+				body = nb
+				f.ThinkFrom = from // Empty from renders as auto in the API column's [from->to] badge
+				f.ThinkTo = level
+				f.Think = level
 			}
-			body = nb
-			f.ThinkFrom = from // Empty from renders as auto in the API column's [from->to] badge
-			f.ThinkTo = level
-			f.Think = level
+			// The translated Responses response echoes this level as its reasoning.effort: the pin
+			// determines what the upstream actually runs, and Grok Build displays
+			// response.reasoning.effort as each assistant turn's effort. This fires even when the body
+			// already sat at the level (changed=false, e.g. the client's xhigh translating to max on
+			// its own) so the echo reports the applied level. Later body-side rewrites keep the echo
+			// honest - the search thinking rewrite re-sets it and the one-shot thinking-off fallback
+			// clears it. Stealth mode skips this whole block, so it echoes nothing. The Anthropic
+			// port's writer lacks the method, so the assertion skips naturally.
+			if t, ok := w.(interface{ SetReasoningEffort(string) }); ok {
+				t.SetReasoningEffort(level)
+			}
 		}
 	}
 
@@ -391,7 +404,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			if thinkFrom == "off->low" {
 				thinkFrom = "off" // Stealth-upgrade display sentinel, not a thinking value: the rewrite badge reads [off->search level]
 			}
-			if nb, ok := rewriteSearchThinking(body, searchThinkLevel); ok {
+			if nb, applied, ok := rewriteSearchThinking(body, searchThinkLevel); ok {
 				body = nb
 				f.ThinkFrom = thinkFrom // Empty from renders as auto in the API column's [from->to] badge
 				f.ThinkTo = searchThinkLevel
@@ -399,6 +412,15 @@ func handler(w http.ResponseWriter, r *http.Request) {
 					// The client never asked for thinking (absent or explicitly off) but the rewrite turned it on:
 					// strip the returning thinking blocks (the convertOff2Low machinery) so the client stays unaware.
 					f.StripThinking.Store(true)
+				}
+				// The client-facing effort echo follows the final body (same "later rewrites win" contract as
+				// the badge): this rewrite replaced the thinking shape wholesale, overriding any pin's level.
+				if applied == "off" {
+					if t, ok := w.(interface{ ClearReasoningEffort() }); ok {
+						t.ClearReasoningEffort()
+					}
+				} else if t, ok := w.(interface{ SetReasoningEffort(string) }); ok {
+					t.SetReasoningEffort(applied)
 				}
 			} else {
 				log.Printf("[searchsum] #%d thinking rewrite to %q abandoned (body unparsable or unknown level); request kept as sent", f.ID, searchThinkLevel)
@@ -701,6 +723,10 @@ func handler(w http.ResponseWriter, r *http.Request) {
 					f.Think = extractThinkMode(body)
 					f.ThinkFrom, f.ThinkTo = "", "" // A stale [from->to] badge would claim a rewrite the retried thinking-off body no longer carries
 					f.StripThinking.Store(false)    // The retried response is genuinely thinking-off; there is nothing left to strip
+					// The client-facing effort echo must not claim a level the thinking-off retry no longer applies.
+					if t, ok := w.(interface{ ClearReasoningEffort() }); ok {
+						t.ClearReasoningEffort()
+					}
 					attempt--
 					resp.Body.Close()
 					continue

@@ -35,16 +35,16 @@ const logViewerHTML = `<!DOCTYPE html>
   .thq { display:inline-block; width:13px; height:13px; line-height:12px; margin-left:3px; border:1px solid #6a6a6a; border-radius:50%; color:#9a9a9a; font-size:10px; text-align:center; cursor:help; vertical-align:1px; }
   #log { white-space:pre-wrap; word-break:break-word; line-height:1.45; }
   #cfg { width:100%; min-height:60vh; background:#1e1e1e; color:#d4d4d4; border:1px solid #333; border-radius:4px; padding:8px; font:inherit; }
-  #codexBox { margin-top:14px; border-top:1px solid #2a2a2a; padding-top:10px; }
-  #codexBox .t { color:#9a9a9a; margin-bottom:6px; }
-  #codexBox .dim { color:#777; font-size:12px; margin-top:4px; }
-  #codexGen .cmdRow { display:flex; align-items:center; gap:6px; margin:4px 0; }
-  #codexGen .cmdRow .os { flex:none; width:165px; color:#9a9a9a; font-size:12px; }
-  #codexGen .cmdRow code { flex:1; min-width:0; background:#181818; color:#8ec88e; border:1px solid #333; border-radius:4px; padding:6px 8px; font:12px/1.4 Consolas,monospace; white-space:nowrap; overflow-x:auto; }
-  #codexModelCustom { background:#1e1e1e; color:#d4d4d4; border:1px solid #333; border-radius:3px; padding:4px 6px; font:inherit; }
-  #codexEnable { background:#2a2410; border:1px solid #6b5d1f; border-radius:4px; padding:8px 10px; margin-bottom:8px; color:#d8c27a; }
-  #codexEnable .dim { color:#9a8a55; font-size:12px; margin-top:4px; }
-  #codexGen.off { opacity:.35; pointer-events:none; }
+  #codexBox, #grokBox { margin-top:14px; border-top:1px solid #2a2a2a; padding-top:10px; }
+  #codexBox .t, #grokBox .t { color:#9a9a9a; margin-bottom:6px; }
+  #codexBox .dim, #grokBox .dim { color:#777; font-size:12px; margin-top:4px; }
+  #codexGen .cmdRow, #grokGen .cmdRow { display:flex; align-items:center; gap:6px; margin:4px 0; }
+  #codexGen .cmdRow .os, #grokGen .cmdRow .os { flex:none; width:165px; color:#9a9a9a; font-size:12px; }
+  #codexGen .cmdRow code, #grokGen .cmdRow code { flex:1; min-width:0; background:#181818; color:#8ec88e; border:1px solid #333; border-radius:4px; padding:6px 8px; font:12px/1.4 Consolas,monospace; white-space:nowrap; overflow-x:auto; }
+  #codexModelCustom, #grokModelCustom { background:#1e1e1e; color:#d4d4d4; border:1px solid #333; border-radius:3px; padding:4px 6px; font:inherit; }
+  #codexEnable, #grokEnable { background:#2a2410; border:1px solid #6b5d1f; border-radius:4px; padding:8px 10px; margin-bottom:8px; color:#d8c27a; }
+  #codexEnable .dim, #grokEnable .dim { color:#9a8a55; font-size:12px; margin-top:4px; }
+  #codexGen.off, #grokGen.off { opacity:.35; pointer-events:none; }
   button { background:#264f78; color:#d4d4d4; border:1px solid #3a6ea5; border-radius:3px; padding:5px 12px; cursor:pointer; font:inherit; }
   button:hover { background:#2f6090; }
   button.ghost { background:#333; border-color:#444; }
@@ -260,6 +260,30 @@ const logViewerHTML = `<!DOCTYPE html>
     <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
     </div>
   </div>
+  <div id="grokBox">
+    <div class="t">Grok 一键配置 —— 下面两行命令按上方编辑框实时生成（地址取自 responses_listen，模型目录取自 routes 的 pattern），在对应终端粘贴回车即运行</div>
+    <div id="grokEnable" style="display:none">
+      当前配置没有 responses_listen，Responses API 监听口未启用。要为本配置增加 Responses API 功能吗？
+      <button id="grokEnableBtn">是，添加并保存</button>
+      <span id="grokEnableMsg"></span>
+      <div class="dim">会在上方 JSON 的 "listen" 行后加一行 "responses_listen": "127.0.0.1:8081"（端口可改）并立即保存；监听口随保存即时启动，不用重启代理。</div>
+    </div>
+    <div id="grokGen">
+    <div style="margin-bottom:6px">
+      默认模型: <select id="grokModel">
+        <option value="codex-fable">codex-fable（codex-fable*）</option>
+        <option value="__custom__">自定义…</option>
+        <option value="__restore__">（还原默认 Grok 配置）</option>
+      </select>
+      <input id="grokModelCustom" placeholder="自定义模型名" style="display:none">
+      &nbsp;上下文窗口: <input id="grokCtx" type="number" value="262144" min="4096" max="2000000" style="width:84px" title="写进 Grok 配置每个模型目录条目的 context_window（tokens）">
+      <span id="grokMsg"></span>
+    </div>
+    <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="grokCmdWin"></code><button id="grokCopyWin" class="ghost">复制</button></div>
+    <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="grokCmdSh"></code><button id="grokCopySh" class="ghost">复制</button></div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
+    </div>
+  </div>
 </div>
 
 <div id="cfgDelModal">
@@ -312,6 +336,7 @@ document.querySelectorAll('.tab').forEach(t => {
       if(!cfgLoaded) loadConfig(); else loadConfigList();
       cfgPollTimer = setInterval(loadConfigList, 3000);
       genCodexCmds();
+      genGrokCmds();
     }
   };
 });
@@ -1204,6 +1229,7 @@ async function loadConfig(){
     document.getElementById('cfg').value = d.content || '';
     cfgLoaded = true;
     genCodexCmds();
+    genGrokCmds();
     const dc = await rc.json();
     fillCfgLists(dc);
     lastCfgFiles = JSON.stringify(dc.files);
@@ -1439,6 +1465,161 @@ function codexCopyCmd(id, hint){
 }
 document.getElementById('codexCopyWin').onclick = codexCopyCmd('codexCmdWin', '粘贴到 PowerShell 窗口回车即运行');
 document.getElementById('codexCopySh').onclick = codexCopyCmd('codexCmdSh', '粘贴到终端回车即运行');
+
+// ---- Grok 一键配置：与 Codex 面板共用 routes 推导；命令由 /__groksetup.ps1|sh 按参数烤制 ----
+// Grok 的 [model.<id>] 表名必须是 TOML 裸键，所以下拉清单比 Codex 更严：只保留字母/数字/_/-
+let grokModelList = [{name:'codex-fable',src:'codex-fable*'}]; // 上次成功推导的 Grok 模型清单（已按 Grok 名白名单过滤）
+function grokValidName(n){ return /^[A-Za-z0-9_-]{1,64}$/.test(n) && n !== '__restore__'; }
+function setGrokUiEnabled(on){
+  document.getElementById('grokEnable').style.display = on ? 'none' : '';
+  document.getElementById('grokGen').classList.toggle('off', !on);
+  if(!on){
+    document.getElementById('grokCmdWin').textContent = '（Responses API 未启用：点上方「是，添加并保存」后这里才会生成命令）';
+    document.getElementById('grokCmdSh').textContent = '（同上）';
+  }
+}
+// 「是，添加并保存」：与 Codex 面板同一操作（responses_listen 一行插入后走既有保存流程）
+document.getElementById('grokEnableBtn').onclick = () => {
+  const ta = document.getElementById('cfg');
+  const lines = ta.value.split('\n');
+  let idx = lines.findIndex(l => /^\s*"listen"\s*:/.test(l));
+  if(idx < 0) idx = lines.findIndex(l => l.indexOf('{') >= 0);
+  if(idx < 0){ document.getElementById('grokEnableMsg').innerHTML = '<span class="err">找不到插入位置，请手动在配置 JSON 里加一行 "responses_listen": "127.0.0.1:8081",</span>'; return; }
+  const indent = (lines[idx].match(/^\s*/) || [''])[0];
+  lines.splice(idx + 1, 0, indent + '"responses_listen": "127.0.0.1:8081",');
+  ta.value = lines.join('\n');
+  document.getElementById('grokEnableMsg').textContent = '';
+  document.getElementById('saveBtn').click();
+  genGrokCmds();
+  document.getElementById('grokMsg').innerHTML = '<span class="ok">已添加并保存 responses_listen（端口可在上方 JSON 改），监听口已随保存启动，现在就能用下面的命令</span>';
+};
+// 模型下拉按 routes 重建（选中项尽量保留）
+function refreshGrokModels(list){
+  const sel = document.getElementById('grokModel');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  for(const o of list){
+    const opt = document.createElement('option');
+    opt.value = o.name;
+    opt.textContent = (o.src && o.src !== o.name) ? o.name + '（' + o.src + '）' : o.name;
+    sel.appendChild(opt);
+  }
+  const oc = document.createElement('option'); oc.value = '__custom__'; oc.textContent = '自定义…'; sel.appendChild(oc);
+  const orr = document.createElement('option'); orr.value = '__restore__'; orr.textContent = '（还原默认 Grok 配置）'; sel.appendChild(orr);
+  let found = false;
+  for(const opt of sel.options){ if(opt.value === prev){ found = true; break; } }
+  sel.value = found ? prev : sel.options[0].value;
+  document.getElementById('grokModelCustom').style.display = (sel.value === '__custom__') ? '' : 'none';
+}
+function grokModelChoice(){
+  const v = document.getElementById('grokModel').value;
+  if(v === '__custom__') return document.getElementById('grokModelCustom').value.trim();
+  return v;
+}
+function grokScriptCmds(qs){
+  const o = location.origin;
+  return {
+    win: "irm '" + o + "/__groksetup.ps1?" + qs + "' | iex",
+    sh: "bash <(curl -fsSL '" + o + "/__groksetup.sh?" + qs + "')"
+  };
+}
+// 与服务端路由同语义：按 routes 顺序找第一个命中的路由下标，找不到 -1
+function routeIndexOf(model, c){
+  const rs = c.routes || [];
+  for(let i = 0; i < rs.length; i++){
+    const r = rs[i]; if(!r) continue;
+    for(const p of (Array.isArray(r.pattern) ? r.pattern : [r.pattern])){
+      if(typeof p === 'string' && p && matchPat(p, model)) return i;
+    }
+  }
+  return -1;
+}
+function genGrokCmds(){
+  const ta = document.getElementById('cfg');
+  if(!ta.value.trim()) return; // 配置尚未加载
+  // 还原不碰代理：即使 responses_listen 缺失也直接给命令
+  if(grokModelChoice() === '__restore__'){
+    document.getElementById('grokMsg').textContent = '';
+    setGrokUiEnabled(true);
+    const cmds = grokScriptCmds('model=__restore__');
+    document.getElementById('grokCmdWin').textContent = cmds.win;
+    document.getElementById('grokCmdSh').textContent = cmds.sh;
+    return;
+  }
+  let c;
+  try{ c = JSON.parse(ta.value); }
+  catch(e){
+    document.getElementById('grokMsg').innerHTML = '<span class="err">配置 JSON 暂无法解析，命令保持上次有效内容</span>';
+    return;
+  }
+  const addr = String(c.responses_listen || '').trim();
+  if(!addr || /['"\s]/.test(addr)){ document.getElementById('grokMsg').textContent = ''; setGrokUiEnabled(false); return; }
+  document.getElementById('grokMsg').textContent = '';
+  setGrokUiEnabled(true);
+  const derived = deriveCodexModels();
+  if(derived !== null){
+    const filtered = derived.filter(o => grokValidName(o.name));
+    if(filtered.length && filtered.map(o => o.name).join('|') !== grokModelList.map(o => o.name).join('|')){
+      grokModelList = filtered;
+      refreshGrokModels(grokModelList);
+    }
+  }
+  if(!grokModelList.length) return;
+  const sel = grokModelChoice();
+  if(!grokValidName(sel)){
+    document.getElementById('grokMsg').innerHTML = '<span class="err">模型名只能由 A-Z a-z 0-9 _ - 组成且不超过 64 字符（__restore__ 保留），命令保持上次有效内容</span>';
+    return;
+  }
+  // 服务端还要为选中模型另建 <名>-search 条目（条目名上限 64 字符），选中名必须留出 "-search" 的 7 字符余量
+  if(sel.length > 57){
+    document.getElementById('grokMsg').innerHTML = '<span class="err">模型名需不超过 57 字符：还要生成 &lt;名&gt;-search 搜索条目，条目名上限 64 字符，命令保持上次有效内容</span>';
+    return;
+  }
+  // 服务端目录上限：最多 64 个条目、合计 4000 字符；选中模型优先入列
+  const cat = [sel];
+  for(const o of grokModelList){
+    if(cat.length >= 64) break;
+    if(cat.includes(o.name)) continue;
+    if(cat.join(',').length + 1 + o.name.length > 4000) continue;
+    cat.push(o.name);
+  }
+  const dropped = grokModelList.filter(o => !cat.includes(o.name)).length;
+  // 搜索条目的线上模型名：<选中名>-search 必须和 <选中名> 命中同一条路由（如精确 pattern "fable"
+  // 不会命中 "fable-search"，此时线上名退回 <选中名> 本身，保证搜索走主路由）
+  const selRoute = routeIndexOf(sel, c);
+  const searchWire = (selRoute >= 0 && routeIndexOf(sel + '-search', c) === selRoute) ? sel + '-search' : sel;
+  let ctx = parseInt(document.getElementById('grokCtx').value, 10);
+  if(!(ctx >= 4096 && ctx <= 2000000)) ctx = 262144;
+  const qs = 'base=' + encodeURIComponent('http://' + addr + '/v1') +
+    '&model=' + encodeURIComponent(sel) +
+    '&catalog=' + encodeURIComponent(cat.join(',')) +
+    '&search=' + encodeURIComponent(sel + '-search:' + searchWire) +
+    '&ctx=' + ctx;
+  const cmds = grokScriptCmds(qs);
+  document.getElementById('grokCmdWin').textContent = cmds.win;
+  document.getElementById('grokCmdSh').textContent = cmds.sh;
+  document.getElementById('grokMsg').innerHTML = dropped
+    ? '<span class="err">模型目录超出服务端上限（64 个 / 4000 字符），只写入其中 ' + cat.length + ' 个模型</span>'
+    : '';
+}
+document.getElementById('cfg').addEventListener('input', genGrokCmds);
+document.getElementById('grokModel').onchange = () => {
+  document.getElementById('grokModelCustom').style.display =
+    (document.getElementById('grokModel').value === '__custom__') ? '' : 'none';
+  genGrokCmds();
+};
+document.getElementById('grokModelCustom').addEventListener('input', genGrokCmds);
+document.getElementById('grokCtx').addEventListener('input', genGrokCmds);
+function grokCopyCmd(id, hint){
+  return async () => {
+    try{
+      await navigator.clipboard.writeText(document.getElementById(id).textContent);
+      document.getElementById('grokMsg').innerHTML = '<span class="ok">已复制，' + hint + '</span>';
+    }catch(e){ document.getElementById('grokMsg').innerHTML = '<span class="err">复制失败: '+e+'（可手动选中命令复制）</span>'; }
+  };
+}
+document.getElementById('grokCopyWin').onclick = grokCopyCmd('grokCmdWin', '粘贴到 PowerShell 窗口回车即运行');
+document.getElementById('grokCopySh').onclick = grokCopyCmd('grokCmdSh', '粘贴到终端回车即运行');
 
 // ---- 配置文件切换 ----
 document.getElementById('cfgSelect').onchange = async () => {
@@ -2080,6 +2261,14 @@ var enHTMLRepl = [][2]string{
 	{`macOS / Linux（终端）`, `macOS / Linux (Terminal)`},
 	{`>复制</button>`, `>Copy</button>`},
 	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (non-interactive, no official login, token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.codex/config.toml and the model catalog, and the command from choosing "(Restore default Codex config)" fully undoes it. The dropdown lists one representative name per routes pattern (the route's own model when it matches the pattern, otherwise the pattern without *; a pure * catch-all route is always called Fallback — it catches any model name, so showing a real model name would mislead): all these names go into Codex's /model menu, the selection being the default model; a pattern must not be exactly Fallback or fast_route (reserved names — colliding routes neither take effect nor enter the menu); with fast_route configured and carrying a model, the menu gets a fast_route entry that takes the fast lane when selected (equivalent to the request carrying speed:"fast"). Context window and compact threshold are written into every catalog entry (Codex auto-compacts context at that percentage; top-level override keys like model_context_window are removed by the script so they don't override the catalog). After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
+	{`Grok 一键配置 —— 下面两行命令按上方编辑框实时生成（地址取自 responses_listen，模型目录取自 routes 的 pattern），在对应终端粘贴回车即运行`, `Grok one-line setup — the two commands below are generated live from the editor above (address from responses_listen, model entries from routes patterns); paste into the matching terminal and press Enter`},
+	{`（还原默认 Grok 配置）`, `(Restore default Grok config)`},
+	{`orr.textContent = '（还原默认 Grok 配置）'`, `orr.textContent = '(Restore default Grok config)'`},
+	{`写进 Grok 配置每个模型目录条目的 context_window（tokens）`, `Written into every catalog entry as its context_window (tokens)`},
+	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.grok/config.toml (directory follows GROK_HOME), and the command from choosing "(Restore default Grok config)" asks for confirmation, then puts the pre-install backup back (the whole file returns to its pre-install state; edits made after installation are lost). The dropdown lists one representative name per routes pattern (same derivation as the Codex panel, but a Grok entry name doubles as a TOML table key, so only names made of letters/digits/_/- are kept): all names are written as Grok [model.*] entries and enter the /model menu, the selection being [models] default; each model entry declares context_window and reasoning_efforts (low/medium/high/xhigh/max — without this effort menu Grok never sends a reasoning level at all, so conversations show no effort; this proxy echoes the effort as response.reasoning.effort: the pinned level when a route effort pin applies, otherwise the client's selection). A &lt;selected-name&gt;-search entry (supports_backend_search = true, carrying only the search-specific fields) is written as well and [models] web_search points at it: Grok's built-in web search then takes the same route, translated by this proxy into the upstream's native search. After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
+	{`模型名只能由 A-Z a-z 0-9 _ - 组成且不超过 64 字符（__restore__ 保留），命令保持上次有效内容`, `Model names may only contain A-Z a-z 0-9 _ - and at most 64 characters (__restore__ is reserved); commands keep the last valid content`},
+	{`模型名需不超过 57 字符：还要生成 &lt;名&gt;-search 搜索条目，条目名上限 64 字符，命令保持上次有效内容`, `Model names must not exceed 57 characters: a &lt;name&gt;-search search entry is generated too, and entry names cap at 64 characters; commands keep the last valid content`},
+	{`模型目录超出服务端上限（64 个 / 4000 字符），只写入其中 ' + cat.length + ' 个模型`, `The model catalog exceeds the server limit (64 entries / 4000 chars); only ' + cat.length + ' models are written`},
 	{`选择要删除的配置（当前生效的配置不可删除）：`, `Pick a config to delete (the active one cannot be deleted):`},
 	{`>取消</button>`, `>Cancel</button>`},
 	{`>确认删除</button>`, `>Confirm delete</button>`},
@@ -2258,6 +2447,7 @@ var enHTMLRepl = [][2]string{
 	{`>加载失败: '+e`, `>Load failed: '+e`},
 	{`'⚠ pattern 不允许全字叫 "'`, `'⚠ A pattern must not be exactly "'`},
 	{`（gpt-5*）`, ` (gpt-5*)`},
+	{`（codex-fable*）`, ` (codex-fable*)`},
 }
 
 // enThinkRepl maps server-pushed thinking values (extractThinkMode) Chinese → English:
