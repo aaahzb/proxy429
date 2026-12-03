@@ -620,6 +620,10 @@ code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18
 code=$(curl -s -o "$OUT/groksetup-cache.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=1")
 [ "$code" = "200" ] || { echo "GROKSETUP CACHE BAKE HTTP $code"; grokgui=0; }
 grep -qF "BAKED_CACHE_FRIENDLY='1'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE NOT BAKED"; grokgui=0; }
+# The cache-friendly branch must carry both edits: pruning.retained and features.title_refresh.
+grep -qF "out_add '[compaction.pruning]'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE PRUNING EDIT MISSING"; grokgui=0; }
+grep -qF "out_add '[features]'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE FEATURES EDIT MISSING"; grokgui=0; }
+grep -qF "out_add 'title_refresh = false'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE TITLE REFRESH EDIT MISSING"; grokgui=0; }
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=2")
 [ "$code" = "400" ] || { echo "GROKSETUP BAD-CACHE NOT 400 (got $code)"; grokgui=0; }
 [ "$grokgui" = 1 ] && echo "GROK SETUP UI SMOKE PASS" || { echo "GROK SETUP UI SMOKE FAIL"; exit 1; }

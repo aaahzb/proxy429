@@ -41,7 +41,9 @@ var grokNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 //	?search=entry:wire  web_search entry id and the model name it sends on the wire (empty = the script derives <model>-search)
 //	?ctx=262144         context_window declared by every catalog entry (empty = 262144; range 4096..2000000)
 //	?cache=1            cache-friendly run: the script also sets [compaction.pruning] retained = "after_request"
-//	                    (empty = leave the table untouched; only the literal value 1 is accepted)
+//	                    and [features] title_refresh = false (the title refresh replays the whole
+//	                    conversation without the tools list, so it never hits the main prefix's cache);
+//	                    empty = leave both tables untouched; only the literal value 1 is accepted
 //
 // With isSH=true, CRLF is additionally normalized to LF (guarding Windows checkouts with autocrlf; bash rejects CR);
 // otherwise (ps1) the template file's BOM is stripped (irm|iex decodes by HTTP charset and doesn't need a BOM).
