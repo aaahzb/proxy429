@@ -20,10 +20,10 @@ import (
 func runResponsesEffortEcho(t *testing.T, effort string, clientBody string) (upstream string, resp map[string]interface{}) {
 	t.Helper()
 	resetStats()
-	var got string
+	var got bodyCapture
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = string(b)
+		got.set(b)
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(200)
 		io.WriteString(w, testSSEAllBlocks())
@@ -52,7 +52,7 @@ func runResponsesEffortEcho(t *testing.T, effort string, clientBody string) (ups
 	if err := json.Unmarshal(body, &m); err != nil {
 		t.Fatalf("响应不是 JSON: %v (%s)", err, string(body))
 	}
-	return got, m
+	return got.get(), m
 }
 
 // TestResponsesEffortEchoPinnedUpstream: route pin max rewrites the adaptive body and the echoed

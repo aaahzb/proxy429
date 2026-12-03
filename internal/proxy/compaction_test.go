@@ -8,15 +8,17 @@ import (
 	"proxy429/internal/config"
 	"proxy429/internal/logview"
 	"proxy429/internal/recorder"
+	"proxy429/internal/translate"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// TestIsCompactionRequest pins the compaction detector: the three known client prompts are positive only as
-// the opening of the request's final user message, and conversation content that merely quotes them (a
-// resumed summary, a pasted file dump, a mid-sentence mention) is negative.
+// TestIsCompactionRequest pins the compaction detector: the known client prompts (Claude Code's two, Codex
+// CLI's, Grok Build's two) are positive only as the opening of the request's final user message, and
+// conversation content that merely quotes them (a resumed summary, a pasted file dump, a mid-sentence
+// mention) is negative.
 func TestIsCompactionRequest(t *testing.T) {
 	tests := []struct {
 		name string
@@ -26,15 +28,28 @@ func TestIsCompactionRequest(t *testing.T) {
 		{name: "claude code compact prompt", body: `{"messages":[{"role":"user","content":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."}]}`, want: true},
 		{name: "claude code legacy compact prompt", body: `{"messages":[{"role":"user","content":"Your task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests."}]}`, want: true},
 		{name: "codex checkpoint compaction", body: `{"input":[{"role":"user","content":"You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM."}]}`, want: true},
+		// Grok Build's live wire shape: a Responses input array whose final item is the summary prompt (captured
+		// from client 1.0.98 across its summary/transcript/segments compaction modes).
+		{name: "grok build compact prompt", body: `{"input":[{"type":"message","role":"user","content":"Your task is to produce a faithful, concise summary of the conversation so far so that a successor assistant can continue the work seamlessly after the earlier turns are discarded. The successor will see the user's original query plus this summary."}]}`, want: true},
+		// The real capture's item layout: a system item, then consecutive user items. The Responses translation
+		// merges same-role items into one Anthropic message, which is why the handler judges the client's own body.
+		{name: "grok compact prompt after consecutive user items", body: `{"input":[{"type":"message","role":"system","content":"You are Grok released by xAI."},{"type":"message","role":"user","content":"<user_info>\nOS Version: test"},{"type":"message","role":"user","content":"Your task is to produce a faithful, concise summary of the conversation so far"}]}`, want: true},
+		{name: "grok build compact prompt in content blocks", body: `{"messages":[{"role":"user","content":[{"type":"text","text":"Your task is to produce a faithful, concise summary of the conversation so far so that a successor assistant can continue the work seamlessly."}]}]}`, want: true},
+		{name: "grok short-prompt summary_request prompt", body: `{"messages":[{"role":"user","content":"<summary_request>\nPlease summarize the conversation so far. This summary (everything after your thinking) will be provided to another AI assistant to continue working on the task."}]}`, want: true},
 		{name: "compact prompt in content blocks", body: `{"messages":[{"role":"user","content":[{"type":"text","text":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."}]}]}`, want: true},
 		{name: "compact prompt with custom instructions", body: `{"messages":[{"role":"user","content":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nAdditional instructions: focus on the API decisions."}]}`, want: true},
 		{name: "responses plain-string input", body: `{"input":"You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary."}`, want: true},
 		{name: "normal message", body: `{"model":"claude-opus-4-8","messages":[{"role":"user","content":"refactor this function"}]}`, want: false},
 		{name: "post-compaction resume injection", body: `{"messages":[{"role":"user","content":"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion."}]}`, want: false},
+		// Grok Build's own post-compaction injection: quotes "summary of the conversation so far" but is the
+		// summary carrier, not a compaction request.
+		{name: "grok post-compaction summary injection", body: `{"messages":[{"role":"user","content":"Your conversation was summarized due to context constraints. Here is the summary of the conversation so far:\n\n<summary_content>\nThe work continues.\n</summary_content>"}]}`, want: false},
+		{name: "grok compact prompt quoted mid-sentence in final turn", body: `{"messages":[{"role":"user","content":"why does the client start its compact turn with 'Your task is to produce a faithful, concise summary of the conversation so far'?"}]}`, want: false},
+		{name: "summary_request tag in a quoted turn", body: `{"messages":[{"role":"user","content":"the compact request opens <summary_request> then the instruction"},{"role":"assistant","content":"noted"},{"role":"user","content":"what should we do next?"}]}`, want: false},
 		{name: "empty body", body: "", want: false},
-		// The live false-positive shape: the resumed summary and a pasted file dump quote all three prompts,
+		// The live false-positive shape: the resumed summary and a pasted file dump quote every prompt,
 		// but the final user turn is an ordinary follow-up, so the stream is not a compaction.
-		{name: "prompts quoted in conversation history", body: `{"messages":[{"role":"user","content":"Summary: markers are CRITICAL: Respond with TEXT ONLY, Your task is to create a detailed summary of the conversation so far, You are performing a CONTEXT CHECKPOINT COMPACTION."},{"role":"assistant","content":"noted"},{"role":"user","content":"normal follow-up question"}]}`, want: false},
+		{name: "prompts quoted in conversation history", body: `{"messages":[{"role":"user","content":"Summary: markers are CRITICAL: Respond with TEXT ONLY, Your task is to create a detailed summary of the conversation so far, You are performing a CONTEXT CHECKPOINT COMPACTION, Your task is to produce a faithful, concise summary of the conversation so far, <summary_request>."},{"role":"assistant","content":"noted"},{"role":"user","content":"normal follow-up question"}]}`, want: false},
 		{name: "prompt quoted mid-sentence in final turn", body: `{"messages":[{"role":"user","content":"please explain this log line: CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."}]}`, want: false},
 		{name: "prompt inside final tool_result", body: `{"messages":[{"role":"user","content":[{"type":"tool_result","content":[{"type":"text","text":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."}]}]}]}`, want: false},
 	}
@@ -248,5 +263,142 @@ func TestCompactionBadgeEndToEnd(t *testing.T) {
 	}
 	if !older.Compaction || older.CompactSave != "170k->20k, 88%" || older.CompactSavePct != "88%" {
 		t.Errorf("compaction row = %+v, want compaction true, compactSave 170k->20k, 88%% and compactSavePct 88%%", older)
+	}
+}
+
+// TestGrokCompactionBadgeResponsesLane drives a Grok Build compact request in its real wire shape (the input
+// items of a captured 1.0.98 request, trimmed: a system item, then consecutive user items with the summary
+// prompt last) through the Responses listener. The translation merges those user items into one Anthropic
+// message, so this pins that detection reads the client's own body, not the merged one: the finished row
+// must carry the compaction flag and save result, and compactEffort must pin the adaptive body the upstream
+// actually receives, beating the route pin. The client sends reasoning effort high (the effort menu Grok
+// omits only in its default setup), so the translated body is adaptive at the pin point. A second request
+// sends the short-prompt <summary_request> form, whose tag is JSON-escaped by the translation:
+// that pins the detector to the client's literal bytes.
+func TestGrokCompactionBadgeResponsesLane(t *testing.T) {
+	resetStats()
+	recorder.FinishedMu.Lock()
+	oldFinished := recorder.Finished
+	recorder.Finished = nil
+	recorder.FinishedMu.Unlock()
+	defer func() {
+		recorder.FinishedMu.Lock()
+		recorder.Finished = oldFinished
+		recorder.FinishedMu.Unlock()
+	}()
+	oldCfg := config.Current()
+	defer config.Store(oldCfg)
+
+	var captured bodyCapture
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		captured.set(b)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, compactionUpstreamSSE)
+	}))
+	defer upstream.Close()
+
+	config.Store(&config.Config{
+		Upstream:       upstream.URL,
+		MaxRetries:     0,
+		TotalBudgetSec: 10,
+		CompactEffort:  "low",
+		Routes:         []config.RouteRule{{Pattern: "grok*", URL: upstream.URL, Thinking: "adaptive", Effort: "high"}},
+	})
+
+	proxy := httptest.NewServer(http.HandlerFunc(translate.ResponsesHandler(handler)))
+	defer proxy.Close()
+
+	grokCompact := `{"model":"grok-4.6","stream":true,"store":false,"temperature":1,"reasoning":{"effort":"high"},"input":[{"type":"message","role":"system","content":"You are Grok released by xAI."},{"type":"message","role":"user","content":"<user_info>\nOS Version: test"},{"type":"message","role":"user","content":"[... truncated 617 bytes to fit the compaction window ...]"},{"type":"message","role":"user","content":"Your task is to produce a faithful, concise summary of the conversation so far so that a successor assistant can continue the work seamlessly after the earlier turns are discarded."}]}`
+	resp, err := http.Post(proxy.URL+"/v1/responses", "application/json", strings.NewReader(grokCompact))
+	if err != nil {
+		t.Fatalf("grok compact request failed: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	if got := captured.get(); !strings.Contains(got, `"effort":"low"`) {
+		t.Errorf("upstream body missing the compactEffort pin \"low\": %s", got)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	var recent string
+	for {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, logview.RecentFlightsPath, nil)
+		req.RemoteAddr = "127.0.0.1:1"
+		logview.RecentFlightsHandler(rec, req)
+		recent = rec.Body.String()
+		recorder.FinishedMu.Lock()
+		archived := len(recorder.Finished)
+		recorder.FinishedMu.Unlock()
+		if archived == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the grok compact stream was never archived; recent response: %s", recent)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var decoded struct {
+		List []struct {
+			Compaction     bool   `json:"compaction"`
+			CompactSave    string `json:"compactSave"`
+			CompactSavePct string `json:"compactSavePct"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal([]byte(recent), &decoded); err != nil {
+		t.Fatalf("recentFlights is not JSON: %v", err)
+	}
+	if len(decoded.List) != 1 || !decoded.List[0].Compaction || decoded.List[0].CompactSave != "170k->20k, 88%" || decoded.List[0].CompactSavePct != "88%" {
+		t.Errorf("finished row = %+v, want compaction true, compactSave 170k->20k, 88%% and compactSavePct 88%%", decoded.List)
+	}
+
+	// The short-prompt form's tag would be JSON-escaped by the translation, which defeats the raw-byte
+	// pre-filter on the translated body; the client's own bytes carry it literally.
+	legacyCompact := `{"model":"grok-4.6","stream":true,"store":false,"reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":"<summary_request>\nPlease summarize the conversation so far. This summary (everything after your thinking) will be provided to another AI assistant to continue working on the task."}]}`
+	resp, err = http.Post(proxy.URL+"/v1/responses", "application/json", strings.NewReader(legacyCompact))
+	if err != nil {
+		t.Fatalf("legacy compact request failed: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		recorder.FinishedMu.Lock()
+		archived := len(recorder.Finished)
+		recorder.FinishedMu.Unlock()
+		if archived == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the legacy compact stream was never archived (archived %d)", archived)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, logview.RecentFlightsPath, nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	logview.RecentFlightsHandler(rec, req)
+	var pair struct {
+		List []struct {
+			ID         int  `json:"id"`
+			Compaction bool `json:"compaction"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &pair); err != nil {
+		t.Fatalf("recentFlights is not JSON: %v", err)
+	}
+	if len(pair.List) != 2 {
+		t.Fatalf("want 2 finished rows, got %+v", pair.List)
+	}
+	legacy := pair.List[0]
+	if pair.List[1].ID > legacy.ID {
+		legacy = pair.List[1]
+	}
+	if !legacy.Compaction {
+		t.Errorf("legacy summary_request flight = %+v, want compaction true", legacy)
 	}
 }

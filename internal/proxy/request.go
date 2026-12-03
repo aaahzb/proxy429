@@ -763,11 +763,14 @@ func hasSearchSubagentMarker(body []byte) bool {
 }
 
 // compactionMarkers are the openings of the known client context-compaction prompts: Claude Code's current
-// compact prompt, Claude Code's legacy compact prompt, and Codex CLI's checkpoint compaction prompt.
+// compact prompt, Claude Code's legacy compact prompt, Codex CLI's checkpoint compaction prompt, and Grok
+// Build's summary prompt (the short-prompt harness's form opens with the <summary_request> tag).
 var compactionMarkers = []string{
 	"CRITICAL: Respond with TEXT ONLY",
 	"Your task is to create a detailed summary of the conversation so far",
 	"You are performing a CONTEXT CHECKPOINT COMPACTION",
+	"Your task is to produce a faithful, concise summary of the conversation so far",
+	"<summary_request>",
 }
 
 // isCompactionRequest reports whether the request's final user message is a known client context-compaction

@@ -134,17 +134,20 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// each attempt of the retry loop refreshes it with the body actually sent (after a fallback rewrite, the last one wins); streams that die young
 	// before dispatch (e.g. bad JSON) still have this entry body to inspect.
 	f.SetReqBody(body)
-	f.Compaction.Store(isCompactionRequest(body)) // Display-only: a client context-compaction request gets a [Compact] badge in the console
-	if f.Compaction.Load() && c.CompactEffort != "" {
-		f.SetCompactEffort(wireEffort(c.CompactEffort)) // Display-only: the model column shows [level] even when the body-side rewrite does not apply
-	}
 	// The downstream-side (downstream→proxy) request body of dual-link recording: the translation port brings the Responses original via context
 	// (necessarily different from the translated body, so always stored); native streams defer to a comparison with the first upstream-bound body and are stored only on difference.
 	var downBody []byte
+	clientBody := body // The client's own body: the context's downstream original on translated ports, else the entry body
 	if v, ok := r.Context().Value(translate.CtxKeyReqDown).([]byte); ok && len(v) > 0 {
 		f.SetReqDown(v)
+		clientBody = v
 	} else {
 		downBody = body
+	}
+	// Compaction detection judges the client's own body: the translated body merges consecutive same-role items into one message, so a prompt that opens its own item no longer opens the merged message.
+	f.Compaction.Store(isCompactionRequest(clientBody)) // A client context-compaction request: [Compact] badge in the console, and gates the top-level compactEffort pin below
+	if f.Compaction.Load() && c.CompactEffort != "" {
+		f.SetCompactEffort(wireEffort(c.CompactEffort)) // Display-only: the model column shows [level] even when the body-side rewrite does not apply
 	}
 	// Anthropic port: extract the session identifier from the request body's metadata.user_id (the Responses port already carries it via context; no double parsing).
 	if f.ConvID == "" {
