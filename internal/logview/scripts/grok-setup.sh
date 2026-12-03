@@ -28,6 +28,15 @@
 #     pointed to by [models] web_search, so Grok's hosted web_search runs through
 #     the same route (the proxy translates it to the upstream's native search).
 #
+# The written config also carries [endpoints] models_base_url = <proxy>. Every
+# model config inherits base_url from it - the built-in models, fetched models,
+# and ids a future Grok Build version introduces that this script has never
+# seen - so the native grok models keep hitting the proxy after client
+# upgrades, with no re-run. The startup model-list fetch authenticates with
+# XAI_API_KEY (any non-empty value works; the proxy does not verify it); with
+# it unset the fetch fails and only the sectioned ids remain listed, so the
+# script points that out.
+#
 # Optional built-in takeover (BAKED_NATIVE, or the interactive prompt): each id
 # (e.g. grok-4.6) gets a quoted [model."<id>"] override that only sets base_url,
 # api_backend, api_key, context_window and reasoning_efforts. Everything else
@@ -44,7 +53,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.0.0'
+SCRIPT_VERSION='1.1.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
@@ -385,6 +394,9 @@ do_install() {
   SEEN_DEFAULT=0
   SEEN_SEARCH=0
   SEEN_EFFORT=0
+  IN_ENDPOINTS=0
+  ENDPOINTS_FOUND=0
+  SEEN_MBU=0
   SKIP_SECTION=0
 
   consume_block() {
@@ -402,6 +414,10 @@ do_install() {
     if [ "$SEEN_EFFORT" -eq 0 ]; then out_add "default_reasoning_effort = \"$DEFAULT_EFFORT\""; SEEN_EFFORT=1; fi
   }
 
+  flush_endpoints_keys() {
+    if [ "$SEEN_MBU" -eq 0 ]; then out_add "models_base_url = \"$BASE_URL\""; SEEN_MBU=1; fi
+  }
+
   while [ "$IDX" -lt "$NLINES" ]; do
     line="${LINES[$IDX]-}"
     trimmed=$(_trim "$line")
@@ -416,6 +432,10 @@ do_install() {
       if [ "$IN_MODELS" -eq 1 ]; then
         flush_models_keys
         IN_MODELS=0
+      fi
+      if [ "$IN_ENDPOINTS" -eq 1 ]; then
+        flush_endpoints_keys
+        IN_ENDPOINTS=0
       fi
       raw_hdr="$trimmed"
       raw_hdr="${raw_hdr%%]*}"
@@ -451,6 +471,10 @@ do_install() {
         SEEN_DEFAULT=0
         SEEN_SEARCH=0
         SEEN_EFFORT=0
+      elif [ "$hdr" = 'endpoints' ]; then
+        IN_ENDPOINTS=1
+        ENDPOINTS_FOUND=1
+        SEEN_MBU=0
       fi
       _scan_line "$line"
       IDX=$((IDX+1))
@@ -490,6 +514,21 @@ do_install() {
       esac
     fi
 
+    if [ "$IN_ENDPOINTS" -eq 1 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        models_base_url)
+          oldv=$(_val_of "$trimmed")
+          newv="\"$BASE_URL\""
+          consume_block
+          out_add "models_base_url = $newv"
+          SEEN_MBU=1
+          [ "$oldv" != "$newv" ] && rep_add "Rewrote endpoints.models_base_url: $(truncate_val "$oldv") -> $newv"
+          continue
+          ;;
+      esac
+    fi
+
     out_add "$line"
     _scan_line "$line"
     IDX=$((IDX+1))
@@ -497,6 +536,19 @@ do_install() {
 
   if [ "$IN_MODELS" -eq 1 ]; then
     flush_models_keys
+  fi
+  if [ "$IN_ENDPOINTS" -eq 1 ]; then
+    flush_endpoints_keys
+  fi
+
+  # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
+  # redirect - every model config inherits it, including built-in ids a future
+  # Grok Build release introduces that this script has never seen, so a client
+  # update cannot strand the native grok models on xAI's endpoint.
+  if [ "$ENDPOINTS_FOUND" -eq 0 ]; then
+    out_add ''
+    out_add '[endpoints]'
+    out_add "models_base_url = \"$BASE_URL\""
   fi
 
   # No [models] table at all: append one. (Appending, not prepending: in TOML a
@@ -582,8 +634,15 @@ do_install() {
     dim "  built-in takeovers: $(printf '%s' "$NATIVE_IDS" | sed 's/^ //; s/ $//; s/ /, /g')"
   fi
   dim "  base_url = $BASE_URL, context_window = $CONTEXT_WINDOW"
+  dim "  [endpoints] models_base_url = $BASE_URL (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
   info ''
   ok 'Configuration complete.'
+  if [ -z "${XAI_API_KEY:-}" ]; then
+    info ''
+    warn 'XAI_API_KEY is not set in this shell. Grok authenticates the startup model-list fetch with it; without it the fetch fails (sectioned models still work). Any non-empty value is fine - the proxy does not verify it:'
+    dim '  export XAI_API_KEY=proxy429'
+    dim '  (add that line to your shell profile so every session sees it)'
+  fi
   info ''
   warn 'Restart Grok / start a new session for this to take effect (config.toml is only read at session start)'
 }

@@ -74,12 +74,14 @@ type ctxKeyReqDownT struct{}
 
 var CtxKeyReqDown ctxKeyReqDownT
 
-// CtxKeyTranslated's values — the same three states as flight.translated:
+// CtxKeyTranslated's values — flight.translated states:
 // TranslatedResponses means a Responses request was translated to Anthropic through the main pipeline (API column [translate]);
-// TranslatedResponsesRaw means the hit route has url_response_api, so the Responses original passes through untranslated (API column [Response]).
+// TranslatedResponsesRaw means the hit route has url_response_api, so the Responses original passes through untranslated (API column [Response]);
+// TranslatedChat means a Chat Completions request was translated to Anthropic through the main pipeline (API column [chat]).
 const (
 	TranslatedResponses    = "responses"
 	TranslatedResponsesRaw = "responses-raw"
+	TranslatedChat         = "chat"
 )
 
 // thinkingEnvelopePrefix is the thinking-block envelope prefix: an Anthropic signed thinking block JSON is
@@ -121,6 +123,12 @@ func ReconcileResponsesServer(listen string, next http.HandlerFunc) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/responses", ResponsesHandler(next))
 	mux.HandleFunc("/responses", ResponsesHandler(next))
+	// Grok Build's built-in models speak Chat Completions against a custom endpoint,
+	// and its model picker is fed by {models_base_url}/models: both lanes live here.
+	mux.HandleFunc("/v1/chat/completions", ChatCompletionsHandler(next))
+	mux.HandleFunc("/chat/completions", ChatCompletionsHandler(next))
+	mux.HandleFunc("/v1/models", ModelsHandler)
+	mux.HandleFunc("/models", ModelsHandler)
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		log.Printf("[Responses] listen %s failed: %v (Responses API disabled; main proxy unaffected)", listen, err)
@@ -129,7 +137,7 @@ func ReconcileResponsesServer(listen string, next http.HandlerFunc) {
 	srv := &http.Server{Handler: mux}
 	responsesSrv.srv = srv
 	responsesSrv.addr = listen
-	log.Printf("[Responses] OpenAI Responses API listening on http://%s (requests translated to Anthropic via the main pipeline)", listen)
+	log.Printf("[Responses] OpenAI Responses/Chat Completions API listening on http://%s (requests translated to Anthropic via the main pipeline)", listen)
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("[Responses] server exited: %v", err)

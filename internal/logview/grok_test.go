@@ -39,6 +39,11 @@ func TestGrokSetupPS1Markers(t *testing.T) {
 		`api_backend = "responses"`,
 		`supports_backend_search = true`,
 		`context_window = $ContextWindow`,
+		// Upgrade-proof redirect: [endpoints] models_base_url is inherited by every model config,
+		// including built-in ids a future Grok Build release adds — losing it strands native models.
+		`[endpoints]`,
+		`models_base_url = `,
+		`-ceq 'endpoints'`,
 	} {
 		if !bytes.Contains(grokSetupPS1, []byte(marker)) {
 			t.Errorf("grok-setup.ps1 缺少关键标记 %q", marker)
@@ -64,6 +69,11 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 		`api_backend = "responses"`,
 		`supports_backend_search = true`,
 		"managed_models=", // Manifest line the re-run reads to replace last run's entries
+		// Upgrade-proof redirect: [endpoints] models_base_url is inherited by every model config,
+		// including built-in ids a future Grok Build release adds — losing it strands native models.
+		"[endpoints]",
+		"models_base_url = ",
+		"'endpoints'",
 	} {
 		if !bytes.Contains(grokSetupSH, []byte(marker)) {
 			t.Errorf("grok-setup.sh 缺少关键标记 %q", marker)

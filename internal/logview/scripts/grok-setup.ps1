@@ -28,6 +28,15 @@ The written catalog entries carry:
     pointed to by [models] web_search, so Grok's hosted web_search runs through
     the same route (the proxy translates it to the upstream's native search).
 
+The written config also carries [endpoints] models_base_url = <proxy>. Every
+model config inherits base_url from it - the built-in models, fetched models,
+and ids a future Grok Build version introduces that this script has never
+seen - so the native grok models keep hitting the proxy after client upgrades,
+with no re-run. The startup model-list fetch authenticates with XAI_API_KEY
+(any non-empty value works; the proxy does not verify it); the script persists
+a placeholder at User scope when no key is set, so the fetch succeeds without
+an xAI account.
+
 Optional built-in takeover (BAKED_NATIVE, or the interactive prompt): each id
 (e.g. grok-4.6) gets a quoted [model."<id>"] override that only sets base_url,
 api_backend, api_key, context_window and reasoning_efforts. Everything else
@@ -42,7 +51,7 @@ resolution). Clear the list and re-run to remove the overrides again.
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '1.0.0'
+$SCRIPT_VERSION   = '1.1.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $BACKUP_DIRNAME   = 'backup-proxy429'
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
@@ -353,6 +362,9 @@ function Invoke-Proxy429Install {
     $seenDefault = $false
     $seenSearch = $false
     $seenEffort = $false
+    $inEndpoints = $false
+    $endpointsFound = $false
+    $seenMbu = $false
     $skipSection = $false
 
     function Consume-Block {
@@ -375,6 +387,10 @@ function Invoke-Proxy429Install {
                 if (-not $seenSearch)  { $Out.Add("web_search = `"$SearchEntry`""); $seenSearch = $true }
                 if (-not $seenEffort)  { $Out.Add("default_reasoning_effort = `"$DEFAULT_EFFORT`""); $seenEffort = $true }
                 $inModels = $false
+            }
+            if ($inEndpoints) {
+                if (-not $seenMbu) { $Out.Add("models_base_url = `"$($script:BaseUrl)`""); $seenMbu = $true }
+                $inEndpoints = $false
             }
             $rawHdr = $trimmed
             $close = $rawHdr.IndexOf(']')
@@ -405,6 +421,10 @@ function Invoke-Proxy429Install {
                 $seenDefault = $false
                 $seenSearch = $false
                 $seenEffort = $false
+            } elseif ($hdr -ceq 'endpoints') {
+                $inEndpoints = $true
+                $endpointsFound = $true
+                $seenMbu = $false
             }
             Update-ScanState $line
             $script:idx++
@@ -440,6 +460,19 @@ function Invoke-Proxy429Install {
             }
         }
 
+        if ($inEndpoints) {
+            $k = Get-TomlKey $line
+            if ($k -ceq 'models_base_url') {
+                $oldv = Get-TomlValue $trimmed
+                $newv = "`"$($script:BaseUrl)`""
+                Consume-Block
+                $Out.Add("models_base_url = $newv")
+                $seenMbu = $true
+                if ($oldv -ne $newv) { $Report.Add("Rewrote endpoints.models_base_url: $(Format-Val $oldv) -> $newv") }
+                continue
+            }
+        }
+
         $Out.Add($line)
         Update-ScanState $line
         $script:idx++
@@ -449,6 +482,19 @@ function Invoke-Proxy429Install {
         if (-not $seenDefault) { $Out.Add("default = `"$($script:ModelSlug)`""); $seenDefault = $true }
         if (-not $seenSearch)  { $Out.Add("web_search = `"$SearchEntry`""); $seenSearch = $true }
         if (-not $seenEffort)  { $Out.Add("default_reasoning_effort = `"$DEFAULT_EFFORT`""); $seenEffort = $true }
+    }
+    if ($inEndpoints) {
+        if (-not $seenMbu) { $Out.Add("models_base_url = `"$($script:BaseUrl)`""); $seenMbu = $true }
+    }
+
+    # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
+    # redirect - every model config inherits it, including built-in ids a future
+    # Grok Build release introduces that this script has never seen, so a client
+    # update cannot strand the native grok models on xAI's endpoint.
+    if (-not $endpointsFound) {
+        $Out.Add('')
+        $Out.Add('[endpoints]')
+        $Out.Add("models_base_url = `"$($script:BaseUrl)`"")
     }
 
     # No [models] table at all: append one. (Appending, not prepending: in TOML a
@@ -500,8 +546,25 @@ function Invoke-Proxy429Install {
     Write-Dim  "  model entries: $($Catalog -join ', ')  (+ $SearchEntry)"
     if ($Native.Count -gt 0) { Write-Dim "  built-in takeovers: $($Native -join ', ')" }
     Write-Dim  "  base_url = $($script:BaseUrl), context_window = $ContextWindow"
+    Write-Dim  "  [endpoints] models_base_url = $($script:BaseUrl) (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
     Write-Host ''
     Write-Ok 'Configuration complete.'
+
+    # ---- XAI_API_KEY for the startup model-list fetch
+    # Grok authenticates the fetch with XAI_API_KEY (the proxy does not verify
+    # it); without it the fetch fails. Persist the placeholder at User scope when
+    # nothing is set; an existing key is never overwritten.
+    if (-not $env:XAI_API_KEY -and -not [Environment]::GetEnvironmentVariable('XAI_API_KEY', 'User')) {
+        try {
+            [Environment]::SetEnvironmentVariable('XAI_API_KEY', $BEARER_TOKEN, 'User')
+            $env:XAI_API_KEY = $BEARER_TOKEN
+            Write-Ok "XAI_API_KEY (User environment) set to the placeholder '$BEARER_TOKEN' for the model-list fetch (the proxy does not verify it)"
+        } catch {
+            Write-Warn2 "Could not persist XAI_API_KEY; set it before starting Grok so the model-list fetch succeeds: `$env:XAI_API_KEY='$BEARER_TOKEN'"
+        }
+    } else {
+        Write-Dim 'XAI_API_KEY already set; left unchanged'
+    }
     Write-Host ''
     Write-Warn2 'Restart Grok / start a new session for this to take effect (config.toml is only read at session start)'
 }

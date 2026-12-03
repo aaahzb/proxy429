@@ -23,6 +23,10 @@
 # Pattern arrays: smoke-sf is written as "pattern": ["smoke-sf", "smoke-sf-alt"] (desugared into two route copies at
 # load) — a green run proves array expansion works end to end alongside vars.
 # Grok Build compat: r3 sends the harness's search request shape (fired last, so the pinned flight ids above stay stable).
+# Grok chat lane: GET /v1/models advertises the routes-derived ids; POST /v1/chat/completions (streaming and
+# non-streaming, plus the search route) must emit well-formed chat chunks / chat.completion with [DONE];
+# the console row must carry translated=chat. The setup-script smoke also asserts the [endpoints]
+# models_base_url rewrite (upgrade-proof redirect) and its idempotency.
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
@@ -480,6 +484,66 @@ if [ -n "$rid" ]; then
 fi
 [ "$grokok" = 1 ] && echo "GROK COMPAT SMOKE PASS" || { echo "GROK COMPAT SMOKE FAIL"; exit 1; }
 
+# --- Grok Build chat lane: built-ins pointed at a custom endpoint speak OpenAI Chat Completions. The model
+# list (GET /v1/models) derives from the routes patterns, exactly like the console's catalog dropdown; the
+# chat lane reuses the Responses translation pipeline, so content, finish reason, usage and the [DONE]
+# terminator must come out in chat-chunk shape, for streaming and non-streaming clients alike.
+groklane=1
+code=$(curl -s -o "$OUT/models.json" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18084/v1/models")
+echo "models -> HTTP $code"
+[ "$code" = "200" ] || { echo "MODELS HTTP NOT 200"; groklane=0; }
+grep -qF '"object":"list"' "$OUT/models.json" || { echo "MODELS NOT A LIST"; groklane=0; }
+for id in smoke-noeff smoke-rs smoke-sf smoke-sf-alt; do
+  grep -qF "\"id\":\"$id\"" "$OUT/models.json" || { echo "MODELS MISSING $id"; groklane=0; }
+done
+grep -qF 'fast_route' "$OUT/models.json" && { echo "MODELS ADVERTISE fast_route WITHOUT ONE CONFIGURED"; groklane=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 -X POST "http://127.0.0.1:18084/v1/models")
+[ "$code" = "405" ] || { echo "MODELS POST NOT 405 (got $code)"; groklane=0; }
+
+cat > "$OUT/gc1.json" <<'EOF'
+{"model":"smoke-noeff","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hello chat"}]}
+EOF
+code=$(curl -s -o "$OUT/gc1.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/chat/completions" -H "Content-Type: application/json" --data-binary "@$OUT/gc1.json")
+echo "chat gc1 -> HTTP $code"
+[ "$code" = "200" ] || { echo "CHAT STREAM HTTP NOT 200"; groklane=0; }
+grep -qF '"object":"chat.completion.chunk"' "$OUT/gc1.resp" || { echo "CHAT STREAM NO CHUNK OBJECT"; groklane=0; }
+grep -qF '"delta":{"content":"","role":"assistant"}' "$OUT/gc1.resp" || { echo "CHAT STREAM NO ROLE CHUNK"; groklane=0; }
+[ "$(grep -oF '"content":"hello"' "$OUT/gc1.resp" | wc -l)" -eq 5 ] || { echo "CHAT STREAM TEXT CHUNKS WRONG"; groklane=0; }
+grep -qF '"finish_reason":"stop"' "$OUT/gc1.resp" || { echo "CHAT STREAM FINISH REASON MISSING"; groklane=0; }
+grep -qF '"usage":{' "$OUT/gc1.resp" || { echo "CHAT STREAM USAGE CHUNK MISSING"; groklane=0; }
+grep -qF 'data: [DONE]' "$OUT/gc1.resp" || { echo "CHAT STREAM NO [DONE]"; groklane=0; }
+
+# non-streaming client: one collected chat.completion JSON instead of the chunk stream
+sed 's/"stream":true/"stream":false/' "$OUT/gc1.json" > "$OUT/gc2.json"
+code=$(curl -s -o "$OUT/gc2.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/chat/completions" -H "Content-Type: application/json" --data-binary "@$OUT/gc2.json")
+echo "chat gc2 -> HTTP $code"
+[ "$code" = "200" ] || { echo "CHAT JSON HTTP NOT 200"; groklane=0; }
+grep -qF '"object":"chat.completion"' "$OUT/gc2.resp" || { echo "CHAT JSON OBJECT MISSING"; groklane=0; }
+grep -qF '"content":"hellohellohellohellohello"' "$OUT/gc2.resp" || { echo "CHAT JSON CONTENT WRONG"; groklane=0; }
+grep -qF '"finish_reason":"stop"' "$OUT/gc2.resp" || { echo "CHAT JSON FINISH REASON MISSING"; groklane=0; }
+
+# search-route chat: the web-search answer text must survive conversion (server_tool_use /
+# web_search_tool_result blocks have no Chat representation and are dropped, not fatal)
+cat > "$OUT/gc3.json" <<'EOF'
+{"model":"smoke-rs","stream":true,"messages":[{"role":"user","content":"groky search"}]}
+EOF
+code=$(curl -s -o "$OUT/gc3.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/chat/completions" -H "Content-Type: application/json" --data-binary "@$OUT/gc3.json")
+echo "chat gc3 -> HTTP $code"
+[ "$code" = "200" ] || { echo "CHAT SEARCH HTTP NOT 200"; groklane=0; }
+grep -q 'Result 1: smoke summary' "$OUT/gc3.resp" || { echo "CHAT SEARCH ANSWER LOST"; groklane=0; }
+grep -qF 'data: [DONE]' "$OUT/gc3.resp" || { echo "CHAT SEARCH NO [DONE]"; groklane=0; }
+
+# the console flight row carries the chat translation badge value
+gyes=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 10 "http://127.0.0.1:18083/__recentflights" > "$OUT/recent-chat.json"
+  gyes=$(sed 's/},{/}\n{/g' "$OUT/recent-chat.json" | grep '"model":"smoke-noeff"' | grep '"translated":"chat"' | head -1)
+  [ -n "$gyes" ] && break
+  sleep 0.2
+done
+[ -n "$gyes" ] || { echo "CHAT FLIGHT MISSING translated=chat BADGE"; groklane=0; }
+[ "$groklane" = 1 ] && echo "GROK CHAT LANE SMOKE PASS" || { echo "GROK CHAT LANE SMOKE FAIL"; exit 1; }
+
 # --- Grok one-click setup: the served page carries the generator box and the real exe bakes/serves the
 # scripts (valid input 200 with the baked anchor; quote injection rejected 400). Script behavior itself is
 # covered by the templates' Go tests and the repo scripts' functional tests.
@@ -507,6 +571,10 @@ GH="$OUT/grokh"
 rm -rf "$GH"; mkdir -p "$GH"
 cat > "$GH/config.toml" <<'EOF'
 # user-level settings kept across setups
+[endpoints]
+xai_base_url = "https://api.x.ai/v1"
+models_base_url = "http://stale-endpoint.invalid/v1"
+
 [models]
 default = "old"
 web_search = "old-search"
@@ -560,6 +628,10 @@ GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install.log" 2>&1 || { ech
 cfg="$GH/config.toml"
 grep -qF '[model.fable]' "$cfg" || { echo "GROK SCRIPT: fable entry missing"; grokscript=0; }
 grep -qF 'reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]' "$cfg" || { echo "GROK SCRIPT: effort menu missing"; grokscript=0; }
+# Upgrade-proof redirect: [endpoints] models_base_url rewritten in place, the user's other endpoint keys kept
+grep -qF 'models_base_url = "http://127.0.0.1:18084/v1"' "$cfg" || { echo "GROK SCRIPT: [endpoints] models_base_url not written"; grokscript=0; }
+grep -qF 'xai_base_url = "https://api.x.ai/v1"' "$cfg" || { echo "GROK SCRIPT: [endpoints] user key lost"; grokscript=0; }
+grep -qF 'stale-endpoint.invalid' "$cfg" && { echo "GROK SCRIPT: stale models_base_url survived"; grokscript=0; }
 grep -qF 'stale-fable' "$cfg" && { echo "GROK SCRIPT: stale managed section survived"; grokscript=0; }
 grep -qF 'stale-builtin' "$cfg" && { echo "GROK SCRIPT: stale quoted built-in override survived"; grokscript=0; }
 [ "$(grep -cF '[model."grok-4.6"]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: quoted built-in override missing"; grokscript=0; }
@@ -584,6 +656,7 @@ grep -q $'\r' "$cfg" && { echo "GROK SCRIPT: output carries CR"; grokscript=0; }
 [ -f "$GH/backup-proxy429/config.toml" ] || { echo "GROK SCRIPT: backup missing"; grokscript=0; }
 GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; grokscript=0; }
 [ "$(grep -cF '[model.fable]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] && [ "$(grep -cF '[model."grok-4.6"]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
+[ "$(grep -cF 'models_base_url = ' "$cfg")" = 1 ] || { echo "GROK SCRIPT: models_base_url duplicated on rerun"; grokscript=0; }
 # The manifest must survive every run intact: it is the only record of which
 # sections to clean up, and a half-written one strands them forever.
 grep -qF 'managed_models=fable,grok-4.6,grok-4.5,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest lost ids after the rerun"; grokscript=0; }
