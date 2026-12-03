@@ -550,6 +550,7 @@ done
 # covered by the templates' Go tests and the repo scripts' functional tests.
 grokgui=1
 grep -qF 'id="grokBox"' "$OUT/page.html" || { echo "GROK BOX MISSING in served page"; grokgui=0; }
+grep -qF 'id="grokCache"' "$OUT/page.html" || { echo "GROK CACHE CHECKBOX MISSING in served page"; grokgui=0; }
 grep -qF 'genGrokCmds' "$OUT/page.html" || { echo "GROK CMD JS MISSING in served page"; grokgui=0; }
 code=$(curl -s -o "$OUT/groksetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.ps1?model=fable&catalog=fable&search=fable-search%3Afable-search&ctx=131072")
 [ "$code" = "200" ] || { echo "GROKSETUP PS1 HTTP $code"; grokgui=0; }
@@ -561,6 +562,12 @@ code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18
 # URLs from older consoles carry &native=; the parameter must be tolerated and ignored.
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&native=grok-4.6,grok-4.5")
 [ "$code" = "200" ] || { echo "GROKSETUP SH NATIVE COMPAT NOT 200 (got $code)"; grokgui=0; }
+# The cache-friendly checkbox bakes cache=1; any other value is rejected.
+code=$(curl -s -o "$OUT/groksetup-cache.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=1")
+[ "$code" = "200" ] || { echo "GROKSETUP CACHE BAKE HTTP $code"; grokgui=0; }
+grep -qF "BAKED_CACHE_FRIENDLY='1'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE NOT BAKED"; grokgui=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=2")
+[ "$code" = "400" ] || { echo "GROKSETUP BAD-CACHE NOT 400 (got $code)"; grokgui=0; }
 [ "$grokgui" = 1 ] && echo "GROK SETUP UI SMOKE PASS" || { echo "GROK SETUP UI SMOKE FAIL"; exit 1; }
 
 # --- Grok setup script negative fixture: the TOML scanner must not mistake headers quoted inside a multi-line
@@ -664,6 +671,27 @@ GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install2.log" 2>&1 || { ec
 # sections to clean up, and a half-written one strands them forever.
 grep -qF 'managed_models=grok-4.6,grok-4.5,fable,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest lost ids after the rerun"; grokscript=0; }
 grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table lost on rerun"; grokscript=0; }
+# The option was not baked into this run: the script must not have touched compaction.pruning.
+[ "$(grep -cF 'compaction.pruning' "$cfg")" = 0 ] || { echo "GROK SCRIPT: pruning table written without the cache option"; grokscript=0; }
+
+# Cache-friendly variant: cache=1 rewrites the existing retained key in place, keeps the table's
+# other keys, and an idempotent rerun leaves exactly one table and one key.
+GC="$OUT/grokh-cache"
+rm -rf "$GC"; mkdir -p "$GC"
+printf '[models]\ndefault = "old"\n\n[compaction.pruning]\nenabled = true\nretained = "every_prompt"\n' > "$GC/config.toml"
+sed -e "s|^BAKED_BASE_URL=''$|BAKED_BASE_URL='http://127.0.0.1:18084/v1'|" \
+    -e "s|^BAKED_MODEL=''$|BAKED_MODEL='fable'|" \
+    -e "s|^BAKED_CATALOG=''$|BAKED_CATALOG='fable'|" \
+    -e "s|^BAKED_SEARCH=''$|BAKED_SEARCH='fable-search:fable-search'|" \
+    -e "s|^BAKED_CONTEXT_WINDOW=''$|BAKED_CONTEXT_WINDOW='131072'|" \
+    -e "s|^BAKED_CACHE_FRIENDLY=''$|BAKED_CACHE_FRIENDLY='1'|" \
+    internal/logview/scripts/grok-setup.sh > "$OUT/grok-baked-cache.sh"
+GROK_HOME="$GC" bash "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install.log" 2>&1 || { echo "GROK SCRIPT CACHE INSTALL FAILED"; tail -5 "$OUT/grok-cache-install.log"; grokscript=0; }
+grep -qF 'retained = "after_request"' "$GC/config.toml" || { echo "GROK SCRIPT: cache option did not rewrite retained"; grokscript=0; }
+grep -qF 'enabled = true' "$GC/config.toml" || { echo "GROK SCRIPT: cache option dropped sibling keys"; grokscript=0; }
+grep -qF 'every_prompt' "$GC/config.toml" && { echo "GROK SCRIPT: old retained value survived"; grokscript=0; }
+GROK_HOME="$GC" bash "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; grokscript=0; }
+[ "$(grep -cF '[compaction.pruning]' "$GC/config.toml")" = 1 ] && [ "$(grep -cF 'retained = "after_request"' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache edit not idempotent"; grokscript=0; }
 [ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
 echo "page classifier(codex) log lines: $(grep -c 'classifier(codex)' "$OUT/data.json")"

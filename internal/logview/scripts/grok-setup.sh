@@ -36,6 +36,15 @@
 # XAI_API_KEY (any non-empty value works; the proxy does not verify it); with
 # it unset the fetch fails and only the sectioned ids remain listed, so the
 # script points that out.
+#
+# With the web console's "cache-friendly" option baked in (BAKED_CACHE_FRIENDLY=1),
+# the script also sets [compaction.pruning] retained = "after_request" (rewriting
+# the key in place when the table exists, appending the table otherwise): requests
+# below half the context window stop replacing old tool results, so their cached
+# prompt prefix survives across turns. Without the option the table is left
+# untouched. A config that defines compaction.pruning only implicitly (top-level
+# dotted keys or an inline table) cannot take the explicit table; the script warns
+# and skips that one edit instead of writing invalid TOML.
 
 set -uo pipefail
 
@@ -45,7 +54,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.2.0'
+SCRIPT_VERSION='1.3.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
@@ -65,12 +74,16 @@ BAKED_MODEL=''
 BAKED_CATALOG=''
 BAKED_SEARCH=''
 BAKED_CONTEXT_WINDOW=''
+BAKED_CACHE_FRIENDLY=''
 
 MODEL_SLUG=''   # chosen from the menu or baked in
 BASE_URL=''     # asked at install time or baked in
 
 CONTEXT_WINDOW=262144
 [ -n "$BAKED_CONTEXT_WINDOW" ] && CONTEXT_WINDOW="$BAKED_CONTEXT_WINDOW"
+
+CACHE_FRIENDLY=0
+[ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1
 
 # ---------------------------------------------------------------- output helpers
 
@@ -200,6 +213,15 @@ _val_of() {
   esac
 }
 
+_key_path() {
+  # full dotted key path of an assignment line, quotes and whitespace removed
+  # ("compaction" . pruning = ... normalizes to compaction.pruning); TOML bare
+  # keys cannot contain these characters, so real key names are unaffected
+  local kp
+  kp=${1%%=*}
+  printf '%s' "$kp" | tr -d "\"'" | tr -d '[:space:]'
+}
+
 truncate_val() {
   local v="$1"
   if [ "${#v}" -gt 58 ]; then printf '%s...' "${v:0:58}"; else printf '%s' "$v"; fi
@@ -279,10 +301,11 @@ Nothing to restore - this script was probably never run, or was already restored
 
 # ---------------------------------------------------------------- install / update
 
-# Rewrites the config: [models] default/web_search/default_reasoning_effort are
-# set, every managed [model.<id>] section is replaced with fresh entries, and
-# everything else keeps its content (the whole file is rewritten: UTF-8 without
-# BOM, LF line endings).
+# Rewrites the config: [models] default/web_search/default_reasoning_effort and
+# [endpoints] models_base_url are set, every managed [model.<id>] section is
+# replaced with fresh entries, and with the cache-friendly option baked in,
+# [compaction.pruning] retained is set to "after_request". All other content is
+# preserved (the whole file is rewritten: UTF-8 without BOM, LF line endings).
 do_install() {
   head1 "Configuring Grok for the proxy (default model: $MODEL_SLUG)"
 
@@ -370,6 +393,13 @@ do_install() {
   SEEN_MBU=0
   SEEN_HEADER=0
   SKIP_SECTION=0
+  # cache-friendly: [compaction.pruning] retained = "after_request" (only when the option is baked in)
+  IN_COMPACTION=0
+  IN_PRUNING=0
+  PRUNING_FOUND=0
+  SEEN_RETAINED=0
+  PRUNING_CONFLICT=''   # non-empty: the config defines compaction.pruning implicitly; appending would be invalid TOML
+  PRUNING_WARN=''       # printed with the report when the cache-friendly edit had to be skipped
 
   consume_block() {
     # swallow one complete assignment (including multi-line arrays/strings) starting at IDX, advancing IDX
@@ -410,11 +440,22 @@ do_install() {
         flush_endpoints_keys
         IN_ENDPOINTS=0
       fi
+      if [ "$IN_PRUNING" -eq 1 ]; then
+        if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_RETAINED" -eq 0 ]; then
+          out_add 'retained = "after_request"'
+          SEEN_RETAINED=1
+          rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
+        fi
+        IN_PRUNING=0
+      fi
+      IN_COMPACTION=0
       raw_hdr="$trimmed"
       raw_hdr="${raw_hdr%%]*}"
       while [ "${raw_hdr#[}" != "$raw_hdr" ]; do raw_hdr="${raw_hdr#[}"; done   # also handles [[array-table]] headers
       raw_hdr=$(_trim "$raw_hdr")
-      hdr=$(printf '%s' "$raw_hdr" | tr -d '"'"'")
+      # Whitespace is stripped too: TOML allows it around the dots in a table
+      # header, so [compaction . pruning] must classify as compaction.pruning.
+      hdr=$(printf '%s' "$raw_hdr" | tr -d '"'"'" | tr -d '[:space:]')
       SKIP_SECTION=0
       entry_id=''
       case "$hdr" in
@@ -450,6 +491,12 @@ do_install() {
         IN_ENDPOINTS=1
         ENDPOINTS_FOUND=1
         SEEN_MBU=0
+      elif [ "$hdr" = 'compaction.pruning' ]; then
+        IN_PRUNING=1
+        PRUNING_FOUND=1
+        SEEN_RETAINED=0
+      elif [ "$hdr" = 'compaction' ]; then
+        IN_COMPACTION=1
       fi
       _scan_line "$line"
       IDX=$((IDX+1))
@@ -464,15 +511,43 @@ do_install() {
     # A top-level dotted key or inline table (endpoints.models_base_url = ...,
     # models = {...}) creates the same TOML table implicitly, and a later
     # explicit [endpoints]/[models] header would make the file invalid TOML.
-    # Refuse instead of appending a duplicate table.
+    # Refuse instead of appending a duplicate table. The key path comparison
+    # strips quotes and spaces so "models" = {...} and models={...} are seen too.
     if [ "$SEEN_HEADER" -eq 0 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
-      case "$trimmed" in
-        models.*|models[[:space:]]*=*|endpoints.*|endpoints[[:space:]]*=*)
+      case "$(_key_path "$trimmed")" in
+        models|models.*|endpoints|endpoints.*)
           die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit [models] / [endpoints] table and re-run (no files were modified)." ;;
       esac
     fi
 
-    if [ "$IN_MODELS" -eq 1 ]; then
+    # Same implicit-definition danger for the cache-friendly append: a top-level
+    # 'compaction' assignment or anything under compaction.pruning (or, inside
+    # [compaction], a 'pruning' assignment or anything under pruning) makes an
+    # explicit [compaction.pruning] table invalid TOML. Sibling keys such as
+    # compaction.keep_last_n_turns = 5 are fine: TOML allows a subtable of a
+    # table created by dotted keys. Warn and skip that one edit instead of
+    # refusing the whole install.
+    if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$PRUNING_FOUND" -eq 0 ] && [ -z "$PRUNING_CONFLICT" ]; then
+      if [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+        _kp=$(_key_path "$trimmed")
+        if [ "$SEEN_HEADER" -eq 0 ]; then
+          case "$_kp" in
+            compaction|compaction.pruning|compaction.pruning.*)
+              PRUNING_CONFLICT="config.toml defines '$trimmed' before any table header, which makes an explicit [compaction.pruning] table invalid TOML" ;;
+          esac
+        elif [ "$IN_COMPACTION" -eq 1 ]; then
+          case "$_kp" in
+            pruning|pruning.*)
+              PRUNING_CONFLICT="config.toml defines '$trimmed' inside [compaction], which makes an explicit [compaction.pruning] table invalid TOML" ;;
+          esac
+        fi
+      fi
+    fi
+
+    # The key rewrites below apply only at scanner state zero: inside a multi-line
+    # string or array a line that looks like "key = value" is content, not a key,
+    # and consume_block would swallow the rest of the string/array.
+    if [ "$IN_MODELS" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
       k=$(_key_of "$line")
       case "$k" in
         default)
@@ -500,7 +575,7 @@ do_install() {
       esac
     fi
 
-    if [ "$IN_ENDPOINTS" -eq 1 ]; then
+    if [ "$IN_ENDPOINTS" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
       k=$(_key_of "$line")
       case "$k" in
         models_base_url)
@@ -510,6 +585,25 @@ do_install() {
           out_add "models_base_url = $newv"
           SEEN_MBU=1
           [ "$oldv" != "$newv" ] && rep_add "Rewrote endpoints.models_base_url: $(truncate_val "$oldv") -> $newv"
+          continue
+          ;;
+      esac
+    fi
+
+    if [ "$IN_PRUNING" -eq 1 ] && [ "$CACHE_FRIENDLY" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        retained)
+          oldv=$(_val_of "$trimmed")
+          newv='"after_request"'
+          consume_block
+          out_add "retained = $newv"
+          SEEN_RETAINED=1
+          if [ "$oldv" != "$newv" ]; then
+            rep_add "Rewrote compaction.pruning.retained: $(truncate_val "$oldv") -> $newv (cache-friendly)"
+          else
+            rep_add "Kept compaction.pruning.retained = $newv (cache-friendly)"
+          fi
           continue
           ;;
       esac
@@ -525,6 +619,11 @@ do_install() {
   fi
   if [ "$IN_ENDPOINTS" -eq 1 ]; then
     flush_endpoints_keys
+  fi
+  if [ "$IN_PRUNING" -eq 1 ] && [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_RETAINED" -eq 0 ]; then
+    out_add 'retained = "after_request"'
+    SEEN_RETAINED=1
+    rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
   fi
 
   # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
@@ -546,6 +645,21 @@ do_install() {
     out_add "default = \"$MODEL_SLUG\""
     out_add "web_search = \"$SEARCH_ENTRY\""
     out_add "default_reasoning_effort = \"$DEFAULT_EFFORT\""
+  fi
+
+  # Cache-friendly option (web console checkbox): [compaction.pruning] retained = "after_request"
+  # stops the client replacing old tool results on every prompt, so requests below half the context
+  # window keep their cached prefix. An existing table was already handled in the scan; without a
+  # table, append one - unless the config defines compaction.pruning implicitly (then skip + warn).
+  if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$PRUNING_FOUND" -eq 0 ]; then
+    if [ -n "$PRUNING_CONFLICT" ]; then
+      PRUNING_WARN="Cache-friendly edit skipped: $PRUNING_CONFLICT. Fix the config and re-run if you want it."
+    else
+      out_add ''
+      out_add '[compaction.pruning]'
+      out_add 'retained = "after_request"'
+      rep_add 'Added [compaction.pruning] retained = "after_request" (cache-friendly)'
+    fi
   fi
 
   # ---- append fresh managed sections
@@ -601,11 +715,15 @@ do_install() {
   info ''
   i=0
   while [ "$i" -lt "$NREPORT" ]; do dim "  - ${REPORT[$i]}"; i=$((i+1)); done
+  if [ -n "$PRUNING_WARN" ]; then warn "$PRUNING_WARN"; fi
   ok "config.toml written: $CONFIG_PATH"
   dim "  default = $MODEL_SLUG, web_search = $SEARCH_ENTRY"
   dim "  model entries: $(printf '%s' "$CATALOG_IDS" | sed 's/^ //; s/ $//; s/ /, /g')  (+ $SEARCH_ENTRY)"
   dim "  base_url = $BASE_URL, context_window = $CONTEXT_WINDOW"
   dim "  [endpoints] models_base_url = $BASE_URL (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
+  if [ "$CACHE_FRIENDLY" -eq 1 ] && { [ "$PRUNING_FOUND" -eq 1 ] || [ -z "$PRUNING_CONFLICT" ]; }; then
+    dim '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
+  fi
   info ''
   ok 'Configuration complete.'
   if [ -z "${XAI_API_KEY:-}" ]; then

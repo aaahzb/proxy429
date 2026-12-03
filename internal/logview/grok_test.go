@@ -2,7 +2,7 @@ package logview
 
 // grok-setup.ps1 / grok-setup.sh are published both as standalone scripts and embedded (grokSetupPS1/grokSetupSH),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes BAKED anchors per the query parameters
-// (base/model/catalog/search/ctx) and hands the result down; the config page gives the user only a one-line
+// (base/model/catalog/search/ctx/cache) and hands the result down; the config page gives the user only a one-line
 // irm|iex / curl|bash pull command. If the anchor format is ever changed, the server-side baking silently breaks —
 // this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
 
@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +46,11 @@ func TestGrokSetupPS1Markers(t *testing.T) {
 		`$Out.Add('[endpoints]')`,
 		`$Out.Add("models_base_url = `,
 		`-ceq 'endpoints'`,
+		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained.
+		`$CacheFriendly = ($BAKED_CACHE_FRIENDLY -eq '1')`,
+		`-ceq 'compaction.pruning'`,
+		`$Out.Add('[compaction.pruning]')`,
+		`$Out.Add('retained = "after_request"')`,
 	} {
 		if !bytes.Contains(grokSetupPS1, []byte(marker)) {
 			t.Errorf("grok-setup.ps1 缺少关键标记 %q", marker)
@@ -77,6 +83,11 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 		"out_add '[endpoints]'",
 		`out_add "models_base_url = `,
 		"'endpoints'",
+		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained.
+		`[ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1`,
+		`elif [ "$hdr" = 'compaction.pruning' ]; then`,
+		"out_add '[compaction.pruning]'",
+		`out_add 'retained = "after_request"'`,
 	} {
 		if !bytes.Contains(grokSetupSH, []byte(marker)) {
 			t.Errorf("grok-setup.sh 缺少关键标记 %q", marker)
@@ -84,9 +95,9 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 	}
 }
 
-// TestGrokScriptHandlerBake verifies the five-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
+// TestGrokScriptHandlerBake verifies the six-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
 func TestGrokScriptHandlerBake(t *testing.T) {
-	qs := "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable,opus&search=fable-search:fable&ctx=131072"
+	qs := "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable,opus&search=fable-search:fable&ctx=131072&cache=1"
 
 	code, body := serveCodexScript(t, grokScriptHandler(grokSetupPS1, grokPS1Anchors, false), "/__groksetup.ps1"+qs)
 	if code != http.StatusOK {
@@ -98,6 +109,7 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 		"$BAKED_CATALOG  = 'fable,opus'",
 		"$BAKED_SEARCH   = 'fable-search:fable'",
 		"$BAKED_CONTEXT_WINDOW = '131072'",
+		"$BAKED_CACHE_FRIENDLY = '1'",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("ps1 烤制结果缺少 %q", want)
@@ -117,6 +129,7 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 		"BAKED_CATALOG='fable,opus'",
 		"BAKED_SEARCH='fable-search:fable'",
 		"BAKED_CONTEXT_WINDOW='131072'",
+		"BAKED_CACHE_FRIENDLY='1'",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 烤制结果缺少 %q", want)
@@ -126,12 +139,13 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 		t.Error("sh 响应体含 CR（服务端应归一为 LF，防 autocrlf 签出烤进 CRLF）")
 	}
 
-	// Without ctx the anchor stays an empty string and the script's built-in default (262144) applies.
+	// Without ctx/cache the anchors stay empty strings: the script's built-in default (262144) applies and the
+	// cache-friendly edit stays off.
 	code, body = serveCodexScript(t, grokScriptHandler(grokSetupSH, grokSHAnchors, true), "/__groksetup.sh?model=fable")
 	if code != http.StatusOK {
 		t.Fatalf("sh 无 ctx 状态码 = %d（应为 200）", code)
 	}
-	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "CONTEXT_WINDOW=262144"} {
+	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "CONTEXT_WINDOW=262144", "BAKED_CACHE_FRIENDLY=''"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 缺省下发缺少 %q（缺省时锚点应留空、默认值兜底）", want)
 		}
@@ -155,6 +169,7 @@ func TestGrokScriptHandlerValidation(t *testing.T) {
 		"search wire 含引号": "/__groksetup.ps1?search=fable-search%3Ax%27y",
 		"ctx 非数字":         "/__groksetup.ps1?ctx=abc",
 		"ctx 越界":          "/__groksetup.ps1?ctx=100",
+		"cache 非 1":       "/__groksetup.ps1?cache=2",
 	}
 	for name, target := range bad {
 		if code, _ := serveCodexScript(t, ps1, target); code != http.StatusBadRequest {
@@ -178,7 +193,7 @@ func TestGrokScriptHandlerIgnoresNativeCompat(t *testing.T) {
 	cases := []struct {
 		name    string
 		tpl     []byte
-		anchors [5]string
+		anchors [6]string
 		isSH    bool
 		target  string
 	}{
@@ -204,5 +219,21 @@ func TestGrokScriptHandlerLocalOnly(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/__groksetup.ps1", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("非本机访问状态码 = %d（应为 403）", rec.Code)
+	}
+}
+
+// TestLogViewerGrokCacheToggle pins the cache-friendly checkbox wiring on the console page: the
+// checkbox must exist, checking it must append cache=1 to the generated command's query, and its
+// change event must regenerate the command (the toggle alone without the listener would show a
+// stale command). The bake/validation side and the script merge are covered separately.
+func TestLogViewerGrokCacheToggle(t *testing.T) {
+	for _, want := range []string{
+		`id="grokCache"`,
+		`if(document.getElementById('grokCache').checked) qs += '&cache=1';`,
+		`document.getElementById('grokCache').addEventListener('change', genGrokCmds);`,
+	} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("Grok 缓存友好开关缺少 %q", want)
+		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 
 // grokSetupPS1 / grokSetupSH are the embedded Grok Build one-click setup script templates (Windows / macOS·Linux),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes their BAKED anchors per query params
-// (base/model/catalog/search/ctx) before sending; the web console only hands the user a one-line fetch command.
+// (base/model/catalog/search/ctx/cache) before sending; the web console only hands the user a one-line fetch command.
 // The scripts are also published standalone under internal/logview/scripts/ for users running them directly.
 //
 //go:embed scripts/grok-setup.ps1
@@ -24,9 +24,9 @@ var grokSetupSH []byte
 
 // Bake anchors: character-for-character identical to how they're written in the template files (grok_test.go locks each to appear exactly once).
 // Values are only substituted into the single-quoted empty-string positions after whitelist validation, so quote escape is impossible.
-var grokPS1Anchors = [5]string{"$BAKED_BASE_URL = ''", "$BAKED_MODEL    = ''", "$BAKED_CATALOG  = ''", "$BAKED_SEARCH   = ''", "$BAKED_CONTEXT_WINDOW = ''"}
+var grokPS1Anchors = [6]string{"$BAKED_BASE_URL = ''", "$BAKED_MODEL    = ''", "$BAKED_CATALOG  = ''", "$BAKED_SEARCH   = ''", "$BAKED_CONTEXT_WINDOW = ''", "$BAKED_CACHE_FRIENDLY = ''"}
 
-var grokSHAnchors = [5]string{"BAKED_BASE_URL=''", "BAKED_MODEL=''", "BAKED_CATALOG=''", "BAKED_SEARCH=''", "BAKED_CONTEXT_WINDOW=''"}
+var grokSHAnchors = [6]string{"BAKED_BASE_URL=''", "BAKED_MODEL=''", "BAKED_CATALOG=''", "BAKED_SEARCH=''", "BAKED_CONTEXT_WINDOW=''", "BAKED_CACHE_FRIENDLY=''"}
 
 // grokNameRE is the model-entry whitelist: the name becomes a [model.<id>] TOML bare key, so only letters,
 // digits, _ and - are allowed (the Codex whitelist is wider because it only needs a JSON slug).
@@ -40,11 +40,13 @@ var grokNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 //	?catalog=a,b,c      model entries written to ~/.grok/config.toml and Grok's model menu (empty = the default entry alone)
 //	?search=entry:wire  web_search entry id and the model name it sends on the wire (empty = the script derives <model>-search)
 //	?ctx=262144         context_window declared by every catalog entry (empty = 262144; range 4096..2000000)
+//	?cache=1            cache-friendly run: the script also sets [compaction.pruning] retained = "after_request"
+//	                    (empty = leave the table untouched; only the literal value 1 is accepted)
 //
 // With isSH=true, CRLF is additionally normalized to LF (guarding Windows checkouts with autocrlf; bash rejects CR);
 // otherwise (ps1) the template file's BOM is stripped (irm|iex decodes by HTTP charset and doesn't need a BOM).
 // Localhost only (same rule as the other /__* management endpoints).
-func grokScriptHandler(tpl []byte, anchors [5]string, isSH bool) http.HandlerFunc {
+func grokScriptHandler(tpl []byte, anchors [6]string, isSH bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !platform.IsLocalRequest(r) {
 			http.Error(w, "forbidden (local only)", http.StatusForbidden)
@@ -56,6 +58,7 @@ func grokScriptHandler(tpl []byte, anchors [5]string, isSH bool) http.HandlerFun
 		catalog := q.Get("catalog")
 		search := q.Get("search")
 		ctxWin := q.Get("ctx")
+		cache := q.Get("cache")
 		nameOK := func(s string) bool { return s != "__restore__" && grokNameRE.MatchString(s) }
 		if model != "" && model != "__restore__" && !grokNameRE.MatchString(model) {
 			http.Error(w, "model parameter contains illegal characters", http.StatusBadRequest)
@@ -93,13 +96,18 @@ func grokScriptHandler(tpl []byte, anchors [5]string, isSH bool) http.HandlerFun
 				return
 			}
 		}
+		// cache is a boolean switch; only the literal 1 bakes a non-empty anchor
+		if cache != "" && cache != "1" {
+			http.Error(w, "cache parameter must be 1", http.StatusBadRequest)
+			return
+		}
 		out := tpl
 		if isSH {
 			out = bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))
 		} else {
 			out = bytes.TrimPrefix(out, []byte{0xEF, 0xBB, 0xBF})
 		}
-		for i, v := range [5]string{base, model, catalog, search, ctxWin} {
+		for i, v := range [6]string{base, model, catalog, search, ctxWin, cache} {
 			if v == "" {
 				continue
 			}

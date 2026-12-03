@@ -36,6 +36,15 @@ with no re-run. The startup model-list fetch authenticates with XAI_API_KEY
 (any non-empty value works; the proxy does not verify it); the script persists
 a placeholder at User scope when no key is set, so the fetch succeeds without
 an xAI account.
+
+With the web console's "cache-friendly" option baked in (BAKED_CACHE_FRIENDLY=1),
+the script also sets [compaction.pruning] retained = "after_request" (rewriting
+the key in place when the table exists, appending the table otherwise): requests
+below half the context window stop replacing old tool results, so their cached
+prompt prefix survives across turns. Without the option the table is left
+untouched. A config that defines compaction.pruning only implicitly (top-level
+dotted keys or an inline table) cannot take the explicit table; the script warns
+and skips that one edit instead of writing invalid TOML.
 #>
 
 # This script often runs via irm | iex in the user's current session, where exit
@@ -43,7 +52,7 @@ an xAI account.
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '1.2.0'
+$SCRIPT_VERSION   = '1.3.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $BACKUP_DIRNAME   = 'backup-proxy429'
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
@@ -62,9 +71,12 @@ $BAKED_MODEL    = ''
 $BAKED_CATALOG  = ''
 $BAKED_SEARCH   = ''
 $BAKED_CONTEXT_WINDOW = ''
+$BAKED_CACHE_FRIENDLY = ''
 
 $ContextWindow = 262144
 if ($BAKED_CONTEXT_WINDOW -ne '') { $ContextWindow = [int]$BAKED_CONTEXT_WINDOW }
+
+$CacheFriendly = ($BAKED_CACHE_FRIENDLY -eq '1')
 
 $ABORT_SENTINEL = '__PROXY429_SETUP_ABORT__'
 
@@ -152,6 +164,17 @@ function Get-TomlValue {
     $eq = $l.IndexOf('=')
     if ($eq -lt 0) { return '' }
     return $l.Substring($eq + 1).Trim()
+}
+
+# Full dotted key path of an assignment line, quotes and whitespace removed
+# ("compaction" . pruning = ... normalizes to compaction.pruning); TOML bare
+# keys cannot contain these characters, so real key names are unaffected.
+function Get-TomlKeyPath {
+    param([string]$Line)
+    $l = $Line.Trim()
+    $eq = $l.IndexOf('=')
+    if ($eq -ge 0) { $l = $l.Substring(0, $eq) }
+    return ($l -replace '[\s"'']', '')
 }
 
 function Format-Val {
@@ -273,10 +296,11 @@ function Invoke-Proxy429Restore {
 
 # ---------------------------------------------------------------- install / update
 
-# Rewrites the config: [models] default/web_search/default_reasoning_effort are
-# set, every managed [model.<id>] section is replaced with fresh entries, and
-# everything else keeps its content (the whole file is rewritten: UTF-8 without
-# BOM, LF line endings).
+# Rewrites the config: [models] default/web_search/default_reasoning_effort and
+# [endpoints] models_base_url are set, every managed [model.<id>] section is
+# replaced with fresh entries, and with the cache-friendly option baked in,
+# [compaction.pruning] retained is set to "after_request". All other content is
+# preserved (the whole file is rewritten: UTF-8 without BOM, LF line endings).
 # Asked in Invoke-Proxy429Main and again in Invoke-Proxy429Install when BaseUrl
 # is still empty; keeping this one prompt in order preserves piped-input
 # automation.
@@ -359,6 +383,12 @@ function Invoke-Proxy429Install {
     $seenMbu = $false
     $seenHeader = $false
     $skipSection = $false
+    # cache-friendly: [compaction.pruning] retained = "after_request" (only when the option is baked in)
+    $inCompaction = $false
+    $inPruning = $false
+    $pruningFound = $false
+    $seenRetained = $false
+    $pruningConflict = ''   # non-empty: the config defines compaction.pruning implicitly; appending would be invalid TOML
 
     function Consume-Block {
         while ($script:idx -lt $Lines.Count) {
@@ -386,11 +416,22 @@ function Invoke-Proxy429Install {
                 if (-not $seenMbu) { $Out.Add("models_base_url = `"$($script:BaseUrl)`""); $seenMbu = $true }
                 $inEndpoints = $false
             }
+            if ($inPruning) {
+                if ($CacheFriendly -and -not $seenRetained) {
+                    $Out.Add('retained = "after_request"')
+                    $seenRetained = $true
+                    $Report.Add('Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)')
+                }
+                $inPruning = $false
+            }
+            $inCompaction = $false
             $rawHdr = $trimmed
             $close = $rawHdr.IndexOf(']')
             if ($close -gt 0) { $rawHdr = $rawHdr.Substring(0, $close + 1) }
             $rawHdr = $rawHdr.TrimStart('[').TrimEnd(']').Trim()
-            $hdr = $rawHdr.Replace('"','').Replace("'",'')
+            # Whitespace is stripped too: TOML allows it around the dots in a table
+            # header, so [compaction . pruning] must classify as compaction.pruning.
+            $hdr = ($rawHdr.Replace('"','').Replace("'",'') -replace '\s','')
             $skipSection = $false
             $entryID = ''
             if ($hdr -clike 'model.*') { $entryID = $hdr.Substring(6) }
@@ -421,6 +462,12 @@ function Invoke-Proxy429Install {
                 $inEndpoints = $true
                 $endpointsFound = $true
                 $seenMbu = $false
+            } elseif ($hdr -ceq 'compaction.pruning') {
+                $inPruning = $true
+                $pruningFound = $true
+                $seenRetained = $false
+            } elseif ($hdr -ceq 'compaction') {
+                $inCompaction = $true
             }
             Update-ScanState $line
             $script:idx++
@@ -433,14 +480,40 @@ function Invoke-Proxy429Install {
         # A top-level dotted key or inline table (endpoints.models_base_url = ...,
         # models = {...}) creates the same TOML table implicitly, and a later
         # explicit [endpoints]/[models] header would make the file invalid TOML.
-        # Refuse instead of appending a duplicate table.
+        # Refuse instead of appending a duplicate table. The key path comparison
+        # strips quotes and spaces so "models" = {...} and models={...} are seen too.
         if (-not $seenHeader -and -not $script:MlState -and $script:Depth -eq 0) {
-            if ($trimmed -cmatch '^(models|endpoints)\s*=' -or $trimmed -cmatch '^(models|endpoints)\.') {
+            if ((Get-TomlKeyPath $trimmed) -cmatch '^(models|endpoints)(\.|$)') {
                 Die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit [models] / [endpoints] table and re-run (no files were modified)."
             }
         }
 
-        if ($inModels) {
+        # Same implicit-definition danger for the cache-friendly append: a top-level
+        # 'compaction' assignment or anything under compaction.pruning (or, inside
+        # [compaction], a 'pruning' assignment or anything under pruning) makes an
+        # explicit [compaction.pruning] table invalid TOML. Sibling keys such as
+        # compaction.keep_last_n_turns = 5 are fine: TOML allows a subtable of a
+        # table created by dotted keys. Warn and skip that one edit instead of
+        # refusing the whole install.
+        if ($CacheFriendly -and -not $pruningFound -and $pruningConflict -eq '') {
+            if (-not $script:MlState -and $script:Depth -eq 0) {
+                $kp = Get-TomlKeyPath $trimmed
+                if (-not $seenHeader) {
+                    if ($kp -cmatch '^compaction$' -or $kp -cmatch '^compaction\.pruning(\.|$)') {
+                        $pruningConflict = "config.toml defines '$trimmed' before any table header, which makes an explicit [compaction.pruning] table invalid TOML"
+                    }
+                } elseif ($inCompaction) {
+                    if ($kp -cmatch '^pruning(\.|$)') {
+                        $pruningConflict = "config.toml defines '$trimmed' inside [compaction], which makes an explicit [compaction.pruning] table invalid TOML"
+                    }
+                }
+            }
+        }
+
+        # The key rewrites below apply only at scanner state zero: inside a multi-line
+        # string or array a line that looks like "key = value" is content, not a key,
+        # and Consume-Block would swallow the rest of the string/array.
+        if ($inModels -and -not $script:MlState -and $script:Depth -eq 0) {
             $k = Get-TomlKey $line
             if ($k -eq 'default') {
                 $oldv = Get-TomlValue $trimmed
@@ -466,7 +539,7 @@ function Invoke-Proxy429Install {
             }
         }
 
-        if ($inEndpoints) {
+        if ($inEndpoints -and -not $script:MlState -and $script:Depth -eq 0) {
             $k = Get-TomlKey $line
             if ($k -ceq 'models_base_url') {
                 $oldv = Get-TomlValue $trimmed
@@ -475,6 +548,20 @@ function Invoke-Proxy429Install {
                 $Out.Add("models_base_url = $newv")
                 $seenMbu = $true
                 if ($oldv -ne $newv) { $Report.Add("Rewrote endpoints.models_base_url: $(Format-Val $oldv) -> $newv") }
+                continue
+            }
+        }
+
+        if ($inPruning -and $CacheFriendly -and -not $script:MlState -and $script:Depth -eq 0) {
+            $k = Get-TomlKey $line
+            if ($k -ceq 'retained') {
+                $oldv = Get-TomlValue $trimmed
+                $newv = '"after_request"'
+                Consume-Block
+                $Out.Add("retained = $newv")
+                $seenRetained = $true
+                if ($oldv -ne $newv) { $Report.Add("Rewrote compaction.pruning.retained: $(Format-Val $oldv) -> $newv (cache-friendly)") }
+                else { $Report.Add("Kept compaction.pruning.retained = $newv (cache-friendly)") }
                 continue
             }
         }
@@ -491,6 +578,11 @@ function Invoke-Proxy429Install {
     }
     if ($inEndpoints) {
         if (-not $seenMbu) { $Out.Add("models_base_url = `"$($script:BaseUrl)`""); $seenMbu = $true }
+    }
+    if ($inPruning -and $CacheFriendly -and -not $seenRetained) {
+        $Out.Add('retained = "after_request"')
+        $seenRetained = $true
+        $Report.Add('Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)')
     }
 
     # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
@@ -512,6 +604,23 @@ function Invoke-Proxy429Install {
         $Out.Add("default = `"$($script:ModelSlug)`"")
         $Out.Add("web_search = `"$SearchEntry`"")
         $Out.Add("default_reasoning_effort = `"$DEFAULT_EFFORT`"")
+    }
+
+    # Cache-friendly option (web console checkbox): [compaction.pruning] retained = "after_request"
+    # stops the client replacing old tool results on every prompt, so requests below half the context
+    # window keep their cached prefix. An existing table was already handled in the scan; without a
+    # table, append one - unless the config defines compaction.pruning implicitly (then skip + warn).
+    if ($CacheFriendly) {
+        if (-not $pruningFound) {
+            if ($pruningConflict -ne '') {
+                Write-Warn2 "Cache-friendly edit skipped: $pruningConflict. Fix the config and re-run if you want it."
+            } else {
+                $Out.Add('')
+                $Out.Add('[compaction.pruning]')
+                $Out.Add('retained = "after_request"')
+                $Report.Add('Added [compaction.pruning] retained = "after_request" (cache-friendly)')
+            }
+        }
     }
 
     # ---- append fresh managed sections
@@ -552,6 +661,9 @@ function Invoke-Proxy429Install {
     Write-Dim  "  model entries: $($Catalog -join ', ')  (+ $SearchEntry)"
     Write-Dim  "  base_url = $($script:BaseUrl), context_window = $ContextWindow"
     Write-Dim  "  [endpoints] models_base_url = $($script:BaseUrl) (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
+    if ($CacheFriendly -and ($pruningFound -or $pruningConflict -eq '')) {
+        Write-Dim  '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
+    }
     Write-Host ''
     Write-Ok 'Configuration complete.'
 
