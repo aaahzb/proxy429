@@ -84,19 +84,30 @@ func locateValueRange(body, v []byte, off int64) (valStart, valEnd int, ok bool)
 	return 0, 0, false
 }
 
-// findKeySpan searches backwards from the value's start for the "key": pattern, locating the key's byte span (including the double quotes).
-// The target field names are all simple identifiers without escapes, so plain literal matching suffices; LastIndex takes the most recent occurrence.
+// findKeySpan searches backwards from the value's start for the "key" pattern, locating the key's byte span (including the double quotes).
+// The target field names are all simple identifiers without escapes, so plain literal matching suffices; the nearest occurrence followed
+// (after optional whitespace) by a colon is the key — JSON allows `"key" : value`, and a quoted phrase inside a value cannot collide
+// because its inner quotes are escaped.
 func findKeySpan(body []byte, valStart int, key string) (keyStart, keyEnd int, ok bool) {
-	needle := []byte(`"` + key + `":`)
+	needle := []byte(`"` + key + `"`)
 	end := valStart
 	if end > len(body) {
 		end = len(body)
 	}
-	idx := bytes.LastIndex(body[:end], needle)
-	if idx < 0 {
-		return 0, 0, false
+	for {
+		idx := bytes.LastIndex(body[:end], needle)
+		if idx < 0 {
+			return 0, 0, false
+		}
+		i := idx + len(needle)
+		for i < len(body) && (body[i] == ' ' || body[i] == '\t' || body[i] == '\r' || body[i] == '\n') {
+			i++
+		}
+		if i < len(body) && body[i] == ':' {
+			return idx, idx + len(needle), true
+		}
+		end = idx // not followed by a colon: keep searching earlier occurrences
 	}
-	return idx, idx + len(key) + 2, true // +2 = opening " + key + closing "
 }
 
 // SetTopLevelJSONValue precisely sets one key's value at the top level of a JSON text (rawValue is complete JSON

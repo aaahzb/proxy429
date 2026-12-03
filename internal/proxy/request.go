@@ -276,13 +276,22 @@ func deleteFieldSpan(body []byte, spans []jsonutil.FieldSpan, idx int) []byte {
 	end := s.ValEnd
 
 	if idx == 0 {
-		// First field: after deletion, drop the immediately following comma (if any).
-		if end < len(body) && body[end] == ',' {
-			end++
+		// First field: after deletion, drop the following comma (if any), skipping whitespace in between.
+		j := end
+		for j < len(body) && (body[j] == ' ' || body[j] == '\t' || body[j] == '\r' || body[j] == '\n') {
+			j++
+		}
+		if j < len(body) && body[j] == ',' {
+			end = j + 1
 		}
 	} else {
-		// Non-first field: a comma precedes it; delete the comma too (start moves back one).
-		start--
+		// Non-first field: a comma precedes it (possibly with whitespace in between); delete the comma too.
+		for start > 0 && (body[start-1] == ' ' || body[start-1] == '\t' || body[start-1] == '\r' || body[start-1] == '\n') {
+			start--
+		}
+		if start > 0 && body[start-1] == ',' {
+			start--
+		}
 	}
 
 	out := make([]byte, 0, len(body)-(end-start))
@@ -548,40 +557,34 @@ func logRequestDetail(r *http.Request, body []byte) {
 }
 
 // locateModel locates the string value span of the request body's top-level "model" field.
-// Lightweight: after locating the "model" key it reads the string literal right after it, without parsing the whole JSON — no per-request Unmarshal.
+// Only the top-level field counts: translated bodies carry conversation history whose tool_use inputs echo
+// agent configs with their own "model" keys, and a first-substring scan lets that history hijack route
+// matching, the [request] log display, and replaceModelValue's in-place rewrite. jsonutil.LocateTopFields
+// walks the top-level members, keeping each member's span and raw value — nothing is decoded into typed values.
 // body: the request body bytes. Returns value=model name, start/end=the value's byte span in body (quotes excluded), ok=whether it was located.
 func locateModel(body []byte) (value string, start, end int, ok bool) {
-	key := []byte(`"model"`)
-	i := bytes.Index(body, key)
-	if i < 0 {
+	spans, ok := jsonutil.LocateTopFields(body)
+	if !ok {
 		return "", 0, 0, false
 	}
-	i += len(key)
-	// Skip the colon and whitespace to land on the value.
-	for i < len(body) {
-		c := body[i]
-		if c == ':' || c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-			i++
+	for _, s := range spans {
+		if s.Name != "model" {
 			continue
 		}
-		break
+		return modelInSpan(body, s)
 	}
-	if i >= len(body) || body[i] != '"' {
-		return "", 0, 0, false
-	}
-	i++ // Skip the opening quote
-	start = i
-	for i < len(body) && body[i] != '"' {
-		if body[i] == '\\' && i+1 < len(body) { // Skip escaped characters
-			i += 2
-			continue
-		}
-		i++
-	}
-	return string(body[start:i]), start, i, true
+	return "", 0, 0, false
 }
 
-// extractModel extracts the request body's "model" field value, only for display in the [请求] log line. Returns empty on failure.
+// modelInSpan reads a JSON string value off a located top-level span; a non-string value yields ok=false.
+func modelInSpan(body []byte, s jsonutil.FieldSpan) (value string, start, end int, ok bool) {
+	if s.ValEnd-s.ValStart < 2 || body[s.ValStart] != '"' || body[s.ValEnd-1] != '"' {
+		return "", 0, 0, false
+	}
+	return string(body[s.ValStart+1 : s.ValEnd-1]), s.ValStart + 1, s.ValEnd - 1, true
+}
+
+// extractModel extracts the request body's top-level "model" field value; it drives route matching, the [请求] log line, and replaceModelValue's in-place rewrite. Returns empty on failure.
 func extractModel(body []byte) string {
 	v, _, _, ok := locateModel(body)
 	if !ok {
@@ -677,8 +680,8 @@ func extractThinkMode(body []byte) string {
 	return mode
 }
 
-// replaceModelValue replaces the request body's "model" field value with newModel, for rewriting on route hits.
-// locateModel locates the value span, then byte splicing; the length change is picked up when bytes.NewReader recomputes Content-Length later.
+// replaceModelValue replaces the request body's top-level "model" field value with newModel, for rewriting on route hits.
+// locateModel locates the top-level value span (never a "model" echoed inside conversation history), then byte splicing; the length change is picked up when bytes.NewReader recomputes Content-Length later.
 // body: original request body; newModel: target model name. Returns the rewritten body. Returns the original when no model field is located.
 func replaceModelValue(body []byte, newModel string) []byte {
 	_, start, end, ok := locateModel(body)
@@ -1000,8 +1003,34 @@ func rewriteSearchThinking(body []byte, level string) ([]byte, string, bool) {
 	return nb, effort, true
 }
 
+// locateResponseModel locates the model field one SSE data line carries, per wire protocol: Chat Completions
+// chunks carry a top-level "model"; Anthropic message_start nests it under "message"; Responses events under
+// "response". Only these structural positions count — a "model" string echoed inside streamed content
+// (tool-call argument deltas writing agent configs) must not be mistaken for the field.
+// payload: the JSON bytes after "data:". Returns value, start/end (relative to payload), ok.
+func locateResponseModel(payload []byte) (value string, start, end int, ok bool) {
+	spans, ok := jsonutil.LocateTopFields(payload)
+	if !ok {
+		return "", 0, 0, false
+	}
+	for _, s := range spans {
+		switch s.Name {
+		case "model":
+			return modelInSpan(payload, s)
+		case "message", "response":
+			obj := payload[s.ValStart:s.ValEnd]
+			if len(obj) >= 2 && obj[0] == '{' {
+				if v, a, b, ok := locateModel(obj); ok {
+					return v, s.ValStart + a, s.ValStart + b, true
+				}
+			}
+		}
+	}
+	return "", 0, 0, false
+}
+
 // rewriteResponseModel rewrites the "model" field value in SSE data: lines back to origModel.
-// It doesn't rely on the model name the upstream actually returned (which may differ from the targetModel written in the request); any data: line containing a model field is rewritten.
+// It doesn't rely on the model name the upstream actually returned (which may differ from the targetModel written in the request); the protocol's model position (top-level chunk model, message.model, response.model) is rewritten.
 // Non-data: lines are returned unchanged, as are lines where no model field is located or the value already equals origModel.
 // Returns (rewritten line, model value actually returned by the upstream, whether a rewrite happened).
 func rewriteResponseModel(line []byte, origModel string) ([]byte, string, bool) {
@@ -1013,14 +1042,15 @@ func rewriteResponseModel(line []byte, origModel string) ([]byte, string, bool) 
 	for jsonStart < len(line) && (line[jsonStart] == ' ' || line[jsonStart] == '\t') {
 		jsonStart++
 	}
-	curModel, _, _, ok := locateModel(line[jsonStart:])
+	curModel, start, end, ok := locateResponseModel(line[jsonStart:])
 	if !ok || curModel == origModel {
 		return line, "", false
 	}
-	newJSON := replaceModelValue(line[jsonStart:], origModel)
-	out := make([]byte, 0, jsonStart+len(newJSON))
+	out := make([]byte, 0, len(line)-(end-start)+len(origModel))
 	out = append(out, line[:jsonStart]...)
-	out = append(out, newJSON...)
+	out = append(out, line[jsonStart:jsonStart+start]...)
+	out = append(out, origModel...)
+	out = append(out, line[jsonStart+end:]...)
 	return out, curModel, true
 }
 

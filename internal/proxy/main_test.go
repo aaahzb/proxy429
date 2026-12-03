@@ -1240,6 +1240,9 @@ func TestExtractModel(t *testing.T) {
 		{"无model字段", `{"messages":[]}`, ""},
 		{"model非字符串", `{"model":123}`, ""},
 		{"转义引号不提前终止", `{"model":"a\"b","messages":[]}`, `a\"b`},
+		// A nested model (an agent config echoed inside tool_use input) ahead of the top-level model must not hijack routing, the log, or the rewrite.
+		{"历史中的model不劫持", `{"max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"description":"x","model":"gpt-Sol"}}]}],"model":"grok","stream":true}`, "grok"},
+		{"仅嵌套model", `{"messages":[{"input":{"model":"gpt-Sol"}}]}`, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1664,6 +1667,78 @@ func TestReplaceModelValue(t *testing.T) {
 	out2 := replaceModelValue([]byte(`{"messages":[]}`), "x")
 	if string(out2) != `{"messages":[]}` {
 		t.Errorf("无 model 字段应原样返回，got %s", out2)
+	}
+	// Top level only: a nested model earlier in history keeps its exact bytes.
+	nested := `{"messages":[{"input":{"model":"gpt-Sol"}}],"model":"grok"}`
+	out3 := replaceModelValue([]byte(nested), "kimi-for-coding")
+	want3 := `{"messages":[{"input":{"model":"gpt-Sol"}}],"model":"kimi-for-coding"}`
+	if string(out3) != want3 {
+		t.Errorf("只应改顶层 model，got %s", out3)
+	}
+}
+
+// TestRewriteResponseModel verifies the response-side model write-back per wire protocol (top-level chat chunk,
+// Anthropic message.model, Responses response.model) and that a "model" echoed inside streamed content is left alone.
+func TestRewriteResponseModel(t *testing.T) {
+	cases := []struct {
+		name      string
+		line      string
+		orig      string
+		want      string
+		wantModel string
+		mod       bool
+	}{
+		{
+			"chat分块顶层model",
+			`data: {"id":"c1","object":"chat.completion.chunk","model":"kimi-for-coding","choices":[]}`,
+			"gpt-Sol",
+			`data: {"id":"c1","object":"chat.completion.chunk","model":"gpt-Sol","choices":[]}`,
+			"kimi-for-coding", true,
+		},
+		{
+			"anthropic message_start 嵌套model",
+			`data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"deepseek-flash","content":[],"usage":{"input_tokens":5}}}`,
+			"gpt-Sol",
+			`data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"gpt-Sol","content":[],"usage":{"input_tokens":5}}}`,
+			"deepseek-flash", true,
+		},
+		{
+			"responses response.created 嵌套model",
+			`data: {"type":"response.created","response":{"id":"resp_1","object":"response","status":"in_progress","model":"grok-4.6","output":[]},"sequence_number":1}`,
+			"gpt-Sol",
+			`data: {"type":"response.created","response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-Sol","output":[]},"sequence_number":1}`,
+			"grok-4.6", true,
+		},
+		{
+			// A "model" echoed inside streamed tool-argument text is not a protocol field: not recognized, not rewritten (the old first-substring scan corrupted it).
+			"响应内容中的model原样",
+			`data: {"type":"response.function_call_arguments.delta","item_id":"item_1","output_index":0,"delta":"{\"description\":\"x\",\"model\":\"gpt-Sol\"}"}`,
+			"mapped-model",
+			`data: {"type":"response.function_call_arguments.delta","item_id":"item_1","output_index":0,"delta":"{\"description\":\"x\",\"model\":\"gpt-Sol\"}"}`,
+			"", false,
+		},
+		{
+			"已等于原模型",
+			`data: {"model":"gpt-Sol"}`,
+			"gpt-Sol",
+			`data: {"model":"gpt-Sol"}`,
+			"", false,
+		},
+		{
+			"非data行原样",
+			`event: message_start`,
+			"gpt-Sol",
+			`event: message_start`,
+			"", false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, m, mod := rewriteResponseModel([]byte(tc.line), tc.orig)
+			if string(got) != tc.want || m != tc.wantModel || mod != tc.mod {
+				t.Errorf("got (%s, %q, %v), want (%s, %q, %v)", got, m, mod, tc.want, tc.wantModel, tc.mod)
+			}
+		})
 	}
 }
 
@@ -3640,5 +3715,27 @@ func TestLoadConfigSearchFallbackThinkingValidation(t *testing.T) {
 	}
 	if _, _, err := config.LoadConfig(writeCfg(t, "turbo")); err == nil {
 		t.Error("search_fallback thinking=turbo should fail")
+	}
+}
+
+// TestDeleteFieldSpanWhitespace pins the byte-exact deletion of a top-level field across comma and
+// whitespace shapes: the surviving document must stay valid JSON and keep the other fields' bytes.
+// The whitespace-before-comma form ("speed":1 , ...) regressed the fast-route rewrite to "{ , ...}".
+func TestDeleteFieldSpanWhitespace(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`{"speed":"fast","model":"x"}`, `{"model":"x"}`},
+		{`{"speed":"fast" , "model":"x"}`, `{ "model":"x"}`},
+		{`{"model":"x" , "speed":"fast"}`, `{"model":"x" }`},
+		{`{"a":1,"speed":"fast" ,"b":2}`, `{"a":1 ,"b":2}`},
+		{`{"speed":"fast"}`, `{}`},
+	}
+	for _, c := range cases {
+		got := string(removeSpeedField([]byte(c.in)))
+		if got != c.want {
+			t.Errorf("removeSpeedField(%s) = %q（应为 %q）", c.in, got, c.want)
+		}
+		if !json.Valid([]byte(got)) {
+			t.Errorf("removeSpeedField(%s) 产出非法 JSON: %s", c.in, got)
+		}
 	}
 }
