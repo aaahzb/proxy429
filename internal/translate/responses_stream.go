@@ -790,11 +790,18 @@ func (tw *translatingWriter) finish() {
 			tw.handleSSEBlock(tw.buf)
 			tw.buf = nil
 		}
-		if !tw.conv.completed && tw.conv.responseStarted {
-			// Stream broke midway (retries exhausted, etc.): append a failed so the client gets a definite terminal state.
-			tw.conv.handleError(map[string]interface{}{
-				"error": map[string]interface{}{"type": "api_error", "message": "upstream stream interrupted"},
-			})
+		if !tw.conv.completed {
+			if tw.headWritten {
+				// Stream broke midway (retries exhausted, etc.): append a failed so the client gets a definite terminal state.
+				tw.conv.handleError(map[string]interface{}{
+					"error": map[string]interface{}{"type": "api_error", "message": "upstream stream interrupted"},
+				})
+			} else if tw.clientStream {
+				// The stream died before response.created: the client got no bytes, so a
+				// real HTTP error beats an empty 200 that renders as an empty turn.
+				writeResponsesError(tw.dst, http.StatusBadGateway, "api_error", "upstream stream interrupted")
+				return
+			}
 		}
 		if !tw.clientStream {
 			if !tw.conv.completed {

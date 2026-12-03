@@ -279,9 +279,6 @@ const logViewerHTML = `<!DOCTYPE html>
       &nbsp;上下文窗口: <input id="grokCtx" type="number" value="262144" min="4096" max="2000000" style="width:84px" title="写进 Grok 配置每个模型目录条目的 context_window（tokens）">
       <span id="grokMsg"></span>
     </div>
-    <div style="margin-bottom:6px">
-      接管内置模型: <input id="grokNative" value="grok-4.6,grok-4.5" style="width:170px" title="逗号分隔的 Grok 内置模型 id（如 grok-4.6,grok-4.5）：为每个 id 写一条只覆盖路由字段的 TOML 表，线上模型名与显示名保持内置值，在 Grok 里选中这些内置模型也走本代理、无需 xAI 登录；这些 id 需在 routes 里命中某个 pattern，否则选中后请求会落到默认 upstream（未配置则报错）；留空 = 不接管，重跑命令会移除已写入的覆盖">
-    </div>
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="grokCmdWin"></code><button id="grokCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="grokCmdSh"></code><button id="grokCopySh" class="ghost">复制</button></div>
     <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。同时写 [endpoints] 表的 models_base_url（已有该表则只改写这一个键）：所有模型配置——含内置模型与未来版本新增、脚本没见过的 id——都继承它指向本代理，客户端升级后原生 grok 模型仍走本代理、无需重跑。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（启动时拉取模型列表用，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
@@ -541,7 +538,7 @@ function modelCell(f){
 // 名部分：空 = Anthropic 口原生流量（Claude Code 等，橙色 [Anthropic]，#d97757 = Claude 珊瑚橙）；
 // 'responses-raw' = Responses 口原生透传（路由配了 url_response_api，绿色 [Response]，#2bbf8a = ChatGPT 绿 #10a37f 的提亮版）；
 // 'responses' = Responses 口翻译成 Anthropic 走主管线（紫色 [translate]，沿用旧 model 列前缀的颜色）;
-// 'chat' = Chat Completions 口翻译成 Anthropic 走主管线（amber [chat], distinguishing Grok Build built-in model traffic）。
+// 'chat' = Chat Completions 口翻译成 Anthropic 走主管线（琥珀 [chat]，Grok Build 内置模型流量）。
 // 思考值（实际发给上游的思考配置最短形态：关 / 开 N / adaptive / high·max 等档位词）紧跟名后 [值]，
 // 颜色 = 词汇口径。思考是针对上游的——非透传流上游收到的都是 Anthropic 格式（直连原样、翻译映射后），
 // 故只有两色：橙 #d97757=Anthropic thinking 口径、绿 #2bbf8a=Responses reasoning 口径（仅透传）。
@@ -1475,8 +1472,6 @@ document.getElementById('codexCopySh').onclick = codexCopyCmd('codexCmdSh', '粘
 // Grok 的 [model.<id>] 表名必须是 TOML 裸键，所以下拉清单比 Codex 更严：只保留字母/数字/_/-
 let grokModelList = [{name:'codex-fable',src:'codex-fable*'}]; // 上次成功推导的 Grok 模型清单（已按 Grok 名白名单过滤）
 function grokValidName(n){ return /^[A-Za-z0-9_-]{1,64}$/.test(n) && n !== '__restore__'; }
-// 内置模型 id 允许点号（grok-4.6，写成带引号的 [model."<id>"] 键）；点号只能分隔非空段
-function grokValidNativeId(n){ return /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/.test(n) && n.length <= 64 && n !== '__restore__'; }
 function setGrokUiEnabled(on){
   document.getElementById('grokEnable').style.display = on ? 'none' : '';
   document.getElementById('grokGen').classList.toggle('off', !on);
@@ -1595,26 +1590,6 @@ function genGrokCmds(){
   // 不会命中 "fable-search"，此时线上名退回 <选中名> 本身，保证搜索走主路由）
   const selRoute = routeIndexOf(sel, c);
   const searchWire = (selRoute >= 0 && routeIndexOf(sel + '-search', c) === selRoute) ? sel + '-search' : sel;
-  // 内置模型接管清单：与目录条目重名的忽略（同一张 TOML 表会合并，目录条目已经覆盖它）
-  const native = [];
-  const nativeDropped = [];
-  for(const part of document.getElementById('grokNative').value.split(',')){
-    const n = part.trim();
-    if(!n) continue;
-    if(!grokValidNativeId(n)){
-      document.getElementById('grokMsg').innerHTML = '<span class="err">内置模型 id 只能由 A-Z a-z 0-9 _ - . 组成（点号分隔非空段）且不超过 64 字符（__restore__ 保留），命令保持上次有效内容</span>';
-      return;
-    }
-    if(native.includes(n)) continue;
-    if(cat.includes(n)){ nativeDropped.push(n); continue; }
-    native.push(n);
-  }
-  if(native.length > 64 || native.join(',').length > 4000){
-    document.getElementById('grokMsg').innerHTML = '<span class="err">内置模型接管清单超出服务端上限（64 个 / 4000 字符），命令保持上次有效内容</span>';
-    return;
-  }
-  // 未命中任何 routes pattern 的接管 id：选中后请求落到默认 upstream（未配置则直接报错）——红字提醒但不剔除
-  const nativeNoRoute = native.filter(n => routeIndexOf(n, c) < 0);
   let ctx = parseInt(document.getElementById('grokCtx').value, 10);
   if(!(ctx >= 4096 && ctx <= 2000000)) ctx = 262144;
   let qs = 'base=' + encodeURIComponent('http://' + addr + '/v1') +
@@ -1622,14 +1597,11 @@ function genGrokCmds(){
     '&catalog=' + encodeURIComponent(cat.join(',')) +
     '&search=' + encodeURIComponent(sel + '-search:' + searchWire) +
     '&ctx=' + ctx;
-  if(native.length) qs += '&native=' + encodeURIComponent(native.join(','));
   const cmds = grokScriptCmds(qs);
   document.getElementById('grokCmdWin').textContent = cmds.win;
   document.getElementById('grokCmdSh').textContent = cmds.sh;
   const msgs = [];
   if(dropped) msgs.push('<span class="err">模型目录超出服务端上限（64 个 / 4000 字符），只写入其中 ' + cat.length + ' 个模型</span>');
-  if(nativeDropped.length) msgs.push('<span class="err">内置模型 id 与目录条目重名，已从接管清单忽略: ' + nativeDropped.join(', ') + '</span>');
-  if(nativeNoRoute.length) msgs.push('<span class="err">内置模型 id 未命中任何 routes pattern，选中后将落到默认 upstream（未配置则报错）: ' + nativeNoRoute.join(', ') + '</span>');
   document.getElementById('grokMsg').innerHTML = msgs.join(' ');
 }
 document.getElementById('cfg').addEventListener('input', genGrokCmds);
@@ -1640,7 +1612,6 @@ document.getElementById('grokModel').onchange = () => {
 };
 document.getElementById('grokModelCustom').addEventListener('input', genGrokCmds);
 document.getElementById('grokCtx').addEventListener('input', genGrokCmds);
-document.getElementById('grokNative').addEventListener('input', genGrokCmds);
 function grokCopyCmd(id, hint){
   return async () => {
     try{
@@ -2300,12 +2271,6 @@ var enHTMLRepl = [][2]string{
 	{`模型名只能由 A-Z a-z 0-9 _ - 组成且不超过 64 字符（__restore__ 保留），命令保持上次有效内容`, `Model names may only contain A-Z a-z 0-9 _ - and at most 64 characters (__restore__ is reserved); commands keep the last valid content`},
 	{`模型名需不超过 57 字符：还要生成 &lt;名&gt;-search 搜索条目，条目名上限 64 字符，命令保持上次有效内容`, `Model names must not exceed 57 characters: a &lt;name&gt;-search search entry is generated too, and entry names cap at 64 characters; commands keep the last valid content`},
 	{`模型目录超出服务端上限（64 个 / 4000 字符），只写入其中 ' + cat.length + ' 个模型`, `The model catalog exceeds the server limit (64 entries / 4000 chars); only ' + cat.length + ' models are written`},
-	{`接管内置模型: `, `Take over built-in models: `},
-	{`title="逗号分隔的 Grok 内置模型 id（如 grok-4.6,grok-4.5）：为每个 id 写一条只覆盖路由字段的 TOML 表，线上模型名与显示名保持内置值，在 Grok 里选中这些内置模型也走本代理、无需 xAI 登录；这些 id 需在 routes 里命中某个 pattern，否则选中后请求会落到默认 upstream（未配置则报错）；留空 = 不接管，重跑命令会移除已写入的覆盖"`, `title="Comma-separated built-in Grok model ids (e.g. grok-4.6,grok-4.5): each id gets a TOML table overriding only the routing fields, keeping the built-in wire model id and display name, so selecting these built-in models in Grok also goes through this proxy with no xAI login needed; these ids must match a pattern in routes, otherwise a selected model falls through to the default upstream (or errors when none is configured); empty = no takeover, and re-running the command removes overrides written earlier"`},
-	{`内置模型 id 只能由 A-Z a-z 0-9 _ - . 组成（点号分隔非空段）且不超过 64 字符（__restore__ 保留），命令保持上次有效内容`, `Built-in model ids may only contain A-Z a-z 0-9 _ - . (dots separate non-empty segments) and at most 64 characters (__restore__ is reserved); commands keep the last valid content`},
-	{`内置模型 id 与目录条目重名，已从接管清单忽略: `, `Built-in model ids colliding with catalog entries were dropped from the takeover list: `},
-	{`内置模型接管清单超出服务端上限（64 个 / 4000 字符），命令保持上次有效内容`, `The built-in takeover list exceeds the server limit (64 ids / 4000 chars); commands keep the last valid content`},
-	{`内置模型 id 未命中任何 routes pattern，选中后将落到默认 upstream（未配置则报错）: `, `Built-in model ids matching no routes pattern will fall through to the default upstream (or error when none is configured) when selected: `},
 	{`选择要删除的配置（当前生效的配置不可删除）：`, `Pick a config to delete (the active one cannot be deleted):`},
 	{`>取消</button>`, `>Cancel</button>`},
 	{`>确认删除</button>`, `>Confirm delete</button>`},

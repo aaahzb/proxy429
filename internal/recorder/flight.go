@@ -75,7 +75,7 @@ type Flight struct {
 	Effort           string                     // Route-configured effort level in wire form (mid→medium); empty = the route sets no effort. The model column shows [level] before the target model (appended when the model itself is not rewritten); a compactEffort pin displays in its place on compaction requests
 	SearchGuardArmed bool                       // Marker request whose effective route enabled noBullshitOnEmptyClaudeSearch; only native Anthropic 200 SSE responses are buffered
 	SearchGuard      bool                       // The upstream response was discarded and replaced with the fixed empty-search stream; the web status column shows [空搜]
-	Translated       string                     // Translation-port origin tag ("responses"=translated stream, "responses-raw"=native passthrough via a route with url_response_api); the web API column shows [translate]/[Response]
+	Translated       string                     // Translation-port origin tag ("responses"=translated stream, "chat"=Chat Completions lane, "responses-raw"=native passthrough via a route with url_response_api); the web API column shows [translate]/[chat]/[Response]
 	CountTokens      bool                       // count_tokens probe stream (countTokensPath); the response is just {"input_tokens":N}; the web model column shows a [count_tokens] prefix
 	Compaction       atomic.Bool                // The final user message opens with a known client context-compaction prompt (detected at body read); the web model column shows [Compact] (a finished row folds the reduction percent in, [Compact 88%]). Atomic because logDataHandler reads it from another goroutine
 	compactEffort    atomic.Value               // Configured top-level compactEffort pin in wire form (mid->medium), stored once at body read when the request is a context compaction; ModelDisplay shows it in the model column's [level] slot. Atomic because logDataHandler reads it from another goroutine
@@ -588,7 +588,7 @@ type FinishedFlight struct {
 	SearchLevel      string  // Injected summary level (empty = none; the badge upgrades to [SearchSummary-<level>])
 	ThinkFrom        string  // Thinking value before the last body-side thinking rewrite (empty = no thinking field, shown as auto)
 	ThinkTo          string  // Level a body-side rewrite wrote upstream (empty = no rewrite; the API column shows [from->to])
-	Translated       string  // Translation-port origin tag ("responses"=translated, "responses-raw"=native passthrough); the web API column shows [translate]/[Response]
+	Translated       string  // Translation-port origin tag ("responses"=translated, "chat"=Chat Completions lane, "responses-raw"=native passthrough); the web API column shows [translate]/[chat]/[Response]
 	CountTokens      bool    // count_tokens probe stream; the web model column shows a [count_tokens] prefix
 	Tools            string  // Tool-call tag ("[Read*1][Edit*3]", empty when no tools), appended in the web model column
 	SearchStripped   int     // Total replayed search blocks stripped (conversation-watermark strip + 400-fallback strip; 0 = none); the web cache-hit column shows a red [剥N]

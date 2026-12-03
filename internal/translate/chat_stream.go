@@ -4,8 +4,10 @@ package translate
 // The return side of the Chat Completions lane (chat.go). Mirrors responses_stream.go's
 // machinery: the same pending/buffered mode switch on the writer, the same Kimi
 // empty-search-preamble hold on text, the same tap-based downstream recording.
-// Every emitted chunk is "data: {chat.completion.chunk}\n\n"; the stream ends with
-// "data: [DONE]\n\n". A stream:false client gets one collected chat.completion JSON.
+// Every emitted chunk is "data: {chat.completion.chunk}\n\n"; a completed stream ends
+// with "data: [DONE]\n\n", an interrupted or errored one with a single
+// "data: {\"error\":{...}}" event instead. A stream:false client gets one collected
+// chat.completion JSON, or a JSON error body when the upstream failed or broke off.
 
 import (
 	"bytes"
@@ -570,11 +572,19 @@ func (tw *chatTranslatingWriter) finish() {
 			tw.handleSSEBlock(tw.buf)
 			tw.buf = nil
 		}
-		if !tw.conv.completed && tw.conv.started {
-			// Stream broke midway: the client gets a definite terminal error.
-			tw.conv.handleError(map[string]interface{}{
-				"error": map[string]interface{}{"type": "api_error", "message": "upstream stream interrupted"},
-			})
+		if !tw.conv.completed {
+			if tw.headWritten {
+				// Stream broke midway: the client gets a definite terminal error event.
+				tw.conv.handleError(map[string]interface{}{
+					"error": map[string]interface{}{"type": "api_error", "message": "upstream stream interrupted"},
+				})
+			} else {
+				// Nothing reached the client (the stream died before message_start):
+				// answer with a real HTTP error instead of an empty 200 that the
+				// client renders as an empty turn.
+				writeChatError(tw.dst, http.StatusBadGateway, "api_error", "upstream stream interrupted")
+				return
+			}
 		}
 		if !tw.clientStream {
 			if tw.conv.errorType != "" || !tw.conv.completed {

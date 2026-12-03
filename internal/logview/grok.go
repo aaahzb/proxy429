@@ -13,7 +13,7 @@ import (
 
 // grokSetupPS1 / grokSetupSH are the embedded Grok Build one-click setup script templates (Windows / macOS·Linux),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes their BAKED anchors per query params
-// (base/model/catalog/search/ctx/native) before sending; the web console only hands the user a one-line fetch command.
+// (base/model/catalog/search/ctx) before sending; the web console only hands the user a one-line fetch command.
 // The scripts are also published standalone under internal/logview/scripts/ for users running them directly.
 //
 //go:embed scripts/grok-setup.ps1
@@ -24,17 +24,13 @@ var grokSetupSH []byte
 
 // Bake anchors: character-for-character identical to how they're written in the template files (grok_test.go locks each to appear exactly once).
 // Values are only substituted into the single-quoted empty-string positions after whitelist validation, so quote escape is impossible.
-var grokPS1Anchors = [6]string{"$BAKED_BASE_URL = ''", "$BAKED_MODEL    = ''", "$BAKED_CATALOG  = ''", "$BAKED_SEARCH   = ''", "$BAKED_CONTEXT_WINDOW = ''", "$BAKED_NATIVE   = ''"}
+var grokPS1Anchors = [5]string{"$BAKED_BASE_URL = ''", "$BAKED_MODEL    = ''", "$BAKED_CATALOG  = ''", "$BAKED_SEARCH   = ''", "$BAKED_CONTEXT_WINDOW = ''"}
 
-var grokSHAnchors = [6]string{"BAKED_BASE_URL=''", "BAKED_MODEL=''", "BAKED_CATALOG=''", "BAKED_SEARCH=''", "BAKED_CONTEXT_WINDOW=''", "BAKED_NATIVE=''"}
+var grokSHAnchors = [5]string{"BAKED_BASE_URL=''", "BAKED_MODEL=''", "BAKED_CATALOG=''", "BAKED_SEARCH=''", "BAKED_CONTEXT_WINDOW=''"}
 
 // grokNameRE is the model-entry whitelist: the name becomes a [model.<id>] TOML bare key, so only letters,
 // digits, _ and - are allowed (the Codex whitelist is wider because it only needs a JSON slug).
 var grokNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
-// grokNativeIDRE is the built-in-model override whitelist: ids like grok-4.6 keep their dot, so the script
-// writes them as quoted [model."grok-4.6"] keys. Dots must separate non-empty segments.
-var grokNativeIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
 
 // grokScriptHandler bakes query parameters into the script template's BAKED anchors before serving — the one-line command
 // the config page gives the user (irm '<url>' | iex / bash <(curl -fsSL '<url>')) pulls exactly this baked version, paste and run:
@@ -44,12 +40,11 @@ var grokNativeIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
 //	?catalog=a,b,c      model entries written to ~/.grok/config.toml and Grok's model menu (empty = the default entry alone)
 //	?search=entry:wire  web_search entry id and the model name it sends on the wire (empty = the script derives <model>-search)
 //	?ctx=262144         context_window declared by every catalog entry (empty = 262144; range 4096..2000000)
-//	?native=id1,id2     built-in Grok model ids to redirect through the proxy (quoted [model."<id>"] overrides; empty = none)
 //
 // With isSH=true, CRLF is additionally normalized to LF (guarding Windows checkouts with autocrlf; bash rejects CR);
 // otherwise (ps1) the template file's BOM is stripped (irm|iex decodes by HTTP charset and doesn't need a BOM).
 // Localhost only (same rule as the other /__* management endpoints).
-func grokScriptHandler(tpl []byte, anchors [6]string, isSH bool) http.HandlerFunc {
+func grokScriptHandler(tpl []byte, anchors [5]string, isSH bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !platform.IsLocalRequest(r) {
 			http.Error(w, "forbidden (local only)", http.StatusForbidden)
@@ -61,7 +56,6 @@ func grokScriptHandler(tpl []byte, anchors [6]string, isSH bool) http.HandlerFun
 		catalog := q.Get("catalog")
 		search := q.Get("search")
 		ctxWin := q.Get("ctx")
-		native := q.Get("native")
 		nameOK := func(s string) bool { return s != "__restore__" && grokNameRE.MatchString(s) }
 		if model != "" && model != "__restore__" && !grokNameRE.MatchString(model) {
 			http.Error(w, "model parameter contains illegal characters", http.StatusBadRequest)
@@ -99,28 +93,13 @@ func grokScriptHandler(tpl []byte, anchors [6]string, isSH bool) http.HandlerFun
 				return
 			}
 		}
-		// native is baked as a comma-separated list of built-in ids written as quoted TOML keys; dots are
-		// legal there (grok-4.6), quotes and whitespace are not.
-		if native != "" {
-			ids := strings.Split(native, ",")
-			if len(ids) > 64 || len(native) > 4000 {
-				http.Error(w, "native parameter too long", http.StatusBadRequest)
-				return
-			}
-			for _, s := range ids {
-				if s == "__restore__" || len(s) > 64 || !grokNativeIDRE.MatchString(s) {
-					http.Error(w, "native parameter contains an illegal model id: "+s, http.StatusBadRequest)
-					return
-				}
-			}
-		}
 		out := tpl
 		if isSH {
 			out = bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))
 		} else {
 			out = bytes.TrimPrefix(out, []byte{0xEF, 0xBB, 0xBF})
 		}
-		for i, v := range [6]string{base, model, catalog, search, ctxWin, native} {
+		for i, v := range [5]string{base, model, catalog, search, ctxWin} {
 			if v == "" {
 				continue
 			}

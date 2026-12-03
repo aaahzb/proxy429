@@ -36,14 +36,6 @@
 # XAI_API_KEY (any non-empty value works; the proxy does not verify it); with
 # it unset the fetch fails and only the sectioned ids remain listed, so the
 # script points that out.
-#
-# Optional built-in takeover (BAKED_NATIVE, or the interactive prompt): each id
-# (e.g. grok-4.6) gets a quoted [model."<id>"] override that only sets base_url,
-# api_backend, api_key, context_window and reasoning_efforts. Everything else
-# (wire model id, display name) inherits from the built-in definition, so
-# selecting the native model in Grok's picker sends requests through the proxy -
-# no xAI login or key needed (the placeholder api_key satisfies credential
-# resolution). Clear the list and re-run to remove the overrides again.
 
 set -uo pipefail
 
@@ -53,7 +45,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.1.0'
+SCRIPT_VERSION='1.2.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
@@ -67,14 +59,12 @@ DEFAULT_EFFORT='high'
 # paste-and-run works. BAKED_MODEL = __restore__ goes straight to restore;
 # BAKED_CATALOG is a comma-separated model list (one representative name per
 # routes pattern), all written as [model.<name>] entries; BAKED_SEARCH is
-# "<entry>:<wire-model>" for the web_search entry; BAKED_NATIVE is a
-# comma-separated list of built-in model ids to redirect (quoted overrides).
+# "<entry>:<wire-model>" for the web_search entry.
 BAKED_BASE_URL=''
 BAKED_MODEL=''
 BAKED_CATALOG=''
 BAKED_SEARCH=''
 BAKED_CONTEXT_WINDOW=''
-BAKED_NATIVE=''
 
 MODEL_SLUG=''   # chosen from the menu or baked in
 BASE_URL=''     # asked at install time or baked in
@@ -114,9 +104,8 @@ read_tty() {
   eval "$__var=\$__ans"
 }
 
-# Asked in main (before the built-in takeover question) and again in do_install
-# when BASE_URL is still empty; keeping this one prompt in order preserves
-# `printf '1\n<url>\n' | script` automation (the takeover prompt comes after).
+# Asked in main and again in do_install when BASE_URL is still empty; keeping
+# this one prompt in order preserves `printf '1\n<url>\n' | script` automation.
 _ask_base_url() {
   info ''
   dim 'Address of the proxy Responses listener (responses_listen in the proxy config; the template defaults to 127.0.0.1:8081)'
@@ -233,21 +222,6 @@ _valid_name() {
   [ "${#1}" -le 64 ] || return 1
   case "$1" in
     *[!A-Za-z0-9_-]*) return 1 ;;
-  esac
-  return 0
-}
-
-_valid_native_id() {
-  # Built-in model ids keep their dots (grok-4.6); they are written as quoted
-  # [model."<id>"] keys, dots must separate non-empty segments
-  case "$1" in
-    ''|__restore__) return 1 ;;
-  esac
-  [ "${#1}" -le 64 ] || return 1
-  case "$1" in
-    *[!A-Za-z0-9_.-]*) return 1 ;;
-    .*|*.) return 1 ;;
-    *..*) return 1 ;;
   esac
   return 0
 }
@@ -374,9 +348,6 @@ do_install() {
   for id in $CATALOG_IDS; do
     _has_id "$id" "$MANAGED" || MANAGED="$MANAGED$id "
   done
-  for id in $NATIVE_IDS; do
-    _has_id "$id" "$MANAGED" || MANAGED="$MANAGED$id "
-  done
   _has_id "$SEARCH_ENTRY" "$MANAGED" || MANAGED="$MANAGED$SEARCH_ENTRY "
 
   OUT=()
@@ -397,6 +368,7 @@ do_install() {
   IN_ENDPOINTS=0
   ENDPOINTS_FOUND=0
   SEEN_MBU=0
+  SEEN_HEADER=0
   SKIP_SECTION=0
 
   consume_block() {
@@ -429,6 +401,7 @@ do_install() {
     fi
 
     if [ "$is_header" -eq 1 ]; then
+      SEEN_HEADER=1
       if [ "$IN_MODELS" -eq 1 ]; then
         flush_models_keys
         IN_MODELS=0
@@ -450,7 +423,9 @@ do_install() {
       # A managed id matches only when the header denotes the same TOML key this
       # script writes: the literal quoted "model.<id>", or bare model.<id> when
       # the id has no dot (a bare dotted key like [model.grok-4.6] is a nested
-      # table, not the literal key, and stays as user content)
+      # table, not the literal key, and stays as user content). The quoted form
+      # also cleans up the [model."<id>"] overrides that older script versions
+      # wrote for built-in takeovers, which the current version no longer emits.
       managed_hit=0
       if [ -n "$entry_id" ] && _has_id "$entry_id" "$MANAGED"; then
         case "$raw_hdr" in
@@ -484,6 +459,17 @@ do_install() {
 
     if [ "$SKIP_SECTION" -eq 1 ]; then
       _scan_line "$line"; IDX=$((IDX+1)); continue
+    fi
+
+    # A top-level dotted key or inline table (endpoints.models_base_url = ...,
+    # models = {...}) creates the same TOML table implicitly, and a later
+    # explicit [endpoints]/[models] header would make the file invalid TOML.
+    # Refuse instead of appending a duplicate table.
+    if [ "$SEEN_HEADER" -eq 0 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      case "$trimmed" in
+        models.*|models[[:space:]]*=*|endpoints.*|endpoints[[:space:]]*=*)
+          die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit [models] / [endpoints] table and re-run (no files were modified)." ;;
+      esac
     fi
 
     if [ "$IN_MODELS" -eq 1 ]; then
@@ -585,18 +571,6 @@ do_install() {
   out_add "api_key = \"$BEARER_TOKEN\""
   out_add 'supports_backend_search = true'
 
-  # built-in takeovers: quoted keys, only the routing fields are overridden so
-  # the wire model id and display name stay the native ones
-  for n in $NATIVE_IDS; do
-    out_add ''
-    out_add "[model.\"$n\"]"
-    out_add "base_url = \"$BASE_URL\""
-    out_add 'api_backend = "responses"'
-    out_add "api_key = \"$BEARER_TOKEN\""
-    out_add "context_window = $CONTEXT_WINDOW"
-    out_add "$EFFORTS_LINE"
-  done
-
   # ---- atomic write (tmp first, then mv)
 
   TMP_CONFIG="$CONFIG_PATH.proxy429-tmp.$$"
@@ -630,9 +604,6 @@ do_install() {
   ok "config.toml written: $CONFIG_PATH"
   dim "  default = $MODEL_SLUG, web_search = $SEARCH_ENTRY"
   dim "  model entries: $(printf '%s' "$CATALOG_IDS" | sed 's/^ //; s/ $//; s/ /, /g')  (+ $SEARCH_ENTRY)"
-  if [ -n "$(_trim "$NATIVE_IDS")" ]; then
-    dim "  built-in takeovers: $(printf '%s' "$NATIVE_IDS" | sed 's/^ //; s/ $//; s/ /, /g')"
-  fi
   dim "  base_url = $BASE_URL, context_window = $CONTEXT_WINDOW"
   dim "  [endpoints] models_base_url = $BASE_URL (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
   info ''
@@ -650,35 +621,12 @@ do_install() {
 # ---------------------------------------------------------------- menu + entry
 
 CATALOG_IDS=' '   # " id1 id2 " (validated names only, spaces are separators)
-NATIVE_IDS=' '    # " id1 id2 " built-in model ids that get quoted [model."<id>"] overrides
 SEARCH_ENTRY=''
 SEARCH_WIRE=''
 
 _add_catalog() {
   _has_id "$1" "$CATALOG_IDS" && return 0
   CATALOG_IDS="$CATALOG_IDS$1 "
-}
-
-_add_native() {
-  _has_id "$1" "$NATIVE_IDS" && return 0
-  NATIVE_IDS="$NATIVE_IDS$1 "
-}
-
-_parse_native_list() {
-  # Split a comma-separated list and validate every id right here: NATIVE_IDS is
-  # a space-separated store read back by unquoted expansions, so an id holding a
-  # space or a glob character would otherwise be word-split or pathname-expanded
-  # into garbage ids that still pass validation later.
-  set -f
-  old_ifs="$IFS"; IFS=','
-  for n in $1; do
-    n=$(_trim "$n")
-    [ -n "$n" ] || continue
-    _valid_native_id "$n" || die "Invalid built-in model id '$n' (allowed: letters, digits, _, - and .; dots must separate non-empty segments; at most 64; __restore__ reserved)."
-    _add_native "$n"
-  done
-  IFS="$old_ifs"
-  set +f
 }
 
 main() {
@@ -715,7 +663,6 @@ the GROK_HOME environment variable and retry."
         *) die "BAKED_SEARCH must be <entry>:<wire-model>; got '$BAKED_SEARCH'." ;;
       esac
     fi
-    [ -n "$BAKED_NATIVE" ] && _parse_native_list "$BAKED_NATIVE"
     ok "Target model (set by the web-console variant): $MODEL_SLUG"
   else
     info ''
@@ -745,12 +692,7 @@ the GROK_HOME environment variable and retry."
     MODEL_SLUG=$(_trim "$MODEL_SLUG")
     _add_catalog "$MODEL_SLUG"
 
-    # base_url is asked before the takeover question so existing piped input
-    # (`printf '1\n<base_url>\n' | script`) keeps feeding the prompts in order
     _ask_base_url
-    NATIVE_INPUT=''
-    read_tty NATIVE_INPUT 'Redirect built-in Grok models too? Enter comma-separated ids (e.g. grok-4.6,grok-4.5); empty = no takeover (removes overrides written by an earlier run): '
-    if [ -n "$NATIVE_INPUT" ]; then _parse_native_list "$NATIVE_INPUT"; fi
   fi
 
   _valid_name "$MODEL_SLUG" || die "Invalid model name '$MODEL_SLUG' (allowed: letters, digits, _ and -, at most 64)."
@@ -759,16 +701,10 @@ the GROK_HOME environment variable and retry."
   done
   _has_id "$MODEL_SLUG" "$CATALOG_IDS" || _add_catalog "$MODEL_SLUG"
 
-  # A built-in override and a catalog entry with the same id would be the same
-  # TOML table and merge; refuse instead of guessing which one the user meant.
-  for n in $NATIVE_IDS; do
-    _has_id "$n" "$CATALOG_IDS" && die "Built-in model id '$n' collides with a catalog entry of the same name; remove it from one of the two lists and re-run (no files were modified)."
-  done
-
   [ -n "$SEARCH_ENTRY" ] || SEARCH_ENTRY="$MODEL_SLUG-search"
-  # The search entry id must not shadow a catalog entry or a built-in override
-  # (the same table name would merge)
-  while _has_id "$SEARCH_ENTRY" "$CATALOG_IDS" || _has_id "$SEARCH_ENTRY" "$NATIVE_IDS"; do SEARCH_ENTRY="$SEARCH_ENTRY-search"; done
+  # The search entry id must not shadow a catalog entry (the same table name
+  # would merge)
+  while _has_id "$SEARCH_ENTRY" "$CATALOG_IDS"; do SEARCH_ENTRY="$SEARCH_ENTRY-search"; done
   [ -n "$SEARCH_WIRE" ] || SEARCH_WIRE="$MODEL_SLUG-search"
 
   do_install

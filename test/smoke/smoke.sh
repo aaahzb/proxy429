@@ -486,8 +486,9 @@ fi
 
 # --- Grok Build chat lane: built-ins pointed at a custom endpoint speak OpenAI Chat Completions. The model
 # list (GET /v1/models) derives from the routes patterns, exactly like the console's catalog dropdown; the
-# chat lane reuses the Responses translation pipeline, so content, finish reason, usage and the [DONE]
-# terminator must come out in chat-chunk shape, for streaming and non-streaming clients alike.
+# chat lane reuses the Responses translation pipeline, so streaming clients get chat.completion.chunk
+# frames (content, finish reason, optional usage chunk, then a [DONE] terminator) and non-streaming clients
+# get one collected chat.completion JSON.
 groklane=1
 code=$(curl -s -o "$OUT/models.json" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18084/v1/models")
 echo "models -> HTTP $code"
@@ -550,22 +551,26 @@ done
 grokgui=1
 grep -qF 'id="grokBox"' "$OUT/page.html" || { echo "GROK BOX MISSING in served page"; grokgui=0; }
 grep -qF 'genGrokCmds' "$OUT/page.html" || { echo "GROK CMD JS MISSING in served page"; grokgui=0; }
-code=$(curl -s -o "$OUT/groksetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.ps1?model=fable&catalog=fable&search=fable-search%3Afable-search&ctx=131072&native=grok-4.6,grok-4.5")
+code=$(curl -s -o "$OUT/groksetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.ps1?model=fable&catalog=fable&search=fable-search%3Afable-search&ctx=131072")
 [ "$code" = "200" ] || { echo "GROKSETUP PS1 HTTP $code"; grokgui=0; }
 grep -qF "\$BAKED_MODEL    = 'fable'" "$OUT/groksetup.ps1" || { echo "GROKSETUP PS1 NOT BAKED"; grokgui=0; }
-grep -qF "\$BAKED_NATIVE   = 'grok-4.6,grok-4.5'" "$OUT/groksetup.ps1" || { echo "GROKSETUP PS1 NATIVE NOT BAKED"; grokgui=0; }
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=x%27y")
 [ "$code" = "400" ] || { echo "GROKSETUP SH BAD-INPUT NOT 400 (got $code)"; grokgui=0; }
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?native=grok..4")
-[ "$code" = "400" ] || { echo "GROKSETUP SH BAD-NATIVE NOT 400 (got $code)"; grokgui=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?ctx=abc")
+[ "$code" = "400" ] || { echo "GROKSETUP SH BAD-CTX NOT 400 (got $code)"; grokgui=0; }
+# URLs from older consoles carry &native=; the parameter must be tolerated and ignored.
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&native=grok-4.6,grok-4.5")
+[ "$code" = "200" ] || { echo "GROKSETUP SH NATIVE COMPAT NOT 200 (got $code)"; grokgui=0; }
 [ "$grokgui" = 1 ] && echo "GROK SETUP UI SMOKE PASS" || { echo "GROK SETUP UI SMOKE FAIL"; exit 1; }
 
 # --- Grok setup script negative fixture: the TOML scanner must not mistake headers quoted inside a multi-line
 # string or an array for real sections (the fixture hides [model.fake]/[models] in a string and a `]` in an array
 # comment), must replace the stale managed section wholesale, keep user tables and multi-line string content
 # intact (the file is rewritten as a whole - UTF-8 no BOM, LF - so content survives, not bytes), and stay
-# idempotent when the same baked command runs twice. Baked anchors are patched in at runtime, same format the
-# server bakes.
+# idempotent when the same baked command runs twice. The backup dir is pre-seeded with a manifest listing the
+# built-in ids an older script version managed, simulating an upgrade: the stale quoted [model."grok-4.6"]
+# override must be cleaned up, and the current script must not write new ones. Baked anchors are patched in at
+# runtime, same format the server bakes.
 grokscript=1
 GH="$OUT/grokh"
 rm -rf "$GH"; mkdir -p "$GH"
@@ -617,12 +622,16 @@ api_key = "sk-stale"
 base_url = "http://user-manual.invalid/v1"
 api_key = "sk-user-manual"
 EOF
+# Simulate an older install: its manifest still lists the built-in ids it managed,
+# and its pre-install backup exists (so this run must keep it).
+mkdir -p "$GH/backup-proxy429"
+cp "$GH/config.toml" "$GH/backup-proxy429/config.toml"
+printf 'original_config_existed=1\nmanaged_models=grok-4.6,grok-4.5\n' > "$GH/backup-proxy429/manifest.txt"
 sed -e "s|^BAKED_BASE_URL=''$|BAKED_BASE_URL='http://127.0.0.1:18084/v1'|" \
     -e "s|^BAKED_MODEL=''$|BAKED_MODEL='fable'|" \
     -e "s|^BAKED_CATALOG=''$|BAKED_CATALOG='fable'|" \
     -e "s|^BAKED_SEARCH=''$|BAKED_SEARCH='fable-search:fable-search'|" \
     -e "s|^BAKED_CONTEXT_WINDOW=''$|BAKED_CONTEXT_WINDOW='131072'|" \
-    -e "s|^BAKED_NATIVE=''$|BAKED_NATIVE='grok-4.6,grok-4.5'|" \
     internal/logview/scripts/grok-setup.sh > "$OUT/grok-baked.sh"
 GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install.log" 2>&1 || { echo "GROK SCRIPT INSTALL FAILED"; tail -5 "$OUT/grok-install.log"; grokscript=0; }
 cfg="$GH/config.toml"
@@ -634,18 +643,12 @@ grep -qF 'xai_base_url = "https://api.x.ai/v1"' "$cfg" || { echo "GROK SCRIPT: [
 grep -qF 'stale-endpoint.invalid' "$cfg" && { echo "GROK SCRIPT: stale models_base_url survived"; grokscript=0; }
 grep -qF 'stale-fable' "$cfg" && { echo "GROK SCRIPT: stale managed section survived"; grokscript=0; }
 grep -qF 'stale-builtin' "$cfg" && { echo "GROK SCRIPT: stale quoted built-in override survived"; grokscript=0; }
-[ "$(grep -cF '[model."grok-4.6"]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: quoted built-in override missing"; grokscript=0; }
-# Assert inside each takeover section: the catalog entries carry the same base_url
-# line, so a whole-file grep would pass even if the takeover section lacked it.
-sec46=$(awk '/^\[model\."grok-4\.6"\]$/{f=1;next} f&&/^\[/{exit} f' "$cfg")
-printf '%s\n' "$sec46" | grep -qF 'base_url = "http://127.0.0.1:18084/v1"' || { echo "GROK SCRIPT: takeover section lacks the baked base_url"; grokscript=0; }
-printf '%s\n' "$sec46" | grep -qF 'api_backend = "responses"' || { echo "GROK SCRIPT: takeover section lacks api_backend"; grokscript=0; }
-printf '%s\n' "$sec46" | grep -qF 'context_window = 131072' || { echo "GROK SCRIPT: takeover section lacks context_window"; grokscript=0; }
-sec45=$(awk '/^\[model\."grok-4\.5"\]$/{f=1;next} f&&/^\[/{exit} f' "$cfg")
-printf '%s\n' "$sec45" | grep -qF 'base_url = "http://127.0.0.1:18084/v1"' || { echo "GROK SCRIPT: second takeover section lacks the baked base_url"; grokscript=0; }
+# The takeover feature is gone: no quoted [model."..."] override may be written, and the
+# old managed ids stay in the manifest only so the matcher keeps cleaning stale sections.
+[ "$(grep -cF '[model."grok-' "$cfg")" = 0 ] || { echo "GROK SCRIPT: current script wrote a quoted built-in override"; grokscript=0; }
 grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table was replaced"; grokscript=0; }
 [ "$(grep -cF '[model.grok-4.6]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: user's unquoted dotted table lost"; grokscript=0; }
-grep -qF 'managed_models=fable,grok-4.6,grok-4.5,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest does not list built-in ids"; grokscript=0; }
+grep -qF 'managed_models=grok-4.6,grok-4.5,fable,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest does not list the old and new ids"; grokscript=0; }
 grep -qF '[model.old]' "$cfg" && grep -qF 'theme = "dark"' "$cfg" || { echo "GROK SCRIPT: user tables lost"; grokscript=0; }
 [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: header inside multi-line string was treated as a section"; grokscript=0; }
 grep -qF 'default = "inside-string"' "$cfg" || { echo "GROK SCRIPT: multi-line string content lost"; grokscript=0; }
@@ -655,26 +658,12 @@ grep -qF 'web_search = "fable-search"' "$cfg" || { echo "GROK SCRIPT: [models] w
 grep -q $'\r' "$cfg" && { echo "GROK SCRIPT: output carries CR"; grokscript=0; }
 [ -f "$GH/backup-proxy429/config.toml" ] || { echo "GROK SCRIPT: backup missing"; grokscript=0; }
 GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; grokscript=0; }
-[ "$(grep -cF '[model.fable]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] && [ "$(grep -cF '[model."grok-4.6"]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
+[ "$(grep -cF '[model.fable]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] && [ "$(grep -cF '[model."grok-' "$cfg")" = 0 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
 [ "$(grep -cF 'models_base_url = ' "$cfg")" = 1 ] || { echo "GROK SCRIPT: models_base_url duplicated on rerun"; grokscript=0; }
 # The manifest must survive every run intact: it is the only record of which
 # sections to clean up, and a half-written one strands them forever.
-grep -qF 'managed_models=fable,grok-4.6,grok-4.5,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest lost ids after the rerun"; grokscript=0; }
-# Clearing the native list (bake without BAKED_NATIVE) must remove the override
-# sections while keeping the catalog entries (the manifest still lists them).
-sed -e "s|^BAKED_BASE_URL=''$|BAKED_BASE_URL='http://127.0.0.1:18084/v1'|" \
-    -e "s|^BAKED_MODEL=''$|BAKED_MODEL='fable'|" \
-    -e "s|^BAKED_CATALOG=''$|BAKED_CATALOG='fable'|" \
-    -e "s|^BAKED_SEARCH=''$|BAKED_SEARCH='fable-search:fable-search'|" \
-    -e "s|^BAKED_CONTEXT_WINDOW=''$|BAKED_CONTEXT_WINDOW='131072'|" \
-    internal/logview/scripts/grok-setup.sh > "$OUT/grok-cleared.sh"
-GROK_HOME="$GH" bash "$OUT/grok-cleared.sh" >"$OUT/grok-install3.log" 2>&1 || { echo "GROK SCRIPT CLEAR RUN FAILED"; grokscript=0; }
-grep -qF '[model."grok-4.' "$cfg" && { echo "GROK SCRIPT: built-in overrides survived a clear-list rerun"; grokscript=0; }
-# The clear run keeps the ids that the previous manifest listed (they stay in
-# the managed set), so the manifest must still be intact after it as well.
-grep -qF 'managed_models=fable,grok-4.6,grok-4.5,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest corrupted by the clear run"; grokscript=0; }
-grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table lost after clearing native"; grokscript=0; }
-grep -qF '[model.fable]' "$cfg" || { echo "GROK SCRIPT: catalog entry lost after clearing native"; grokscript=0; }
+grep -qF 'managed_models=grok-4.6,grok-4.5,fable,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest lost ids after the rerun"; grokscript=0; }
+grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table lost on rerun"; grokscript=0; }
 [ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
 echo "page classifier(codex) log lines: $(grep -c 'classifier(codex)' "$OUT/data.json")"
