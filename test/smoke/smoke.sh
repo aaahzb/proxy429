@@ -23,6 +23,9 @@
 # Pattern arrays: smoke-sf is written as "pattern": ["smoke-sf", "smoke-sf-alt"] (desugared into two route copies at
 # load) — a green run proves array expansion works end to end alongside vars.
 # Grok Build compat: r3 sends the harness's search request shape (fired last, so the pinned flight ids above stay stable).
+# Grok search effort: r4 sends the marker-less structural search shape on a claudeSearchThinking:max route (upstream
+# must get adaptive+max with sampling knobs dropped, row carries the [Search] badge); r5 is the Codex negative on the
+# same route (function tools alongside web_search must keep the client's own thinking shape and no badge).
 # Grok chat lane: GET /v1/models advertises the routes-derived ids; POST /v1/chat/completions (streaming and
 # non-streaming, plus the search route) must emit well-formed chat chunks / chat.completion with [DONE];
 # the console row must carry translated=chat. The setup-script smoke also asserts the [endpoints]
@@ -483,6 +486,57 @@ if [ -n "$rid" ]; then
   echo "$r3up" | grep -q 'blocked_domains' && { echo "R3 BLOCKED_DOMAINS LEAKED"; grokok=0; }
 fi
 [ "$grokok" = 1 ] && echo "GROK COMPAT SMOKE PASS" || { echo "GROK COMPAT SMOKE FAIL"; exit 1; }
+
+# --- Grok search effort control: the structural search shape (hosted web_search tools only, one fresh query
+# string, no marker) is recognized on the client's own body, so a route's claudeSearchThinking rewrites the
+# translated upstream body to adaptive+effort max (sampling knobs dropped) while the [Search] badge marks the
+# row; a Codex turn with function tools on the same route keeps its own thinking shape and carries no badge.
+groksearcheff=1
+cat > "$OUT/r4.json" <<'EOF'
+{"model":"smoke-grok-eff","input":"smoke effort query","tools":[{"type":"web_search","filters":{}}],"store":false,"temperature":0.10000000149011612,"top_p":0.949999988079071,"max_output_tokens":8192}
+EOF
+code=$(curl -s -o "$OUT/r4.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/responses" -H "Content-Type: application/json" --data-binary "@$OUT/r4.json")
+echo "responses r4 -> HTTP $code"
+[ "$code" = "200" ] || { echo "R4 HTTP NOT 200"; groksearcheff=0; }
+grep -q 'Result 1: smoke summary' "$OUT/r4.resp" || { echo "R4 ANSWER TEXT LOST"; groksearcheff=0; }
+r4id=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 10 "http://127.0.0.1:18083/__recentflights" > "$OUT/recent4.json"
+  r4id=$(sed 's/},{/}\n{/g' "$OUT/recent4.json" | grep '"model":"smoke-grok-eff"' | grep '"searchMarker":true' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+  [ -n "$r4id" ] && break
+  sleep 0.2
+done
+[ -n "$r4id" ] || { echo "R4 ROW MISSING OR BADGE UNSET"; groksearcheff=0; }
+if [ -n "$r4id" ]; then
+  r4up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$r4id&side=up")
+  echo "$r4up" | grep -q '"type":"adaptive"' || { echo "R4 UPSTREAM NOT ADAPTIVE"; groksearcheff=0; }
+  echo "$r4up" | grep -q '"effort":"max"' || { echo "R4 UPSTREAM EFFORT NOT MAX"; groksearcheff=0; }
+  echo "$r4up" | grep -q '"temperature"' && { echo "R4 TEMPERATURE SURVIVED THE REWRITE"; groksearcheff=0; }
+  echo "$r4up" | grep -q '"top_p"' && { echo "R4 TOP_P SURVIVED THE REWRITE"; groksearcheff=0; }
+fi
+# r5 negative: a Codex turn (function tools alongside web_search) on the same route keeps its own thinking.
+cat > "$OUT/r5.json" <<'EOF'
+{"model":"smoke-grok-eff-neg","stream":true,"input":[{"type":"message","role":"user","content":"smoke codex turn"}],"tools":[{"type":"web_search"},{"type":"function","name":"shell","parameters":{"type":"object","properties":{}}}],"reasoning":{"effort":"high"}}
+EOF
+code=$(curl -s -o "$OUT/r5.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/responses" -H "Content-Type: application/json" --data-binary "@$OUT/r5.json")
+echo "responses r5 -> HTTP $code"
+[ "$code" = "200" ] || { echo "R5 HTTP NOT 200"; groksearcheff=0; }
+r5row=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 10 "http://127.0.0.1:18083/__recentflights" > "$OUT/recent5.json"
+  r5row=$(sed 's/},{/}\n{/g' "$OUT/recent5.json" | grep '"model":"smoke-grok-eff-neg"' | head -1)
+  [ -n "$r5row" ] && break
+  sleep 0.2
+done
+[ -n "$r5row" ] || { echo "R5 ROW MISSING"; groksearcheff=0; }
+echo "$r5row" | grep -q '"searchMarker":false' || { echo "R5 FALSE POSITIVE SEARCH BADGE"; groksearcheff=0; }
+r5id=$(echo "$r5row" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+if [ -n "$r5id" ]; then
+  r5up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$r5id&side=up")
+  echo "$r5up" | grep -q '"effort":"max"' && { echo "R5 CODEX TURN GOT THE SEARCH LEVEL"; groksearcheff=0; }
+  echo "$r5up" | grep -q '"budget_tokens":16000' || { echo "R5 CODEX TURN LOST ITS OWN THINKING SHAPE"; groksearcheff=0; }
+fi
+[ "$groksearcheff" = 1 ] && echo "GROK SEARCH EFFORT SMOKE PASS" || { echo "GROK SEARCH EFFORT SMOKE FAIL"; exit 1; }
 
 # --- Grok Build chat lane: built-ins pointed at a custom endpoint speak OpenAI Chat Completions. The model
 # list (GET /v1/models) derives from the routes patterns, exactly like the console's catalog dropdown; the

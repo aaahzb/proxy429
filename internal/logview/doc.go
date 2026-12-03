@@ -244,13 +244,13 @@ reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</pre>
 
     <section class="docSec" id="doc-search" data-group="进阶功能">
       <h3>搜索增强与空搜守卫</h3>
-      <p>Claude Code 每次网页搜索会单独起一个子代理请求。<b>独立搜索请求</b>的判定标准是：最后一条 user 消息以 <code>Perform a web search for the query</code> 开头。只看最后一条，历史里引用这句话不算。命中判定的请求在 model 列显示青绿色 <code>[Search]</code>。</p>
+      <p>Claude Code 每次网页搜索会单独起一个子代理请求。<b>独立搜索请求</b>有两种形状：Claude Code 的标记形状是最后一条 user 消息以 <code>Perform a web search for the query</code> 开头，只看最后一条，历史里引用这句话不算；Grok Build 的搜索子请求没有标记，按结构识别（见下文 <code>claudeSearchThinking</code>）。命中判定的请求在 model 列显示青绿色 <code>[Search]</code>。</p>
       <h4>让上游自己写摘要：enhance_search 与 claudeSearchSummary</h4>
       <p><code>enhance_search</code> 配在 routes 条目上，并且该路由没有标 <code>no_search</code> 时生效。代理把摘要指令注入搜索请求本身，仍走该路由自己的上游，一次请求完成搜索和逐条摘要，响应原样透传。旧的 <code>summary_level</code> 控制详细度（low、mid、high、max），<code>summary_thinking: true</code> 把思考改成 low。</p>
       <p>新字段更灵活，可以挂在 routes 条目或 <code>search_fallback</code> 上。</p>
       <ul>
         <li><code>claudeSearchSummary</code>：<code>forceLow</code>、<code>forceMid</code>、<code>forceHigh</code> 按档注入摘要指令，<code>noForce</code> 不注入。设置后压过 <code>enhance_search</code> 的旧字段。</li>
-        <li><code>claudeSearchThinking</code>：<code>off</code>、<code>low</code>、<code>mid</code>、<code>high</code>、<code>max</code> 改写这条搜索请求的思考档位。客户端本来没开思考时，回传的思考块会被剥掉，客户端看到的仍是原来的形态。</li>
+        <li><code>claudeSearchThinking</code>：<code>off</code>、<code>low</code>、<code>mid</code>、<code>high</code>、<code>max</code> 改写这条搜索请求的思考档位。客户端本来没开思考时，回传的思考块会被剥掉，客户端看到的仍是原来的形态。Grok Build 的搜索子请求没有标记，按结构识别（只声明托管 <code>web_search</code> 工具、单一新查询），同样套用思考改写、不做摘要注入与空搜索守卫；在其所属路由上设 <code>"claudeSearchThinking": "max"</code> 就能抬高 Grok 的搜索 effort。</li>
       </ul>
       <p>注入摘要后，徽标从 <code>[Search]</code> 升级为 <code>[SearchSummary-档位]</code>。思考被改写时，API 列额外显示 <code>[原-&gt;新]</code>。</p>
       <p><code>search_fallback</code> 自身还保留旧字段：<code>summary_mode: true</code> 对该兜底路由的独立搜索请求注入摘要，档位取 <code>summary_level</code>（默认 low）；<code>summary_thinking: true</code> 把思考改成 low。对应设置了 <code>claudeSearchSummary</code> 或 <code>claudeSearchThinking</code> 时以新字段为准。</p>
@@ -724,13 +724,13 @@ reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</pre>
 
     <section class="docSec" id="doc-search" data-group="Advanced">
       <h3>Search enhancement &amp; empty-search guard</h3>
-      <p>Every Claude Code web search runs as its own sub-agent request. A <b>standalone search request</b> is recognized by its final user message starting with <code>Perform a web search for the query</code>. Only the final message counts; the same phrase quoted in history does not. Recognized requests show a teal-green <code>[Search]</code> on the model column.</p>
+      <p>Every Claude Code web search runs as its own sub-agent request. A <b>standalone search request</b> has two shapes: Claude Code's marker shape starts its final user message with <code>Perform a web search for the query</code> (only the final message counts; the same phrase quoted in history does not), while Grok Build's search sub-request carries no marker and is recognized structurally (see <code>claudeSearchThinking</code> below). Recognized requests show a teal-green <code>[Search]</code> on the model column.</p>
       <h4>Let the upstream write summaries: enhance_search and claudeSearchSummary</h4>
       <p><code>enhance_search</code> lives on a routes entry and applies when that route is not marked <code>no_search</code>. The proxy injects the summary instruction into the search request itself, still on the route's own upstream, so one request does the search and per-result summaries, and the response passes through unchanged. The legacy <code>summary_level</code> controls detail (low, mid, high, max), and <code>summary_thinking: true</code> turns thinking into low.</p>
       <p>The newer fields are more flexible and can sit on a routes entry or on <code>search_fallback</code>.</p>
       <ul>
         <li><code>claudeSearchSummary</code>: <code>forceLow</code>, <code>forceMid</code>, <code>forceHigh</code> inject the summary instruction at that level; <code>noForce</code> injects nothing. Once set, it beats the legacy <code>enhance_search</code> fields.</li>
-        <li><code>claudeSearchThinking</code>: <code>off</code>, <code>low</code>, <code>mid</code>, <code>high</code>, <code>max</code> rewrite thinking for this search request. If the client never asked for thinking, returned thinking blocks are stripped and the client sees its original shape.</li>
+        <li><code>claudeSearchThinking</code>: <code>off</code>, <code>low</code>, <code>mid</code>, <code>high</code>, <code>max</code> rewrite thinking for this search request. If the client never asked for thinking, returned thinking blocks are stripped and the client sees its original shape. Grok Build's search sub-request carries no marker and is recognized structurally (hosted <code>web_search</code> tools only, one fresh query); it gets the same thinking rewrite without the summary injection or the empty-search guard, so <code>"claudeSearchThinking": "max"</code> on its route raises Grok's search effort.</li>
       </ul>
       <p>After a summary injection the badge upgrades from <code>[Search]</code> to <code>[SearchSummary-level]</code>. When thinking was rewritten, the API column additionally shows <code>[from-&gt;to]</code>.</p>
       <p><code>search_fallback</code> also keeps its own legacy fields: <code>summary_mode: true</code> injects the summary instruction for standalone search requests on that fallback, at <code>summary_level</code> (low by default); <code>summary_thinking: true</code> turns thinking into low. When <code>claudeSearchSummary</code> or <code>claudeSearchThinking</code> is set, the newer field wins.</p>

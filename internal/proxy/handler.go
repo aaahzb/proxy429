@@ -398,10 +398,18 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// searches and answers in one request and its response streams through untouched (no proxy-side synthesis; only
 	// when a thinking rewrite turned thinking on for a client that never asked for it are the returning thinking
 	// blocks stripped, convertOff2Low-style, so that client keeps seeing a thinking-off response).
-	// Badge every marker hit ([Search] in the model column), even when no injection/rewrite applies.
-	if hasSearchSubagentMarker(body) {
+	// Two detections share the badge and the thinking rewrite: Claude Code's marker opens the final user message,
+	// while a Grok Build search sub-request is structural — the client's own body declares only hosted web_search
+	// tools and one fresh query. Summary injection and the empty-search guard ride on the marker protocol only: the
+	// structural hit has no marker span to inject after, and its single input is already the search query. Badge
+	// every hit ([Search] in the model column), even when no rewrite applies.
+	markerSearch := hasSearchSubagentMarker(body)
+	structuralSearch := !markerSearch && isStandaloneSearchRequest(clientBody)
+	if markerSearch || structuralSearch {
 		f.SearchMarker = true
-		f.SearchGuardArmed = searchGuardEnabled
+		if markerSearch {
+			f.SearchGuardArmed = searchGuardEnabled
+		}
 		if searchThinkLevel != "" {
 			thinkFrom := f.Think
 			if thinkFrom == "off->low" {
@@ -428,27 +436,37 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			} else {
 				log.Printf("[searchsum] #%d thinking rewrite to %q abandoned (body unparsable or unknown level); request kept as sent", f.ID, searchThinkLevel)
 				searchThinkLevel = ""
-
 			}
 		}
-		var instructions []string
-		if searchInjectLevel != "" {
-			instructions = append(instructions, summaryLevelConfig(searchInjectLevel, searchMarkerQuery(body)))
-		}
-		if f.SearchGuardArmed {
-			instructions = append(instructions, searchGuardInstruction)
-		}
-		if len(instructions) > 0 {
-			instr := strings.Join(instructions, "\n\n")
-			if nb, ok := injectAfterMarker(body, instr); ok {
-				body = nb
-				f.SearchPrompt = instr // The status page shows the injected instruction on hover over the model cell
-				f.SearchLevel = searchInjectLevel
+		if markerSearch {
+			var instructions []string
+			if searchInjectLevel != "" {
+				instructions = append(instructions, summaryLevelConfig(searchInjectLevel, searchMarkerQuery(body)))
+			}
+			if f.SearchGuardArmed {
+				instructions = append(instructions, searchGuardInstruction)
+			}
+			if len(instructions) > 0 {
+				instr := strings.Join(instructions, "\n\n")
+				if nb, ok := injectAfterMarker(body, instr); ok {
+					body = nb
+					f.SearchPrompt = instr // The status page shows the injected instruction on hover over the model cell
+					f.SearchLevel = searchInjectLevel
+				}
 			}
 		}
-		if searchInjectLevel != "" || searchThinkLevel != "" {
+		// The structural path never injects (see above); report the level actually applied.
+		injectApplied := searchInjectLevel
+		if structuralSearch {
+			injectApplied = ""
+		}
+		if injectApplied != "" || searchThinkLevel != "" {
 			f.Think = extractThinkMode(body) // The status page's 「API」 column reflects the rewritten thinking
-			log.Printf("[searchsum] #%d standalone search sub-agent request: summary-level=%q thinking=%q (single-request)", f.ID, searchInjectLevel, searchThinkLevel)
+			kind := "marker"
+			if structuralSearch {
+				kind = "structural"
+			}
+			log.Printf("[searchsum] #%d standalone search sub-agent request (%s): summary-level=%q thinking=%q (single-request)", f.ID, kind, injectApplied, searchThinkLevel)
 		}
 	}
 

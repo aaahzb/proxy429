@@ -53,22 +53,22 @@ type RouteRule struct {
 	Model          string               `json:"model"`                      // Target model name to rewrite to; empty = leave the model field unchanged
 	TextOnly       bool                 `json:"text_only"`                  // Target model is text-only; requests containing images fall back to multimodal_fallback
 	NoSearch       bool                 `json:"no_search"`                  // Target upstream does not support search; requests with search tools fall back to search_fallback
-	EnhanceSearch  *EnhanceSearchConfig `json:"enhance_search,omitempty"`   // Enhanced search: enabled when non-nil. Standalone search sub-agent requests get the summary instruction injected into the request itself, served by this route's own upstream (single-request mode)
+	EnhanceSearch  *EnhanceSearchConfig `json:"enhance_search,omitempty"`   // Enhanced search: enabled when non-nil. Marker-shaped standalone search sub-agent requests get the summary instruction injected into the request itself, served by this route's own upstream (single-request mode)
 	URLResponseAPI string               `json:"url_response_api,omitempty"` // Native Responses API upstream base URL: when set, Responses-port requests hitting this route are passed through untranslated (affects only the Responses port; Anthropic-port traffic still uses url). Implemented but not battle-tested, hence undocumented
 	Thinking       string               `json:"thinking,omitempty"`         // Thinking shape of the target model (Responses translation only): ""/"auto" = look up by client model name; "adaptive" = force adaptive+effort; "budget" = force enabled+budget_tokens
 	Effort         string               `json:"effort,omitempty"`           // Adaptive-thinking requests hitting this route get output_config.effort forced to this level: low / mid / high / max (mid goes upstream as medium), whatever the client asked for; "" = never touch the body. Applies only when the body at the pin point (after routing, before the search rewrite and the native off->low upgrades) carries adaptive thinking: an explicit thinking-off is never pinned (the quiet off->low upgrade owns its level), a body already at the level is left untouched, and later body-side rewrites win. Deliberately outside lazyApply (no such key there), so a global default cannot pin every route's effort
 	ConvertOff2Low string               `json:"convertOff2Low,omitempty"`   // Per-route thinking-off conversion: ""/unset = off (requests go through untouched); "translate" = Responses translation port only; "all" = translation port + Anthropic native port. When on, an explicit downstream thinking-off is quietly sent upstream as low thinking, with thinking blocks stripped from the response (client unaware)
 
-	ClaudeSearchThinking          string `json:"claudeSearchThinking,omitempty"`          // Standalone search sub-agent requests hitting this route: rewrite thinking to off/low/mid/high/max; unset = fall back (to enhance_search legacy when this route serves, to search_fallback's own setting when diverted there)
-	ClaudeSearchSummary           string `json:"claudeSearchSummary,omitempty"`           // Same requests: forceLow/forceMid/forceHigh inject the matching summary instruction, noForce disables injection; unset = fall back as above. A set value beats this route's enhance_search legacy fields and (per field) search_fallback's own
-	NoBullshitOnEmptyClaudeSearch *bool  `json:"noBullshitOnEmptyClaudeSearch,omitempty"` // Same requests: replace an all-empty web-search response with a fixed no-results stream; unset = off here, or inherit search_fallback when diverted. Explicit false beats a fallback true
+	ClaudeSearchThinking          string `json:"claudeSearchThinking,omitempty"`          // Standalone search sub-agent requests hitting this route (the Claude Code marker shape and Grok Build's structural search sub-request): rewrite thinking to off/low/mid/high/max; unset = fall back (to enhance_search legacy when this route serves, to search_fallback's own setting when diverted there)
+	ClaudeSearchSummary           string `json:"claudeSearchSummary,omitempty"`           // Marker-shaped requests: forceLow/forceMid/forceHigh inject the matching summary instruction, noForce disables injection; unset = fall back as above. A set value beats this route's enhance_search legacy fields and (per field) search_fallback's own
+	NoBullshitOnEmptyClaudeSearch *bool  `json:"noBullshitOnEmptyClaudeSearch,omitempty"` // Marker-shaped requests: replace an all-empty web-search response with a fixed no-results stream; unset = off here, or inherit search_fallback when diverted. Explicit false beats a fallback true
 	NoLazyApply                   bool   `json:"noLazyApply,omitempty"`                   // This route ignores every lazyApply default; its own explicit fields stay authoritative
 
 	Presence ConfigPresence `json:"-"` // Source-key presence captured after variable/pattern expansion
 }
 
 // EnhanceSearchConfig holds optional enhanced-search parameters inside a routes entry. When the route hits and the request carries
-// search tools, standalone search sub-agent requests get the summary instruction injected into the search request itself
+// search tools, marker-shaped standalone search sub-agent requests get the summary instruction injected into the search request itself
 // (single-request mode), served by the route's own url/api/model — the upstream's response passes through untouched.
 // Equivalent to no_search via search_fallback, except the search upstream is the route's own.
 type EnhanceSearchConfig struct {
@@ -122,13 +122,13 @@ type SearchRoute struct {
 	Model           string `json:"model"`                    // Target model name to rewrite to; empty = leave the model field unchanged
 	ConvertOff2Low  string `json:"convertOff2Low,omitempty"` // Same semantics as RouteRule.ConvertOff2Low
 	Thinking        string `json:"thinking,omitempty"`       // Thinking shape of the target model (Responses translation only): ""/"auto" = look up by client model name; "adaptive" = force adaptive+effort; "budget" = force enabled+budget_tokens
-	SummaryMode     bool   `json:"summary_mode"`             // Standalone search sub-agent requests: inject the summary instruction (at summary_level) into the search request itself — single request, the upstream's response passed through (legacy; claudeSearchSummary overrides)
+	SummaryMode     bool   `json:"summary_mode"`             // Marker-shaped standalone search sub-agent requests: inject the summary instruction (at summary_level) into the search request itself — single request, the upstream's response passed through (legacy; claudeSearchSummary overrides)
 	SummaryThinking bool   `json:"summary_thinking"`         // Legacy thinking switch for search sub-agent requests: true rewrites thinking to low (claudeSearchThinking overrides)
 	SummaryLevel    string `json:"summary_level"`            // Summary detail under summary_mode: low (default, brief) / mid (medium) / high (thorough) / max (verbatim steps/code/formulas)
 
-	ClaudeSearchThinking          string `json:"claudeSearchThinking,omitempty"`          // Standalone search sub-agent requests: rewrite thinking to off / low / mid / high / max (beats summary_thinking; unset = legacy behavior)
-	ClaudeSearchSummary           string `json:"claudeSearchSummary,omitempty"`           // Standalone search sub-agent requests: forceLow / forceMid / forceHigh inject the matching summary instruction into the search request itself; noForce disables injection (beats summary_mode; unset = legacy behavior)
-	NoBullshitOnEmptyClaudeSearch *bool  `json:"noBullshitOnEmptyClaudeSearch,omitempty"` // Standalone search sub-agent requests: replace an all-empty web-search response with a fixed no-results stream; unset = off unless the matched route explicitly overrides it
+	ClaudeSearchThinking          string `json:"claudeSearchThinking,omitempty"`          // Standalone search sub-agent requests (marker or structural Grok shape): rewrite thinking to off / low / mid / high / max (beats summary_thinking; unset = legacy behavior)
+	ClaudeSearchSummary           string `json:"claudeSearchSummary,omitempty"`           // Marker-shaped standalone search sub-agent requests: forceLow / forceMid / forceHigh inject the matching summary instruction into the search request itself; noForce disables injection (beats summary_mode; unset = legacy behavior)
+	NoBullshitOnEmptyClaudeSearch *bool  `json:"noBullshitOnEmptyClaudeSearch,omitempty"` // Marker-shaped standalone search sub-agent requests: replace an all-empty web-search response with a fixed no-results stream; unset = off unless the matched route explicitly overrides it
 	NoLazyApply                   bool   `json:"noLazyApply,omitempty"`                   // This fallback ignores every lazyApply default; its own explicit fields stay authoritative
 
 	Presence ConfigPresence `json:"-"` // Source-key presence captured after variable expansion

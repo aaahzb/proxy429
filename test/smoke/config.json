@@ -20,6 +20,7 @@
     { "pattern": "smoke-effort", "url": "http://127.0.0.1:9099/ok", "api": "smoke", "effort": "max" },
     { "pattern": "smoke-noeff", "url": "http://127.0.0.1:9099/ok", "api": "smoke" },
     { "pattern": "smoke-slow", "url": "http://127.0.0.1:9099/slow", "api": "smoke" },
-    { "pattern": "smoke-rs", "url": "http://127.0.0.1:9099/search", "api": "smoke" }
+    { "pattern": "smoke-rs", "url": "http://127.0.0.1:9099/search", "api": "smoke" },
+    { "pattern": ["smoke-grok-eff", "smoke-grok-eff-neg"], "url": "http://127.0.0.1:9099/search", "api": "smoke", "claudeSearchThinking": "max" }
   ]
 }

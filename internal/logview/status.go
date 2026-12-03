@@ -27,7 +27,7 @@ type flightInfo struct {
 	Translated   string `json:"translated"`            // Translation-port origin ("responses"=translated / "chat"=Chat Completions lane / "responses-raw"=native passthrough [implemented, not field-tested, undocumented]); the API column shows [translate]/[chat]/[Response]
 	CountTokens  bool   `json:"countTokens,omitempty"` // count_tokens probe stream; the model column shows a [count_tokens] prefix
 	SearchPrompt string `json:"searchPrompt,omitempty"`
-	SearchMarker bool   `json:"searchMarker,omitempty"` // Standalone search sub-agent marker hit; the model column shows [Search]
+	SearchMarker bool   `json:"searchMarker,omitempty"` // Standalone search sub-agent hit (Claude Code marker or structural Grok shape); the model column shows [Search]
 	Compaction   bool   `json:"compaction,omitempty"`   // Client context-compaction request; the model column shows [Compact] (the compactEffort level already rides the model string's [level] slot)
 	SearchLevel  string `json:"searchLevel,omitempty"`  // Injected summary level; the badge upgrades to [SearchSummary-<level>]
 	ThinkFrom    string `json:"thinkFrom,omitempty"`    // Thinking value before the last body-side thinking rewrite (empty renders as auto)

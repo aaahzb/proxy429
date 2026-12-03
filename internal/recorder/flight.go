@@ -68,7 +68,7 @@ type Flight struct {
 	FirstByteMs      int64                      // This stream's first-byte latency (ms), recorded only on the normal response path
 	TPS              float64                    // This stream's streaming tok/s, recorded only on the normal response path
 	SearchPrompt     string                     // Summary instruction injected into a standalone search sub-agent request (empty when none), shown on the status page via the model cell's hover tooltip
-	SearchMarker     bool                       // Standalone search sub-agent request (its final user message opens with "Perform a web search for the query"); the web model column shows a [Search] badge
+	SearchMarker     bool                       // Standalone search sub-agent request (Claude Code's marker opens the final user message; a Grok Build search sub-request is structural — hosted web_search tools only plus one fresh query); the web model column shows a [Search] badge
 	SearchLevel      string                     // Summary level actually injected into the marker request (empty = none); upgrades the badge to [SearchSummary-<level>]
 	ThinkFrom        string                     // Thinking value before the last body-side thinking rewrite (route effort pin / search rewrite; empty = no thinking field, shown as auto)
 	ThinkTo          string                     // Level a body-side rewrite wrote upstream (empty = no rewrite); the API column shows [from->to]
@@ -583,7 +583,7 @@ type FinishedFlight struct {
 	FirstByteMs      int64   // This stream's first-byte latency (ms)
 	TPS              float64 // This stream's streaming tok/s
 	SearchPrompt     string  // Summary instruction injected into a standalone search sub-agent request (empty when none)
-	SearchMarker     bool    // Standalone search marker hit on the final user message (the model column shows [Search])
+	SearchMarker     bool    // Standalone search sub-agent request (marker or structural Grok shape; the model column shows [Search])
 	Compaction       bool    // The final user message opened with a known client context-compaction prompt (the model column shows [Compact] with the reduction percent folded in; the compactEffort level already rides the archived Model string)
 	SearchLevel      string  // Injected summary level (empty = none; the badge upgrades to [SearchSummary-<level>])
 	ThinkFrom        string  // Thinking value before the last body-side thinking rewrite (empty = no thinking field, shown as auto)

@@ -711,6 +711,70 @@ func hasWebSearch(body []byte) bool {
 	return bytes.Contains(body, []byte(`"type":"web_search`))
 }
 
+// nonNullJSON reports whether an optional JSON field is present and not null.
+func nonNullJSON(raw json.RawMessage) bool {
+	return len(raw) > 0 && !bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+// isStandaloneSearchRequest reports whether the client's own body is a standalone web-search request in the
+// shape Grok Build sends for its search sub-agent: the tools list is non-empty and every entry is a hosted
+// web_search variant, while the input is one fresh user query (a plain string or a one-item user message
+// array) with no conversation history. The signature is structural because Grok's sub-request carries no
+// marker text — its input is already the rewritten search query. Requiring the whole tool list to be hosted
+// search keeps the known clients on the shared Responses port out of the match: Codex declares function tools
+// in every turn, and Grok's main turn and title requests declare their own tool sets.
+// body: the client's own request body, pre-translation (the Responses original on the shared port). Returns
+// whether the body is a standalone search request.
+func isStandaloneSearchRequest(body []byte) bool {
+	if !bytes.Contains(body, []byte(`"web_search`)) || !bytes.Contains(body, []byte(`"input"`)) {
+		return false
+	}
+	var req struct {
+		Input json.RawMessage `json:"input"`
+		Tools []struct {
+			Type string `json:"type"`
+		} `json:"tools"`
+		PreviousResponseID json.RawMessage `json:"previous_response_id"`
+		Conversation       json.RawMessage `json:"conversation"`
+	}
+	if json.Unmarshal(body, &req) != nil || len(req.Tools) == 0 {
+		return false
+	}
+	// A client chaining server-side state (previous_response_id / conversation) carries history outside the
+	// body, so its single new item is not a fresh standalone query.
+	if nonNullJSON(req.PreviousResponseID) || nonNullJSON(req.Conversation) {
+		return false
+	}
+	for _, tool := range req.Tools {
+		if tool.Type != "web_search" && tool.Type != "web_search_preview" {
+			return false
+		}
+	}
+	raw := bytes.TrimSpace(req.Input)
+	if len(raw) == 0 {
+		return false
+	}
+	if raw[0] == '"' {
+		var query string
+		if json.Unmarshal(raw, &query) != nil {
+			return false
+		}
+		return strings.TrimSpace(query) != ""
+	}
+	var items []struct {
+		Type    string          `json:"type"`
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(raw, &items) != nil || len(items) != 1 || items[0].Role != "user" {
+		return false
+	}
+	if t := items[0].Type; t != "" && t != "message" {
+		return false
+	}
+	return strings.TrimSpace(messageText(items[0].Content)) != ""
+}
+
 // summaryLevelConfig returns the summary instruction injected into a standalone search sub-agent request
 // (single-request mode: the searching upstream summarizes its own results within the same request).
 // low=brief summary (default), mid=medium detail (key facts included), high=thorough (all data points/citations/context),
@@ -744,12 +808,14 @@ func summaryLevelConfig(level, query string) string {
 	}
 }
 
-// searchSubagentMarker marks a standalone search sub-agent request (Claude Code spins one off per web search):
-// the request's only job is "Perform a web search for the query: ...", with a server-side web_search tool attached.
+// searchSubagentMarker opens the final user message of Claude Code's marker shape (it spins one search sub-agent
+// request off per web search): the request's only job is "Perform a web search for the query: ...", with a
+// server-side web_search tool attached.
 const searchSubagentMarker = "Perform a web search for the query"
 
-// hasSearchSubagentMarker reports whether the request is a standalone search sub-agent request: its final
-// user message opens with the marker. The marker is plain prose, so a raw body scan would also hit every
+// hasSearchSubagentMarker reports whether the request carries Claude Code's marker shape (one kind of standalone
+// search sub-agent request): its final user message opens with the marker. The marker is plain prose, so a raw
+// body scan would also hit every
 // later request of a conversation that quotes it once (a source dump, a transcript, a pasted request body).
 // body: the request body. Returns whether the final user message opens with the marker.
 func hasSearchSubagentMarker(body []byte) bool {
