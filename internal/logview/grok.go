@@ -4,8 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"net/http"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"proxy429/internal/platform"
@@ -13,7 +11,7 @@ import (
 
 // grokSetupPS1 / grokSetupSH are the embedded Grok Build one-click setup script templates (Windows / macOS·Linux),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes their BAKED anchors per query params
-// (base/model/catalog/search/ctx/cache) before sending; the web console only hands the user a one-line fetch command.
+// (base/model/cache) before sending; the web console only hands the user a one-line fetch command.
 // The scripts are also published standalone under internal/logview/scripts/ for users running them directly.
 //
 //go:embed scripts/grok-setup.ps1
@@ -23,78 +21,42 @@ var grokSetupPS1 []byte
 var grokSetupSH []byte
 
 // Bake anchors: character-for-character identical to how they're written in the template files (grok_test.go locks each to appear exactly once).
-// Values are only substituted into the single-quoted empty-string positions after whitelist validation, so quote escape is impossible.
-var grokPS1Anchors = [6]string{"$BAKED_BASE_URL = ''", "$BAKED_MODEL    = ''", "$BAKED_CATALOG  = ''", "$BAKED_SEARCH   = ''", "$BAKED_CONTEXT_WINDOW = ''", "$BAKED_CACHE_FRIENDLY = ''"}
+// Values are only substituted into the single-quoted empty-string positions after whitelist/sentinel filtering, so quote escape is impossible.
+var grokPS1Anchors = [3]string{"$BAKED_BASE_URL = ''", "$BAKED_MODEL    = ''", "$BAKED_CACHE_FRIENDLY = ''"}
 
-var grokSHAnchors = [6]string{"BAKED_BASE_URL=''", "BAKED_MODEL=''", "BAKED_CATALOG=''", "BAKED_SEARCH=''", "BAKED_CONTEXT_WINDOW=''", "BAKED_CACHE_FRIENDLY=''"}
-
-// grokNameRE is the model-entry whitelist: the name becomes a [model.<id>] TOML bare key, so only letters,
-// digits, _ and - are allowed (the Codex whitelist is wider because it only needs a JSON slug).
-var grokNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var grokSHAnchors = [3]string{"BAKED_BASE_URL=''", "BAKED_MODEL=''", "BAKED_CACHE_FRIENDLY=''"}
 
 // grokScriptHandler bakes query parameters into the script template's BAKED anchors before serving — the one-line command
 // the config page gives the user (irm '<url>' | iex / bash <(curl -fsSL '<url>')) pulls exactly this baked version, paste and run:
 //
-//	?model=<name>       default model entry (__restore__ = restore defaults directly; empty = interactive menu inside the script)
-//	?base=<url>         Responses listener address (empty = the script asks or uses its default)
-//	?catalog=a,b,c      model entries written to ~/.grok/config.toml and Grok's model menu (empty = the default entry alone)
-//	?search=entry:wire  web_search entry id and the model name it sends on the wire (empty = the script derives <model>-search)
-//	?ctx=262144         context_window declared by every catalog entry (empty = 262144; range 4096..2000000)
-//	?cache=1            cache-friendly run: the script also sets [compaction.pruning] retained = "after_request";
-//	                    empty = leave the table untouched; only the literal value 1 is accepted
+//	?base=<url>   Responses listener address (empty = the script asks or uses its default)
+//	?model=__restore__  restore variant: skip the menu and restore the pre-install backup directly.
+//	              Every other value is ignored (the script writes no model names; old console URLs that
+//	              still carry one keep working as a plain install, no error)
+//	?cache=1      cache-friendly run: the script also sets [compaction.pruning] retained = "after_request";
+//	              empty = leave the table untouched; only the literal value 1 is accepted
 //
 // With isSH=true, CRLF is additionally normalized to LF (guarding Windows checkouts with autocrlf; bash rejects CR);
 // otherwise (ps1) the template file's BOM is stripped (irm|iex decodes by HTTP charset and doesn't need a BOM).
 // Localhost only (same rule as the other /__* management endpoints).
-func grokScriptHandler(tpl []byte, anchors [6]string, isSH bool) http.HandlerFunc {
+func grokScriptHandler(tpl []byte, anchors [3]string, isSH bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !platform.IsLocalRequest(r) {
 			http.Error(w, "forbidden (local only)", http.StatusForbidden)
 			return
 		}
 		q := r.URL.Query()
-		model := q.Get("model")
 		base := q.Get("base")
-		catalog := q.Get("catalog")
-		search := q.Get("search")
-		ctxWin := q.Get("ctx")
+		model := q.Get("model")
 		cache := q.Get("cache")
-		nameOK := func(s string) bool { return s != "__restore__" && grokNameRE.MatchString(s) }
-		if model != "" && model != "__restore__" && !grokNameRE.MatchString(model) {
-			http.Error(w, "model parameter contains illegal characters", http.StatusBadRequest)
-			return
-		}
 		if base != "" && (len(base) > 200 || !codexBaseURLRE.MatchString(base)) {
 			http.Error(w, "base parameter is not a valid http(s) URL", http.StatusBadRequest)
 			return
 		}
-		if catalog != "" {
-			names := strings.Split(catalog, ",")
-			if len(names) > 64 || len(catalog) > 4000 {
-				http.Error(w, "catalog parameter too long", http.StatusBadRequest)
-				return
-			}
-			for _, s := range names {
-				if !nameOK(s) {
-					http.Error(w, "catalog parameter contains illegal characters: "+s, http.StatusBadRequest)
-					return
-				}
-			}
-		}
-		// search is baked as a single-quoted "<entry>:<wire>" pair; both halves must pass the entry whitelist
-		if search != "" {
-			parts := strings.Split(search, ":")
-			if len(parts) != 2 || !nameOK(parts[0]) || !nameOK(parts[1]) {
-				http.Error(w, "search parameter must be <entry>:<wire-model> with legal names", http.StatusBadRequest)
-				return
-			}
-		}
-		// ctx is used as a TOML integer once baked, so clamp the range hard here (4k..2M)
-		if ctxWin != "" {
-			if n, err := strconv.Atoi(ctxWin); !codexDigitsRE.MatchString(ctxWin) || err != nil || n < 4096 || n > 2000000 {
-				http.Error(w, "ctx parameter must be an integer in 4096..2000000", http.StatusBadRequest)
-				return
-			}
+		// model is a pass-through of the restore sentinel only; any other value (an old
+		// console URL's model choice) is dropped instead of baked
+		if model != "__restore__" {
+			model = ""
 		}
 		// cache is a boolean switch; only the literal 1 bakes a non-empty anchor
 		if cache != "" && cache != "1" {
@@ -107,12 +69,12 @@ func grokScriptHandler(tpl []byte, anchors [6]string, isSH bool) http.HandlerFun
 		} else {
 			out = bytes.TrimPrefix(out, []byte{0xEF, 0xBB, 0xBF})
 		}
-		for i, v := range [6]string{base, model, catalog, search, ctxWin, cache} {
+		for i, v := range [3]string{base, model, cache} {
 			if v == "" {
 				continue
 			}
 			a := anchors[i]
-			// Anchors end with an empty string ''; replace with a single-quoted string carrying the value (the value passed the whitelist, no single quotes)
+			// Anchors end with an empty string ''; replace with a single-quoted string carrying the value (base passed the URL regex, model is the restore sentinel, cache is the literal 1 - none can carry a single quote)
 			out = bytes.Replace(out, []byte(a), []byte(strings.TrimSuffix(a, "''")+"'"+v+"'"), 1)
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

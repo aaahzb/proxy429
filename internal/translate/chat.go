@@ -2,7 +2,7 @@ package translate
 
 // chat.go — OpenAI Chat Completions translation lane on the Responses listener port.
 // Grok Build's built-in models, when pointed at a custom endpoint via
-// [endpoints] models_base_url, speak OpenAI Chat Completions (captured from 1.0.100:
+// [endpoints] xai_api_base_url, speak OpenAI Chat Completions (captured from 1.0.100:
 // POST /v1/chat/completions, SSE with stream_options.include_usage, nested
 // function tools). This front end converts the request into the Responses shape
 // and reuses responsesToAnthropicTriple, so routing, thinking decisions, tool

@@ -1,7 +1,7 @@
 package translate
 
-// chat_test.go — request conversion, stream translation and model-catalog tests for
-// the Chat Completions lane (Grok Build's built-in models against a custom endpoint).
+// chat_test.go — request conversion and stream translation tests for the Chat
+// Completions lane (Grok Build's built-in models against a custom endpoint).
 
 import (
 	"encoding/json"
@@ -438,76 +438,5 @@ func TestServeChatCompletionsTranslatesBody(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"chat.completion.chunk"`) || !strings.Contains(rec.Body.String(), "data: [DONE]") {
 		t.Errorf("响应流不是 chat chunks: %s", rec.Body.String())
-	}
-}
-
-func TestModelsCatalog(t *testing.T) {
-	c := &config.Config{
-		Routes: []config.RouteRule{
-			{Pattern: "claude-*", Model: "deepseek-v4"}, // model doesn't match pattern → pattern minus '*' = "claude-"
-			{Pattern: "gpt-*", Model: "gpt-5"},          // model matches → "gpt-5"
-			{Pattern: "*", Model: "glm-5.2"},            // catch-all → "Fallback"
-			{Pattern: "fast_route"},                     // reserved, skipped
-			{Pattern: "kimi-k27"},                       // pattern minus '*' itself
-			{Pattern: "has.dot*"},                       // contains '.', invalid as a Grok model id → dropped
-			{Pattern: "gpt-5"},                          // duplicate of the derived gpt-5 → deduped
-			{Pattern: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*"}, // >64 chars → dropped
-		},
-		FastRoute: &config.FastRoute{URL: "http://x", Model: "glm-5.2"},
-	}
-	got := ModelCatalog(c)
-	want := []string{"claude-", "gpt-5", "Fallback", "kimi-k27", "fast_route"}
-	if len(got) != len(want) {
-		t.Fatalf("catalog=%v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("catalog[%d]=%q, want %q (full: %v)", i, got[i], want[i], got)
-		}
-	}
-}
-
-func TestModelsHandler(t *testing.T) {
-	old := config.Current()
-	config.Store(&config.Config{Routes: []config.RouteRule{
-		{Pattern: "gpt-*", Model: "gpt-5"},
-		{Pattern: "*", Model: "glm-5.2"},
-	}})
-	defer config.Store(old)
-
-	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
-	rec := httptest.NewRecorder()
-	ModelsHandler(rec, req)
-	if rec.Result().StatusCode != http.StatusOK {
-		t.Fatalf("status=%d", rec.Result().StatusCode)
-	}
-	var m map[string]interface{}
-	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
-		t.Fatalf("响应不是 JSON: %v", err)
-	}
-	if m["object"] != "list" {
-		t.Errorf("object=%v", m["object"])
-	}
-	data := jsonutil.AsArr(m["data"])
-	var ids []string
-	for _, d := range data {
-		dm := jsonutil.AsObj(d)
-		if jsonutil.ObjStr(dm, "object") != "model" {
-			t.Errorf("entry object=%v", dm["object"])
-		}
-		ids = append(ids, jsonutil.ObjStr(dm, "id"))
-	}
-	if len(ids) != 2 || ids[0] != "gpt-5" || ids[1] != "Fallback" {
-		t.Errorf("ids=%v", ids)
-	}
-
-	// POST is rejected.
-	req2 := httptest.NewRequest(http.MethodPost, "/v1/models", nil)
-	req2.RemoteAddr = "127.0.0.1:12345"
-	rec2 := httptest.NewRecorder()
-	ModelsHandler(rec2, req2)
-	if rec2.Result().StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST status=%d, want 405", rec2.Result().StatusCode)
 	}
 }

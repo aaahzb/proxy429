@@ -5,37 +5,44 @@
 #   bash ./grok-setup.sh
 #   (usually without saving to disk: the web console Grok section gives you
 #     bash <(curl -fsSL <proxy-address>/__groksetup.sh?...)
-#   with the address/model baked in for the current config - the install runs
+#   with the address baked in for the current config - the install runs
 #   without prompts; the restore variant asks for confirmation)
 #
 # Menu (interactive variant without baked parameters):
-#   1 = use codex-fable (matches the codex-fable* route group in the shipped config template)
-#   3 = custom model name (one representative name per routes pattern)
+#   1 = configure Grok Build for this proxy (asks for the address)
 #   9 = restore the pre-install backup (discards edits made after installation)
 #
 # Same logic as grok-setup.ps1 (Windows): backup/restore + surgical config.toml
 # rewrite (section-aware line scanner) + atomic write. The proxy does not
 # verify the client token (each route's api field injects the real upstream
-# key), so api_key is a placeholder and there is no key prompt.
+# key), so no key prompt exists here.
 #
-# The written catalog entries carry:
-#   - api_backend = "responses" (routed through the proxy's Responses listener)
-#   - context_window (Grok defaults custom entries to 200,000 tokens without it)
-#   - reasoning_efforts (without a menu Grok never sends reasoning.effort, so the
-#     conversation shows no effort; the proxy echoes the effort back - the pinned
-#     level when a route pin applies, else the client's selection)
-#   - a separate "<default>-search" entry with supports_backend_search = true,
-#     pointed to by [models] web_search, so Grok's hosted web_search runs through
-#     the same route (the proxy translates it to the upstream's native search).
+# The script writes addresses only - it never writes a model name:
 #
-# The written config also carries [endpoints] models_base_url = <proxy>. Every
-# model config inherits base_url from it - the built-in models, fetched models,
-# and ids a future Grok Build version introduces that this script has never
-# seen - so the native grok models keep hitting the proxy after client
-# upgrades, with no re-run. The startup model-list fetch authenticates with
-# XAI_API_KEY (any non-empty value works; the proxy does not verify it); with
-# it unset the fetch fails and only the sectioned ids remain listed, so the
-# script points that out.
+#   [endpoints] xai_api_base_url      public-API base: both the chat lane and Grok's
+#                                     built-in web-search sub-client follow it, so
+#                                     every model config (built-in ids like
+#                                     grok-4.6 and ids a future Grok Build release
+#                                     adds) stays on the proxy with no re-run
+#   [features]  remote_fetch = false  disable the startup model-list fetch: the
+#                                     client keeps its own built-in catalog (the
+#                                     /model picker shows Grok's native ids, which
+#                                     grow with client upgrades), and the proxy
+#                                     routes those native names via the routes
+#                                     patterns
+#
+# Any [endpoints] models_base_url (including one left behind by earlier versions
+# of this script, or one written by hand) is removed: its mere presence makes
+# Grok skip its built-in model catalog (field test with Grok Build 1.0.100 - with
+# the key the picker lists no models at all; without it the picker shows
+# grok-4.6 (default) + grok-4.5 while the chat lane still follows
+# xai_api_base_url).
+#
+# Model entries written by earlier versions of this script ([model.<id>] sections,
+# [models] default/web_search) are removed on the first run of this version; a
+# default/web_search value the pre-install backup also had is restored instead.
+# [models] default_reasoning_effort is left untouched (an effort level, not a
+# model name; Grok keeps sending/displaying effort with it).
 #
 # With the web console's "cache-friendly" option baked in (BAKED_CACHE_FRIENDLY=1),
 # the script also rewrites [compaction.pruning] retained = "after_request" in
@@ -55,33 +62,22 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.5.0'
+SCRIPT_VERSION='2.0.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
-DEFAULT_MODEL='codex-fable'
-EFFORTS_LINE='reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]'
-DEFAULT_EFFORT='high'
 
 # The command shown on the web console fetches a baked variant from this proxy:
 # these empty strings get replaced with real values (replacement anchors, do not
-# change the format). Non-empty values skip the corresponding prompts, so
-# paste-and-run works. BAKED_MODEL = __restore__ goes straight to restore;
-# BAKED_CATALOG is a comma-separated model list (one representative name per
-# routes pattern), all written as [model.<name>] entries; BAKED_SEARCH is
-# "<entry>:<wire-model>" for the web_search entry.
+# change the format). A non-empty base skips the menu, so paste-and-run works.
+# BAKED_MODEL only ever carries the __restore__ sentinel: the handler drops every
+# other model value (old console URLs may still carry one) and the script writes
+# no model names.
 BAKED_BASE_URL=''
 BAKED_MODEL=''
-BAKED_CATALOG=''
-BAKED_SEARCH=''
-BAKED_CONTEXT_WINDOW=''
 BAKED_CACHE_FRIENDLY=''
 
-MODEL_SLUG=''   # chosen from the menu or baked in
 BASE_URL=''     # asked at install time or baked in
-
-CONTEXT_WINDOW=262144
-[ -n "$BAKED_CONTEXT_WINDOW" ] && CONTEXT_WINDOW="$BAKED_CONTEXT_WINDOW"
 
 CACHE_FRIENDLY=0
 [ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1
@@ -214,6 +210,25 @@ _val_of() {
   esac
 }
 
+# String content of a TOML value for membership checks: "x" / 'x' returns x
+# even with a comment after the closing quote; anything else is returned
+# trimmed as-is.
+_string_val() {
+  local v
+  v=$(_trim "$1")
+  case "$v" in
+    '"'*)
+      v="${v#\"}"
+      case "$v" in *'"'*) v="${v%%\"*}" ;; esac
+      ;;
+    "'"*)
+      v="${v#\'}"
+      case "$v" in *"'"*) v="${v%%\'*}" ;; esac
+      ;;
+  esac
+  printf '%s' "$v"
+}
+
 _key_path() {
   # full dotted key path of an assignment line, quotes and whitespace removed
   # ("compaction" . pruning = ... normalizes to compaction.pruning); TOML bare
@@ -234,19 +249,6 @@ _has_id() {
     *" $1 "*) return 0 ;;
   esac
   return 1
-}
-
-_valid_name() {
-  # [model.<id>] table names must be TOML bare keys and are matched by the
-  # proxy routes patterns: letters, digits, _ and - only, at most 64
-  case "$1" in
-    ''|__restore__) return 1 ;;
-  esac
-  [ "${#1}" -le 64 ] || return 1
-  case "$1" in
-    *[!A-Za-z0-9_-]*) return 1 ;;
-  esac
-  return 0
 }
 
 # ---------------------------------------------------------------- restore (menu 9)
@@ -283,13 +285,20 @@ Nothing to restore - this script was probably never run, or was already restored
   esac
 
   if [ "$had_config" -eq 1 ]; then
-    cp "$BACKUP_CONFIG" "$CONFIG_PATH" || die 'Failed to restore config.toml'
+    # Write beside the target and rename over it: a workspace folder synced by a client (Synology
+    # Drive and friends) can replay a truncate-and-stream copy as the previous or a half file.
+    local restore_tmp="$CONFIG_PATH.restore-tmp.$$"
+    cp "$BACKUP_CONFIG" "$restore_tmp" && mv -f "$restore_tmp" "$CONFIG_PATH" || { rm -f "$restore_tmp"; die 'Failed to restore config.toml'; }
+    cmp -s "$BACKUP_CONFIG" "$CONFIG_PATH" || die 'config.toml does not match the backup after the restore; a folder-sync client may have replayed the old file - wait for it to settle and retry.'
     ok 'config.toml restored'
   else
     rm -f "$CONFIG_PATH"
     ok 'config.toml deleted (it did not exist before installation)'
   fi
 
+  # The Windows script persists a placeholder XAI_API_KEY at User scope and
+  # records it with a marker inside the backup directory; the backup directory
+  # goes away here, and the environment variable is left to the user.
   rm -rf "$BACKUP_DIR"
   ok 'backup directory cleaned up'
 
@@ -302,13 +311,16 @@ Nothing to restore - this script was probably never run, or was already restored
 
 # ---------------------------------------------------------------- install / update
 
-# Rewrites the config: [models] default/web_search/default_reasoning_effort and
-# [endpoints] models_base_url are set, every managed [model.<id>] section is
-# replaced with fresh entries, and with the cache-friendly option baked in,
-# [compaction.pruning] retained = "after_request" is set. All other content is
-# preserved (the whole file is rewritten: UTF-8 without BOM, LF line endings).
+# Rewrites the config: [endpoints] xai_api_base_url points at the proxy, any
+# [endpoints] models_base_url (including one written by earlier versions of this
+# script) is removed (its presence would empty Grok's built-in model catalog),
+# [features] remote_fetch is set to false, model entries and [models] default/web_search left behind by
+# earlier versions of this script are removed (values the pre-install backup had
+# are restored), and with the cache-friendly option baked in [compaction.pruning]
+# retained = "after_request" is set. All other content is preserved (the whole
+# file is rewritten: UTF-8 without BOM, LF line endings).
 do_install() {
-  head1 "Configuring Grok for the proxy (default model: $MODEL_SLUG)"
+  head1 'Configuring Grok for the proxy (addresses only; the model picker keeps Grok'\''s native catalog)'
 
   # ---- proxy address (the real upstream key lives in the proxy config; no API key needed here)
 
@@ -325,6 +337,7 @@ do_install() {
   esac
   case "$BASE_URL" in
     *'"'*) die 'base_url must not contain double quotes.' ;;
+    *\\*) die 'base_url must not contain backslashes.' ;;
   esac
 
   # ---- backup (first run only; later runs keep the original pre-install backup)
@@ -332,8 +345,19 @@ do_install() {
   if [ ! -d "$BACKUP_DIR" ]; then
     mkdir -p "$BACKUP_DIR" || die "Cannot create backup directory: $BACKUP_DIR"
     if [ -f "$CONFIG_PATH" ]; then
-      cp "$CONFIG_PATH" "$BACKUP_CONFIG" || die 'Failed to back up config.toml'
-      ok "Backed up config.toml -> $BACKUP_CONFIG"
+      # Atomic copy (tmp + rename) with read-back checks before and after the rename: a
+      # folder-sync client can replay a truncate-and-stream copy as the previous or a half
+      # file. On any mismatch the just-created backup directory is removed again - a retry
+      # must redo the backup, not keep (and later restore) a torn file.
+      local backup_tmp="$BACKUP_CONFIG.tmp.$$"
+      if cp "$CONFIG_PATH" "$backup_tmp" && cmp -s "$CONFIG_PATH" "$backup_tmp" &&
+         mv -f "$backup_tmp" "$BACKUP_CONFIG" && cmp -s "$CONFIG_PATH" "$BACKUP_CONFIG"; then
+        ok "Backed up config.toml -> $BACKUP_CONFIG"
+      else
+        rm -f "$backup_tmp"
+        rm -rf "$BACKUP_DIR"
+        die 'The config.toml backup does not match its source; a folder-sync client may have replayed the file - wait for it to settle and retry.'
+      fi
     else
       warn 'config.toml does not exist; a new one will be created'
     fi
@@ -342,6 +366,64 @@ do_install() {
   fi
   ORIG_EXISTED=0
   [ -f "$BACKUP_CONFIG" ] && ORIG_EXISTED=1
+
+  # ---- [models] default/web_search values of the pre-install backup: when this
+  # script's earlier version overwrote them with a managed model id, the original
+  # values come back instead of the keys simply disappearing. A value that spans
+  # multiple lines (a multi-line string or array) is not captured: the restore
+  # writer handles one-line values only, and writing back a truncated fragment
+  # would corrupt the config, so such a key is treated as if the backup had none.
+
+  BACKUP_MODELS_DEFAULT=''
+  BACKUP_MODELS_SEARCH=''
+  BACKUP_HAS_DEFAULT=0
+  BACKUP_HAS_SEARCH=0
+  if [ -f "$BACKUP_CONFIG" ]; then
+    _depth=0
+    _mlstate=''
+    _b_in_models=0
+    while IFS= read -r __l || [ -n "$__l" ]; do
+      __l="${__l%$'\r'}"
+      __t=$(_trim "$__l")
+      _b_is_header=0
+      if [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+        case "$__t" in '['*) _b_is_header=1 ;; esac
+      fi
+      if [ "$_b_is_header" -eq 1 ]; then
+        __rh="$__t"; __rh="${__rh%%]*}"
+        while [ "${__rh#[}" != "$__rh" ]; do __rh="${__rh#[}"; done
+        __rh=$(_trim "$__rh")
+        __h=$(printf '%s' "$__rh" | tr -d '"'"'" | tr -d '[:space:]')
+        case "$__h" in
+          models) _b_in_models=1 ;;
+          *) _b_in_models=0 ;;
+        esac
+        _scan_line "$__l"
+        continue
+      fi
+      __cap=''
+      if [ "$_b_in_models" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+        __k=$(_key_of "$__l")
+        case "$__k" in
+          default)
+            [ "$BACKUP_HAS_DEFAULT" -eq 0 ] && { BACKUP_MODELS_DEFAULT=$(_val_of "$__t"); BACKUP_HAS_DEFAULT=1; __cap=default; }
+            ;;
+          web_search)
+            [ "$BACKUP_HAS_SEARCH" -eq 0 ] && { BACKUP_MODELS_SEARCH=$(_val_of "$__t"); BACKUP_HAS_SEARCH=1; __cap=web_search; }
+            ;;
+        esac
+      fi
+      _scan_line "$__l"
+      # The capture line opened a multi-line string/array: the one-line value would be a
+      # dangling fragment, so drop it (the restore path then removes the managed value).
+      if [ -n "$__cap" ] && { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; }; then
+        case "$__cap" in
+          default) BACKUP_MODELS_DEFAULT=''; BACKUP_HAS_DEFAULT=0 ;;
+          web_search) BACKUP_MODELS_SEARCH=''; BACKUP_HAS_SEARCH=0 ;;
+        esac
+      fi
+    done < "$BACKUP_CONFIG"
+  fi
 
   # ---- read the original file
 
@@ -354,7 +436,10 @@ do_install() {
     done < "$CONFIG_PATH"
   fi
 
-  # ---- managed id set: previous manifest + this run's entries
+  # ---- managed id set from the previous manifest. This version writes no model
+  # entries; the ids recorded by an earlier run are used once to remove what it
+  # wrote ([model.<id>] sections and [models] default/web_search values), and an
+  # interrupted earlier run leaves them in place for the re-run.
 
   MANAGED=' '
   if [ -f "$MANIFEST" ]; then
@@ -369,10 +454,6 @@ do_install() {
       IFS="$old_ifs"
     fi
   fi
-  for id in $CATALOG_IDS; do
-    _has_id "$id" "$MANAGED" || MANAGED="$MANAGED$id "
-  done
-  _has_id "$SEARCH_ENTRY" "$MANAGED" || MANAGED="$MANAGED$SEARCH_ENTRY "
 
   OUT=()
   NOUT=0
@@ -386,12 +467,12 @@ do_install() {
   IDX=0
   IN_MODELS=0
   MODELS_FOUND=0
-  SEEN_DEFAULT=0
-  SEEN_SEARCH=0
-  SEEN_EFFORT=0
   IN_ENDPOINTS=0
   ENDPOINTS_FOUND=0
-  SEEN_MBU=0
+  SEEN_XABU=0
+  IN_FEATURES=0
+  FEATURES_FOUND=0
+  SEEN_RF=0
   SEEN_HEADER=0
   SKIP_SECTION=0
   # cache-friendly: [compaction.pruning] retained = "after_request" (only when the option is baked in)
@@ -411,14 +492,18 @@ do_install() {
     done
   }
 
-  flush_models_keys() {
-    if [ "$SEEN_DEFAULT" -eq 0 ]; then out_add "default = \"$MODEL_SLUG\""; SEEN_DEFAULT=1; fi
-    if [ "$SEEN_SEARCH" -eq 0 ]; then out_add "web_search = \"$SEARCH_ENTRY\""; SEEN_SEARCH=1; fi
-    if [ "$SEEN_EFFORT" -eq 0 ]; then out_add "default_reasoning_effort = \"$DEFAULT_EFFORT\""; SEEN_EFFORT=1; fi
-  }
-
-  flush_endpoints_keys() {
-    if [ "$SEEN_MBU" -eq 0 ]; then out_add "models_base_url = \"$BASE_URL\""; SEEN_MBU=1; fi
+  flush_section_keys() {
+    if [ "$IN_ENDPOINTS" -eq 1 ]; then
+      if [ "$SEEN_XABU" -eq 0 ]; then out_add "xai_api_base_url = \"$BASE_URL\""; SEEN_XABU=1; rep_add 'Added endpoints.xai_api_base_url'; fi
+    fi
+    if [ "$IN_FEATURES" -eq 1 ]; then
+      if [ "$SEEN_RF" -eq 0 ]; then out_add 'remote_fetch = false'; SEEN_RF=1; rep_add 'Added features.remote_fetch = false (no startup model-list fetch)'; fi
+    fi
+    if [ "$IN_PRUNING" -eq 1 ] && [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_RETAINED" -eq 0 ]; then
+      out_add 'retained = "after_request"'
+      SEEN_RETAINED=1
+      rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
+    fi
   }
 
   while [ "$IDX" -lt "$NLINES" ]; do
@@ -433,23 +518,12 @@ do_install() {
 
     if [ "$is_header" -eq 1 ]; then
       SEEN_HEADER=1
-      if [ "$IN_MODELS" -eq 1 ]; then
-        flush_models_keys
-        IN_MODELS=0
-      fi
-      if [ "$IN_ENDPOINTS" -eq 1 ]; then
-        flush_endpoints_keys
-        IN_ENDPOINTS=0
-      fi
-      if [ "$IN_PRUNING" -eq 1 ]; then
-        if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_RETAINED" -eq 0 ]; then
-          out_add 'retained = "after_request"'
-          SEEN_RETAINED=1
-          rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
-        fi
-        IN_PRUNING=0
-      fi
+      flush_section_keys
+      IN_MODELS=0
+      IN_ENDPOINTS=0
+      IN_FEATURES=0
       IN_COMPACTION=0
+      IN_PRUNING=0
       raw_hdr="$trimmed"
       raw_hdr="${raw_hdr%%]*}"
       while [ "${raw_hdr#[}" != "$raw_hdr" ]; do raw_hdr="${raw_hdr#[}"; done   # also handles [[array-table]] headers
@@ -463,11 +537,11 @@ do_install() {
         model.*) entry_id="${hdr#model.}" ;;
       esac
       # A managed id matches only when the header denotes the same TOML key this
-      # script writes: the literal quoted "model.<id>", or bare model.<id> when
+      # script wrote: the literal quoted "model.<id>", or bare model.<id> when
       # the id has no dot (a bare dotted key like [model.grok-4.6] is a nested
       # table, not the literal key, and stays as user content). The quoted form
       # also cleans up the [model."<id>"] overrides that older script versions
-      # wrote for built-in takeovers, which the current version no longer emits.
+      # wrote for built-in takeovers.
       managed_hit=0
       if [ -n "$entry_id" ] && _has_id "$entry_id" "$MANAGED"; then
         case "$raw_hdr" in
@@ -478,20 +552,21 @@ do_install() {
       fi
       if [ "$managed_hit" -eq 1 ]; then
         SKIP_SECTION=1
-        # drop the blank separator line that preceded the replaced section, so repeated
+        # drop the blank separator line that preceded the removed section, so repeated
         # runs do not pile up empty lines where managed sections used to be
         if [ "$NOUT" -gt 0 ] && [ "${OUT[$((NOUT-1))]}" = '' ]; then NOUT=$((NOUT-1)); fi
-        rep_add "Replaced old [$hdr]"
+        rep_add "Removed old [$hdr] (written by an earlier proxy429 setup)"
       elif [ "$hdr" = 'models' ]; then
         IN_MODELS=1
         MODELS_FOUND=1
-        SEEN_DEFAULT=0
-        SEEN_SEARCH=0
-        SEEN_EFFORT=0
       elif [ "$hdr" = 'endpoints' ]; then
         IN_ENDPOINTS=1
         ENDPOINTS_FOUND=1
-        SEEN_MBU=0
+        SEEN_XABU=0
+      elif [ "$hdr" = 'features' ]; then
+        IN_FEATURES=1
+        FEATURES_FOUND=1
+        SEEN_RF=0
       elif [ "$hdr" = 'compaction.pruning' ]; then
         IN_PRUNING=1
         PRUNING_FOUND=1
@@ -510,14 +585,14 @@ do_install() {
     fi
 
     # A top-level dotted key or inline table (endpoints.models_base_url = ...,
-    # models = {...}) creates the same TOML table implicitly, and a later
-    # explicit [endpoints]/[models] header would make the file invalid TOML.
-    # Refuse instead of appending a duplicate table. The key path comparison
-    # strips quotes and spaces so "models" = {...} and models={...} are seen too.
+    # models = {...}, features = {...}) creates the same TOML table implicitly,
+    # and a later explicit header would make the file invalid TOML. Refuse
+    # instead of appending a duplicate table. The key path comparison strips
+    # quotes and spaces so "models" = {...} and models={...} are seen too.
     if [ "$SEEN_HEADER" -eq 0 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
       case "$(_key_path "$trimmed")" in
-        models|models.*|endpoints|endpoints.*)
-          die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit [models] / [endpoints] table and re-run (no files were modified)." ;;
+        models|models.*|endpoints|endpoints.*|features|features.*)
+          die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints/features table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit table and re-run (no files were modified)." ;;
       esac
     fi
 
@@ -551,27 +626,30 @@ do_install() {
     if [ "$IN_MODELS" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
       k=$(_key_of "$line")
       case "$k" in
-        default)
+        default|web_search)
           oldv=$(_val_of "$trimmed")
-          newv="\"$MODEL_SLUG\""
-          consume_block
-          out_add "default = $newv"
-          SEEN_DEFAULT=1
-          [ "$oldv" != "$newv" ] && rep_add "Rewrote default: $(truncate_val "$oldv") -> $newv"
-          continue
-          ;;
-        web_search)
-          oldv=$(_val_of "$trimmed")
-          newv="\"$SEARCH_ENTRY\""
-          consume_block
-          out_add "web_search = $newv"
-          SEEN_SEARCH=1
-          [ "$oldv" != "$newv" ] && rep_add "Rewrote web_search: $(truncate_val "$oldv") -> $newv"
-          continue
-          ;;
-        default_reasoning_effort)
-          SEEN_EFFORT=1
-          rep_add "Kept default_reasoning_effort = $(truncate_val "$(_val_of "$trimmed")")"
+          # Only values this script's earlier versions wrote (one representative
+          # name per routes pattern, recorded in the manifest) are touched; a
+          # user's own setting stays byte for byte.
+          if _has_id "$(_string_val "$oldv")" "$MANAGED"; then
+            consume_block
+            if [ "$k" = default ]; then
+              if [ "$BACKUP_HAS_DEFAULT" -eq 1 ]; then
+                out_add "default = $BACKUP_MODELS_DEFAULT"
+                rep_add "Restored models.default from the pre-install backup: $(truncate_val "$BACKUP_MODELS_DEFAULT")"
+              else
+                rep_add "Removed models.default = $(truncate_val "$oldv") (written by an earlier proxy429 setup)"
+              fi
+            else
+              if [ "$BACKUP_HAS_SEARCH" -eq 1 ]; then
+                out_add "web_search = $BACKUP_MODELS_SEARCH"
+                rep_add "Restored models.web_search from the pre-install backup: $(truncate_val "$BACKUP_MODELS_SEARCH")"
+              else
+                rep_add "Removed models.web_search = $(truncate_val "$oldv") (written by an earlier proxy429 setup)"
+              fi
+            fi
+            continue
+          fi
           ;;
       esac
     fi
@@ -580,12 +658,34 @@ do_install() {
       k=$(_key_of "$line")
       case "$k" in
         models_base_url)
+          # The key's mere presence suppresses Grok's built-in model catalog, whoever wrote
+          # it (earlier versions of this script included), so it must go for the picker to show native ids.
+          oldv=$(_val_of "$trimmed")
+          consume_block
+          rep_add "Removed endpoints.models_base_url: $(truncate_val "$oldv") (Grok keeps its built-in model catalog; chat and search follow xai_api_base_url)"
+          continue
+          ;;
+        xai_api_base_url)
           oldv=$(_val_of "$trimmed")
           newv="\"$BASE_URL\""
           consume_block
-          out_add "models_base_url = $newv"
-          SEEN_MBU=1
-          [ "$oldv" != "$newv" ] && rep_add "Rewrote endpoints.models_base_url: $(truncate_val "$oldv") -> $newv"
+          out_add "$k = $newv"
+          SEEN_XABU=1
+          [ "$oldv" != "$newv" ] && rep_add "Rewrote endpoints.$k: $(truncate_val "$oldv") -> $newv"
+          continue
+          ;;
+      esac
+    fi
+
+    if [ "$IN_FEATURES" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        remote_fetch)
+          oldv=$(_val_of "$trimmed")
+          consume_block
+          out_add 'remote_fetch = false'
+          SEEN_RF=1
+          [ "$oldv" != 'false' ] && rep_add "Rewrote features.remote_fetch: $(truncate_val "$oldv") -> false (client keeps its built-in model catalog)"
           continue
           ;;
       esac
@@ -615,37 +715,27 @@ do_install() {
     IDX=$((IDX+1))
   done
 
-  if [ "$IN_MODELS" -eq 1 ]; then
-    flush_models_keys
-  fi
-  if [ "$IN_ENDPOINTS" -eq 1 ]; then
-    flush_endpoints_keys
-  fi
-  if [ "$IN_PRUNING" -eq 1 ] && [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_RETAINED" -eq 0 ]; then
-    out_add 'retained = "after_request"'
-    SEEN_RETAINED=1
-    rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
-  fi
+  flush_section_keys
 
-  # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
-  # redirect - every model config inherits it, including built-in ids a future
-  # Grok Build release introduces that this script has never seen, so a client
-  # update cannot strand the native grok models on xAI's endpoint.
+  # No [endpoints] table at all: append one. xai_api_base_url alone redirects both the
+  # chat lane and the built-in web-search sub-client (measured with Grok Build 1.0.100:
+  # every native model config follows it). models_base_url is deliberately not written:
+  # its mere presence makes the client skip its built-in model catalog, so the picker
+  # would come up empty - there is no model list on the proxy to replace it with.
   if [ "$ENDPOINTS_FOUND" -eq 0 ]; then
     out_add ''
     out_add '[endpoints]'
-    out_add "models_base_url = \"$BASE_URL\""
+    out_add "xai_api_base_url = \"$BASE_URL\""
   fi
 
-  # No [models] table at all: append one. (Appending, not prepending: in TOML a
-  # bare key after a table header belongs to that table, so a prepended [models]
-  # would swallow any pre-existing top-level keys.)
-  if [ "$MODELS_FOUND" -eq 0 ]; then
+  # No [features] table at all: append one with remote_fetch off. With the fetch
+  # off the client never requests a model list and keeps its own built-in
+  # catalog, so the picker shows native grok ids that grow with client
+  # upgrades and the proxy routes them via the routes patterns.
+  if [ "$FEATURES_FOUND" -eq 0 ]; then
     out_add ''
-    out_add '[models]'
-    out_add "default = \"$MODEL_SLUG\""
-    out_add "web_search = \"$SEARCH_ENTRY\""
-    out_add "default_reasoning_effort = \"$DEFAULT_EFFORT\""
+    out_add '[features]'
+    out_add 'remote_fetch = false'
   fi
 
   # Cache-friendly option (web console checkbox): [compaction.pruning] retained = "after_request"
@@ -663,29 +753,6 @@ do_install() {
     fi
   fi
 
-  # ---- append fresh managed sections
-
-  if [ "$NOUT" -gt 0 ] && [ "${OUT[$((NOUT-1))]}" != '' ]; then out_add ''; fi
-  for n in $CATALOG_IDS; do
-    out_add ''
-    out_add "[model.$n]"
-    out_add "model = \"$n\""
-    out_add "name = \"$n\""
-    out_add "base_url = \"$BASE_URL\""
-    out_add 'api_backend = "responses"'
-    out_add "api_key = \"$BEARER_TOKEN\""
-    out_add "context_window = $CONTEXT_WINDOW"
-    out_add "$EFFORTS_LINE"
-  done
-  out_add ''
-  out_add "[model.$SEARCH_ENTRY]"
-  out_add "model = \"$SEARCH_WIRE\""
-  out_add "name = \"$SEARCH_ENTRY\""
-  out_add "base_url = \"$BASE_URL\""
-  out_add 'api_backend = "responses"'
-  out_add "api_key = \"$BEARER_TOKEN\""
-  out_add 'supports_backend_search = true'
-
   # ---- atomic write (tmp first, then mv)
 
   TMP_CONFIG="$CONFIG_PATH.proxy429-tmp.$$"
@@ -697,14 +764,16 @@ do_install() {
   done
   mv -f "$TMP_CONFIG" "$CONFIG_PATH" || die "Cannot replace $CONFIG_PATH"
 
-  # ---- manifest for the next run's cleanup
+  # ---- manifest for the next run's cleanup.
   #
-  # Written atomically (tmp + mv) like the config: under a sync-client filter
-  # driver (e.g. Synology Drive), an in-place truncate + write can be seen and
-  # replayed half-done, which strips the managed_models line and strands every
-  # section it was supposed to clean up.
+  # The managed id set is emptied on purpose: this version writes no model
+  # entries, and a stale id set would delete a [model.<id>] section the user
+  # creates afterwards by hand. Written atomically (tmp + mv) like the config:
+  # under a sync-client filter driver (e.g. Synology Drive), an in-place
+  # truncate + write can be seen and replayed half-done, which strips the
+  # managed_models line and strands every section it was supposed to clean up.
 
-  MANAGED_LINE="managed_models=$(printf '%s' "$MANAGED" | tr ' ' ',' | sed 's/^,//; s/,$//')"
+  MANAGED_LINE='managed_models='
   TMP_MANIFEST="$MANIFEST.proxy429-tmp.$$"
   printf 'original_config_existed=%s\n%s\n' "$ORIG_EXISTED" "$MANAGED_LINE" > "$TMP_MANIFEST" || die "Cannot write temporary file: $TMP_MANIFEST"
   mv -f "$TMP_MANIFEST" "$MANIFEST" || die "Cannot replace $MANIFEST"
@@ -718,10 +787,9 @@ do_install() {
   while [ "$i" -lt "$NREPORT" ]; do dim "  - ${REPORT[$i]}"; i=$((i+1)); done
   if [ -n "$PRUNING_WARN" ]; then warn "$PRUNING_WARN"; fi
   ok "config.toml written: $CONFIG_PATH"
-  dim "  default = $MODEL_SLUG, web_search = $SEARCH_ENTRY"
-  dim "  model entries: $(printf '%s' "$CATALOG_IDS" | sed 's/^ //; s/ $//; s/ /, /g')  (+ $SEARCH_ENTRY)"
-  dim "  base_url = $BASE_URL, context_window = $CONTEXT_WINDOW"
-  dim "  [endpoints] models_base_url = $BASE_URL (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
+  dim "  base_url = $BASE_URL"
+  dim '  [endpoints] xai_api_base_url -> the proxy (chat lane and built-in web search; Grok keeps its built-in model catalog)'
+  dim '  [features] remote_fetch = false (Grok keeps its own model catalog; the /model picker shows native grok ids)'
   if [ "$CACHE_FRIENDLY" -eq 1 ] && { [ "$PRUNING_FOUND" -eq 1 ] || [ -z "$PRUNING_CONFLICT" ]; }; then
     dim '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
   fi
@@ -729,7 +797,7 @@ do_install() {
   ok 'Configuration complete.'
   if [ -z "${XAI_API_KEY:-}" ]; then
     info ''
-    warn 'XAI_API_KEY is not set in this shell. Grok authenticates the startup model-list fetch with it; without it the fetch fails (sectioned models still work). Any non-empty value is fine - the proxy does not verify it:'
+    warn 'XAI_API_KEY is not set in this shell. Grok attaches it to its requests, and the proxy accepts any value (it does not verify it):'
     dim '  export XAI_API_KEY=proxy429'
     dim '  (add that line to your shell profile so every session sees it)'
   fi
@@ -738,15 +806,6 @@ do_install() {
 }
 
 # ---------------------------------------------------------------- menu + entry
-
-CATALOG_IDS=' '   # " id1 id2 " (validated names only, spaces are separators)
-SEARCH_ENTRY=''
-SEARCH_WIRE=''
-
-_add_catalog() {
-  _has_id "$1" "$CATALOG_IDS" && return 0
-  CATALOG_IDS="$CATALOG_IDS$1 "
-}
 
 main() {
   head1 "Grok Build <-> Proxy429 one-click setup  v$SCRIPT_VERSION"
@@ -763,68 +822,37 @@ the GROK_HOME environment variable and retry."
     do_restore
   fi
 
-  if [ -n "$BAKED_MODEL" ]; then
-    # web-console variant: the model was chosen on the page and baked in; skip the menu
-    MODEL_SLUG="$BAKED_MODEL"
-    if [ -n "$BAKED_CATALOG" ]; then
-      old_ifs="$IFS"; IFS=','
-      for n in $BAKED_CATALOG; do _add_catalog "$(_trim "$n")"; done
-      IFS="$old_ifs"
-    else
-      _add_catalog "$MODEL_SLUG"
-    fi
-    if [ -n "$BAKED_SEARCH" ]; then
-      case "$BAKED_SEARCH" in
-        *:*)
-          SEARCH_ENTRY="${BAKED_SEARCH%%:*}"
-          SEARCH_WIRE="${BAKED_SEARCH#*:}"
-          ;;
-        *) die "BAKED_SEARCH must be <entry>:<wire-model>; got '$BAKED_SEARCH'." ;;
-      esac
-    fi
-    ok "Target model (set by the web-console variant): $MODEL_SLUG"
-  else
-    info ''
-    info 'Choose an action:'
-    info "  1. Use $DEFAULT_MODEL (matches the $DEFAULT_MODEL* route group in the shipped config template)"
-    info '  3. Custom model name (matched against the proxy routes patterns)'
-    info '  9. Restore the pre-install backup (discards edits made after installation)'
-    info ''
-
-    CHOICE=''
-    ATTEMPT=0
-    while :; do
-      read_tty CHOICE 'Enter 1 / 3 / 9: '
-      case "$CHOICE" in
-        1|3|9) break ;;
-      esac
-      ATTEMPT=$((ATTEMPT+1))
-      [ "$ATTEMPT" -ge 3 ] && die 'Invalid choice; exiting (no files were modified).'
-      warn 'Invalid input; please enter 1, 3 or 9.'
-    done
-
-    case "$CHOICE" in
-      1) MODEL_SLUG="$DEFAULT_MODEL" ;;
-      3) read_tty MODEL_SLUG 'Enter a model name (matched against the proxy routes patterns): ' ;;
-      9) do_restore ;;
-    esac
-    MODEL_SLUG=$(_trim "$MODEL_SLUG")
-    _add_catalog "$MODEL_SLUG"
-
-    _ask_base_url
+  if [ -n "$BAKED_BASE_URL" ]; then
+    # web-console variant (install/update): the address is baked in, run without prompts
+    # (old console URLs may also carry model/catalog/search/ctx parameters; they are
+    # ignored - this version writes no model names)
+    ok 'Installing from the web-console command (the address is baked in)'
+    do_install
+    exit 0
   fi
 
-  _valid_name "$MODEL_SLUG" || die "Invalid model name '$MODEL_SLUG' (allowed: letters, digits, _ and -, at most 64)."
-  for n in $CATALOG_IDS; do
-    _valid_name "$n" || die "Invalid catalog entry '$n' (allowed: letters, digits, _ and -, at most 64; __restore__ reserved)."
-  done
-  _has_id "$MODEL_SLUG" "$CATALOG_IDS" || _add_catalog "$MODEL_SLUG"
+  info ''
+  info 'Choose an action:'
+  info '  1. Configure Grok Build for this proxy (writes addresses only; model names stay native)'
+  info '  9. Restore the pre-install backup (discards edits made after installation)'
+  info ''
 
-  [ -n "$SEARCH_ENTRY" ] || SEARCH_ENTRY="$MODEL_SLUG-search"
-  # The search entry id must not shadow a catalog entry (the same table name
-  # would merge)
-  while _has_id "$SEARCH_ENTRY" "$CATALOG_IDS"; do SEARCH_ENTRY="$SEARCH_ENTRY-search"; done
-  [ -n "$SEARCH_WIRE" ] || SEARCH_WIRE="$MODEL_SLUG-search"
+  CHOICE=''
+  ATTEMPT=0
+  while :; do
+    read_tty CHOICE 'Enter 1 / 9: '
+    case "$CHOICE" in
+      1|9) break ;;
+    esac
+    ATTEMPT=$((ATTEMPT+1))
+    [ "$ATTEMPT" -ge 3 ] && die 'Invalid choice; exiting (no files were modified).'
+    warn 'Invalid input; please enter 1 or 9.'
+  done
+
+  case "$CHOICE" in
+    1) _ask_base_url ;;
+    9) do_restore ;;
+  esac
 
   do_install
 }

@@ -2,9 +2,11 @@ package logview
 
 // grok-setup.ps1 / grok-setup.sh are published both as standalone scripts and embedded (grokSetupPS1/grokSetupSH),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes BAKED anchors per the query parameters
-// (base/model/catalog/search/ctx/cache) and hands the result down; the config page gives the user only a one-line
-// irm|iex / curl|bash pull command. If the anchor format is ever changed, the server-side baking silently breaks —
-// this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
+// (base/model/cache) and hands the result down; the config page gives the user only a one-line irm|iex / curl|bash
+// pull command. The scripts write addresses only - no model names - and the client keeps its own built-in model
+// catalog (features.remote_fetch = false). If the anchor format is ever changed, the server-side baking silently
+// breaks - this test locks anchor uniqueness, key script markers, the bake/validation behavior and the absence of
+// model-name writes.
 
 import (
 	"bytes"
@@ -32,20 +34,22 @@ func TestGrokSetupPS1Markers(t *testing.T) {
 	if !bytes.Contains(grokSetupPS1, []byte("$DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'")) {
 		t.Error("脚本默认 base_url 不是 http://127.0.0.1:8081/v1")
 	}
-	// The effort menu: Grok sends no reasoning.effort at all without reasoning_efforts, so the conversation shows
-	// no effort — do not delete these lines from the template.
 	for _, marker := range []string{
-		`reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]`,
-		`api_backend = "responses"`,
-		`supports_backend_search = true`,
-		`context_window = $ContextWindow`,
-		// Upgrade-proof redirect: [endpoints] models_base_url is inherited by every model config,
-		// including built-in ids a future Grok Build release adds — losing it strands native models.
-		// Executable append markers only: the bare strings also appear in the header comment,
-		// so they could not catch a deleted append block.
+		// One address carries both lanes: xai_api_base_url is the public-API base the chat lane
+		// and the built-in web-search sub-client follow, and the client keeps its own model
+		// catalog. Executable append markers only: the bare strings also appear in the header
+		// comment, so they could not catch a deleted append block.
 		`$Out.Add('[endpoints]')`,
-		`$Out.Add("models_base_url = `,
+		`$Out.Add("xai_api_base_url = `,
 		`-ceq 'endpoints'`,
+		// any [endpoints] models_base_url (earlier script versions wrote one) is deleted: its
+		// presence empties Grok's built-in model catalog (field test with Grok Build 1.0.100).
+		`-ceq 'models_base_url'`,
+		// remote_fetch = false keeps the client's built-in catalog: no /models fetch, the picker
+		// shows native grok ids that grow with client upgrades.
+		`$Out.Add('[features]')`,
+		`$Out.Add('remote_fetch = false')`,
+		`-ceq 'features'`,
 		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained.
 		`$CacheFriendly = ($BAKED_CACHE_FRIENDLY -eq '1')`,
 		`-ceq 'compaction.pruning'`,
@@ -54,6 +58,26 @@ func TestGrokSetupPS1Markers(t *testing.T) {
 	} {
 		if !bytes.Contains(grokSetupPS1, []byte(marker)) {
 			t.Errorf("grok-setup.ps1 缺少关键标记 %q", marker)
+		}
+	}
+	// No model-name writes: the script must not carry the old catalog machinery or any [model.*] append.
+	for _, banned := range []string{
+		`$Out.Add("[model.`,
+		`reasoning_efforts`,
+		`api_backend`,
+		`supports_backend_search`,
+		`context_window = `,
+		`$BAKED_CATALOG`,
+		`$BAKED_SEARCH`,
+		`$BAKED_CONTEXT_WINDOW`,
+		`Build-ModelSections`,
+		// models_base_url must never be written again: its presence empties Grok's built-in
+		// model catalog, so the picker would list no models at all.
+		`$Out.Add("models_base_url = `,
+		`Added endpoints.models_base_url`,
+	} {
+		if bytes.Contains(grokSetupPS1, []byte(banned)) {
+			t.Errorf("grok-setup.ps1 不应再含模型名写入标记 %q", banned)
 		}
 	}
 }
@@ -72,17 +96,22 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 	for _, marker := range []string{
 		"backup-proxy429", // Backup directory name (same as ps1; restore recognizes it)
 		"'__restore__'",   // Restore sentinel
-		`reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]`, // Effort menu (Grok sends no effort without it)
-		`api_backend = "responses"`,
-		`supports_backend_search = true`,
-		"managed_models=", // Manifest line the re-run reads to replace last run's entries
-		// Upgrade-proof redirect: [endpoints] models_base_url is inherited by every model config,
-		// including built-in ids a future Grok Build release adds — losing it strands native models.
-		// Executable append markers only: the bare strings also appear in the header comment,
-		// so they could not catch a deleted append block.
+		"managed_models=", // Manifest line the re-run reads to clean up last run's entries
+		// One address carries both lanes: xai_api_base_url is the public-API base the chat lane
+		// and the built-in web-search sub-client follow, and the client keeps its own model
+		// catalog. Executable append markers only: the bare strings also appear in the header
+		// comment, so they could not catch a deleted append block.
 		"out_add '[endpoints]'",
-		`out_add "models_base_url = `,
-		"'endpoints'",
+		`out_add "xai_api_base_url = `,
+		"[ \"$hdr\" = 'endpoints' ]",
+		// any [endpoints] models_base_url (earlier script versions wrote one) is deleted: its
+		// presence empties Grok's built-in model catalog (field test with Grok Build 1.0.100).
+		"models_base_url)",
+		// remote_fetch = false keeps the client's built-in catalog: no /models fetch, the picker
+		// shows native grok ids that grow with client upgrades.
+		"out_add '[features]'",
+		"out_add 'remote_fetch = false'",
+		"[ \"$hdr\" = 'features' ]",
 		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained.
 		`[ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1`,
 		`elif [ "$hdr" = 'compaction.pruning' ]; then`,
@@ -93,9 +122,30 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 			t.Errorf("grok-setup.sh 缺少关键标记 %q", marker)
 		}
 	}
+	// No model-name writes: the script must not carry the old catalog machinery or any [model.*] append.
+	for _, banned := range []string{
+		"out_add \"[model.",
+		`reasoning_efforts`,
+		`api_backend`,
+		`supports_backend_search`,
+		`CONTEXT_WINDOW=`,
+		`BAKED_CATALOG`,
+		`BAKED_SEARCH`,
+		`BAKED_CONTEXT_WINDOW`,
+		`DEFAULT_MODEL=`,
+		// models_base_url must never be written again: its presence empties Grok's built-in
+		// model catalog, so the picker would list no models at all.
+		`out_add "models_base_url = `,
+		`Added endpoints.models_base_url`,
+	} {
+		if bytes.Contains(grokSetupSH, []byte(banned)) {
+			t.Errorf("grok-setup.sh 不应再含模型名写入标记 %q", banned)
+		}
+	}
 }
 
-// TestGrokScriptHandlerBake verifies the six-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
+// TestGrokScriptHandlerBake verifies the bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
+// A model value other than __restore__ (an old console URL's choice) must be dropped, not baked.
 func TestGrokScriptHandlerBake(t *testing.T) {
 	qs := "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable,opus&search=fable-search:fable&ctx=131072&cache=1"
 
@@ -105,11 +155,8 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 	}
 	for _, want := range []string{
 		"$BAKED_BASE_URL = 'http://127.0.0.1:8081/v1'",
-		"$BAKED_MODEL    = 'fable'",
-		"$BAKED_CATALOG  = 'fable,opus'",
-		"$BAKED_SEARCH   = 'fable-search:fable'",
-		"$BAKED_CONTEXT_WINDOW = '131072'",
 		"$BAKED_CACHE_FRIENDLY = '1'",
+		"$BAKED_MODEL    = ''", // model=fable is an old parameter: ignored, the anchor stays empty
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("ps1 烤制结果缺少 %q", want)
@@ -125,11 +172,8 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 	}
 	for _, want := range []string{
 		"BAKED_BASE_URL='http://127.0.0.1:8081/v1'",
-		"BAKED_MODEL='fable'",
-		"BAKED_CATALOG='fable,opus'",
-		"BAKED_SEARCH='fable-search:fable'",
-		"BAKED_CONTEXT_WINDOW='131072'",
 		"BAKED_CACHE_FRIENDLY='1'",
+		"BAKED_MODEL=''",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 烤制结果缺少 %q", want)
@@ -139,15 +183,20 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 		t.Error("sh 响应体含 CR（服务端应归一为 LF，防 autocrlf 签出烤进 CRLF）")
 	}
 
-	// Without ctx/cache the anchors stay empty strings: the script's built-in default (262144) applies and the
-	// cache-friendly edit stays off.
-	code, body = serveCodexScript(t, grokScriptHandler(grokSetupSH, grokSHAnchors, true), "/__groksetup.sh?model=fable")
+	// Without params the anchors stay empty: the script asks for the address and the cache-friendly edit stays off;
+	// the old catalog/search/ctx parameters are ignored entirely (no trace in the served script).
+	code, body = serveCodexScript(t, grokScriptHandler(grokSetupSH, grokSHAnchors, true), "/__groksetup.sh?catalog=a,b&search=x:y&ctx=999")
 	if code != http.StatusOK {
-		t.Fatalf("sh 无 ctx 状态码 = %d（应为 200）", code)
+		t.Fatalf("sh 无参数状态码 = %d（应为 200）", code)
 	}
-	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "CONTEXT_WINDOW=262144", "BAKED_CACHE_FRIENDLY=''"} {
+	for _, want := range []string{"BAKED_BASE_URL=''", "BAKED_CACHE_FRIENDLY=''", "BAKED_MODEL=''"} {
 		if !bytes.Contains(body, []byte(want)) {
-			t.Errorf("sh 缺省下发缺少 %q（缺省时锚点应留空、默认值兜底）", want)
+			t.Errorf("sh 缺省下发缺少 %q（缺省时锚点应留空）", want)
+		}
+	}
+	for _, banned := range []string{"'a,b'", "'x:y'", "'999'"} {
+		if bytes.Contains(body, []byte(banned)) {
+			t.Errorf("旧参数不应再被烤进脚本（发现 %s）", banned)
 		}
 	}
 }
@@ -156,20 +205,11 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 func TestGrokScriptHandlerValidation(t *testing.T) {
 	ps1 := grokScriptHandler(grokSetupPS1, grokPS1Anchors, false)
 	bad := map[string]string{
-		"model 含单引号":      "/__groksetup.ps1?model=x'y",
-		"model 含 *":       "/__groksetup.ps1?model=*fable*",
-		"base 非 http(s)":  "/__groksetup.ps1?base=javascript:x",
-		"catalog 空段":      "/__groksetup.ps1?catalog=a,,b",
-		"catalog 含空格":     "/__groksetup.ps1?catalog=a%20b",
-		"catalog 保留名":     "/__groksetup.ps1?catalog=__restore__",
-		"catalog 超 64 段":  "/__groksetup.ps1?catalog=" + string(bytes.Repeat([]byte("a,"), 65)) + "a",
-		"search 缺冒号":      "/__groksetup.ps1?search=fable-search",
-		"search 多冒号":      "/__groksetup.ps1?search=a:b:c",
-		"search 空 entry":  "/__groksetup.ps1?search=:fable",
-		"search wire 含引号": "/__groksetup.ps1?search=fable-search%3Ax%27y",
-		"ctx 非数字":         "/__groksetup.ps1?ctx=abc",
-		"ctx 越界":          "/__groksetup.ps1?ctx=100",
-		"cache 非 1":       "/__groksetup.ps1?cache=2",
+		"base 非 http(s)": "/__groksetup.ps1?base=javascript:x",
+		"base 含单引号":      "/__groksetup.ps1?base=http://x%27y",
+		"base 含空格":       "/__groksetup.ps1?base=http://x%20y",
+		"base 超长":        "/__groksetup.ps1?base=http://" + strings.Repeat("a", 200),
+		"cache 非 1":      "/__groksetup.ps1?cache=2",
 	}
 	for name, target := range bad {
 		if code, _ := serveCodexScript(t, ps1, target); code != http.StatusBadRequest {
@@ -187,26 +227,30 @@ func TestGrokScriptHandlerValidation(t *testing.T) {
 	}
 }
 
-// TestGrokScriptHandlerIgnoresNativeCompat: consoles from earlier releases baked &native=id1,id2 into
-// the one-line command; the handler must keep serving (the parameter is ignored, not baked).
-func TestGrokScriptHandlerIgnoresNativeCompat(t *testing.T) {
+// TestGrokScriptHandlerIgnoresOldParams: consoles from earlier releases baked &model=<name>, &catalog=,
+// &search=, &ctx= and &native= into the one-line command; the handler must keep serving and drop them all
+// (no 400, nothing baked) - a user clicking an old link still gets a working install.
+func TestGrokScriptHandlerIgnoresOldParams(t *testing.T) {
 	cases := []struct {
 		name    string
 		tpl     []byte
-		anchors [6]string
+		anchors [3]string
 		isSH    bool
 		target  string
 	}{
-		{"ps1", grokSetupPS1, grokPS1Anchors, false, "/__groksetup.ps1?model=fable&native=grok-4.6%2Cgrok-4.5"},
-		{"sh", grokSetupSH, grokSHAnchors, true, "/__groksetup.sh?model=fable&native=grok-4.6%2Cgrok-4.5"},
+		{"ps1", grokSetupPS1, grokPS1Anchors, false, "/__groksetup.ps1?model=fable&native=grok-4.6%2Cgrok-4.5&catalog=fable,opus&search=fable-search:fable&ctx=131072"},
+		{"sh", grokSetupSH, grokSHAnchors, true, "/__groksetup.sh?model=fable&native=grok-4.6%2Cgrok-4.5&catalog=fable,opus&search=fable-search:fable&ctx=131072"},
+		{"ps1 tricky model", grokSetupPS1, grokPS1Anchors, false, "/__groksetup.ps1?model=x%27y"},
 	}
 	for _, c := range cases {
 		code, body := serveCodexScript(t, grokScriptHandler(c.tpl, c.anchors, c.isSH), c.target)
 		if code != http.StatusOK {
-			t.Errorf("%s：带 native 兼容参数的状态码 = %d（应为 200）", c.name, code)
+			t.Errorf("%s：带旧参数的状态码 = %d（应为 200）", c.name, code)
 		}
-		if bytes.Contains(body, []byte("'grok-4.6,grok-4.5'")) {
-			t.Errorf("%s：native 兼容参数不应再被烤进脚本", c.name)
+		for _, banned := range []string{"'fable'", "'fable,opus'", "'fable-search:fable'", "'131072'", "'grok-4.6,grok-4.5'", "x'y"} {
+			if bytes.Contains(body, []byte(banned)) {
+				t.Errorf("%s：旧参数不应再被烤进脚本（发现 %s）", c.name, banned)
+			}
 		}
 	}
 }

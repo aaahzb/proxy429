@@ -123,12 +123,11 @@ func ReconcileResponsesServer(listen string, next http.HandlerFunc) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/responses", ResponsesHandler(next))
 	mux.HandleFunc("/responses", ResponsesHandler(next))
-	// Grok Build's built-in models speak Chat Completions against a custom endpoint,
-	// and its model picker is fed by {models_base_url}/models: both lanes live here.
+	// Grok Build's built-in models speak Chat Completions against a custom endpoint.
+	// No model list is served: clients keep their own built-in catalog (the Grok
+	// setup disables remote_fetch), and routes match the native model names.
 	mux.HandleFunc("/v1/chat/completions", ChatCompletionsHandler(next))
 	mux.HandleFunc("/chat/completions", ChatCompletionsHandler(next))
-	mux.HandleFunc("/v1/models", ModelsHandler)
-	mux.HandleFunc("/models", ModelsHandler)
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		log.Printf("[Responses] listen %s failed: %v (Responses API disabled; main proxy unaffected)", listen, err)
@@ -148,7 +147,7 @@ func ReconcileResponsesServer(listen string, next http.HandlerFunc) {
 // predictSearchTriple predicts this request's upstream attribution triple per the routing rules (the comparison baseline for search-envelope restoration).
 // It replicates only the main path (fast literal name > routes wildcard > default upstream); classifier/text_only/no_search/
 // enhanced-search conditional branches aren't predicted — a prediction miss at worst makes a restored envelope hit a 400, and the main pipeline's fail-soft strips and
-// retries (see the handler's tool_call_id fallback); no wrong data is produced. When prediction is impossible (no route hit and
+// retries (the handler's fallbacks for the tool_call_id rejection and the DeepSeek thinking-mode content[].thinking signature); no wrong data is produced. When prediction is impossible (no route hit and
 // default upstream empty) returns nil = envelopes always pass.
 func predictSearchTriple(c *config.Config, r *http.Request, model string) *SearchTriple {
 	if fr := c.FastRoute; fr != nil && fr.URL != "" && fr.Model != "" && model == "fast_route" {

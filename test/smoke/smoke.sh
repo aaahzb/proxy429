@@ -2,7 +2,8 @@
 # Lineage smoke v3 (cross-platform, CI-ready): chained same-session requests on Anthropic (18083) + Responses (18084) ports.
 # Pairs: a1/a2 plain chain (sess A), b1/b2 cache_control breakpoint migration (sess B),
 # c1/c2 interior tail-element growth (sess C), r1/r2 Responses chain. a3 = session-less control.
-# Portable: curl-based port probes (no netstat/taskkill), cleanup by PID, proxy runs with -no-tray.
+# Portable: curl-based port probes; cleanup by PID, with a netstat+taskkill port-owner fallback on MSYS only
+# (native exe children survive a plain kill there); proxy runs with -no-tray.
 # Requires a fresh build first (bash build.sh). CI runs this on ubuntu/windows/macos; locally: bash test/smoke/smoke.sh
 # Search: s1 routes via search_fallback (the smoke-sf route's own claudeSearchSummary=forceHigh overrides sf's forceMid
 # per field; sf's thinking=low still applies); s2 via enhance_search (legacy summary_*). Both must reach the mock exactly
@@ -30,10 +31,12 @@
 # its final user turn and no tools; the upstream body must carry t1's tools, the row titleRefresh=true, the log a
 # [titlefix] restored line, and the client-side body must stay tool-less. t3 quotes the marker in history with an
 # ordinary final turn — no badge, no injection.
-# Grok chat lane: GET /v1/models advertises the routes-derived ids; POST /v1/chat/completions (streaming and
-# non-streaming, plus the search route) must emit well-formed chat chunks / chat.completion with [DONE];
-# the console row must carry translated=chat. The setup-script smoke also asserts the [endpoints]
-# models_base_url rewrite (upgrade-proof redirect) and its idempotency.
+# Grok chat lane: GET /v1/models is NOT a route (the proxy never hands clients a model list); POST
+# /v1/chat/completions (streaming and non-streaming, plus the search route) must emit well-formed chat
+# chunks / chat.completion with [DONE]; the console row must carry translated=chat. The setup-script
+# smoke also asserts the address-only install ([endpoints] xai_api_base_url only, an old script's
+# models_base_url deleted, [features] remote_fetch = false), the one-time cleanup of v1 model entries
+# (values restored from the pre-install backup), the emptied manifest, and idempotency.
 # Claude Code setup: the client dropdown wires the Claude panel in the served page; both script endpoints
 # bake base/model after whitelist validation; a functional sh run in an isolated HOME covers install
 # (marked rc block + manifest), idempotent rerun, and restore (block and backup directory removed).
@@ -48,8 +51,28 @@
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
-OUT=test/smoke/out
-mkdir -p "$OUT"
+# Scratch space outside the checkout: on a machine where the repo sits in a client-synced folder
+# (Synology Drive and friends) the filter driver can replay truncate-and-stream writes and flake
+# the run with torn logs and stale config images. The dir is kept after a run for post-mortem.
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/proxy429-smoke.XXXXXX") || { echo "ABORT: cannot create a work directory"; exit 1; }
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) command -v cygpath >/dev/null 2>&1 && OUT=$(cygpath -m "$OUT") ;;
+esac
+echo "work dir: $OUT"
+
+# Shell for the setup scripts under test: a bare `bash` on Windows can be the WSL launcher, which cannot
+# see MSYS paths or the planted HOME/GROK_HOME/CODEX_HOME variables. $SHBIN picks one that can.
+SHBIN=bash
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  for shc in bash sh; do
+    shp=$(command -v "$shc" 2>/dev/null) || continue
+    "$shp" -c '[ -d /c/Windows ]' 2>/dev/null && { SHBIN=$shp; break; }
+  done ;;
+esac
+# A reduced MSYS has no coreutils sleep; a double ping provides the same one-second wait.
+if ! command -v sleep >/dev/null 2>&1; then
+  sleep() { ping -n 2 127.0.0.1 >/dev/null 2>&1; }
+fi
 
 EXE_SUFFIX=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE_SUFFIX=".exe" ;; esac
@@ -65,7 +88,20 @@ done
 
 MOCK_PID=""
 PROXY_PID=""
-trap 'for pid in $MOCK_PID $PROXY_PID; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done; wait 2>/dev/null; true' EXIT
+# MSYS kill does not reliably terminate native exe children, and wait would then block on the orphan
+# forever: force-kill whoever still owns the smoke ports (by Windows PID from netstat) before waiting.
+cleanup() {
+  for pid in $MOCK_PID $PROXY_PID; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+    for p in 9099 18083 18084; do
+      pid=$(netstat -ano 2>/dev/null | grep -E ":$p .*LISTENING" | awk '{print $NF}' | head -1)
+      [ -n "$pid" ] && taskkill //F //PID "$pid" >/dev/null 2>&1
+    done ;;
+  esac
+  wait 2>/dev/null
+  true
+}
+trap cleanup EXIT
 
 # Build the mock once: killing a "go run" wrapper would orphan the real child process.
 go build -o "$OUT/mock$EXE_SUFFIX" ./test
@@ -75,7 +111,9 @@ MOCK_PID=$!
 PROXY_PID=$!
 
 ok=0
-for i in $(seq 1 60); do
+i=0
+while [ "$i" -lt 60 ]; do
+  i=$((i + 1))
   a=0; b=0; c=0
   probe 9099 / && a=1        # mock answers 429 on / — fine
   probe 18083 /__logs && b=1 # console endpoint: creates no flight
@@ -611,22 +649,17 @@ if [ -n "$t3id" ]; then
 fi
 [ "$titlefix" = 1 ] && echo "GROK TITLE REFRESH SMOKE PASS" || { echo "GROK TITLE REFRESH SMOKE FAIL"; exit 1; }
 
-# --- Grok Build chat lane: built-ins pointed at a custom endpoint speak OpenAI Chat Completions. The model
-# list (GET /v1/models) derives from the routes patterns, exactly like the console's catalog dropdown; the
+# --- Grok Build chat lane: built-ins pointed at a custom endpoint speak OpenAI Chat Completions. The
 # chat lane reuses the Responses translation pipeline, so streaming clients get chat.completion.chunk
 # frames (content, finish reason, optional usage chunk, then a [DONE] terminator) and non-streaming clients
-# get one collected chat.completion JSON.
+# get one collected chat.completion JSON. The proxy serves no model list: GET /v1/models must be a plain
+# 404 on both spellings (a served list would let a client see route-derived names and go stale on upgrades).
 groklane=1
-code=$(curl -s -o "$OUT/models.json" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18084/v1/models")
-echo "models -> HTTP $code"
-[ "$code" = "200" ] || { echo "MODELS HTTP NOT 200"; groklane=0; }
-grep -qF '"object":"list"' "$OUT/models.json" || { echo "MODELS NOT A LIST"; groklane=0; }
-for id in smoke-noeff smoke-rs smoke-sf smoke-sf-alt; do
-  grep -qF "\"id\":\"$id\"" "$OUT/models.json" || { echo "MODELS MISSING $id"; groklane=0; }
+for p in /v1/models /models; do
+  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18084$p")
+  echo "models $p -> HTTP $code"
+  [ "$code" = "404" ] || { echo "MODELS $p NOT 404 (got $code) - the proxy must not advertise a model list"; groklane=0; }
 done
-grep -qF 'fast_route' "$OUT/models.json" && { echo "MODELS ADVERTISE fast_route WITHOUT ONE CONFIGURED"; groklane=0; }
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 -X POST "http://127.0.0.1:18084/v1/models")
-[ "$code" = "405" ] || { echo "MODELS POST NOT 405 (got $code)"; groklane=0; }
 
 cat > "$OUT/gc1.json" <<'EOF'
 {"model":"smoke-noeff","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hello chat"}]}
@@ -672,43 +705,53 @@ done
 [ -n "$gyes" ] || { echo "CHAT FLIGHT MISSING translated=chat BADGE"; groklane=0; }
 [ "$groklane" = 1 ] && echo "GROK CHAT LANE SMOKE PASS" || { echo "GROK CHAT LANE SMOKE FAIL"; exit 1; }
 
-# --- Grok one-click setup: the served page carries the generator box and the real exe bakes/serves the
-# scripts (valid input 200 with the baked anchor; quote injection rejected 400). Script behavior itself is
-# covered by the templates' Go tests and the repo scripts' functional tests.
+# --- Grok one-click setup: the served page carries the generator box (action dropdown, cache checkbox) and
+# the real exe bakes/serves the scripts. The v2 bake contract: base is whitelisted and baked; model only
+# passes through the __restore__ sentinel (every other value - what an old console URL still carries - is
+# dropped without an error), cache only accepts the literal 1. Script behavior itself is covered by the
+# templates' Go tests and the fixture below.
 grokgui=1
 grep -qF 'id="grokBox"' "$OUT/page.html" || { echo "GROK BOX MISSING in served page"; grokgui=0; }
+grep -qF 'id="grokAction"' "$OUT/page.html" || { echo "GROK ACTION DROPDOWN MISSING in served page"; grokgui=0; }
 grep -qF 'id="grokCache"' "$OUT/page.html" || { echo "GROK CACHE CHECKBOX MISSING in served page"; grokgui=0; }
 grep -qF 'genGrokCmds' "$OUT/page.html" || { echo "GROK CMD JS MISSING in served page"; grokgui=0; }
-code=$(curl -s -o "$OUT/groksetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.ps1?model=fable&catalog=fable&search=fable-search%3Afable-search&ctx=131072")
+code=$(curl -s -o "$OUT/groksetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.ps1?base=http://127.0.0.1:18084/v1&model=fable&catalog=fable&search=fable-search%3Afable-search&ctx=131072")
 [ "$code" = "200" ] || { echo "GROKSETUP PS1 HTTP $code"; grokgui=0; }
-grep -qF "\$BAKED_MODEL    = 'fable'" "$OUT/groksetup.ps1" || { echo "GROKSETUP PS1 NOT BAKED"; grokgui=0; }
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=x%27y")
-[ "$code" = "400" ] || { echo "GROKSETUP SH BAD-INPUT NOT 400 (got $code)"; grokgui=0; }
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?ctx=abc")
-[ "$code" = "400" ] || { echo "GROKSETUP SH BAD-CTX NOT 400 (got $code)"; grokgui=0; }
-# URLs from older consoles carry &native=; the parameter must be tolerated and ignored.
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&native=grok-4.6,grok-4.5")
-[ "$code" = "200" ] || { echo "GROKSETUP SH NATIVE COMPAT NOT 200 (got $code)"; grokgui=0; }
+grep -qF "\$BAKED_BASE_URL = 'http://127.0.0.1:18084/v1'" "$OUT/groksetup.ps1" || { echo "GROKSETUP PS1 BASE NOT BAKED"; grokgui=0; }
+# The old model/catalog/search/ctx parameters must leave no trace in the served script (v2 writes no models).
+grep -qF "\$BAKED_MODEL    = ''" "$OUT/groksetup.ps1" || { echo "GROKSETUP PS1 MODEL ANCHOR NOT EMPTY (old model parameter must be ignored)"; grokgui=0; }
+grep -qF 'fable' "$OUT/groksetup.ps1" && { echo "GROKSETUP PS1 CARRIES A MODEL NAME"; grokgui=0; }
+# A quote-bearing model value from an old URL is ignored, not rejected (the install still works).
+code=$(curl -s -o "$OUT/groksetup-old.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?base=http://127.0.0.1:18084/v1&model=x%27y&ctx=abc&native=grok-4.6,grok-4.5")
+[ "$code" = "200" ] || { echo "GROKSETUP OLD-PARAMS COMPAT NOT 200 (got $code)"; grokgui=0; }
+grep -qF "x'y" "$OUT/groksetup-old.sh" && { echo "GROKSETUP OLD MODEL VALUE WAS BAKED"; grokgui=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?base=javascript:x")
+[ "$code" = "400" ] || { echo "GROKSETUP BAD-BASE NOT 400 (got $code)"; grokgui=0; }
 # The cache-friendly checkbox bakes cache=1; any other value is rejected.
-code=$(curl -s -o "$OUT/groksetup-cache.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=1")
+code=$(curl -s -o "$OUT/groksetup-cache.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?base=http://127.0.0.1:18084/v1&cache=1")
 [ "$code" = "200" ] || { echo "GROKSETUP CACHE BAKE HTTP $code"; grokgui=0; }
 grep -qF "BAKED_CACHE_FRIENDLY='1'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE NOT BAKED"; grokgui=0; }
 # The cache-friendly branch must carry the pruning.retained edit (the title_refresh rewrite was
 # removed in 1.5.0: the proxy now restores the parent chain's tools on the refresh instead).
 grep -qF "out_add '[compaction.pruning]'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE PRUNING EDIT MISSING"; grokgui=0; }
 grep -qF "title_refresh" "$OUT/groksetup-cache.sh" && { echo "GROKSETUP CACHE STILL CARRIES TITLE REFRESH EDIT"; grokgui=0; }
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=2")
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?base=http://127.0.0.1:18084/v1&cache=2")
 [ "$code" = "400" ] || { echo "GROKSETUP BAD-CACHE NOT 400 (got $code)"; grokgui=0; }
+# The restore sentinel passes through and lands in BAKED_MODEL.
+code=$(curl -s -o "$OUT/groksetup-restore.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=__restore__")
+[ "$code" = "200" ] || { echo "GROKSETUP RESTORE HTTP $code"; grokgui=0; }
+grep -qF "BAKED_MODEL='__restore__'" "$OUT/groksetup-restore.sh" || { echo "GROKSETUP RESTORE SENTINEL NOT BAKED"; grokgui=0; }
 [ "$grokgui" = 1 ] && echo "GROK SETUP UI SMOKE PASS" || { echo "GROK SETUP UI SMOKE FAIL"; exit 1; }
 
-# --- Grok setup script negative fixture: the TOML scanner must not mistake headers quoted inside a multi-line
-# string or an array for real sections (the fixture hides [model.fake]/[models] in a string and a `]` in an array
-# comment), must replace the stale managed section wholesale, keep user tables and multi-line string content
-# intact (the file is rewritten as a whole - UTF-8 no BOM, LF - so content survives, not bytes), and stay
-# idempotent when the same baked command runs twice. The backup dir is pre-seeded with a manifest listing the
-# built-in ids an older script version managed, simulating an upgrade: the stale quoted [model."grok-4.6"]
-# override must be cleaned up, and the current script must not write new ones. Baked anchors are patched in at
-# runtime, same format the server bakes.
+# --- Grok setup script fixture: the TOML scanner must not mistake headers quoted inside a multi-line
+# string or an array for real sections (the fixture hides [model.fake]/[models] in a string and a `]` in
+# an array comment), the address-only install must write [endpoints] xai_api_base_url (never
+# models_base_url: its presence empties Grok's built-in model catalog) and [features] remote_fetch = false,
+# and the one-time cleanup of a v1 install must remove the
+# [model.<id>] sections and [models] default/web_search values the old manifest lists (a value the
+# pre-install backup also had is restored; the user's own unquoted [model.grok-4.6] stays), then empty the
+# manifest so later reruns never touch user content under those names. The file is rewritten as a whole
+# (UTF-8 no BOM, LF), so content survives, not bytes.
 grokscript=1
 GH="$OUT/grokh"
 rm -rf "$GH"; mkdir -p "$GH"
@@ -719,8 +762,9 @@ xai_base_url = "https://api.x.ai/v1"
 models_base_url = "http://stale-endpoint.invalid/v1"
 
 [models]
-default = "old"
-web_search = "old-search"
+default = "fable"
+default_reasoning_effort = "high"
+web_search = "fable-search"
 
 [model.old]
 model = "old"
@@ -745,10 +789,6 @@ list = [
 [model.fable]
 model = "stale-fable"
 base_url = "http://stale.invalid"
-reasoning_efforts = [
-  "low",
-  "high",
-]
 
 [model."grok-4.6"]
 base_url = "http://stale-builtin.invalid/v1"
@@ -760,47 +800,55 @@ api_key = "sk-stale"
 base_url = "http://user-manual.invalid/v1"
 api_key = "sk-user-manual"
 EOF
-# Simulate an older install: its manifest still lists the built-in ids it managed,
-# and its pre-install backup exists (so this run must keep it).
+# Simulate a v1 install: its manifest lists the ids it managed, and the pre-install backup (taken
+# before that install) had the user's own default model, which must come back on cleanup.
 mkdir -p "$GH/backup-proxy429"
-cp "$GH/config.toml" "$GH/backup-proxy429/config.toml"
-printf 'original_config_existed=1\nmanaged_models=grok-4.6,grok-4.5\n' > "$GH/backup-proxy429/manifest.txt"
+printf '[models]\ndefault = "grok-4.6"\n' > "$GH/backup-proxy429/config.toml"
+printf 'original_config_existed=1\nmanaged_models=fable,fable-search,grok-4.6\n' > "$GH/backup-proxy429/manifest.txt"
 sed -e "s|^BAKED_BASE_URL=''$|BAKED_BASE_URL='http://127.0.0.1:18084/v1'|" \
-    -e "s|^BAKED_MODEL=''$|BAKED_MODEL='fable'|" \
-    -e "s|^BAKED_CATALOG=''$|BAKED_CATALOG='fable'|" \
-    -e "s|^BAKED_SEARCH=''$|BAKED_SEARCH='fable-search:fable-search'|" \
-    -e "s|^BAKED_CONTEXT_WINDOW=''$|BAKED_CONTEXT_WINDOW='131072'|" \
     internal/logview/scripts/grok-setup.sh > "$OUT/grok-baked.sh"
-GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install.log" 2>&1 || { echo "GROK SCRIPT INSTALL FAILED"; tail -5 "$OUT/grok-install.log"; grokscript=0; }
+GROK_HOME="$GH" "$SHBIN" "$OUT/grok-baked.sh" >"$OUT/grok-install.log" 2>&1 || { echo "GROK SCRIPT INSTALL FAILED"; tail -5 "$OUT/grok-install.log"; grokscript=0; }
 cfg="$GH/config.toml"
-grep -qF '[model.fable]' "$cfg" || { echo "GROK SCRIPT: fable entry missing"; grokscript=0; }
-grep -qF 'reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]' "$cfg" || { echo "GROK SCRIPT: effort menu missing"; grokscript=0; }
-# Upgrade-proof redirect: [endpoints] models_base_url rewritten in place, the user's other endpoint keys kept
-grep -qF 'models_base_url = "http://127.0.0.1:18084/v1"' "$cfg" || { echo "GROK SCRIPT: [endpoints] models_base_url not written"; grokscript=0; }
+# Address-only install: xai_api_base_url points at the proxy, the fixture's stale models_base_url is
+# deleted (its presence empties Grok's built-in model catalog), the user's other endpoint keys survive
+grep -qF 'models_base_url' "$cfg" && { echo "GROK SCRIPT: models_base_url written or kept (empties the model picker)"; grokscript=0; }
+grep -qF 'xai_api_base_url = "http://127.0.0.1:18084/v1"' "$cfg" || { echo "GROK SCRIPT: [endpoints] xai_api_base_url not written (chat lane and built-in web search target)"; grokscript=0; }
 grep -qF 'xai_base_url = "https://api.x.ai/v1"' "$cfg" || { echo "GROK SCRIPT: [endpoints] user key lost"; grokscript=0; }
 grep -qF 'stale-endpoint.invalid' "$cfg" && { echo "GROK SCRIPT: stale models_base_url survived"; grokscript=0; }
+# remote_fetch = false keeps the client's built-in catalog (the proxy serves no model list)
+grep -qF '[features]' "$cfg" || { echo "GROK SCRIPT: [features] table missing"; grokscript=0; }
+grep -qF 'remote_fetch = false' "$cfg" || { echo "GROK SCRIPT: remote_fetch = false missing"; grokscript=0; }
+# v1 cleanup: managed sections gone, the backed-up default restored, web_search gone (the backup had none)
 grep -qF 'stale-fable' "$cfg" && { echo "GROK SCRIPT: stale managed section survived"; grokscript=0; }
 grep -qF 'stale-builtin' "$cfg" && { echo "GROK SCRIPT: stale quoted built-in override survived"; grokscript=0; }
-# The takeover feature is gone: no quoted [model."..."] override may be written, and the
-# old managed ids stay in the manifest only so the matcher keeps cleaning stale sections.
-[ "$(grep -cF '[model."grok-' "$cfg")" = 0 ] || { echo "GROK SCRIPT: current script wrote a quoted built-in override"; grokscript=0; }
+[ "$(grep -cF '[model.fable]' "$cfg")" = 0 ] || { echo "GROK SCRIPT: managed [model.fable] survived"; grokscript=0; }
+[ "$(grep -cF '[model."grok-4.6"]' "$cfg")" = 0 ] || { echo "GROK SCRIPT: managed quoted override survived"; grokscript=0; }
+grep -qF 'default = "grok-4.6"' "$cfg" || { echo "GROK SCRIPT: pre-install default not restored"; grokscript=0; }
+grep -qF 'default = "fable"' "$cfg" && { echo "GROK SCRIPT: managed default survived"; grokscript=0; }
+grep -qF 'web_search' "$cfg" && { echo "GROK SCRIPT: managed web_search survived"; grokscript=0; }
+grep -qF 'default_reasoning_effort = "high"' "$cfg" || { echo "GROK SCRIPT: default_reasoning_effort lost"; grokscript=0; }
+# The current install writes no model entries at all
+grep -qF 'reasoning_efforts' "$cfg" && { echo "GROK SCRIPT: current script wrote model entries"; grokscript=0; }
+# User content survives untouched
 grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table was replaced"; grokscript=0; }
 [ "$(grep -cF '[model.grok-4.6]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: user's unquoted dotted table lost"; grokscript=0; }
-grep -qF 'managed_models=grok-4.6,grok-4.5,fable,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest does not list the old and new ids"; grokscript=0; }
 grep -qF '[model.old]' "$cfg" && grep -qF 'theme = "dark"' "$cfg" || { echo "GROK SCRIPT: user tables lost"; grokscript=0; }
 [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: header inside multi-line string was treated as a section"; grokscript=0; }
 grep -qF 'default = "inside-string"' "$cfg" || { echo "GROK SCRIPT: multi-line string content lost"; grokscript=0; }
 grep -qF '# a comment with a ] bracket and a [ bracket' "$cfg" || { echo "GROK SCRIPT: array comment lost"; grokscript=0; }
-grep -qF 'default = "fable"' "$cfg" || { echo "GROK SCRIPT: [models] default not rewritten"; grokscript=0; }
-grep -qF 'web_search = "fable-search"' "$cfg" || { echo "GROK SCRIPT: [models] web_search not rewritten"; grokscript=0; }
 grep -q $'\r' "$cfg" && { echo "GROK SCRIPT: output carries CR"; grokscript=0; }
 [ -f "$GH/backup-proxy429/config.toml" ] || { echo "GROK SCRIPT: backup missing"; grokscript=0; }
-GROK_HOME="$GH" bash "$OUT/grok-baked.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; grokscript=0; }
-[ "$(grep -cF '[model.fable]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] && [ "$(grep -cF '[model."grok-' "$cfg")" = 0 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
-[ "$(grep -cF 'models_base_url = ' "$cfg")" = 1 ] || { echo "GROK SCRIPT: models_base_url duplicated on rerun"; grokscript=0; }
-# The manifest must survive every run intact: it is the only record of which
-# sections to clean up, and a half-written one strands them forever.
-grep -qF 'managed_models=grok-4.6,grok-4.5,fable,fable-search' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest lost ids after the rerun"; grokscript=0; }
+# The manifest is emptied on purpose: a stale id set would later delete a [model.<id>] section the
+# user creates by hand under a name the old script used to manage.
+grep -qxF 'managed_models=' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest not emptied after cleanup"; grokscript=0; }
+# Idempotent rerun: no duplicates, user content still there (the emptied manifest must not remove
+# the user's unquoted [model.grok-4.6] under the old managed id).
+GROK_HOME="$GH" "$SHBIN" "$OUT/grok-baked.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; grokscript=0; }
+[ "$(grep -cF '[model.grok-4.6]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
+[ "$(grep -cF 'models_base_url' "$cfg")" = 0 ] || { echo "GROK SCRIPT: models_base_url reappeared on rerun"; grokscript=0; }
+[ "$(grep -cF 'xai_api_base_url = ' "$cfg")" = 1 ] || { echo "GROK SCRIPT: xai_api_base_url duplicated on rerun"; grokscript=0; }
+[ "$(grep -cF '[features]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: [features] duplicated on rerun"; grokscript=0; }
+grep -qxF 'managed_models=' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest changed on rerun"; grokscript=0; }
 grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table lost on rerun"; grokscript=0; }
 # The option was not baked into this run: the script must not have touched compaction.pruning.
 [ "$(grep -cF 'compaction.pruning' "$cfg")" = 0 ] || { echo "GROK SCRIPT: pruning table written without the cache option"; grokscript=0; }
@@ -811,17 +859,13 @@ GC="$OUT/grokh-cache"
 rm -rf "$GC"; mkdir -p "$GC"
 printf '[models]\ndefault = "old"\n\n[compaction.pruning]\nenabled = true\nretained = "every_prompt"\n' > "$GC/config.toml"
 sed -e "s|^BAKED_BASE_URL=''$|BAKED_BASE_URL='http://127.0.0.1:18084/v1'|" \
-    -e "s|^BAKED_MODEL=''$|BAKED_MODEL='fable'|" \
-    -e "s|^BAKED_CATALOG=''$|BAKED_CATALOG='fable'|" \
-    -e "s|^BAKED_SEARCH=''$|BAKED_SEARCH='fable-search:fable-search'|" \
-    -e "s|^BAKED_CONTEXT_WINDOW=''$|BAKED_CONTEXT_WINDOW='131072'|" \
     -e "s|^BAKED_CACHE_FRIENDLY=''$|BAKED_CACHE_FRIENDLY='1'|" \
     internal/logview/scripts/grok-setup.sh > "$OUT/grok-baked-cache.sh"
-GROK_HOME="$GC" bash "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install.log" 2>&1 || { echo "GROK SCRIPT CACHE INSTALL FAILED"; tail -5 "$OUT/grok-cache-install.log"; grokscript=0; }
+GROK_HOME="$GC" "$SHBIN" "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install.log" 2>&1 || { echo "GROK SCRIPT CACHE INSTALL FAILED"; tail -5 "$OUT/grok-cache-install.log"; grokscript=0; }
 grep -qF 'retained = "after_request"' "$GC/config.toml" || { echo "GROK SCRIPT: cache option did not rewrite retained"; grokscript=0; }
 grep -qF 'enabled = true' "$GC/config.toml" || { echo "GROK SCRIPT: cache option dropped sibling keys"; grokscript=0; }
 grep -qF 'every_prompt' "$GC/config.toml" && { echo "GROK SCRIPT: old retained value survived"; grokscript=0; }
-GROK_HOME="$GC" bash "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; grokscript=0; }
+GROK_HOME="$GC" "$SHBIN" "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; grokscript=0; }
 [ "$(grep -cF '[compaction.pruning]' "$GC/config.toml")" = 1 ] && [ "$(grep -cF 'retained = "after_request"' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache edit not idempotent"; grokscript=0; }
 [ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
@@ -858,35 +902,35 @@ grep -qF "BAKED_MODEL='__restore__'" "$OUT/claudesetup-restore.sh" || { echo "CL
 # answers the confirmation - no pty in CI) removes the block, keeps unrelated lines, and deletes the
 # backup directory. A symlinked rc file is also exercised where the environment supports real symlinks.
 claudescript=1
-CH="$(pwd -W 2>/dev/null || pwd)/$OUT/claudehome"
+CH="$OUT/claudehome"
 rm -rf "$CH"; mkdir -p "$CH"
 printf '# user shell settings\nalias ll="ls -l"\n' > "$CH/.zshrc"
-( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup.sh" >"$OUT/claude-install.log" 2>&1 ) || { echo "CLAUDE SCRIPT INSTALL FAILED"; tail -5 "$OUT/claude-install.log"; claudescript=0; }
+( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh "$SHBIN" "$OUT/claudesetup.sh" >"$OUT/claude-install.log" 2>&1 ) || { echo "CLAUDE SCRIPT INSTALL FAILED"; tail -5 "$OUT/claude-install.log"; claudescript=0; }
 grep -qF "export ANTHROPIC_BASE_URL='http://127.0.0.1:18083'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: base export missing"; claudescript=0; }
 grep -qF "export ANTHROPIC_AUTH_TOKEN='proxy429'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: token placeholder missing"; claudescript=0; }
 grep -qF "export ANTHROPIC_MODEL='fable'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: model export missing"; claudescript=0; }
 grep -qF 'alias ll="ls -l"' "$CH/.zshrc" || { echo "CLAUDE SCRIPT: user rc lines lost"; claudescript=0; }
 grep -qF 'format=rc-v1' "$CH/.claude/backup-proxy429/manifest.txt" || { echo "CLAUDE SCRIPT: manifest missing"; claudescript=0; }
 grep -qF "rc_file=$CH/.zshrc" "$CH/.claude/backup-proxy429/manifest.txt" || { echo "CLAUDE SCRIPT: manifest rc_file wrong"; claudescript=0; }
-( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup.sh" >"$OUT/claude-install2.log" 2>&1 ) || { echo "CLAUDE SCRIPT RERUN FAILED"; tail -5 "$OUT/claude-install2.log"; claudescript=0; }
+( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh "$SHBIN" "$OUT/claudesetup.sh" >"$OUT/claude-install2.log" 2>&1 ) || { echo "CLAUDE SCRIPT RERUN FAILED"; tail -5 "$OUT/claude-install2.log"; claudescript=0; }
 [ "$(grep -cF '# >>> proxy429 claude code setup >>>' "$CH/.zshrc")" = 1 ] || { echo "CLAUDE SCRIPT: rerun duplicated the block"; claudescript=0; }
 [ "$(grep -cF "export ANTHROPIC_BASE_URL=" "$CH/.zshrc")" = 1 ] || { echo "CLAUDE SCRIPT: rerun duplicated the exports"; claudescript=0; }
 code=$(curl -s -o "$OUT/claudesetup-keep.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.sh?base=http://127.0.0.1:18083&model=__keep__")
 [ "$code" = "200" ] || { echo "CLAUDESETUP KEEP HTTP $code"; claudescript=0; }
-( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup-keep.sh" >"$OUT/claude-keep.log" 2>&1 ) || { echo "CLAUDE SCRIPT KEEP RERUN FAILED"; tail -5 "$OUT/claude-keep.log"; claudescript=0; }
+( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh "$SHBIN" "$OUT/claudesetup-keep.sh" >"$OUT/claude-keep.log" 2>&1 ) || { echo "CLAUDE SCRIPT KEEP RERUN FAILED"; tail -5 "$OUT/claude-keep.log"; claudescript=0; }
 grep -qF "export ANTHROPIC_MODEL='fable'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: __keep__ rerun dropped the earlier model pin"; claudescript=0; }
-printf 'y\n' | ( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup-restore.sh" >"$OUT/claude-restore.log" 2>&1 ) || { echo "CLAUDE SCRIPT RESTORE FAILED"; tail -5 "$OUT/claude-restore.log"; claudescript=0; }
+printf 'y\n' | ( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh "$SHBIN" "$OUT/claudesetup-restore.sh" >"$OUT/claude-restore.log" 2>&1 ) || { echo "CLAUDE SCRIPT RESTORE FAILED"; tail -5 "$OUT/claude-restore.log"; claudescript=0; }
 grep -qF '# >>> proxy429 claude code setup >>>' "$CH/.zshrc" && { echo "CLAUDE SCRIPT: restore left the block"; claudescript=0; }
 grep -qF 'alias ll="ls -l"' "$CH/.zshrc" || { echo "CLAUDE SCRIPT: restore lost user rc lines"; claudescript=0; }
 [ -d "$CH/.claude/backup-proxy429" ] && { echo "CLAUDE SCRIPT: restore left the backup directory"; claudescript=0; }
 # Dotfiles managers keep ~/.zshrc as a symlink: the block must land in the target file and the link must
 # survive (a plain rename over the link would replace it with a regular file).
-SY="$(pwd -W 2>/dev/null || pwd)/$OUT/claudehome-sym"
+SY="$OUT/claudehome-sym"
 rm -rf "$SY"; mkdir -p "$SY/dotfiles"
 printf '# dotfiles rc\n' > "$SY/dotfiles/zshrc"
 ln -s dotfiles/zshrc "$SY/.zshrc" 2>/dev/null # relative target, the shape dotfiles managers use
 if [ -L "$SY/.zshrc" ]; then
-  ( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$SY" SHELL=/bin/zsh bash "$OUT/claudesetup.sh" >"$OUT/claude-sym.log" 2>&1 ) || { echo "CLAUDE SCRIPT SYMLINK INSTALL FAILED"; tail -5 "$OUT/claude-sym.log"; claudescript=0; }
+  ( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$SY" SHELL=/bin/zsh "$SHBIN" "$OUT/claudesetup.sh" >"$OUT/claude-sym.log" 2>&1 ) || { echo "CLAUDE SCRIPT SYMLINK INSTALL FAILED"; tail -5 "$OUT/claude-sym.log"; claudescript=0; }
   [ -L "$SY/.zshrc" ] || { echo "CLAUDE SCRIPT: install replaced the symlink with a regular file"; claudescript=0; }
   grep -qF "export ANTHROPIC_BASE_URL='http://127.0.0.1:18083'" "$SY/dotfiles/zshrc" || { echo "CLAUDE SCRIPT: block not written through the symlink target"; claudescript=0; }
 else
@@ -916,7 +960,7 @@ grep -qF "\$BAKED_MODEL    = '__keep__'" "$OUT/codexsetup-keep.ps1" || { echo "C
 # install plus the Proxy429 wiring: permission settings survive, every other key/section is dropped,
 # and there is NO model pin, NO catalog key and NO catalog file (a catalog without a model pin would
 # become the default model).
-GX="$(pwd -W 2>/dev/null || pwd)/$OUT/codexhome"
+GX="$OUT/codexhome"
 rm -rf "$GX"; mkdir -p "$GX"
 cat > "$GX/config.toml" <<'EOF'
 # user settings kept across setups
@@ -928,7 +972,7 @@ model_reasoning_effort = "low"
   model = "o3"
 EOF
 cp "$GX/config.toml" "$OUT/codex-orig.toml"
-CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep-install.log" 2>&1 || { echo "CODEX SCRIPT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-keep-install.log"; codexkeep=0; }
+CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep-install.log" 2>&1 || { echo "CODEX SCRIPT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-keep-install.log"; codexkeep=0; }
 cfg="$GX/config.toml"
 grep -qF '[model_providers.proxy429]' "$cfg" || { echo "CODEX SCRIPT: provider block missing"; codexkeep=0; }
 grep -qF 'model_provider = "proxy429"' "$cfg" || { echo "CODEX SCRIPT: model_provider not written"; codexkeep=0; }
@@ -963,7 +1007,7 @@ grep -qF 'model_slug=__keep__' "$GX/backup-proxy429/manifest.txt" || { echo "COD
 grep -qx 'catalog_value=' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest catalog_value line missing or not empty in keep mode"; codexkeep=0; }
 [ -f "$GX/backup-proxy429/config.toml.prev" ] && { echo "CODEX SCRIPT: keep install wrote a config.toml.prev (only a rerun/switch snapshots)"; codexkeep=0; }
 # Keep rerun takes the fast path, must stay byte-identical, and snapshots the pre-rewrite file.
-CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep-install2.log" 2>&1 || { echo "CODEX SCRIPT KEEP RERUN FAILED"; tail -5 "$OUT/codex-keep-install2.log"; codexkeep=0; }
+CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep-install2.log" 2>&1 || { echo "CODEX SCRIPT KEEP RERUN FAILED"; tail -5 "$OUT/codex-keep-install2.log"; codexkeep=0; }
 cmp -s "$OUT/codex-keep-state.toml" "$cfg" || { echo "CODEX SCRIPT: keep rerun not byte-identical"; codexkeep=0; }
 cmp -s "$OUT/codex-keep-state.toml" "$GX/backup-proxy429/config.toml.prev" || { echo "CODEX SCRIPT: keep rerun did not snapshot the pre-rewrite config"; codexkeep=0; }
 grep -qF '(permissions kept, Proxy429 wiring refreshed)' "$OUT/codex-keep-install2.log" || { echo "CODEX SCRIPT: keep rerun completion line missing"; codexkeep=0; }
@@ -971,7 +1015,7 @@ grep -qF '(permissions kept, Proxy429 wiring refreshed)' "$OUT/codex-keep-instal
 # must write the model pin AND the catalog, and keep the permission settings.
 code=$(curl -s -o "$OUT/codexsetup-pin.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?base=http://127.0.0.1:18083/v1&model=fable&catalog=gpt-5-codex,fable&ctx=131072&compact=90")
 [ "$code" = "200" ] || { echo "CODEXSETUP PIN SH HTTP $code"; codexkeep=0; }
-CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin.log" 2>&1 || { echo "CODEX SCRIPT PIN SWITCH FAILED"; tail -5 "$OUT/codex-pin.log"; codexkeep=0; }
+CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin.log" 2>&1 || { echo "CODEX SCRIPT PIN SWITCH FAILED"; tail -5 "$OUT/codex-pin.log"; codexkeep=0; }
 grep -qF 'model = "fable"' "$cfg" || { echo "CODEX SCRIPT: pin switch did not write the model"; codexkeep=0; }
 grep -qF 'model_catalog_json = "' "$cfg" || { echo "CODEX SCRIPT: pin switch did not write the catalog key"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: pin switch did not write the catalog file"; codexkeep=0; }
@@ -980,7 +1024,7 @@ grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: pin switch 
 # A keep rerun after a pinned install must undo the pin by rebuilding the whole file: no model line at
 # all (the backup is NOT consulted), catalog key and script-written catalog file removed, manifest
 # forgets catalog ownership, and the result is byte-identical to the fresh-install shape.
-CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep3.log" 2>&1 || { echo "CODEX SCRIPT KEEP-AFTER-PIN FAILED"; tail -5 "$OUT/codex-keep3.log"; codexkeep=0; }
+CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep3.log" 2>&1 || { echo "CODEX SCRIPT KEEP-AFTER-PIN FAILED"; tail -5 "$OUT/codex-keep3.log"; codexkeep=0; }
 grep -q '^model = ' "$cfg" && { echo "CODEX SCRIPT: keep rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$cfg" && { echo "CODEX SCRIPT: keep rerun left the catalog key"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep rerun left the script-written catalog file"; codexkeep=0; }
@@ -991,13 +1035,13 @@ grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "
 grep -q 'Dropped top-level keys:.*model_catalog_json' "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the dropped catalog key"; codexkeep=0; }
 # Pin again so the restore below still exercises the catalog-deletion path (the keep rerun just
 # removed the catalog file a direct restore would delete).
-CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin2.log" 2>&1 || { echo "CODEX SCRIPT RE-PIN FAILED"; tail -5 "$OUT/codex-pin2.log"; codexkeep=0; }
+CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin2.log" 2>&1 || { echo "CODEX SCRIPT RE-PIN FAILED"; tail -5 "$OUT/codex-pin2.log"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: re-pin did not write the catalog file"; codexkeep=0; }
 # Restore: piped stdin answers the confirmation; config bytes return to the pre-install fixture and both
 # the catalog file and the backup directory are removed.
 code=$(curl -s -o "$OUT/codexsetup-restore.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?model=__restore__")
 [ "$code" = "200" ] || { echo "CODEXSETUP RESTORE SH HTTP $code"; codexkeep=0; }
-printf 'y\n' | CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-restore.log" 2>&1 || { echo "CODEX SCRIPT RESTORE FAILED"; tail -5 "$OUT/codex-restore.log"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-restore.log" 2>&1 || { echo "CODEX SCRIPT RESTORE FAILED"; tail -5 "$OUT/codex-restore.log"; codexkeep=0; }
 cmp -s "$OUT/codex-orig.toml" "$cfg" || { echo "CODEX SCRIPT: restore did not bring back the original config bytes"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: restore left the catalog file"; codexkeep=0; }
 [ -d "$GX/backup-proxy429" ] && { echo "CODEX SCRIPT: restore left the backup directory"; codexkeep=0; }
@@ -1011,22 +1055,22 @@ printf 'approval_policy = "never"\n' > "$GK/config.toml"
 printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GK/proxy429-models.json"
 cp "$GK/config.toml" "$OUT/usercat-orig.toml"
 cp "$GK/proxy429-models.json" "$OUT/usercat-orig.json"
-if CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-usercat-pin.log" 2>&1; then
+if CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-pin.sh" >"$OUT/codex-usercat-pin.log" 2>&1; then
   echo "CODEX SCRIPT: pin install over a foreign catalog file should have aborted"; codexkeep=0
 fi
 grep -qF 'Found an existing file' "$OUT/codex-usercat-pin.log" || { echo "CODEX SCRIPT: foreign-catalog pin abort message missing"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.toml" "$GK/config.toml" || { echo "CODEX SCRIPT: foreign-catalog pin abort modified config.toml"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: foreign-catalog pin abort modified the catalog file"; codexkeep=0; }
 [ -d "$GK/backup-proxy429" ] && { echo "CODEX SCRIPT: foreign-catalog pin abort created a backup dir"; codexkeep=0; }
-CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-install.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG KEEP INSTALL FAILED"; tail -5 "$OUT/codex-usercat-install.log"; codexkeep=0; }
+CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-install.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG KEEP INSTALL FAILED"; tail -5 "$OUT/codex-usercat-install.log"; codexkeep=0; }
 grep -qF 'Found an existing file' "$OUT/codex-usercat-install.log" && { echo "CODEX SCRIPT: keep install over a user catalog file should not abort"; codexkeep=0; }
 grep -qF 'model_provider = "proxy429"' "$GK/config.toml" || { echo "CODEX SCRIPT: user-catalog keep install did not write the provider"; codexkeep=0; }
 grep -q '^model = ' "$GK/config.toml" && { echo "CODEX SCRIPT: user-catalog keep install left a model pin"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: user-catalog keep install touched the catalog file"; codexkeep=0; }
-CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-keep2.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG KEEP RERUN FAILED"; tail -5 "$OUT/codex-usercat-keep2.log"; codexkeep=0; }
+CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-keep2.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG KEEP RERUN FAILED"; tail -5 "$OUT/codex-usercat-keep2.log"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-usercat-keep2.log" && { echo "CODEX SCRIPT: keep rerun deleted a user-owned catalog"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: user-catalog keep rerun touched the catalog file"; codexkeep=0; }
-printf 'y\n' | CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-usercat-restore.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG RESTORE FAILED"; tail -5 "$OUT/codex-usercat-restore.log"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-usercat-restore.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG RESTORE FAILED"; tail -5 "$OUT/codex-usercat-restore.log"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.toml" "$GK/config.toml" || { echo "CODEX SCRIPT: user-catalog restore did not bring back the original config bytes"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: user-catalog restore touched the catalog file"; codexkeep=0; }
 grep -qF 'left untouched' "$OUT/codex-usercat-restore.log" || { echo "CODEX SCRIPT: user-catalog restore did not report the untouched catalog"; codexkeep=0; }
@@ -1041,19 +1085,19 @@ printf 'model_catalog_json = "%s/my-own-models.json"\n' "$GP" >> "$GP/config.tom
 printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GP/my-own-models.json"
 cp "$GP/config.toml" "$OUT/precat-orig.toml"
 cp "$GP/my-own-models.json" "$OUT/precat-orig.json"
-CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-precat-keep.log"; codexkeep=0; }
+CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-precat-keep.log"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GP/config.toml" && { echo "CODEX SCRIPT: keep install kept the pre-install catalog line"; codexkeep=0; }
 cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: keep install touched the user catalog"; codexkeep=0; }
-CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-precat-pin.log" 2>&1 || { echo "CODEX SCRIPT PRECAT PIN FAILED"; tail -5 "$OUT/codex-precat-pin.log"; codexkeep=0; }
+CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-pin.sh" >"$OUT/codex-precat-pin.log" 2>&1 || { echo "CODEX SCRIPT PRECAT PIN FAILED"; tail -5 "$OUT/codex-precat-pin.log"; codexkeep=0; }
 grep -qF 'proxy429-models.json' "$GP/config.toml" || { echo "CODEX SCRIPT: pin switch did not adopt the script catalog"; codexkeep=0; }
 [ -f "$GP/proxy429-models.json" ] || { echo "CODEX SCRIPT: precat pin wrote no catalog file"; codexkeep=0; }
-CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep2.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP RERUN FAILED"; tail -5 "$OUT/codex-precat-keep2.log"; codexkeep=0; }
+CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep2.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP RERUN FAILED"; tail -5 "$OUT/codex-precat-keep2.log"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GP/config.toml" && { echo "CODEX SCRIPT: keep rerun left the catalog key"; codexkeep=0; }
 [ -f "$GP/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep rerun left the script-written catalog file"; codexkeep=0; }
 cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: keep rerun touched the user catalog"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the script catalog removal"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GP/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: precat manifest catalog_value not cleared"; codexkeep=0; }
-printf 'y\n' | CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-precat-restore.log" 2>&1 || { echo "CODEX SCRIPT PRECAT RESTORE FAILED"; tail -5 "$OUT/codex-precat-restore.log"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-precat-restore.log" 2>&1 || { echo "CODEX SCRIPT PRECAT RESTORE FAILED"; tail -5 "$OUT/codex-precat-restore.log"; codexkeep=0; }
 cmp -s "$OUT/precat-orig.toml" "$GP/config.toml" || { echo "CODEX SCRIPT: precat restore did not bring back the original config bytes"; codexkeep=0; }
 cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: precat restore touched the user catalog"; codexkeep=0; }
 # A stale keep state left by the keep mode shipped in v1.3.x: the manifest already reads
@@ -1088,7 +1132,7 @@ model_slug=__keep__
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GS/proxy429-models.json"
 cp "$GS/config.toml" "$OUT/stalekeep-before.toml"
-CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-stalekeep.log"; codexkeep=0; }
+CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-stalekeep.log"; codexkeep=0; }
 grep -q '^model = ' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left a model line"; codexkeep=0; }
 grep -qx 'model = "o3"' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun resurrected the backup model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left the catalog key"; codexkeep=0; }
@@ -1101,7 +1145,7 @@ grep -qF 'Removed the script-written model catalog' "$OUT/codex-stalekeep.log" |
 cmp -s "$OUT/stalekeep-before.toml" "$GS/backup-proxy429/config.toml.prev" || { echo "CODEX SCRIPT: stale-keep rerun did not snapshot the pre-rewrite config"; codexkeep=0; }
 # A second rerun rebuilds the same way and leaves the config byte-identical.
 cp "$GS/config.toml" "$OUT/stalekeep-after.toml"
-CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep2.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP SECOND RERUN FAILED"; tail -5 "$OUT/codex-stalekeep2.log"; codexkeep=0; }
+CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep2.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP SECOND RERUN FAILED"; tail -5 "$OUT/codex-stalekeep2.log"; codexkeep=0; }
 cmp -s "$OUT/stalekeep-after.toml" "$GS/config.toml" || { echo "CODEX SCRIPT: second stale-keep rerun changed the rebuilt config"; codexkeep=0; }
 grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-stalekeep2.log" || { echo "CODEX SCRIPT: second stale-keep rerun did not report the rebuild"; codexkeep=0; }
 # Stale-pin shapes left by older versions: the manifest's recorded slug does not matter and neither
@@ -1132,7 +1176,7 @@ catalog_value=$GV/proxy429-models.json
 model_slug=fable
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GV/proxy429-models.json"
-CODEX_HOME="$GV" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN RERUN FAILED"; tail -5 "$OUT/codex-slugpin.log"; codexkeep=0; }
+CODEX_HOME="$GV" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN RERUN FAILED"; tail -5 "$OUT/codex-slugpin.log"; codexkeep=0; }
 grep -q '^model = ' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun wrote a catalog key"; codexkeep=0; }
 [ -f "$GV/proxy429-models.json" ] && { echo "CODEX SCRIPT: slugpin rerun left the script-written catalog file"; codexkeep=0; }
@@ -1164,7 +1208,7 @@ catalog_value=$GW/proxy429-models.json
 model_slug=fable
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GW/proxy429-models.json"
-CODEX_HOME="$GW" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin-user.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN USER RERUN FAILED"; tail -5 "$OUT/codex-slugpin-user.log"; codexkeep=0; }
+CODEX_HOME="$GW" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin-user.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN USER RERUN FAILED"; tail -5 "$OUT/codex-slugpin-user.log"; codexkeep=0; }
 grep -q '^model = ' "$GW/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left the model picked after the pin"; codexkeep=0; }
 [ -f "$GW/proxy429-models.json" ] && { echo "CODEX SCRIPT: slugpin rerun left the script-written catalog file"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GW/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: slugpin user manifest catalog_value not cleared"; codexkeep=0; }
@@ -1195,7 +1239,7 @@ original_config_existed=1
 catalog_value=~/.codex/proxy429-models.json
 model_slug=__keep__
 EOF
-CODEX_HOME="$GT" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-tildekeep.log" 2>&1 || { echo "CODEX SCRIPT TILDE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-tildekeep.log"; codexkeep=0; }
+CODEX_HOME="$GT" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-tildekeep.log" 2>&1 || { echo "CODEX SCRIPT TILDE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-tildekeep.log"; codexkeep=0; }
 grep -q '^model = ' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left the catalog key"; codexkeep=0; }
 grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-tildekeep.log" || { echo "CODEX SCRIPT: tilde-keep rerun did not report the rebuild"; codexkeep=0; }
@@ -1229,7 +1273,7 @@ catalog_value=
 model_slug=__keep__
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GY/proxy429-models.json"
-CODEX_HOME="$GY" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-bkcat.log" 2>&1 || { echo "CODEX SCRIPT BKCAT RERUN FAILED"; tail -5 "$OUT/codex-bkcat.log"; codexkeep=0; }
+CODEX_HOME="$GY" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-bkcat.log" 2>&1 || { echo "CODEX SCRIPT BKCAT RERUN FAILED"; tail -5 "$OUT/codex-bkcat.log"; codexkeep=0; }
 grep -q '^model = ' "$GY/config.toml" && { echo "CODEX SCRIPT: bkcat rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GY/config.toml" && { echo "CODEX SCRIPT: bkcat rerun left a catalog key"; codexkeep=0; }
 [ -f "$GY/proxy429-models.json" ] || { echo "CODEX SCRIPT: bkcat rerun deleted a catalog file it does not own"; codexkeep=0; }
@@ -1256,7 +1300,7 @@ approval_policy = "never"
 model = "o3"
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GZ/proxy429-models.json"
-CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST RERUN FAILED"; tail -5 "$OUT/codex-nomanifest.log"; codexkeep=0; }
+CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST RERUN FAILED"; tail -5 "$OUT/codex-nomanifest.log"; codexkeep=0; }
 grep -q '^model = ' "$GZ/config.toml" && { echo "CODEX SCRIPT: nomanifest rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GZ/config.toml" && { echo "CODEX SCRIPT: nomanifest rerun left the catalog key"; codexkeep=0; }
 [ -f "$GZ/proxy429-models.json" ] && { echo "CODEX SCRIPT: nomanifest rerun left the script-written catalog file"; codexkeep=0; }
@@ -1265,7 +1309,7 @@ grep -qx 'catalog_value=' "$GZ/backup-proxy429/manifest.txt" || { echo "CODEX SC
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-nomanifest.log" || { echo "CODEX SCRIPT: nomanifest rerun did not report the catalog removal"; codexkeep=0; }
 grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-nomanifest.log" || { echo "CODEX SCRIPT: nomanifest rerun did not report the rebuild"; codexkeep=0; }
 cp "$GZ/config.toml" "$OUT/nomanifest-after.toml"
-CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest2.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST SECOND RERUN FAILED"; tail -5 "$OUT/codex-nomanifest2.log"; codexkeep=0; }
+CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest2.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST SECOND RERUN FAILED"; tail -5 "$OUT/codex-nomanifest2.log"; codexkeep=0; }
 cmp -s "$OUT/nomanifest-after.toml" "$GZ/config.toml" || { echo "CODEX SCRIPT: second nomanifest rerun changed the rebuilt config"; codexkeep=0; }
 grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-nomanifest2.log" || { echo "CODEX SCRIPT: second nomanifest rerun did not report the rebuild"; codexkeep=0; }
 # The real-machine shape that motivated the fresh rebuild: the config carries a model Codex (or the
@@ -1315,7 +1359,7 @@ base_url=http://127.0.0.1:18083/v1
 catalog_value=$GR/proxy429-models.json
 model_slug=__keep__
 EOF
-CODEX_HOME="$GR" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-realmix.log" 2>&1 || { echo "CODEX SCRIPT REALMIX RERUN FAILED"; tail -5 "$OUT/codex-realmix.log"; codexkeep=0; }
+CODEX_HOME="$GR" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-realmix.log" 2>&1 || { echo "CODEX SCRIPT REALMIX RERUN FAILED"; tail -5 "$OUT/codex-realmix.log"; codexkeep=0; }
 grep -q '^model = ' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun left a catalog key"; codexkeep=0; }
 grep -qF 'model_reasoning_effort' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun kept a non-permission top-level key"; codexkeep=0; }
@@ -1351,7 +1395,7 @@ EOF
 cmp -s "$OUT/realmix-expected.toml" "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rebuilt config is not the expected fresh-install shape"; codexkeep=0; }
 # Restore: the pre-install backup config returns byte-exactly and the quarantined models.json is moved back.
 cp "$GR/backup-proxy429/config.toml" "$OUT/realmix-backup-config.toml"
-printf 'y\n' | CODEX_HOME="$GR" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-realmix-restore.log" 2>&1 || { echo "CODEX SCRIPT REALMIX RESTORE FAILED"; tail -5 "$OUT/codex-realmix-restore.log"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GR" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-realmix-restore.log" 2>&1 || { echo "CODEX SCRIPT REALMIX RESTORE FAILED"; tail -5 "$OUT/codex-realmix-restore.log"; codexkeep=0; }
 cmp -s "$OUT/realmix-backup-config.toml" "$GR/config.toml" || { echo "CODEX SCRIPT: realmix restore did not bring back the backup config bytes"; codexkeep=0; }
 cmp -s "$OUT/realmix-user-models.json" "$GR/models.json" || { echo "CODEX SCRIPT: realmix restore did not put models.json back byte-identically"; codexkeep=0; }
 [ -d "$GR/backup-proxy429" ] && { echo "CODEX SCRIPT: realmix restore left the backup directory"; codexkeep=0; }
@@ -1371,12 +1415,14 @@ model_slug=__keep__
 EOF
 code=$(curl -s -o "$OUT/codexsetup-keep-nobase.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?model=__keep__")
 [ "$code" = "200" ] || { echo "CODEXSETUP KEEP-NOBASE SH HTTP $code"; codexkeep=0; }
-CODEX_HOME="$GB" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep-nobase.sh" >"$OUT/codex-bom.log" 2>&1 || { echo "CODEX SCRIPT BOM/COMMENT KEEP FAILED"; tail -5 "$OUT/codex-bom.log"; codexkeep=0; }
+CODEX_HOME="$GB" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep-nobase.sh" >"$OUT/codex-bom.log" 2>&1 || { echo "CODEX SCRIPT BOM/COMMENT KEEP FAILED"; tail -5 "$OUT/codex-bom.log"; codexkeep=0; }
 grep -qF 'approval_policy = "never"' "$GB/config.toml" || { echo "CODEX SCRIPT: keep dropped the first key behind a UTF-8 BOM"; codexkeep=0; }
 grep -qF 'base_url = "http://127.0.0.1:18083/v1"' "$GB/config.toml" || { echo "CODEX SCRIPT: recovered base_url missing or not clean"; codexkeep=0; }
 grep -qx 'base_url=http://127.0.0.1:18083/v1' "$GB/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest base_url not synced from the provider block"; codexkeep=0; }
 grep -qF 'laptop' "$GB/config.toml" && { echo "CODEX SCRIPT: inline comment leaked into the rebuilt config"; codexkeep=0; }
-[ "$(head -c 3 "$GB/config.toml" | od -An -tx1 | tr -d ' \n')" = 'efbbbf' ] && { echo "CODEX SCRIPT: rebuilt config still carries a BOM"; codexkeep=0; }
+printf '\357\273\277' > "$OUT/bom-prefix.bin"
+head -c 3 "$GB/config.toml" > "$OUT/bom-head.bin"
+cmp -s "$OUT/bom-prefix.bin" "$OUT/bom-head.bin" && { echo "CODEX SCRIPT: rebuilt config still carries a BOM"; codexkeep=0; }
 # The quarantined models.json is the restore point: a catalog that reappears before a later keep run
 # is parked beside it (models.json.later2), never overwriting the original; restore must still write
 # the pre-install bytes back.
@@ -1385,21 +1431,21 @@ rm -rf "$GQ"; mkdir -p "$GQ"
 printf 'approval_policy = "never"\n' > "$GQ/config.toml"
 printf '{"models":[{"slug":"first"}]}\n' > "$GQ/models.json"
 cp "$GQ/models.json" "$OUT/quarantine-first.json"
-CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar1.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE INSTALL FAILED"; tail -5 "$OUT/codex-quar1.log"; codexkeep=0; }
+CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar1.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE INSTALL FAILED"; tail -5 "$OUT/codex-quar1.log"; codexkeep=0; }
 cmp -s "$OUT/quarantine-first.json" "$GQ/backup-proxy429/models.json" || { echo "CODEX SCRIPT: quarantine install backup mismatch"; codexkeep=0; }
 printf '{"models":[{"slug":"second"}]}\n' > "$GQ/models.json"
 cp "$GQ/models.json" "$OUT/quarantine-second.json"
-CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar2.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE RERUN FAILED"; tail -5 "$OUT/codex-quar2.log"; codexkeep=0; }
+CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar2.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE RERUN FAILED"; tail -5 "$OUT/codex-quar2.log"; codexkeep=0; }
 cmp -s "$OUT/quarantine-first.json" "$GQ/backup-proxy429/models.json" || { echo "CODEX SCRIPT: keep rerun overwrote the quarantined original models.json"; codexkeep=0; }
 cmp -s "$OUT/quarantine-second.json" "$GQ/backup-proxy429/models.json.later2" || { echo "CODEX SCRIPT: reappeared models.json not parked as models.json.later2"; codexkeep=0; }
 [ -f "$GQ/models.json" ] && { echo "CODEX SCRIPT: keep rerun left the reappeared models.json in place"; codexkeep=0; }
 # an identical duplicate is dropped without spawning yet another copy
 cp "$OUT/quarantine-first.json" "$GQ/models.json"
-CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar2b.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE DUP RERUN FAILED"; tail -5 "$OUT/codex-quar2b.log"; codexkeep=0; }
+CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar2b.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE DUP RERUN FAILED"; tail -5 "$OUT/codex-quar2b.log"; codexkeep=0; }
 [ -e "$GQ/backup-proxy429/models.json.later3" ] && { echo "CODEX SCRIPT: identical models.json spawned models.json.later3"; codexkeep=0; }
 [ -f "$GQ/models.json" ] && { echo "CODEX SCRIPT: identical models.json left in place"; codexkeep=0; }
 cmp -s "$OUT/quarantine-first.json" "$GQ/backup-proxy429/models.json" || { echo "CODEX SCRIPT: identical duplicate touched the quarantined original"; codexkeep=0; }
-printf 'y\n' | CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-quar3.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE RESTORE FAILED"; tail -5 "$OUT/codex-quar3.log"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-quar3.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE RESTORE FAILED"; tail -5 "$OUT/codex-quar3.log"; codexkeep=0; }
 cmp -s "$OUT/quarantine-first.json" "$GQ/models.json" || { echo "CODEX SCRIPT: restore did not put the quarantined original back"; codexkeep=0; }
 # Menu option 4 (interactive variant, unbaked): answer 4, then Enter keeps the default base_url. Must behave
 # exactly like the baked keep variant: provider wiring, no model pin, no catalog. Answer BOTH prompts: the
@@ -1409,7 +1455,7 @@ GM="$OUT/codexhome-menu"
 rm -rf "$GM"; mkdir -p "$GM"
 printf 'approval_policy = "never"\n' > "$GM/config.toml"
 curl -s -o "$OUT/codexsetup-interactive.sh" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh"
-printf '4\n\n' | CODEX_HOME="$GM" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-interactive.sh" >"$OUT/codex-menu.log" 2>&1 || { echo "CODEX SCRIPT MENU-4 FAILED"; tail -5 "$OUT/codex-menu.log"; codexkeep=0; }
+printf '4\n\n' | CODEX_HOME="$GM" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-interactive.sh" >"$OUT/codex-menu.log" 2>&1 || { echo "CODEX SCRIPT MENU-4 FAILED"; tail -5 "$OUT/codex-menu.log"; codexkeep=0; }
 grep -qF 'model_provider = "proxy429"' "$GM/config.toml" || { echo "CODEX SCRIPT: menu 4 did not install the provider"; codexkeep=0; }
 grep -q '^model = ' "$GM/config.toml" && { echo "CODEX SCRIPT: menu 4 pinned a model"; codexkeep=0; }
 grep -qF 'base_url = "http://127.0.0.1:8081/v1"' "$GM/config.toml" || { echo "CODEX SCRIPT: menu 4 default base_url wrong"; codexkeep=0; }

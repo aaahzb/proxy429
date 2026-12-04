@@ -570,7 +570,8 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	var flusher http.Flusher // Assigned by startSSEKeepalive once keepalive starts
 	pingInterval := time.Duration(c.PingIntervalSec * float64(time.Second))
 
-	searchStripped := false // Whether a stripped-block retry already happened after the upstream rejected a replayed search id (fail-soft gets only one chance)
+	searchStripped := false          // Whether a stripped-block retry already happened after the upstream rejected a replayed search id (fail-soft gets only one chance)
+	var pendingSearchWater time.Time // Watermark awaiting proof: learned only once a strip retry triggered by the ambiguous thinking signature comes back clean
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
 		// Entering the [尝试N] stage: the web 「状态」 column shows the attempt number (awaiting the upstream's first byte).
 		f.Attempt.Store(int32(attempt + 1))
@@ -703,11 +704,22 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		tFirstByte := time.Now() // The moment the first body data byte arrives ("first token out")
 
 		if headHasError(head) {
-			// The search-envelope restore was rejected by the upstream (Kimi's tool_call_id registry no longer recognizes this old id):
-			// strip the replayed search blocks from the request and retry once immediately — a failed restore automatically degrades to "no restore".
+			// The search-envelope restore was rejected by the upstream: strip the replayed search blocks from the request
+			// and retry once immediately — a failed restore automatically degrades to "no restore".
 			// No backoff budget is burned (attempt-- cancels the loop's increment, so it doesn't count as a retry and works even with MaxRetries=0),
 			// and this 400 must not be passed to the client.
-			if !searchStripped && bytes.Contains(head, []byte("tool_call_id")) {
+			// Two rejection signatures so far:
+			//   - tool_call_id: Kimi's search registry no longer recognizes this old id (the error names the id).
+			//   - content[].thinking: DeepSeek's Anthropic layer, in thinking mode, cannot take back the
+			//     web_search_tool_result blocks it produced itself and rejects the whole message with a misleading
+			//     "must be passed back" error (field test 2026-12-05: the identical body returns 200 with the search
+			//     pair removed, or with thinking disabled — the replayed blocks are the trigger, not a missing
+			//     thinking block). This wording is therefore ambiguous: a genuinely dropped thinking block reports
+			//     the same text, so this trigger defers the watermark to the clean-head site below and only backs it
+			//     when the strip demonstrably fixed the request.
+			kimiNoID := bytes.Contains(head, []byte("tool_call_id"))
+			thinkingMask := bytes.Contains(head, []byte("content[].thinking"))
+			if !searchStripped && (kimiNoID || thinkingMask) {
 				if nb, n, ok := translate.StripSearchBlocksInBody(body); ok {
 					f.SearchStripped.Add(int32(n))
 					// Learn the conversation watermark: take the oldest seal-in timestamp among the envelopes restored this round — the registry
@@ -720,8 +732,13 @@ func handler(w http.ResponseWriter, r *http.Request) {
 								oldest = ts
 							}
 						}
-						translate.LearnSearchCutoff(f.SearchReplay.ConvID, oldest)
-						water = fmt.Sprintf(", conversation watermark learned as %s", oldest.Format("01-02 15:04:05"))
+						if kimiNoID {
+							translate.LearnSearchCutoff(f.SearchReplay.ConvID, oldest)
+							water = fmt.Sprintf(", conversation watermark learned as %s", oldest.Format("01-02 15:04:05"))
+						} else {
+							pendingSearchWater = oldest
+							water = ", watermark pending until this strip proves out"
+						}
 					}
 					log.Printf("[fallback] #%d upstream rejected the replayed search id (HTTP %d); stripped %d search blocks and retried%s", f.ID, resp.StatusCode, n, water)
 					recorder.Stats.StatusRetries.Add(1)
@@ -741,6 +758,10 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			// the [from->to] badge is cleared with it so the API column shows the truthful final value.
 			if n2lMode != translate.N2LNone && bytes.Contains(head, []byte("thinking")) {
 				if nb, ok := disableThinkingInBody(body); ok {
+					// The stripped body was rejected again, so the strip did not fix this request; what makes
+					// the retry below succeed is the thinking-off retreat, not the strip. Drop the pending
+					// watermark instead of blaming the search envelopes for a thinking-mode rejection.
+					pendingSearchWater = time.Time{}
 					if n2lMode == translate.N2LTryOn {
 						log.Printf("[fallback] #%d upstream rejected thinking over a no-thinking-block history (HTTP %d); reverted to thinking-off and retried", f.ID, resp.StatusCode)
 					} else {
@@ -813,6 +834,16 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			}
 			forward(w, resp, head, br, f, false)
 			return
+		}
+
+		// The upstream took the stripped retry: the ambiguous thinking-signature strip was the fix, so its watermark
+		// can be trusted now (the no-fix case falls through the error path above and never learns).
+		if !pendingSearchWater.IsZero() {
+			if f.SearchReplay != nil {
+				translate.LearnSearchCutoff(f.SearchReplay.ConvID, pendingSearchWater)
+			}
+			log.Printf("[fallback] #%d stripped retry succeeded; conversation watermark learned as %s", f.ID, pendingSearchWater.Format("01-02 15:04:05"))
+			pendingSearchWater = time.Time{}
 		}
 
 		// Case C: normal response, passed through. First-byte latency / streaming duration / output_tokens enter the sliding window.

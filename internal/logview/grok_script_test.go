@@ -1,12 +1,15 @@
 package logview
 
-// End-to-end lock for the cache-friendly merge: the scripts served by /__groksetup.* are executed
-// against a temp GROK_HOME with seeded configs, covering every [compaction.pruning] path — append,
-// in-place rewrite, key insertion (mid-file and at EOF), option-off no-op, multi-line string/array
-// content that must survive untouched, whitespace-variant table headers, and the
-// implicit-definition conflict skips (bare, no-space, and quoted inline-table forms). Every output
-// config.toml is parsed by Python's tomllib when available, so "never invalid TOML" is asserted,
-// not just substring counts.
+// End-to-end lock for the scripts served by /__groksetup.*, executed against a temp GROK_HOME
+// with seeded configs: the address-only install ([endpoints] xai_api_base_url only, [features]
+// remote_fetch = false, no model names), the deletion of any [endpoints] models_base_url (earlier
+// script versions wrote one; its presence empties Grok's built-in model catalog), the one-time
+// cleanup of model entries written by earlier script versions (restoring [models] values from the
+// pre-install backup), and every [compaction.pruning] path — append, in-place rewrite, key
+// insertion (mid-file and at EOF), option-off no-op, multi-line string/array content that must
+// survive untouched, whitespace-variant table headers, and the implicit-definition conflict
+// skips (bare, no-space, and quoted inline-table forms). Every output config.toml is parsed by
+// Python's tomllib when available, so "never invalid TOML" is asserted, not just substring counts.
 
 import (
 	"context"
@@ -26,7 +29,7 @@ type grokScriptVariant struct {
 	endpoint string
 	file     string
 	tpl      []byte
-	anchors  [6]string
+	anchors  [3]string
 	ps1      bool
 }
 
@@ -38,12 +41,14 @@ var grokScriptVariants = []grokScriptVariant{
 type grokScriptCase struct {
 	name  string
 	query string
-	seed  map[string]string // files written into GROK_HOME before the first run
+	seed  map[string]string // files written into GROK_HOME before the first run (subdirs are created)
 	runs  int               // sequential runs with the same baked script; 0 = 1
 	// want maps a substring to its exact count in the final config.toml.
 	want      map[string]int
 	forbidden []string // substrings that must not appear in the final config.toml
 	wantOut   []string // substrings that must appear in the combined output of all runs
+	// wantManifest, when non-empty, is compared verbatim against backup-proxy429/manifest.txt.
+	wantManifest string
 }
 
 // TestGrokScriptCacheFriendlyMerge runs the baked scripts to prove the cache-friendly edit
@@ -52,9 +57,123 @@ type grokScriptCase struct {
 // stay away entirely when the option is off, and skip only the conflicting edit (with a warning,
 // exit 0) when the config defines the table implicitly and an explicit table would be invalid TOML.
 func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
-	const q = "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable&search=fable-search:fable&ctx=131072"
+	const q = "?base=http://127.0.0.1:8081/v1"
 	cacheQ, plainQ := q+"&cache=1", q
 	cases := []grokScriptCase{
+		{
+			// Address-only install into a brand-new GROK_HOME: only xai_api_base_url and
+			// remote_fetch = false appear (a models_base_url would empty the model picker),
+			// the manifest's managed set is empty.
+			name:  "fresh-install-addresses-only",
+			query: plainQ,
+			want: map[string]int{
+				"[endpoints]": 1,
+				`xai_api_base_url = "http://127.0.0.1:8081/v1"`: 1,
+				"[features]":           1,
+				"remote_fetch = false": 1,
+			},
+			forbidden:    []string{"[model.", "reasoning_efforts", "models_base_url"},
+			wantManifest: "original_config_existed=0\nmanaged_models=\n",
+		},
+		{
+			// A v1 config (model entries + [models] default/web_search pointing at them,
+			// per the old manifest) migrates to the address-only shape: managed sections
+			// and values disappear, a value the pre-install backup also had comes back,
+			// user content under the same prefixes survives.
+			name:  "v1-migration-cleanup",
+			query: plainQ,
+			seed: map[string]string{
+				"config.toml":                  "[endpoints]\nmodels_base_url = \"http://127.0.0.1:8081/v1\"\n\n[models]\ndefault = \"fable\"\ndefault_reasoning_effort = \"high\"\nweb_search = \"fable-search\"\n\n[model.fable]\nmodel = \"fable\"\nname = \"fable\"\napi_backend = \"responses\"\nreasoning_efforts = [\"low\", \"high\"]\n\n[model.fable-search]\nmodel = \"fable-search\"\nsupports_backend_search = true\n\n[model.\"grok-4.6\"]\nmodel = \"fable\"\n\n[model.grok-4.6]\ntemperature = 0.3\n",
+				"backup-proxy429/config.toml":  "[models]\ndefault = \"grok-4.6\"\n",
+				"backup-proxy429/manifest.txt": "original_config_existed=1\nmanaged_models=fable,fable-search,grok-4.6\n",
+			},
+			want: map[string]int{
+				"[models]":                          1,
+				`default = "grok-4.6"`:              1, // restored from the pre-install backup
+				"web_search":                        0, // gone and the backup had none
+				`default_reasoning_effort = "high"`: 1, // not a model name: kept
+				"[model.fable]":                     0,
+				"[model.fable-search]":              0,
+				"[model.\"grok-4.6\"]":              0,
+				"[model.grok-4.6]":                  1, // user content (nested table, not the literal managed key)
+				"temperature = 0.3":                 1,
+				"models_base_url":                   0, // the old script's key is deleted
+				`xai_api_base_url = "http://127.0.0.1:8081/v1"`: 1,
+				"remote_fetch = false":                          1,
+			},
+			forbidden: []string{"fable-search", "supports_backend_search"},
+			wantOut: []string{
+				"Removed old [model.fable] (written by an earlier proxy429 setup)",
+				"Removed old [model.fable-search] (written by an earlier proxy429 setup)",
+				"Removed old [model.grok-4.6] (written by an earlier proxy429 setup)", // the quoted form, reported with quotes stripped
+				"Removed endpoints.models_base_url",
+				"Removed models.web_search",
+				"Restored models.default from the pre-install backup",
+			},
+			wantManifest: "original_config_existed=1\nmanaged_models=\n",
+		},
+		{
+			// A pre-install backup value that spans multiple lines must never be written back
+			// truncated (that would leave invalid TOML): the managed key is removed instead,
+			// while a sibling one-line backup value still restores.
+			name:  "multiline-backup-value-not-restored",
+			query: plainQ,
+			seed: map[string]string{
+				"config.toml":                  "[endpoints]\nmodels_base_url = \"http://old:9/v1\"\n\n[models]\ndefault = \"fable\"\nweb_search = \"fable-search\"\n",
+				"backup-proxy429/config.toml":  "[models]\ndefault = [\n  \"grok-4.6\",\n]\nweb_search = \"grok-4.6\"\n",
+				"backup-proxy429/manifest.txt": "original_config_existed=1\nmanaged_models=fable,fable-search\n",
+			},
+			want: map[string]int{
+				"default = ":              0, // multi-line backup value: removed, never written back truncated
+				`web_search = "grok-4.6"`: 1, // one-line backup value still restores
+				"models_base_url":         0,
+			},
+			wantOut: []string{
+				"Removed models.default",
+				"Restored models.web_search from the pre-install backup",
+			},
+			wantManifest: "original_config_existed=1\nmanaged_models=\n",
+		},
+		{
+			// Re-running after the migration must not touch content the user adds under
+			// a name the old manifest used to manage (the v2 manifest's set is empty).
+			name:  "v1-migration-rerun-keeps-user-content",
+			query: plainQ,
+			runs:  2,
+			seed: map[string]string{
+				"config.toml":                  "[models]\ndefault = \"fable\"\n\n[model.fable]\nmodel = \"fable\"\n",
+				"backup-proxy429/manifest.txt": "original_config_existed=1\nmanaged_models=fable\n",
+			},
+			want: map[string]int{
+				"[model.fable]": 0, // removed on the first run (manifest id), not re-created
+				"web_search":    0,
+			},
+			wantManifest: "original_config_existed=0\nmanaged_models=\n",
+		},
+		{
+			// Existing [endpoints]/[features] tables: the old script's models_base_url
+			// is deleted (it would empty the model picker), xai_api_base_url and
+			// remote_fetch are rewritten in place, sibling keys survive.
+			name:  "rewrite-existing-endpoints-and-features",
+			query: plainQ,
+			seed: map[string]string{
+				"config.toml": "[endpoints]\nmodels_base_url = \"http://old:9/v1\"\nxai_api_base_url = \"https://api.x.ai/v1\"\ntimeout_ms = 5000\n\n[features]\nremote_fetch = true\ntelemetry = false\n",
+			},
+			want: map[string]int{
+				"models_base_url":  0,
+				"xai_api_base_url": 1,
+				`xai_api_base_url = "http://127.0.0.1:8081/v1"`: 1,
+				"timeout_ms = 5000":                             1,
+				"telemetry = false":                             1,
+				"remote_fetch = false":                          1,
+			},
+			forbidden: []string{"http://old:9/v1", "api.x.ai", "remote_fetch = true"},
+			wantOut: []string{
+				"Removed endpoints.models_base_url",
+				"Rewrote endpoints.xai_api_base_url",
+				"Rewrote features.remote_fetch",
+			},
+		},
 		{
 			name:  "append-then-idempotent",
 			query: cacheQ,
@@ -159,14 +278,19 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 			wantOut: []string{`Added retained = "after_request" to existing [compaction.pruning]`},
 		},
 		{
+			// A "default = ..." line inside a multi-line string is content, not a key:
+			// the scanner must not treat it as the [models] default and, with the
+			// address-only install, must not write any model name at all.
 			name:  "models-multiline-content-not-rewritten",
 			query: cacheQ,
 			seed:  map[string]string{"config.toml": "[models]\nnickname = \"\"\"\ndefault = \"inner\"\n\"\"\"\n"},
 			want: map[string]int{
-				`default = "inner"`: 1, // inside the multi-line string, untouched
-				`default = "fable"`: 1, // the real key, added because the table has none
-				`"""`:               2,
+				`default = "inner"`:          1, // inside the multi-line string, untouched
+				`"""`:                        2,
+				"[compaction.pruning]":       1, // the cache-friendly append still ran
+				`retained = "after_request"`: 1,
 			},
+			forbidden: []string{`[model.`, `default = "fable"`},
 		},
 		{
 			name:  "conflict-inline-no-space",
@@ -244,20 +368,32 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 }
 
 // grokShell resolves the interpreter for a variant; a non-empty second return means skip the variant.
+// On Windows, "bash" often resolves to the System32 WSL launcher, which cannot open the MSYS-style
+// /c/... paths this test hands out; a candidate only counts when it sees /c/Windows. Git for
+// Windows ships its (bash-based) shell as sh.exe, so "sh" is the fallback there.
 func grokShell(t *testing.T, ps1 bool) (string, string) {
 	t.Helper()
-	name := "bash"
 	if ps1 {
 		if runtime.GOOS != "windows" {
 			return "", "ps1 变体只在 Windows 上执行（powershell.exe）"
 		}
-		name = "powershell.exe"
+		p, err := exec.LookPath("powershell.exe")
+		if err != nil {
+			return "", "找不到 powershell.exe，跳过脚本执行测试"
+		}
+		return p, ""
 	}
-	p, err := exec.LookPath(name)
-	if err != nil {
-		return "", "找不到 " + name + "，跳过脚本执行测试"
+	for _, name := range []string{"bash", "sh"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		if runtime.GOOS == "windows" && exec.Command(p, "-c", "[ -d /c/Windows ]").Run() != nil {
+			continue
+		}
+		return p, ""
 	}
-	return p, ""
+	return "", "找不到认识 /c/... 路径的 bash/sh（MSYS/Cygwin），跳过脚本执行测试"
 }
 
 func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokScriptCase) {
@@ -268,7 +404,11 @@ func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokSc
 		t.Fatalf("创建 GROK_HOME 失败: %v", err)
 	}
 	for name, content := range c.seed {
-		if err := os.WriteFile(filepath.Join(home, name), []byte(content), 0o644); err != nil {
+		path := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("创建种子目录 %s 失败: %v", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatalf("写入种子文件 %s 失败: %v", name, err)
 		}
 	}
@@ -310,6 +450,15 @@ func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokSc
 	for _, s := range c.wantOut {
 		if !strings.Contains(allOut.String(), s) {
 			t.Errorf("脚本输出缺少 %q\n输出:\n%s", s, allOut.String())
+		}
+	}
+	if c.wantManifest != "" {
+		mdata, err := os.ReadFile(filepath.Join(home, "backup-proxy429", "manifest.txt"))
+		if err != nil {
+			t.Fatalf("读取 manifest.txt 失败: %v", err)
+		}
+		if got := string(mdata); got != c.wantManifest {
+			t.Errorf("manifest.txt 内容 = %q（应为 %q；重跑清理依赖它只记录仍被托管的模型 id）", got, c.wantManifest)
 		}
 	}
 }
