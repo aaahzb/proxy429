@@ -17,27 +17,29 @@ import (
 // Web console mount path (same port as the proxy, localhost only).
 // The /__ prefix is chosen because the Anthropic API uses /v1/... — no conflict; Go's DefaultServeMux prefers exact matches over the / wildcard.
 const (
-	ViewerPath        = "/__logs"
-	logDataPath       = "/__logs/data"
-	configPath        = "/__config"         // GET returns the config content, POST saves and reloads
-	reloadPath        = "/__reload"         // POST only reloads (the file is not modified)
-	lazyPreviewPath   = "/__lazyapply"      // POST returns the JSON after lazyApply materialization (preview only)
-	configsPath       = "/__configs"        // GET lists all .json files in the current config directory (for switching)
-	switchPath        = "/__switch"         // POST switches to the given config file with immediate effect
-	newConfigPath     = "/__newconfig"      // POST creates a new config file (blank template) and switches to it
-	codexSetupPS1Path = "/__codexsetup.ps1" // GET the baked codex-setup.ps1 (Windows, pulled via irm|iex)
-	codexSetupSHPath  = "/__codexsetup.sh"  // GET the baked codex-setup.sh (macOS/Linux, pulled via curl|bash)
-	grokSetupPS1Path  = "/__groksetup.ps1"  // GET the baked grok-setup.ps1 (Windows, pulled via irm|iex)
-	grokSetupSHPath   = "/__groksetup.sh"   // GET the baked grok-setup.sh (macOS/Linux, pulled via curl|bash)
-	renameConfigPath  = "/__renameconfig"   // POST renames a config file
-	delConfigPath     = "/__delconfig"      // POST deletes a config file (the one currently in use can't be deleted)
-	resetStatsPath    = "/__resetstats"     // POST clears cumulative stats (switching configs no longer clears them automatically)
-	clearLogsPath     = "/__clearlogs"      // POST clears the in-memory log buffer
-	flightPath        = "/__flight"         // GET an in-flight stream's pass-through content (?id=N; finished streams query this too)
-	flightReqPath     = "/__flightreq"      // GET a stream's downstream request body verbatim (?id=N; in-flight and finished both queryable)
-	RecentFlightsPath = "/__recentflights"  // GET the recently finished streams list (summary)
-	finishedCapPath   = "/__finishedcap"    // POST sets how many finished streams to keep, N
-	uiLangPath        = "/__uilang"         // GET the current UI language / POST switches the language (writes program-settings.txt, effective hot)
+	ViewerPath         = "/__logs"
+	logDataPath        = "/__logs/data"
+	configPath         = "/__config"          // GET returns the config content, POST saves and reloads
+	reloadPath         = "/__reload"          // POST only reloads (the file is not modified)
+	lazyPreviewPath    = "/__lazyapply"       // POST returns the JSON after lazyApply materialization (preview only)
+	configsPath        = "/__configs"         // GET lists all .json files in the current config directory (for switching)
+	switchPath         = "/__switch"          // POST switches to the given config file with immediate effect
+	newConfigPath      = "/__newconfig"       // POST creates a new config file (blank template) and switches to it
+	codexSetupPS1Path  = "/__codexsetup.ps1"  // GET the baked codex-setup.ps1 (Windows, pulled via irm|iex)
+	codexSetupSHPath   = "/__codexsetup.sh"   // GET the baked codex-setup.sh (macOS/Linux, pulled via curl|bash)
+	grokSetupPS1Path   = "/__groksetup.ps1"   // GET the baked grok-setup.ps1 (Windows, pulled via irm|iex)
+	grokSetupSHPath    = "/__groksetup.sh"    // GET the baked grok-setup.sh (macOS/Linux, pulled via curl|bash)
+	claudeSetupPS1Path = "/__claudesetup.ps1" // GET the baked claude-setup.ps1 (Windows, pulled via irm|iex)
+	claudeSetupSHPath  = "/__claudesetup.sh"  // GET the baked claude-setup.sh (macOS/Linux, pulled via curl|bash)
+	renameConfigPath   = "/__renameconfig"    // POST renames a config file
+	delConfigPath      = "/__delconfig"       // POST deletes a config file (the one currently in use can't be deleted)
+	resetStatsPath     = "/__resetstats"      // POST clears cumulative stats (switching configs no longer clears them automatically)
+	clearLogsPath      = "/__clearlogs"       // POST clears the in-memory log buffer
+	flightPath         = "/__flight"          // GET an in-flight stream's pass-through content (?id=N; finished streams query this too)
+	flightReqPath      = "/__flightreq"       // GET a stream's downstream request body verbatim (?id=N; in-flight and finished both queryable)
+	RecentFlightsPath  = "/__recentflights"   // GET the recently finished streams list (summary)
+	finishedCapPath    = "/__finishedcap"     // POST sets how many finished streams to keep, N
+	uiLangPath         = "/__uilang"          // GET the current UI language / POST switches the language (writes program-settings.txt, effective hot)
 )
 
 // Deps are the proxy-core operations the console invokes.
@@ -105,6 +107,8 @@ func RegisterHandlers() {
 	http.HandleFunc(codexSetupSHPath, codexScriptHandler(codexSetupSH, codexSHAnchors, true))
 	http.HandleFunc(grokSetupPS1Path, grokScriptHandler(grokSetupPS1, grokPS1Anchors, false))
 	http.HandleFunc(grokSetupSHPath, grokScriptHandler(grokSetupSH, grokSHAnchors, true))
+	http.HandleFunc(claudeSetupPS1Path, claudeScriptHandler(claudeSetupPS1, claudePS1Anchors, false))
+	http.HandleFunc(claudeSetupSHPath, claudeScriptHandler(claudeSetupSH, claudeSHAnchors, true))
 	http.HandleFunc(renameConfigPath, RenameConfigHandler)
 	http.HandleFunc(delConfigPath, DelConfigHandler)
 	http.HandleFunc(resetStatsPath, resetStatsHandler)

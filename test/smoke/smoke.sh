@@ -34,6 +34,9 @@
 # non-streaming, plus the search route) must emit well-formed chat chunks / chat.completion with [DONE];
 # the console row must carry translated=chat. The setup-script smoke also asserts the [endpoints]
 # models_base_url rewrite (upgrade-proof redirect) and its idempotency.
+# Claude Code setup: the client dropdown wires the Claude panel in the served page; both script endpoints
+# bake base/model after whitelist validation; a functional sh run in an isolated HOME covers install
+# (marked rc block + manifest), idempotent rerun, and restore (block and backup directory removed).
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
@@ -813,6 +816,75 @@ grep -qF 'every_prompt' "$GC/config.toml" && { echo "GROK SCRIPT: old retained v
 GROK_HOME="$GC" bash "$OUT/grok-baked-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; grokscript=0; }
 [ "$(grep -cF '[compaction.pruning]' "$GC/config.toml")" = 1 ] && [ "$(grep -cF 'retained = "after_request"' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache edit not idempotent"; grokscript=0; }
 [ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
+
+# --- Claude Code one-click setup: the served page carries the client dropdown and the Claude panel, and the
+# real exe bakes/serves both script endpoints (valid input 200 with baked anchors and no CR; quote / JS-scheme
+# injection rejected 400; the __restore__ sentinel bakes verbatim). Script behavior is covered further below.
+claudegui=1
+grep -qF 'id="setupClient"' "$OUT/page.html" || { echo "SETUP CLIENT DROPDOWN MISSING in served page"; claudegui=0; }
+grep -qF 'id="codexBox"' "$OUT/page.html" || { echo "CODEX BOX LOST from served page"; claudegui=0; }
+grep -qF 'id="claudeBox"' "$OUT/page.html" || { echo "CLAUDE BOX MISSING in served page"; claudegui=0; }
+grep -qF 'genClaudeCmds' "$OUT/page.html" || { echo "CLAUDE CMD JS MISSING in served page"; claudegui=0; }
+grep -qF "const addr = String(c.listen || '').trim();" "$OUT/page.html" || { echo "CLAUDE PANEL NOT READING listen"; claudegui=0; }
+code=$(curl -s -o "$OUT/claudesetup.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.ps1?base=http://127.0.0.1:18083&model=fable")
+[ "$code" = "200" ] || { echo "CLAUDESETUP PS1 HTTP $code"; claudegui=0; }
+grep -qF "\$BAKED_BASE_URL = 'http://127.0.0.1:18083'" "$OUT/claudesetup.ps1" || { echo "CLAUDESETUP PS1 BASE NOT BAKED"; claudegui=0; }
+grep -qF "\$BAKED_MODEL    = 'fable'" "$OUT/claudesetup.ps1" || { echo "CLAUDESETUP PS1 MODEL NOT BAKED"; claudegui=0; }
+code=$(curl -s -o "$OUT/claudesetup.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.sh?base=http://127.0.0.1:18083&model=fable")
+[ "$code" = "200" ] || { echo "CLAUDESETUP SH HTTP $code"; claudegui=0; }
+grep -qF "BAKED_BASE_URL='http://127.0.0.1:18083'" "$OUT/claudesetup.sh" || { echo "CLAUDESETUP SH BASE NOT BAKED"; claudegui=0; }
+grep -qF "BAKED_MODEL='fable'" "$OUT/claudesetup.sh" || { echo "CLAUDESETUP SH MODEL NOT BAKED"; claudegui=0; }
+grep -q $'\r' "$OUT/claudesetup.sh" && { echo "CLAUDESETUP SH CARRIES CR"; claudegui=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.sh?model=x%27y")
+[ "$code" = "400" ] || { echo "CLAUDESETUP SH BAD-MODEL NOT 400 (got $code)"; claudegui=0; }
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.ps1?base=javascript:x")
+[ "$code" = "400" ] || { echo "CLAUDESETUP PS1 BAD-BASE NOT 400 (got $code)"; claudegui=0; }
+code=$(curl -s -o "$OUT/claudesetup-restore.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.sh?model=__restore__")
+[ "$code" = "200" ] || { echo "CLAUDESETUP RESTORE HTTP $code"; claudegui=0; }
+grep -qF "BAKED_MODEL='__restore__'" "$OUT/claudesetup-restore.sh" || { echo "CLAUDESETUP RESTORE SENTINEL NOT BAKED"; claudegui=0; }
+[ "$claudegui" = 1 ] && echo "CLAUDE SETUP UI SMOKE PASS" || { echo "CLAUDE SETUP UI SMOKE FAIL"; exit 1; }
+
+# Functional sh run: isolated HOME (no CLAUDE_CONFIG_DIR so the backup stays under it), SHELL=zsh so the
+# block must land in .zshrc; install writes the marked block and the manifest; a __keep__ rerun preserves
+# the model the first install pinned; a plain rerun stays idempotent; and the restore variant (piped stdin
+# answers the confirmation - no pty in CI) removes the block, keeps unrelated lines, and deletes the
+# backup directory. A symlinked rc file is also exercised where the environment supports real symlinks.
+claudescript=1
+CH="$(pwd -W 2>/dev/null || pwd)/$OUT/claudehome"
+rm -rf "$CH"; mkdir -p "$CH"
+printf '# user shell settings\nalias ll="ls -l"\n' > "$CH/.zshrc"
+( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup.sh" >"$OUT/claude-install.log" 2>&1 ) || { echo "CLAUDE SCRIPT INSTALL FAILED"; tail -5 "$OUT/claude-install.log"; claudescript=0; }
+grep -qF "export ANTHROPIC_BASE_URL='http://127.0.0.1:18083'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: base export missing"; claudescript=0; }
+grep -qF "export ANTHROPIC_AUTH_TOKEN='proxy429'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: token placeholder missing"; claudescript=0; }
+grep -qF "export ANTHROPIC_MODEL='fable'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: model export missing"; claudescript=0; }
+grep -qF 'alias ll="ls -l"' "$CH/.zshrc" || { echo "CLAUDE SCRIPT: user rc lines lost"; claudescript=0; }
+grep -qF 'format=rc-v1' "$CH/.claude/backup-proxy429/manifest.txt" || { echo "CLAUDE SCRIPT: manifest missing"; claudescript=0; }
+grep -qF "rc_file=$CH/.zshrc" "$CH/.claude/backup-proxy429/manifest.txt" || { echo "CLAUDE SCRIPT: manifest rc_file wrong"; claudescript=0; }
+( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup.sh" >"$OUT/claude-install2.log" 2>&1 ) || { echo "CLAUDE SCRIPT RERUN FAILED"; tail -5 "$OUT/claude-install2.log"; claudescript=0; }
+[ "$(grep -cF '# >>> proxy429 claude code setup >>>' "$CH/.zshrc")" = 1 ] || { echo "CLAUDE SCRIPT: rerun duplicated the block"; claudescript=0; }
+[ "$(grep -cF "export ANTHROPIC_BASE_URL=" "$CH/.zshrc")" = 1 ] || { echo "CLAUDE SCRIPT: rerun duplicated the exports"; claudescript=0; }
+code=$(curl -s -o "$OUT/claudesetup-keep.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__claudesetup.sh?base=http://127.0.0.1:18083&model=__keep__")
+[ "$code" = "200" ] || { echo "CLAUDESETUP KEEP HTTP $code"; claudescript=0; }
+( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup-keep.sh" >"$OUT/claude-keep.log" 2>&1 ) || { echo "CLAUDE SCRIPT KEEP RERUN FAILED"; tail -5 "$OUT/claude-keep.log"; claudescript=0; }
+grep -qF "export ANTHROPIC_MODEL='fable'" "$CH/.zshrc" || { echo "CLAUDE SCRIPT: __keep__ rerun dropped the earlier model pin"; claudescript=0; }
+printf 'y\n' | ( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$CH" SHELL=/bin/zsh bash "$OUT/claudesetup-restore.sh" >"$OUT/claude-restore.log" 2>&1 ) || { echo "CLAUDE SCRIPT RESTORE FAILED"; tail -5 "$OUT/claude-restore.log"; claudescript=0; }
+grep -qF '# >>> proxy429 claude code setup >>>' "$CH/.zshrc" && { echo "CLAUDE SCRIPT: restore left the block"; claudescript=0; }
+grep -qF 'alias ll="ls -l"' "$CH/.zshrc" || { echo "CLAUDE SCRIPT: restore lost user rc lines"; claudescript=0; }
+[ -d "$CH/.claude/backup-proxy429" ] && { echo "CLAUDE SCRIPT: restore left the backup directory"; claudescript=0; }
+# Dotfiles managers keep ~/.zshrc as a symlink: the block must land in the target file and the link must
+# survive (a plain rename over the link would replace it with a regular file).
+SY="$(pwd -W 2>/dev/null || pwd)/$OUT/claudehome-sym"
+rm -rf "$SY"; mkdir -p "$SY/dotfiles"
+printf '# dotfiles rc\n' > "$SY/dotfiles/zshrc"
+ln -s dotfiles/zshrc "$SY/.zshrc" 2>/dev/null # relative target, the shape dotfiles managers use
+if [ -L "$SY/.zshrc" ]; then
+  ( unset CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL; HOME="$SY" SHELL=/bin/zsh bash "$OUT/claudesetup.sh" >"$OUT/claude-sym.log" 2>&1 ) || { echo "CLAUDE SCRIPT SYMLINK INSTALL FAILED"; tail -5 "$OUT/claude-sym.log"; claudescript=0; }
+  [ -L "$SY/.zshrc" ] || { echo "CLAUDE SCRIPT: install replaced the symlink with a regular file"; claudescript=0; }
+  grep -qF "export ANTHROPIC_BASE_URL='http://127.0.0.1:18083'" "$SY/dotfiles/zshrc" || { echo "CLAUDE SCRIPT: block not written through the symlink target"; claudescript=0; }
+else
+  echo "CLAUDE SCRIPT: symlink test skipped (no native symlink support here)"
+fi
+[ "$claudescript" = 1 ] && echo "CLAUDE SETUP SCRIPT SMOKE PASS" || { echo "CLAUDE SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
 echo "page classifier(codex) log lines: $(grep -c 'classifier(codex)' "$OUT/data.json")"
 [ "$clsok" = 1 ] && echo "CLS SMOKE PASS" || { echo "CLS SMOKE FAIL"; exit 1; }

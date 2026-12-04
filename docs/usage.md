@@ -36,6 +36,17 @@ If the startup directory has a `./config.json` it takes priority (handy for debu
 
 ## Getting Claude Code on the proxy
 
+### One-click setup (recommended)
+
+The Config tab's client dropdown (「一键配置客户端」, default Codex) offers a 「Claude Code 一键配置」 panel. Unlike Codex and Grok Build, Claude Code needs no `responses_listen`: the panel takes the address from the config's `listen` (the Anthropic API port) and generates two commands live from the editor above:
+
+- Windows: paste `irm 'http://<this proxy>/__claudesetup.ps1?...' | iex` into a PowerShell window and hit enter
+- macOS / Linux: paste `bash <(curl -fsSL 'http://<this proxy>/__claudesetup.sh?...')` into a terminal and hit enter
+
+The command pulls a script baked for the current config from this proxy and runs it (the install runs without prompts). The script writes environment variables rather than a config file: on Windows it persists **User-scope** variables (effective in any new terminal — cmd, PowerShell, Git Bash); on macOS/Linux it appends a marked `export` block to the current shell's startup file (`~/.zshrc` for zsh, `~/.bashrc` for bash, `~/.profile` otherwise; effective in new terminals or after `source`). It sets `ANTHROPIC_BASE_URL` to the `listen` address and `ANTHROPIC_AUTH_TOKEN=proxy429` (placeholder; the proxy does not verify the client token — the real key is injected by the route's `api`), and writes `ANTHROPIC_MODEL` only when a model is chosen in the dropdown (one representative name per `routes` pattern, the same derivation as the Codex panel; 「（不修改默认模型）」 leaves the variable untouched). Choosing 「（还原默认 Claude Code 配置）」 yields a restore command that asks for confirmation first: on Windows it puts back the User-scope values recorded before the first install (values edited by hand afterwards are left alone); on macOS/Linux it only removes the marked block, keeping every other line of the startup file. The backup manifest lives in `~/.claude/backup-proxy429/`. If `ANTHROPIC_API_KEY` is set, Claude Code may authenticate with `x-api-key` instead, which upstreams accepting only `Authorization: Bearer` (e.g. ARK) reject with 401 — the script warns but never changes it.
+
+### Manual setup
+
 In a separate terminal:
 
 ```bash
@@ -55,7 +66,7 @@ Codex CLI only speaks the OpenAI Responses protocol; point it at this proxy's `r
 
 ### One-click setup (recommended)
 
-**Web-console-generated commands (least effort)**: below the 「配置」 (Config) tab is a 「Codex 一键配置」 (Codex one-click setup) area — it **generates live** two terminal commands from the editor contents above (the address comes from `responses_listen`; with that unset the area is greyed with the 「是，添加并保存」 button to add-and-save in one click), in the same format as DeepSeek's docs. Next to the default-model dropdown are two inputs, 「上下文窗口」 (context window) and 「压缩阈值%」 (compaction threshold %) (defaults 262144 / 95), baked into the script with the command and written into every model-catalog entry:
+**Web-console-generated commands (least effort)**: on the 「配置」 (Config) tab, pick Codex in the 「一键配置客户端」 (setup client) dropdown — its 「Codex 一键配置」 (Codex one-click setup) panel **generates live** two terminal commands from the editor contents above (the address comes from `responses_listen`; with that unset the area is greyed with the 「是，添加并保存」 button to add-and-save in one click), in the same format as DeepSeek's docs. Next to the default-model dropdown are two inputs, 「上下文窗口」 (context window) and 「压缩阈值%」 (compaction threshold %) (defaults 262144 / 95), baked into the script with the command and written into every model-catalog entry:
 
 - Windows: paste `irm 'http://<this proxy>/__codexsetup.ps1?...' | iex` into a PowerShell window and hit enter
 - macOS / Linux: paste `bash <(curl -fsSL 'http://<this proxy>/__codexsetup.sh?...')` into a terminal and hit enter
@@ -139,7 +150,7 @@ Grok Build (xAI's terminal agent) also speaks the Responses protocol, so it uses
 
 ### One-click setup (recommended)
 
-The 「Grok 一键配置」 (Grok one-click setup) area sits right below the Codex area on the Config tab. It generates two commands live from the editor above (address from `responses_listen`, model names from `routes`, catalog and context window from the inputs; the area is greyed with the same 「是，添加并保存」 add-and-save button when `responses_listen` is unset):
+The 「Grok 一键配置」 (Grok one-click setup) panel appears on the Config tab when Grok Build is picked in the 「一键配置客户端」 (setup client) dropdown. It generates two commands live from the editor above (address from `responses_listen`, model names from `routes`, catalog and context window from the inputs; the area is greyed with the same 「是，添加并保存」 add-and-save button when `responses_listen` is unset):
 
 - Windows: paste `irm 'http://<this proxy>/__groksetup.ps1?...' | iex` into a PowerShell window and hit enter
 - macOS / Linux: paste `bash <(curl -fsSL 'http://<this proxy>/__groksetup.sh?...')` into a terminal and hit enter

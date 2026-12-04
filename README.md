@@ -32,7 +32,7 @@ Proxy429 is a local LLM API proxy for Claude Code, Codex CLI, Grok Build, and co
    - Claude Code: `http://127.0.0.1:8080`
    - Codex CLI / Grok Build (Responses + Chat Completions APIs): `http://127.0.0.1:8081`
 
-   The console's configuration page can generate setup commands for Codex and Grok Build based on the current configuration.
+   The console's configuration page can generate setup commands for Codex, Grok Build, and Claude Code based on the current configuration.
 3. **Inspect traffic** at `http://127.0.0.1:8080/__logs`.
 
 For detailed setup and configuration, see the [Usage Guide](docs/usage.md).
@@ -161,7 +161,7 @@ Proxy429 是一个面向 Claude Code、Codex CLI、Grok Build 及兼容 OpenAI/A
    - Claude Code：`http://127.0.0.1:8080`
    - Codex CLI / Grok Build（Responses + Chat Completions API）：`http://127.0.0.1:8081`
 
-   控制台的配置页面可以根据当前配置生成 Codex 与 Grok Build 的设置命令。
+   控制台的配置页面可以根据当前配置生成 Codex、Grok Build 与 Claude Code 的设置命令。
 3. **查看请求流量：** 打开 `http://127.0.0.1:8080/__logs`。
 
 完整配置方法请参阅[使用指南](docs/usage.md)。
