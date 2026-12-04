@@ -33,7 +33,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.3.1'
+SCRIPT_VERSION='1.3.2'
 PROVIDER_ID='proxy429'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
@@ -511,6 +511,19 @@ truncate_val() {
   if [ "${#v}" -gt 58 ]; then printf '%s...' "${v:0:58}"; else printf '%s' "$v"; fi
 }
 
+# Value of a `key = value` assignment line (first line only, quotes stripped),
+# used to compare a top-level assignment against a script constant.
+assignment_value() {
+  local v=${1%%$'\n'*}
+  v=${v#*=}
+  v=$(_trim "$v")
+  case "$v" in
+    \"*\") v=${v#\"}; v=${v%\"} ;;
+    \'*\') v=${v#\'}; v=${v%\'} ;;
+  esac
+  printf '%s' "$v"
+}
+
 # Rewrite (or append) one key=value line in the install manifest. Fast-path
 # switches use it to keep model_slug/catalog_value in sync with the files on
 # disk: restore only deletes the catalog when catalog_value says the script
@@ -560,19 +573,22 @@ snapshot_key() {
 
 # When the backup looks as expected, the model and model_catalog_json keys in
 # the top-level area of config.toml are rewritten: pin mode writes the selected
-# slug and catalog, keep mode (only when an earlier run pinned a model) restores
-# both lines to their pre-install state (undoing a pin and catalog written by
-# that run, while a model line the user had before installing comes back); a
-# keep rerun with nothing to undo leaves the model area alone; everything else
-# (base_url, the result of the previous surgery, ...) stays untouched.
+# slug and catalog, keep mode (only when the config still carries a pin from an
+# earlier run) restores both lines to their pre-install state (undoing a pin and
+# catalog written by that run, while a model line the user had before installing
+# comes back); a keep rerun with nothing to undo leaves the model area alone;
+# everything else (base_url, the result of the previous surgery, ...) stays
+# untouched.
 switch_model_only() {
   local keep_model='' keep_catalog='' prev_catalog='' keep_undo=0
-  # keep mode: when the last install pinned a model (manifest model_slug is not
-  # __keep__), the pre-install model area from the backup replaces whatever that
-  # pin left; a keep rerun over a keep install has nothing to undo and leaves the
-  # model area alone. prev_catalog tells whether the script currently owns the
-  # catalog file (a manifest without that line predates the ownership record,
-  # same reading as restore: the script wrote the catalog).
+  # keep mode: undo an earlier pin only when this config still carries it -
+  # model_catalog_json points at the script-written catalog file, or the model
+  # line still holds the slug the manifest recorded for the last pin. The
+  # manifest alone cannot decide: keep mode shipped in v1.3.0 recorded
+  # model_slug=__keep__ while leaving the pin behind, so a rerun must still
+  # recognize that state from the config itself. prev_catalog tells whether the
+  # script owns the catalog file (a manifest without that line predates the
+  # ownership record, same reading as restore: the script wrote the catalog).
   if [ "$IS_KEEP" -eq 1 ]; then
     local prev_slug=''
     if [ -f "$MANIFEST" ]; then
@@ -583,9 +599,18 @@ switch_model_only() {
         prev_catalog='__legacy__'
       fi
     fi
-    # a missing manifest cannot prove an earlier pin; aborting is worse than
-    # restoring, so an empty slug (not __keep__) counts as pinned
-    if [ "$prev_slug" != "$MODEL_SLUG" ]; then
+    local script_pin=0 cur_catalog='' cur_model='' cur_value='' want_value=''
+    cur_catalog=$(snapshot_key "$CONFIG_PATH" model_catalog_json)
+    if [ -n "$cur_catalog" ]; then
+      cur_value=$(assignment_value "$cur_catalog" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+      want_value=$(printf '%s' "$CATALOG_VALUE" | tr '[:upper:]' '[:lower:]')
+      if [ "$cur_value" = "$want_value" ]; then script_pin=1; fi
+    fi
+    if [ "$script_pin" -eq 0 ] && [ -n "$prev_slug" ] && [ "$prev_slug" != "$MODEL_SLUG" ]; then
+      cur_model=$(snapshot_key "$CONFIG_PATH" model)
+      if [ -n "$cur_model" ] && [ "$(assignment_value "$cur_model")" = "$prev_slug" ]; then script_pin=1; fi
+    fi
+    if [ "$script_pin" -eq 1 ]; then
       keep_undo=1
       keep_model=$(snapshot_key "$BACKUP_CONFIG" model)
       keep_catalog=$(snapshot_key "$BACKUP_CONFIG" model_catalog_json)
@@ -598,9 +623,9 @@ switch_model_only() {
       dim 'pre-install state (an earlier pin and the script-written catalog are removed), and the'
       dim 'script-owned provider block is synced (name/wire_api; base_url only when baked in).'
     else
-      dim 'Backup from this script detected; the last run also left the model choice to Codex,'
-      dim 'so there is no pin to undo - the model area stays as it is; only the script-owned'
-      dim 'provider block is synced (name/wire_api; base_url only when baked in).'
+      dim 'Backup from this script detected; this config carries no script-written model pin,'
+      dim 'so the model area stays as it is; only the script-owned provider block is synced'
+      dim '(name/wire_api; base_url only when baked in).'
     fi
   else
     head1 "Switching default model -> $MODEL_SLUG"
@@ -843,7 +868,7 @@ PYTOML
         ok "Removed the script-written model catalog ($CATALOG_FILENAME)"
       fi
     else
-      ok 'Model area left as it was (the last run also left the model choice to Codex; no earlier pin to undo)'
+      ok 'Model area left as it was (no script-written pin in this config; nothing to undo)'
     fi
   else
     ok "Refreshed $CATALOG_FILENAME (this file is rewritten by the script; manual edits are overwritten)"

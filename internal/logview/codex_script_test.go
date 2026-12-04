@@ -7,7 +7,9 @@ package logview
 // earlier pin, the script-written catalog and its manifest ownership), the manifest stays in
 // sync (model_slug/catalog_value), restore deletes the catalog only when the install wrote
 // one, a keep install is allowed with a pre-existing catalog file, and duplicate keys in keep
-// mode die with a readable error instead of a StrictMode variable exception. The sh side is
+// mode die with a readable error instead of a StrictMode variable exception. A stale keep
+// state (v1.3.0 recorded model_slug=__keep__ while leaving the pin in config.toml) must be
+// recognized from the config itself and cleaned by a later keep rerun. The sh side is
 // covered by test/smoke/smoke.sh.
 
 import (
@@ -373,6 +375,80 @@ func TestCodexScriptPreInstallCatalogPS1(t *testing.T) {
 		t.Errorf("keep 重跑后 manifest 的 catalog_value 应清空:\n%s", readFile(t, manifestPath))
 	}
 	assertValidTOML(t, cfgPath, cfg)
+}
+
+// TestCodexScriptKeepUndoStaleKeepPS1 reproduces the state left by the keep mode shipped in
+// v1.3.0: the manifest already reads model_slug=__keep__ while the script-written pin and
+// catalog are still in config.toml. A later keep rerun must recognize that pin from the
+// config itself and undo it; a second rerun must then leave the restored model area alone.
+func TestCodexScriptKeepUndoStaleKeepPS1(t *testing.T) {
+	shell := requirePowershell(t)
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, "config.toml")
+	modelsPath := filepath.Join(home, "proxy429-models.json")
+	backupDir := filepath.Join(home, "backup-proxy429")
+	manifestPath := filepath.Join(backupDir, "manifest.txt")
+	cfg := "model_provider = \"proxy429\"\n" +
+		"model = \"fable\"\n" +
+		"model_catalog_json = \"" + filepath.ToSlash(modelsPath) + "\"\n" +
+		"\n" +
+		"[model_providers.proxy429]\n" +
+		"name = \"Proxy429 Local Proxy\"\n" +
+		"base_url = \"http://127.0.0.1:8081/v1\"\n" +
+		"wire_api = \"responses\"\n"
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		t.Fatalf("创建备份目录失败: %v", err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
+		t.Fatalf("写入种子 config 失败: %v", err)
+	}
+	if err := os.WriteFile(modelsPath, []byte("{\"models\":[{\"slug\":\"fable\"}]}\n"), 0o644); err != nil {
+		t.Fatalf("写入脚本目录失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(backupDir, "config.toml"), []byte("approval_policy = \"never\"\nmodel = \"o3\"\n"), 0o644); err != nil {
+		t.Fatalf("写入备份 config 失败: %v", err)
+	}
+	manifest := "script_version=1.3.0\n" +
+		"installed_at=2026-12-04 16:25:00\n" +
+		"original_config_existed=1\n" +
+		"base_url=http://127.0.0.1:8081/v1\n" +
+		"codex_home=" + home + "\n" +
+		"catalog_value=" + filepath.ToSlash(modelsPath) + "\n" +
+		"model_slug=__keep__\n"
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatalf("写入 manifest 失败: %v", err)
+	}
+
+	keepScript := bakeCodexPS1(t, codexKeepQ)
+	out := mustRunCodexPS1(t, shell, keepScript, home, "")
+	got := readFile(t, cfgPath)
+	if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "model = \"fable\"") {
+		t.Errorf("过期 keep 状态应恢复安装前的 model 行 (o3)\nconfig:\n%s", got)
+	}
+	if strings.Contains(got, "model_catalog_json") {
+		t.Errorf("过期 keep 状态应清除 catalog 行\nconfig:\n%s", got)
+	}
+	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+		t.Errorf("过期 keep 状态应删除脚本写过的模型目录文件")
+	}
+	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
+		t.Errorf("清理后 manifest 应保持 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
+	}
+	if !strings.Contains(out, "Restored the model line this config had before the script's first install") {
+		t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out)
+	}
+	if !strings.Contains(out, "Removed the script-written model catalog") {
+		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out)
+	}
+	assertValidTOML(t, cfgPath, got)
+
+	out2 := mustRunCodexPS1(t, shell, keepScript, home, "")
+	if got2 := readFile(t, cfgPath); got2 != got {
+		t.Errorf("清理后的 keep 重跑不应再改模型区\n之前:\n%s\n之后:\n%s", got, got2)
+	}
+	if !strings.Contains(out2, "Model area left as it was") {
+		t.Errorf("清理后的 keep 重跑应报告模型区保持原样:\n%s", out2)
+	}
 }
 
 func readFile(t *testing.T, path string) string {

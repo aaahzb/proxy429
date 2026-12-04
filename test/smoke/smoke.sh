@@ -1017,6 +1017,48 @@ cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT:
 grep -qF 'Restored the pre-install model_catalog_json line' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the restored catalog line"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the script catalog removal"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GP/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: precat manifest catalog_value not cleared"; codexkeep=0; }
+# A stale keep state left by the keep mode shipped in v1.3.0: the manifest already reads
+# model_slug=__keep__ although the pin (model + catalog key + catalog file) is still in the
+# config. A keep rerun must recognize the pin from the config itself and undo it.
+GS="$OUT/codexhome-stalekeep"
+rm -rf "$GS"; mkdir -p "$GS/backup-proxy429"
+cat > "$GS/config.toml" <<EOF
+approval_policy = "never"
+model_provider = "proxy429"
+model = "fable"
+model_catalog_json = "$GS/proxy429-models.json"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cat > "$GS/backup-proxy429/config.toml" <<'EOF'
+approval_policy = "never"
+model = "o3"
+EOF
+cat > "$GS/backup-proxy429/manifest.txt" <<EOF
+script_version=1.3.0
+original_config_existed=1
+original_models_json_existed=1
+catalog_value=$GS/proxy429-models.json
+model_slug=__keep__
+EOF
+printf '{"models":[{"slug":"fable"}]}\n' > "$GS/proxy429-models.json"
+CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-stalekeep.log"; codexkeep=0; }
+grep -qx 'model = "o3"' "$GS/config.toml" || { echo "CODEX SCRIPT: stale-keep rerun did not restore the pre-install model line"; codexkeep=0; }
+grep -q '^model = "fable"' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left the earlier pin"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left the catalog key"; codexkeep=0; }
+[ -f "$GS/proxy429-models.json" ] && { echo "CODEX SCRIPT: stale-keep rerun left the script-written catalog file"; codexkeep=0; }
+grep -qx 'catalog_value=' "$GS/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: stale-keep manifest catalog_value not cleared"; codexkeep=0; }
+grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-stalekeep.log" || { echo "CODEX SCRIPT: stale-keep rerun did not report the restored model line"; codexkeep=0; }
+grep -qF 'Removed the script-written model catalog' "$OUT/codex-stalekeep.log" || { echo "CODEX SCRIPT: stale-keep rerun did not report the catalog removal"; codexkeep=0; }
+# Once the pin is undone, another keep rerun must leave the restored model area alone.
+cp "$GS/config.toml" "$OUT/stalekeep-after.toml"
+CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep2.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP SECOND RERUN FAILED"; tail -5 "$OUT/codex-stalekeep2.log"; codexkeep=0; }
+cmp -s "$OUT/stalekeep-after.toml" "$GS/config.toml" || { echo "CODEX SCRIPT: second stale-keep rerun changed the restored config"; codexkeep=0; }
+grep -qF 'Model area left as it was' "$OUT/codex-stalekeep2.log" || { echo "CODEX SCRIPT: second stale-keep rerun did not report the untouched model area"; codexkeep=0; }
 # Menu option 4 (interactive variant, unbaked): answer 4, then Enter keeps the default base_url. Must behave
 # exactly like the baked keep variant: provider wiring, no model pin, no catalog. Answer BOTH prompts: the
 # script falls back to /dev/tty once the piped stdin is exhausted, so a run with a controlling terminal
