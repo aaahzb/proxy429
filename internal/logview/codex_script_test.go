@@ -384,8 +384,8 @@ func TestCodexScriptPreInstallCatalogPS1(t *testing.T) {
 
 // TestCodexScriptKeepUndoStaleKeepPS1 reproduces the state left by the keep mode shipped in
 // v1.3.0: the manifest already reads model_slug=__keep__ while the script-written pin and
-// catalog are still in config.toml. A later keep rerun must recognize that pin from the
-// config itself and undo it; a second rerun must then leave the restored model area alone.
+// catalog are still in config.toml. Every keep rerun resets the model area to the pre-install
+// backup; with a backup model line this run restores it, and a second rerun is a no-op.
 func TestCodexScriptKeepUndoStaleKeepPS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
@@ -451,15 +451,14 @@ func TestCodexScriptKeepUndoStaleKeepPS1(t *testing.T) {
 	if got2 := readFile(t, cfgPath); got2 != got {
 		t.Errorf("清理后的 keep 重跑不应再改模型区\n之前:\n%s\n之后:\n%s", got, got2)
 	}
-	if !strings.Contains(out2, "Model area left as it was") {
-		t.Errorf("清理后的 keep 重跑应报告模型区保持原样:\n%s", out2)
+	if !strings.Contains(out2, "Restored the model line this config had before the script's first install") {
+		t.Errorf("清理后的 keep 重跑应报告恢复安装前的 model 行:\n%s", out2)
 	}
 }
 
-// TestCodexScriptKeepUndoPinnedSlugPS1 covers the second keep-undo trigger: the manifest
-// records a real pin slug and the config's model line still holds it, while the script-written
-// catalog reference is already gone. A keep rerun must restore the pre-install model line; a
-// model line the user changed away from the recorded slug is user-owned and stays untouched.
+// TestCodexScriptKeepUndoPinnedSlugPS1 covers a manifest-recorded pin slug while the
+// script-written catalog reference is already gone. A keep rerun must restore the pre-install
+// model line; a model the user changed to after the pin does not survive the reset either.
 func TestCodexScriptKeepUndoPinnedSlugPS1(t *testing.T) {
 	shell := requirePowershell(t)
 	keepScript := bakeCodexPS1(t, codexKeepQ)
@@ -525,14 +524,20 @@ func TestCodexScriptKeepUndoPinnedSlugPS1(t *testing.T) {
 	})
 
 	t.Run("model changed after the pin", func(t *testing.T) {
-		home, cfgPath, _, _ := newHome(t, "model = \"gpt-6.2-sol\"")
-		before := readFile(t, cfgPath)
+		home, cfgPath, modelsPath, manifestPath := newHome(t, "model = \"gpt-6.2-sol\"")
 		out := mustRunCodexPS1(t, shell, keepScript, home, "")
-		if got := readFile(t, cfgPath); got != before {
-			t.Errorf("keep 重跑不应改动用户自己改过的 model 区\n之前:\n%s\n之后:\n%s", before, got)
+		got := readFile(t, cfgPath)
+		if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "gpt-6.2-sol") {
+			t.Errorf("keep 重跑应把 pin 之后改过的 model 行也恢复成安装前的样子 (o3)\nconfig:\n%s", got)
 		}
-		if !strings.Contains(out, "Model area left as it was") {
-			t.Errorf("keep 重跑应报告模型区保持原样:\n%s", out)
+		if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+			t.Errorf("恢复后的配置不再引用脚本目录，应删除该文件")
+		}
+		if !manifestHasLine(t, manifestPath, "catalog_value=") {
+			t.Errorf("清理后 manifest 的 catalog_value 应清空:\n%s", readFile(t, manifestPath))
+		}
+		if !strings.Contains(out, "Restored the model line this config had before the script's first install") {
+			t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out)
 		}
 	})
 }
@@ -592,8 +597,8 @@ func TestCodexScriptKeepUndoPathShapeChangePS1(t *testing.T) {
 
 // TestCodexScriptKeepBackupCarriesCatalogPS1 covers a backup config that itself
 // references the script catalog (the backup was rebuilt over an already pinned
-// config). Restoring it would not remove the pin, and repeating the undo would
-// clobber later user edits, so a keep rerun must leave the model area alone.
+// config). The backup is the only trusted source, so a keep rerun restores it
+// verbatim - including the catalog line, whose file must then be kept.
 func TestCodexScriptKeepBackupCarriesCatalogPS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
@@ -635,14 +640,19 @@ func TestCodexScriptKeepBackupCarriesCatalogPS1(t *testing.T) {
 	}
 
 	out := mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexKeepQ), home, "")
-	if got := readFile(t, cfgPath); got != cfg {
-		t.Errorf("备份自带脚本目录时 keep 重跑不应改动模型区\n之前:\n%s\n之后:\n%s", cfg, got)
+	got := readFile(t, cfgPath)
+	if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "my-own-model") {
+		t.Errorf("备份自带脚本目录时 keep 重跑应按备份恢复 model 行 (o3)\nconfig:\n%s", got)
+	}
+	if !strings.Contains(got, catalogLine) {
+		t.Errorf("备份自带脚本目录时 keep 重跑应恢复备份里的 catalog 行\nconfig:\n%s", got)
 	}
 	if _, err := os.Stat(modelsPath); err != nil {
-		t.Errorf("keep 重跑不应删除仍被配置引用的目录文件: %v", err)
+		t.Errorf("恢复后的配置仍引用该目录，不应删除: %v", err)
 	}
-	if !strings.Contains(out, "Model area left as it was") {
-		t.Errorf("keep 重跑应报告模型区保持原样:\n%s", out)
+	if !strings.Contains(out, "Restored the model line this config had before the script's first install") ||
+		!strings.Contains(out, "Restored the pre-install model_catalog_json line") {
+		t.Errorf("keep 重跑应报告按备份恢复模型区:\n%s", out)
 	}
 }
 
@@ -699,8 +709,8 @@ func TestCodexScriptKeepUndoMissingManifestPS1(t *testing.T) {
 	if got2 := readFile(t, cfgPath); got2 != got {
 		t.Errorf("清理后的 keep 重跑不应再改模型区\n之前:\n%s\n之后:\n%s", got, got2)
 	}
-	if !strings.Contains(out2, "Model area left as it was") {
-		t.Errorf("清理后的 keep 重跑应报告模型区保持原样:\n%s", out2)
+	if !strings.Contains(out2, "Restored the model line this config had before the script's first install") {
+		t.Errorf("清理后的 keep 重跑应报告恢复安装前的 model 行:\n%s", out2)
 	}
 }
 

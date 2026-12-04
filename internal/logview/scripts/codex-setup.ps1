@@ -11,9 +11,9 @@ Menu:
   1 = use gpt-5-codex (matches the gpt-5* route in the proxy config template)
   2 = use claude-fable-5 (adaptive thinking on by default)
   3 = custom model name
-  4 = leave Codex's own model choice alone (no model pin; on a re-run over a
-      config that still carries an earlier pin this undoes that pin and
-      catalog, so Codex uses its built-in default,
+  4 = leave Codex's own model choice alone (no model pin; a re-run resets
+      the model/model_catalog_json lines to their pre-install state whatever
+      the config carries now, so Codex uses its built-in default,
       e.g. gpt-6.2-sol, or the model line this config had before the
       install; match it with a gpt-* route pattern)
   9 = restore the default config (remove everything this script wrote)
@@ -29,7 +29,7 @@ by the matching route's api field), so there is no API-key prompt, only a placeh
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '1.3.3'
+$SCRIPT_VERSION   = '1.3.4'
 $PROVIDER_ID      = 'proxy429'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $BACKUP_DIRNAME   = 'backup-proxy429'
@@ -43,8 +43,10 @@ $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
 # model pin AND no catalog: with a catalog configured but no top-level model,
 # Codex adopts the catalog's first entry as the default model, which is the
 # opposite of leaving the choice alone - verified with a probe on 0.173.0).
-# Over an earlier install whose config still carries that install's pin, __keep__
-# undoes it: the model/model_catalog_json lines go back to their pre-install state.
+# On a re-run, __keep__ resets the model/model_catalog_json lines to their
+# pre-install state whatever the config carries now (a model Codex or the user
+# picked after the install does not survive); the file before the rewrite is
+# snapshotted to backup-proxy429/config.toml.prev.
 # BAKED_CATALOG is a comma-separated model list (one
 # representative name per routes pattern), all listed in the Codex /model menu.
 # BAKED_CONTEXT_WINDOW / BAKED_COMPACT_PERCENT override the catalog's context
@@ -65,7 +67,7 @@ $ABORT_SENTINEL = '__PROXY429_SETUP_ABORT__'
 
 $script:ModelSlug = ''   # chosen from the menu
 $script:BaseUrl   = ''   # asked at install time
-$KEEP_MODEL = '__keep__'   # sentinel: no model pin; a re-run undoes an earlier pin still in the config
+$KEEP_MODEL = '__keep__'   # sentinel: no model pin; a re-run resets the model area to its pre-install state
 
 # ---------------------------------------------------------------- output helpers
 
@@ -197,41 +199,9 @@ function Update-ManifestValue {
     [System.IO.File]::WriteAllText($Manifest, (($lines -join "`n") + "`n"), $utf8NoBom)
 }
 
-# Value of a `key = value` assignment line (quotes stripped), used to compare a
-# top-level assignment against script constants and manifest-recorded values.
-function Get-AssignmentValue {
-    param([string]$Line)
-    $eq = $Line.IndexOf('=')
-    if ($eq -lt 0) { return '' }
-    $v = $Line.Substring($eq + 1).Trim()
-    if ($v.Length -ge 2) {
-        $first = $v.Substring(0, 1)
-        $last = $v.Substring($v.Length - 1, 1)
-        if (($first -eq '"' -and $last -eq '"') -or ($first -eq "'" -and $last -eq "'")) {
-            $v = $v.Substring(1, $v.Length - 2)
-        }
-    }
-    return $v
-}
-
-# Whether an (already normalized, forward-slash) model_catalog_json value names
-# the file this script writes: this run's path, or the path the manifest
-# recorded at pin time. The two differ when CODEX_HOME changed shape since the
-# pin ("~/.codex/..." written by the default path vs an absolute one) or across
-# the sh/ps1 variants.
-function Test-ScriptCatalogValue {
-    param([string]$Value, [string]$PrevCatalog)
-    if ($Value -eq $CatalogValue) { return $true }
-    if ($PrevCatalog -ne '' -and $PrevCatalog -ne '__legacy__') {
-        if ($Value -eq ($PrevCatalog -replace '\\', '/')) { return $true }
-    }
-    return $false
-}
-
 # Return the complete top-level assignment for Key (first line plus any
 # multi-line continuation) from File; an empty array when the key is absent.
-# Keep-mode switches use it to restore the model area from the backup and to
-# read the current config for pin detection.
+# Keep-mode switches use it to reset the model area from the backup.
 function Get-TopLevelAssignment {
     param([string]$File, [string]$Key)
     $result = New-Object System.Collections.Generic.List[string]
@@ -465,84 +435,47 @@ function Format-Val {
 
 # ---------------------------------------------------------------- fast path: switch model only
 
-# When the backup and models.json look as expected, the model and
-# model_catalog_json keys in the top-level area of config.toml are rewritten:
-# pin mode writes the selected slug and catalog, keep mode (only when the config
-# still carries a pin from an earlier run) restores both lines to their
-# pre-install state (undoing a pin and catalog written by that run, while a model
-# line the user had before installing comes back); a keep rerun with nothing to
-# undo leaves the model area alone; everything else (base_url, the result of the
-# previous surgery, ...) stays untouched.
+# When the backup looks as expected, the model and model_catalog_json keys in
+# the top-level area of config.toml are rebuilt: pin mode writes the selected
+# slug and catalog; keep mode resets both keys to the pre-install state from
+# the backup - when the backup had no such key the lines are removed, whatever
+# the current values are (a model Codex or the user picked after the install
+# does not survive a keep rerun). Everything else (other top-level keys,
+# sections, the result of the previous provider sync, ...) stays untouched, and
+# the file before the rewrite is snapshotted to backup-proxy429/config.toml.prev.
 function Invoke-Proxy429SwitchModel {
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
 
     $keep = $script:ModelSlug -eq $KEEP_MODEL
 
-    # keep mode: undo an earlier pin only when this config still carries it -
-    # model_catalog_json names the script-written catalog file (this run's path or
-    # the one the manifest recorded at pin time), or the model line still holds the
-    # slug the manifest recorded for the last pin. The manifest alone cannot decide:
-    # keep mode shipped in v1.3.0 recorded model_slug=__keep__ while leaving the pin
-    # behind, so a rerun must still recognize that state from the config itself. A
-    # backup config that itself references the script catalog predates this install's
-    # pin, so it never triggers an undo. $prevCatalog tells whether the script owns
-    # the catalog file: a missing manifest, or a manifest without that line,
-    # predates the ownership record - the same reading as restore (the script wrote
-    # the catalog).
+    # keep mode always resets the model area; the pre-install backup is the only
+    # trusted source. $prevCatalog tells whether the script owns the catalog file:
+    # a missing manifest, or a manifest without that line, predates the ownership
+    # record - the same reading as restore (the script wrote it).
     $keepUndo = $false
     $keepModelLines = @()
     $keepCatalogLines = @()
     $prevCatalog = ''
     if ($keep) {
-        $prevSlug = ''
         if (Test-Path -LiteralPath $Manifest) {
             $manifestRaw = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8
             if ($null -eq $manifestRaw) { $manifestRaw = '' }
-            if ($manifestRaw -match '(?m)^model_slug=(.*)$') { $prevSlug = $Matches[1].Trim() }
             if ($manifestRaw -match '(?m)^catalog_value=(.*)$') { $prevCatalog = $Matches[1].Trim() } else { $prevCatalog = '__legacy__' }
         } else {
             $prevCatalog = '__legacy__'
         }
-        $scriptPin = $false
-        $curCatalog = Get-TopLevelAssignment $ConfigPath 'model_catalog_json'
-        if ($curCatalog.Count -gt 0) {
-            $curValue = (Get-AssignmentValue $curCatalog[0]) -replace '\\', '/'
-            if (Test-ScriptCatalogValue $curValue $prevCatalog) { $scriptPin = $true }
-        }
-        if (-not $scriptPin -and $prevSlug -ne '' -and $prevSlug -ne $KEEP_MODEL) {
-            $curModel = Get-TopLevelAssignment $ConfigPath 'model'
-            if ($curModel.Count -gt 0 -and (Get-AssignmentValue $curModel[0]) -eq $prevSlug) { $scriptPin = $true }
-        }
-        if ($scriptPin) {
-            # a backup config that itself references the script catalog predates this
-            # install's pin (or the backup was rebuilt over a pinned config): restoring
-            # it would leave that pin in place, and repeating the undo would keep
-            # clobbering later user edits, so leave the model area alone
-            $backupCatalog = Get-TopLevelAssignment $BackupConfig 'model_catalog_json'
-            if ($backupCatalog.Count -gt 0) {
-                $backupValue = (Get-AssignmentValue $backupCatalog[0]) -replace '\\', '/'
-                if (Test-ScriptCatalogValue $backupValue $prevCatalog) { $scriptPin = $false }
-            }
-        }
-        $keepUndo = $scriptPin
-        if ($keepUndo) {
-            $keepModelLines = Get-TopLevelAssignment $BackupConfig 'model'
-            $keepCatalogLines = Get-TopLevelAssignment $BackupConfig 'model_catalog_json'
-        }
+        $keepUndo = $true
+        $keepModelLines = Get-TopLevelAssignment $BackupConfig 'model'
+        $keepCatalogLines = Get-TopLevelAssignment $BackupConfig 'model_catalog_json'
     }
 
     if ($keep) {
         Write-Head 'Leaving the model choice to Codex (keep mode)'
-        if ($keepUndo) {
-            Write-Dim  'Backup from this script detected; the model/model_catalog_json lines go back to their'
-            Write-Dim  'pre-install state (an earlier pin and the script-written catalog are removed), and the'
-            Write-Dim  'script-owned provider block is synced (name/wire_api; base_url only when baked in).'
-        } else {
-            Write-Dim  'Backup from this script detected; this config carries no script-written model pin,'
-            Write-Dim  'so the model area stays as it is; only the script-owned provider block is synced'
-            Write-Dim  '(name/wire_api; base_url only when baked in).'
-        }
+        Write-Dim  'Backup from this script detected; the model/model_catalog_json lines are reset to their'
+        Write-Dim  'pre-install state (a model pin and the script-written catalog are removed; a model the'
+        Write-Dim  'config carries now does not survive), and the script-owned provider block is synced'
+        Write-Dim  '(name/wire_api; base_url only when baked in).'
     } else {
         Write-Head "Switching default model -> $($script:ModelSlug)"
         Write-Dim  'Backup from this script detected; refreshing the model catalog, switching the model field,'
@@ -647,7 +580,7 @@ function Invoke-Proxy429SwitchModel {
             $Out.Add($line); $i++; continue
         }
         $k = Get-TomlKey $line
-        if ($k -eq 'model' -and (-not $keep -or $keepUndo)) {
+        if ($k -eq 'model') {
             # swallow the complete assignment (could theoretically be a multi-line string),
             # then write the pin value or, in keep mode, whatever the backup had there
             Update-ScanState $line
@@ -664,7 +597,7 @@ function Invoke-Proxy429SwitchModel {
             $replaced = $true
             continue
         }
-        if ($k -eq 'model_catalog_json' -and (-not $keep -or $keepUndo)) {
+        if ($k -eq 'model_catalog_json') {
             # pin mode: script-owned (same rule as the catalog file), normalize to the
             # current catalog path; keep mode: restore the backup's line (or none)
             Update-ScanState $line
@@ -687,10 +620,16 @@ function Invoke-Proxy429SwitchModel {
     if (-not $keep) {
         if (-not $replaced) { $Out.Add("model = `"$($script:ModelSlug)`"") }
         if (-not $catalogReplaced) { $Out.Add("model_catalog_json = `"$CatalogValue`"") }
-    } elseif ($keepUndo) {
+    } elseif ($keep) {
         if (-not $replaced) { foreach ($ml in $keepModelLines) { $Out.Add($ml) } }
         if (-not $catalogReplaced) { foreach ($ml in $keepCatalogLines) { $Out.Add($ml) } }
     }
+
+    # snapshot the current file before this rewrite; the pre-install backup itself
+    # is never updated, so this copy is the undo point for the latest rebuild
+    $prevCopy = Join-Path $BackupDir 'config.toml.prev'
+    Copy-Item -LiteralPath $ConfigPath -Destination "$prevCopy.tmp" -Force
+    Move-Item -LiteralPath "$prevCopy.tmp" -Destination $prevCopy -Force
 
     $TmpConfig = "$ConfigPath.proxy429-tmp"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -724,7 +663,7 @@ function Invoke-Proxy429SwitchModel {
     $catalogRemoved = $false
     if (-not $keep) {
         Update-ManifestValue 'catalog_value' $CatalogValue
-    } elseif ($keepUndo -and $prevCatalog -ne '' -and (Test-Path -LiteralPath $ModelsPath)) {
+    } elseif ($keep -and $prevCatalog -ne '' -and (Test-Path -LiteralPath $ModelsPath)) {
         $newRaw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8
         if ($null -eq $newRaw) { $newRaw = '' }
         if (-not $newRaw.Contains($CATALOG_FILENAME)) {
@@ -735,20 +674,16 @@ function Invoke-Proxy429SwitchModel {
     }
 
     if ($keep) {
-        if ($keepUndo) {
-            if ($keepModelLines.Count -gt 0) {
-                Write-Ok 'Restored the model line this config had before the script''s first install (an earlier pin is gone)'
-            } else {
-                Write-Ok 'No model pin (an earlier pin is gone; Codex chooses its own model)'
-            }
-            if ($keepCatalogLines.Count -gt 0) {
-                Write-Ok 'Restored the pre-install model_catalog_json line (its file is left untouched)'
-            }
-            if ($catalogRemoved) {
-                Write-Ok "Removed the script-written model catalog ($CATALOG_FILENAME)"
-            }
+        if ($keepModelLines.Count -gt 0) {
+            Write-Ok 'Restored the model line this config had before the script''s first install'
         } else {
-            Write-Ok 'Model area left as it was (no script-written pin in this config; nothing to undo)'
+            Write-Ok 'No model pin (the model area is reset to its pre-install state; Codex chooses its own model)'
+        }
+        if ($keepCatalogLines.Count -gt 0) {
+            Write-Ok 'Restored the pre-install model_catalog_json line (its file is left untouched)'
+        }
+        if ($catalogRemoved) {
+            Write-Ok "Removed the script-written model catalog ($CATALOG_FILENAME)"
         }
     } else {
         Write-Ok "Refreshed $CATALOG_FILENAME (this file is rewritten by the script; manual edits are overwritten)"
@@ -1205,7 +1140,7 @@ environment variable and retry:
         Write-Host '  1. Use gpt-5-codex (matches the gpt-5* route in the proxy config template)'
         Write-Host '  2. Use claude-fable-5 (adaptive thinking on by default)'
         Write-Host '  3. Custom model name (takes part in proxy route matching and the thinking lookup)'
-        Write-Host '  4. Leave the model choice to Codex (no model pin; re-running over a config that still carries an earlier pin undoes that pin + catalog; Codex sends its built-in default model name, e.g. gpt-6.2-sol, or the model line this config had before the install; match it with a gpt-* route pattern)'
+        Write-Host '  4. Leave the model choice to Codex (no model pin; re-running resets the model/model_catalog_json lines to their pre-install state whatever the config carries now; Codex sends its built-in default model name, e.g. gpt-6.2-sol, or the model line this config had before the install; match it with a gpt-* route pattern)'
         Write-Host '  9. Restore the default Codex config (remove everything this script wrote)'
         Write-Host ''
 

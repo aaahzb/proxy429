@@ -41,8 +41,8 @@ var codexDigitsRE = regexp.MustCompile(`^[0-9]{1,7}$`)
 // the config page gives the user (irm '<url>' | iex / bash <(curl -fsSL '<url>')) pulls exactly this baked version, paste and run:
 //
 //	?model=<slug>     default model (__restore__ = restore defaults directly; __keep__ = pin no model - a rerun
-//	                  restores the pre-install model area and drops an earlier pin still present in the
-//	                  config and its catalog; empty = interactive menu inside the script)
+//	                  resets the model area to its pre-install state, dropping a model picked after the
+//	                  install and the script-written catalog; empty = interactive menu inside the script)
 //	?base=<url>       Responses listener address (empty = the script asks or uses its default)
 //	?catalog=a,b,c    model list written into Codex's /model menu (empty = the script's built-in demo models)
 //	?ctx=262144       context window declared by the catalog (empty = 262144; range 4096..2000000)
