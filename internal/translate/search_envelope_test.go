@@ -245,6 +245,90 @@ func TestConvertInputSearchEnvelopeRestore(t *testing.T) {
 	}
 }
 
+// TestConvertInputSearchResultTrailsSiblings locks the 2026-12-05 field trace (production flights #303/#304 on DeepSeek):
+// the upstream issues a search turn as [thinking, server_tool_use, sibling tool_use, web_search_tool_result] and validates a
+// tool-continuation replay (last message a bare tool_result) against that order. The restored result block must therefore
+// trail the assistant segment; sitting next to its server_tool_use trips a misleading 400 ("content[].thinking in the
+// thinking mode must be passed back to the API") and the pair gets stripped.
+func TestConvertInputSearchResultTrailsSiblings(t *testing.T) {
+	use, res := testSearchBlockPair()
+	tri := NewSearchTriple("https://u1/", "m1", "key1")
+	enc := encodeSearchEnvelope(tri, use, res)
+
+	assistantTypes := func(msgs []map[string]interface{}) []string {
+		var out []string
+		for _, m := range msgs {
+			if jsonutil.ObjStr(m, "role") != "assistant" {
+				continue
+			}
+			for _, c := range jsonutil.AsArr(m["content"]) {
+				out = append(out, jsonutil.ObjStr(jsonutil.AsObj(c), "type"))
+			}
+		}
+		return out
+	}
+	eq := func(got, want []string) bool {
+		if len(got) != len(want) {
+			return false
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				return false
+			}
+		}
+		return true
+	}
+
+	// Production #304 shape: the envelope is followed by a sibling function_call (and its output closes the request).
+	items := []interface{}{
+		map[string]interface{}{"type": "message", "role": "user", "content": "广州天气怎样"},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": enc},
+		map[string]interface{}{"type": "function_call", "call_id": "call_01_x", "name": "search_tool", "arguments": `{"query":"tavily search"}`},
+		map[string]interface{}{"type": "function_call_output", "call_id": "call_01_x", "output": "done"},
+	}
+	msgs, err := convertInputToMessages(items, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"server_tool_use", "tool_use", "web_search_tool_result"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("assistant 块序=%v, want %v（结果块应尾随兄弟 tool_use）: %s", got, want, b)
+	}
+	last := jsonutil.AsObj(msgs[len(msgs)-1])
+	lastTypes := jsonutil.AsArr(last["content"])
+	if jsonutil.ObjStr(last, "role") != "user" || len(lastTypes) != 1 || jsonutil.ObjStr(jsonutil.AsObj(lastTypes[0]), "type") != "tool_result" {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("末尾消息应为单 tool_result 的 user 消息: %s", b)
+	}
+
+	// Envelope as the final item: the result still flushes at the end of the assistant segment.
+	items2 := items[:2]
+	msgs, err = convertInputToMessages(items2, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"server_tool_use", "web_search_tool_result"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("信封收尾 assistant 块序=%v, want %v: %s", got, want, b)
+	}
+
+	// A user text after the envelope ends the segment: the result must land before it, not leak into a later message.
+	items3 := append(append([]interface{}{}, items2...), map[string]interface{}{"type": "message", "role": "user", "content": "追问"})
+	msgs, err = convertInputToMessages(items3, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"server_tool_use", "web_search_tool_result"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("user 收尾 assistant 块序=%v, want %v: %s", got, want, b)
+	}
+	last = jsonutil.AsObj(msgs[len(msgs)-1])
+	if jsonutil.ObjStr(last, "role") != "user" {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("最后一跳应为 user 文本消息: %s", b)
+	}
+}
+
 // TestAnthToRespStreamSearchEnvelope verifies streaming translation seals one search into
 // an accompanying envelope reasoning item (its own output_index) when the triple is injected, and emits no envelope when not.
 func TestAnthToRespStreamSearchEnvelope(t *testing.T) {

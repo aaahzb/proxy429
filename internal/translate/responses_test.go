@@ -864,12 +864,14 @@ func TestConvertInputKeepsNonEmptySearch(t *testing.T) {
 	if strings.Contains(string(b), "ws_1") {
 		t.Errorf("web_search_call 调用项不应还原上行（代理自造 id 必 400）: %s", b)
 	}
-	// user + assistant (left with only the defensively covered srvtoolu_1 pair + text)
+	// user + assistant (left with only the defensively covered srvtoolu_1 pair + text).
+	// The result block trails the segment (after the text): the upstream validates a tool-continuation
+	// replay against the issued order, where the result is emitted after every sibling block of the turn.
 	if len(msgs) != 2 {
 		t.Fatalf("消息数=%d, want 2: %s", len(msgs), b)
 	}
 	content := jsonutil.AsArr(msgs[1]["content"])
-	wantTypes := []string{"server_tool_use", "web_search_tool_result", "text"}
+	wantTypes := []string{"server_tool_use", "text", "web_search_tool_result"}
 	if len(content) != len(wantTypes) {
 		t.Fatalf("assistant 块数=%d, want %d: %s", len(content), len(wantTypes), b)
 	}
@@ -883,7 +885,7 @@ func TestConvertInputKeepsNonEmptySearch(t *testing.T) {
 	if jsonutil.ObjStr(jsonutil.AsObj(stu["input"]), "query") != "广州天气" || jsonutil.ObjStr(stu, "id") != "srvtoolu_1" {
 		t.Errorf("原样上行的 server_tool_use 不对: %v", stu)
 	}
-	wstr := jsonutil.AsObj(content[1])
+	wstr := jsonutil.AsObj(content[2])
 	if jsonutil.ObjStr(wstr, "tool_use_id") != "srvtoolu_1" {
 		t.Errorf("原样上行的 web_search_tool_result 不对: %v", wstr)
 	}
