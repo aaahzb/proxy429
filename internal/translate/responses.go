@@ -733,6 +733,19 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 	if reqTriple != nil {
 		reqMask = reqTriple.mask
 	}
+	// Restored web_search_tool_result blocks trail the assistant segment instead of sitting next to their server_tool_use.
+	// The upstream issues the result block after every sibling tool_use of the turn (field-traced 2026-12-05 on DeepSeek:
+	// the stream order is [thinking, server_tool_use, tool_use, web_search_tool_result] and the turn stops on tool_use).
+	// A tool-continuation replay (a request whose last message is a bare tool_result) is validated against that issued
+	// order; the adjacent [server_tool_use, result] shape trips the misleading upstream 400 "content[].thinking in the
+	// thinking mode must be passed back", the search pair gets stripped, and the model loses its search results.
+	var pendingSearchResults []map[string]interface{}
+	flushSearchResults := func() {
+		for _, b := range pendingSearchResults {
+			pushBlock(&msgs, "assistant", b)
+		}
+		pendingSearchResults = nil
+	}
 	for _, it := range items {
 		item := jsonutil.AsObj(it)
 		if item == nil {
@@ -792,6 +805,7 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 				"type": "tool_use", "id": callID, "name": toolSearchProxyName, "input": input,
 			})
 		case "function_call_output", "custom_tool_call_output", "tool_search_output":
+			flushSearchResults()
 			callID := jsonutil.ObjStr(item, "call_id")
 			content, isError := toolResultContentFromResponsesItem(item)
 			block := map[string]interface{}{
@@ -802,11 +816,13 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 			}
 			pushToolResultBlock(&msgs, block)
 		case "input_text":
+			flushSearchResults()
 			// Strip search query echo lines from history (see stripSearchQueryEcho), applied unconditionally to all text.
 			if t := stripSearchQueryEcho(jsonutil.ObjStr(item, "text")); isMeaningfulText(t) {
 				pushBlock(&msgs, "user", map[string]interface{}{"type": "text", "text": t})
 			}
 		case "input_image", "input_file":
+			flushSearchResults()
 			// Top-level bare attachment parts: when no standard shape is recognized, serialize to text as a fallback instead of silently dropping
 			// (see pushMediaPart).
 			pushMediaPart(&msgs, "user", item)
@@ -835,6 +851,10 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 						replay.ProactiveCutoff += len(blocks)
 					default:
 						for _, b := range blocks {
+							if jsonutil.ObjStr(b, "type") == "web_search_tool_result" {
+								pendingSearchResults = append(pendingSearchResults, b)
+								continue
+							}
 							pushBlock(&msgs, "assistant", b)
 						}
 						// Only envelopes with ts are collected as restore moments: ts-less envelopes taking part in the oldest-pick would poison watermark learning
@@ -849,6 +869,10 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 			// searchBlocksFromResponsesItem); Anthropic-shaped search-block shells are deleted wholesale, content-bearing
 			// ones go upstream as-is. The only replay carrier of search content is the search envelope above.
 			for _, b := range searchBlocksFromResponsesItem(item) {
+				if jsonutil.ObjStr(b, "type") == "web_search_tool_result" {
+					pendingSearchResults = append(pendingSearchResults, b)
+					continue
+				}
 				pushBlock(&msgs, "assistant", b)
 			}
 		default:
@@ -863,6 +887,9 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 			anthRole := "user"
 			if role == "assistant" {
 				anthRole = "assistant"
+			}
+			if anthRole == "user" {
+				flushSearchResults()
 			}
 			switch c := item["content"].(type) {
 			case string:
@@ -888,6 +915,7 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 			}
 		}
 	}
+	flushSearchResults()
 	return msgs, nil
 }
 
