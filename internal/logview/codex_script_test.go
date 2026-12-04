@@ -1,12 +1,14 @@
 package logview
 
 // End-to-end lock for the Windows Codex one-click setup: the baked ps1 script runs through
-// keep install → pin switch → keep rerun → restore against an isolated CODEX_HOME. This pins
+// keep install → pin switch → keep rerun → pin → restore against an isolated CODEX_HOME. This pins
 // the behaviors the bash smoke cannot reach on Windows CI: the fast path writes both the model
-// pin and model_catalog_json, the manifest stays in sync (model_slug/catalog_value), restore
-// deletes the catalog only when the install wrote one, a keep install is allowed with a
-// pre-existing catalog file, and duplicate keys in keep mode die with a readable error instead
-// of a StrictMode variable exception. The sh side is covered by test/smoke/smoke.sh.
+// pin and model_catalog_json, a keep rerun restores the pre-install model area (dropping the
+// earlier pin, the script-written catalog and its manifest ownership), the manifest stays in
+// sync (model_slug/catalog_value), restore deletes the catalog only when the install wrote
+// one, a keep install is allowed with a pre-existing catalog file, and duplicate keys in keep
+// mode die with a readable error instead of a StrictMode variable exception. The sh side is
+// covered by test/smoke/smoke.sh.
 
 import (
 	"context"
@@ -86,7 +88,7 @@ func manifestHasLine(t *testing.T, path, line string) bool {
 	return false
 }
 
-// TestCodexScriptKeepLifecyclePS1 drives the full keep → pin → keep → restore lifecycle.
+// TestCodexScriptKeepLifecyclePS1 drives the full keep → pin → keep → pin → restore lifecycle.
 func TestCodexScriptKeepLifecyclePS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
@@ -150,15 +152,41 @@ func TestCodexScriptKeepLifecyclePS1(t *testing.T) {
 	}
 	assertValidTOML(t, cfgPath, cfg)
 
-	// 3) keep rerun: preserves the pin and catalog; the manifest records keep again but keeps the
-	// sticky catalog ownership.
-	mustRunCodexPS1(t, shell, keepScript, home, "")
+	// 3) keep rerun undoes the earlier pin: the model line goes back to the seed's o3, the
+	// script-written catalog file is deleted, and the manifest forgets catalog ownership.
+	out3 := mustRunCodexPS1(t, shell, keepScript, home, "")
 	cfg = readFile(t, cfgPath)
-	if !strings.Contains(cfg, "model = \"fable\"") || !strings.Contains(cfg, "model_catalog_json = ") {
-		t.Errorf("keep 重跑不应动既有 model/model_catalog_json\nconfig:\n%s", cfg)
+	if !strings.Contains(cfg, "model = \"o3\"") {
+		t.Errorf("keep 重跑应恢复安装前的 model 行 (o3)\nconfig:\n%s", cfg)
 	}
-	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || manifestHasLine(t, manifestPath, "catalog_value=") {
-		t.Errorf("keep 重跑后 manifest 应记录 keep 且保留非空 catalog_value:\n%s", readFile(t, manifestPath))
+	if !strings.Contains(out3, "Restored the model line this config had before the script's first install") {
+		t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out3)
+	}
+	if strings.Contains(out3, "Restored the pre-install model_catalog_json line") {
+		t.Errorf("备份没有 catalog 行，重跑却报告恢复了 catalog 行:\n%s", out3)
+	}
+	if !strings.Contains(out3, "Removed the script-written model catalog") {
+		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out3)
+	}
+	if strings.Contains(cfg, "model = \"fable\"") || strings.Contains(cfg, "model_catalog_json") {
+		t.Errorf("keep 重跑应清除此前的 pin 和 model_catalog_json\nconfig:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "  model = \"o4-mini\"") || !strings.Contains(cfg, "[profiles.work]") {
+		t.Errorf("keep 重跑不应动 section 内的 model 行\nconfig:\n%s", cfg)
+	}
+	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+		t.Errorf("keep 重跑应删除脚本写过的模型目录文件")
+	}
+	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
+		t.Errorf("keep 重跑后 manifest 应记录 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
+	}
+	assertValidTOML(t, cfgPath, cfg)
+
+	// 3b) pin again so the restore below still exercises the catalog-deletion path (the keep
+	// rerun just removed the catalog file a direct restore would delete).
+	mustRunCodexPS1(t, shell, pinScript, home, "")
+	if _, err := os.Stat(modelsPath); err != nil {
+		t.Fatalf("重新 pin 后应存在模型目录文件: %v", err)
 	}
 
 	// 4) restore: config bytes return to the seed; the script-owned catalog and backup are removed.
@@ -249,6 +277,102 @@ func TestCodexScriptKeepDuplicateKeyPS1(t *testing.T) {
 	if matches, _ := filepath.Glob(filepath.Join(home, "*.proxy429-tmp")); len(matches) > 0 {
 		t.Errorf("中止后残留临时文件: %v", matches)
 	}
+}
+
+// TestCodexScriptKeepFreshMachinePS1 locks the fresh-machine path: the first install creates
+// config.toml itself, so no backup config is stored; a later keep rerun must read the missing
+// backup as "no pre-install model area" (delete the pin and catalog, no raw PowerShell error).
+func TestCodexScriptKeepFreshMachinePS1(t *testing.T) {
+	shell := requirePowershell(t)
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, "config.toml")
+	modelsPath := filepath.Join(home, "proxy429-models.json")
+	manifestPath := filepath.Join(home, "backup-proxy429", "manifest.txt")
+
+	pinScript := bakeCodexPS1(t, codexPinQ)
+	keepScript := bakeCodexPS1(t, codexKeepQ)
+
+	mustRunCodexPS1(t, shell, pinScript, home, "")
+	if _, err := os.Stat(modelsPath); err != nil {
+		t.Fatalf("新机器 pin 安装应写出模型目录: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "backup-proxy429", "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("安装自己创建的 config 不应被当作安装前备份")
+	}
+
+	out := mustRunCodexPS1(t, shell, keepScript, home, "")
+	cfg := readFile(t, cfgPath)
+	if strings.Contains(cfg, "model = \"fable\"") || strings.Contains(cfg, "model_catalog_json") {
+		t.Errorf("keep 重跑应清除此前的 pin 和 catalog 行\nconfig:\n%s", cfg)
+	}
+	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+		t.Errorf("keep 重跑应删除脚本写过的模型目录文件")
+	}
+	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
+		t.Errorf("keep 重跑后 manifest 应记录 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
+	}
+	if !strings.Contains(out, "No model pin") || !strings.Contains(out, "Removed the script-written model catalog") {
+		t.Errorf("keep 重跑输出缺少还原/删除提示:\n%s", out)
+	}
+	if strings.Contains(out, "Cannot find path") {
+		t.Errorf("缺失的备份 config 泄漏了原始 PowerShell 异常:\n%s", out)
+	}
+	assertValidTOML(t, cfgPath, cfg)
+}
+
+// TestCodexScriptPreInstallCatalogPS1 locks the catalog half of the undo: a pin switch replaces a
+// user-owned model_catalog_json line, and a keep rerun must restore that line, delete the script
+// catalog, and leave the user's catalog file byte-identical.
+func TestCodexScriptPreInstallCatalogPS1(t *testing.T) {
+	shell := requirePowershell(t)
+	home := t.TempDir()
+	userCatalogPath := filepath.Join(home, "my-own-models.json")
+	cfgPath := filepath.Join(home, "config.toml")
+	modelsPath := filepath.Join(home, "proxy429-models.json")
+	manifestPath := filepath.Join(home, "backup-proxy429", "manifest.txt")
+	userCatalog := "{\"models\":[{\"slug\":\"my-own-model\"}]}\n"
+	userLine := "model_catalog_json = \"" + filepath.ToSlash(userCatalogPath) + "\""
+	orig := "approval_policy = \"never\"\n" + userLine + "\n"
+	if err := os.WriteFile(cfgPath, []byte(orig), 0o644); err != nil {
+		t.Fatalf("写入种子 config 失败: %v", err)
+	}
+	if err := os.WriteFile(userCatalogPath, []byte(userCatalog), 0o644); err != nil {
+		t.Fatalf("写入用户目录失败: %v", err)
+	}
+
+	keepScript := bakeCodexPS1(t, codexKeepQ)
+	pinScript := bakeCodexPS1(t, codexPinQ)
+
+	mustRunCodexPS1(t, shell, keepScript, home, "")
+	if cfg := readFile(t, cfgPath); !strings.Contains(cfg, userLine) {
+		t.Fatalf("keep 安装丢掉了安装前的 catalog 行:\n%s", cfg)
+	}
+	mustRunCodexPS1(t, shell, pinScript, home, "")
+	if cfg := readFile(t, cfgPath); !strings.Contains(cfg, "proxy429-models.json") {
+		t.Fatalf("pin 切换未接管 catalog 行:\n%s", cfg)
+	}
+
+	out := mustRunCodexPS1(t, shell, keepScript, home, "")
+	cfg := readFile(t, cfgPath)
+	if !strings.Contains(cfg, userLine) || strings.Contains(cfg, "proxy429-models.json") {
+		t.Errorf("keep 重跑未恢复安装前的 catalog 行\nconfig:\n%s", cfg)
+	}
+	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+		t.Errorf("keep 重跑应删除脚本写过的模型目录文件")
+	}
+	if b := readFile(t, userCatalogPath); b != userCatalog {
+		t.Errorf("keep 重跑改动了用户自己的目录:\n%s", b)
+	}
+	if !strings.Contains(out, "Restored the pre-install model_catalog_json line") {
+		t.Errorf("keep 重跑应报告恢复 catalog 行:\n%s", out)
+	}
+	if !strings.Contains(out, "Removed the script-written model catalog") {
+		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out)
+	}
+	if !manifestHasLine(t, manifestPath, "catalog_value=") {
+		t.Errorf("keep 重跑后 manifest 的 catalog_value 应清空:\n%s", readFile(t, manifestPath))
+	}
+	assertValidTOML(t, cfgPath, cfg)
 }
 
 func readFile(t *testing.T, path string) string {

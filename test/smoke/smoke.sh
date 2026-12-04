@@ -38,9 +38,11 @@
 # bake base/model after whitelist validation; a functional sh run in an isolated HOME covers install
 # (marked rc block + manifest), idempotent rerun, and restore (block and backup directory removed).
 # Codex setup keep mode: the Codex panel carries the 「不修改默认模型」 option and its command branch; both
-# endpoints bake model=__keep__; a functional sh run in an isolated CODEX_HOME covers keep install (no model
-# pin, no catalog file, provider wiring only), keep rerun, switching to a pinned model over the fast path,
-# a keep rerun that must preserve that pin, restore back to the original bytes, and menu option 4.
+# endpoints bake model=__keep__; a functional sh run in an isolated CODEX_HOME covers keep install (the
+# user's model line stays, no catalog file, provider wiring only), keep rerun, switching to a pinned model
+# over the fast path, a keep rerun that must undo that pin (restoring the seeded model line and deleting
+# the script-written catalog), a keep undo of a pre-install catalog line, restore back to the original
+# bytes, and menu option 4.
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
@@ -907,14 +909,16 @@ code=$(curl -s -o "$OUT/codexsetup-keep.ps1" -w "%{http_code}" --max-time 10 "ht
 [ "$code" = "200" ] || { echo "CODEXSETUP KEEP PS1 HTTP $code"; codexkeep=0; }
 grep -qF "\$BAKED_MODEL    = '__keep__'" "$OUT/codexsetup-keep.ps1" || { echo "CODEXSETUP KEEP PS1 NOT BAKED"; codexkeep=0; }
 
-# Functional sh run: isolated CODEX_HOME with user content (a section-scoped model line must survive every
-# run; the fixture's pinned-level key must be rewritten). Keep install: provider wiring only - NO top-level
-# model pin, NO catalog key, NO catalog file (a catalog without a model pin would become the default model).
+# Functional sh run: isolated CODEX_HOME with user content (a top-level and a section-scoped model line
+# must survive a keep install; the fixture's pinned-level key must be rewritten). Keep install: provider
+# wiring only - the user's own model line stays, NO catalog key, NO catalog file (a catalog without a
+# model pin would become the default model).
 GX="$(pwd -W 2>/dev/null || pwd)/$OUT/codexhome"
 rm -rf "$GX"; mkdir -p "$GX"
 cat > "$GX/config.toml" <<'EOF'
 # user settings kept across setups
 approval_policy = "never"
+model = "o3"
 model_reasoning_effort = "low"
 
 [profiles.work]
@@ -928,7 +932,8 @@ grep -qF 'model_provider = "proxy429"' "$cfg" || { echo "CODEX SCRIPT: model_pro
 grep -qF 'model_reasoning_effort = "high"' "$cfg" || { echo "CODEX SCRIPT: reasoning level not rewritten"; codexkeep=0; }
 grep -qF 'base_url = "http://127.0.0.1:18083/v1"' "$cfg" || { echo "CODEX SCRIPT: provider base_url wrong"; codexkeep=0; }
 grep -qF 'experimental_bearer_token = "proxy429"' "$cfg" || { echo "CODEX SCRIPT: bearer placeholder missing"; codexkeep=0; }
-[ "$(grep -c '^model = ' "$cfg")" = 0 ] || { echo "CODEX SCRIPT: keep install pinned a top-level model"; codexkeep=0; }
+grep -qx 'model = "o3"' "$cfg" || { echo "CODEX SCRIPT: keep install lost the user's top-level model line"; codexkeep=0; }
+[ "$(grep -c '^model = ' "$cfg")" = 1 ] || { echo "CODEX SCRIPT: keep install rewrote the top-level model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$cfg" && { echo "CODEX SCRIPT: keep install wrote a catalog key"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep install wrote a catalog file"; codexkeep=0; }
 grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: user top-level key lost"; codexkeep=0; }
@@ -949,11 +954,23 @@ grep -qF 'model_catalog_json = "' "$cfg" || { echo "CODEX SCRIPT: pin switch did
 [ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: pin switch did not write the catalog file"; codexkeep=0; }
 grep -qF '"slug": "fable"' "$GX/proxy429-models.json" || { echo "CODEX SCRIPT: catalog missing the selected model"; codexkeep=0; }
 grep -qF '  model = "o3"' "$cfg" || { echo "CODEX SCRIPT: section-scoped model line lost on pin switch"; codexkeep=0; }
-# A keep rerun after a pinned install must preserve the existing pin and catalog untouched.
+# A keep rerun after a pinned install must undo the pin: the seeded top-level model line comes back,
+# the catalog key and the script-written catalog file are removed and the manifest forgets catalog
+# ownership. The section-scoped model line must survive.
 CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep3.log" 2>&1 || { echo "CODEX SCRIPT KEEP-AFTER-PIN FAILED"; tail -5 "$OUT/codex-keep3.log"; codexkeep=0; }
-grep -qF 'model = "fable"' "$cfg" || { echo "CODEX SCRIPT: keep rerun dropped the earlier pin"; codexkeep=0; }
-grep -qF 'model_catalog_json = "' "$cfg" || { echo "CODEX SCRIPT: keep rerun dropped the catalog key"; codexkeep=0; }
-[ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: keep rerun deleted the catalog file"; codexkeep=0; }
+grep -qx 'model = "o3"' "$cfg" || { echo "CODEX SCRIPT: keep rerun did not restore the pre-install model line"; codexkeep=0; }
+grep -q '^model = "fable"' "$cfg" && { echo "CODEX SCRIPT: keep rerun left the earlier pin"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$cfg" && { echo "CODEX SCRIPT: keep rerun left the catalog key"; codexkeep=0; }
+[ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep rerun left the script-written catalog file"; codexkeep=0; }
+grep -qF '  model = "o3"' "$cfg" || { echo "CODEX SCRIPT: keep rerun lost the section-scoped model line"; codexkeep=0; }
+grep -qx 'catalog_value=' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest catalog_value not cleared after keep rerun"; codexkeep=0; }
+grep -qF 'Removed the script-written model catalog' "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the catalog removal"; codexkeep=0; }
+grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the restored model line"; codexkeep=0; }
+grep -qF 'Restored the pre-install model_catalog_json line' "$OUT/codex-keep3.log" && { echo "CODEX SCRIPT: keep rerun claimed a catalog line the backup never had"; codexkeep=0; }
+# Pin again so the restore below still exercises the catalog-deletion path (the keep rerun just
+# removed the catalog file a direct restore would delete).
+CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin2.log" 2>&1 || { echo "CODEX SCRIPT RE-PIN FAILED"; tail -5 "$OUT/codex-pin2.log"; codexkeep=0; }
+[ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: re-pin did not write the catalog file"; codexkeep=0; }
 # Restore: piped stdin answers the confirmation; config bytes return to the pre-install fixture and both
 # the catalog file and the backup directory are removed.
 code=$(curl -s -o "$OUT/codexsetup-restore.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?model=__restore__")
@@ -978,6 +995,28 @@ printf 'y\n' | CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-
 cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: restore deleted or changed the user catalog"; codexkeep=0; }
 cmp -s "$OUT/usercat-orig.toml" "$GK/config.toml" || { echo "CODEX SCRIPT: usercat restore did not bring back the original config bytes"; codexkeep=0; }
 grep -qF 'left untouched' "$OUT/codex-usercat-restore.log" || { echo "CODEX SCRIPT: restore did not report the catalog as left untouched"; codexkeep=0; }
+# A pre-install model_catalog_json line is part of the model area too: after a pin switch replaced it,
+# a keep rerun must restore the original line (pointing at the user's own catalog), delete the script
+# catalog the pin wrote, and leave the user's catalog byte-identical.
+GP="$OUT/codexhome-precat"
+rm -rf "$GP"; mkdir -p "$GP"
+printf 'approval_policy = "never"\n' > "$GP/config.toml"
+printf 'model_catalog_json = "%s/my-own-models.json"\n' "$GP" >> "$GP/config.toml"
+printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GP/my-own-models.json"
+cp "$GP/config.toml" "$OUT/precat-orig.toml"
+cp "$GP/my-own-models.json" "$OUT/precat-orig.json"
+CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-precat-keep.log"; codexkeep=0; }
+grep -qF "model_catalog_json = \"$GP/my-own-models.json\"" "$GP/config.toml" || { echo "CODEX SCRIPT: keep install dropped the pre-install catalog line"; codexkeep=0; }
+CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-precat-pin.log" 2>&1 || { echo "CODEX SCRIPT PRECAT PIN FAILED"; tail -5 "$OUT/codex-precat-pin.log"; codexkeep=0; }
+grep -qF 'proxy429-models.json' "$GP/config.toml" || { echo "CODEX SCRIPT: pin switch did not adopt the script catalog"; codexkeep=0; }
+[ -f "$GP/proxy429-models.json" ] || { echo "CODEX SCRIPT: precat pin wrote no catalog file"; codexkeep=0; }
+CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep2.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP RERUN FAILED"; tail -5 "$OUT/codex-precat-keep2.log"; codexkeep=0; }
+grep -qF "model_catalog_json = \"$GP/my-own-models.json\"" "$GP/config.toml" || { echo "CODEX SCRIPT: keep rerun did not restore the pre-install catalog line"; codexkeep=0; }
+[ -f "$GP/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep rerun left the script-written catalog file"; codexkeep=0; }
+cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: keep rerun touched the user catalog"; codexkeep=0; }
+grep -qF 'Restored the pre-install model_catalog_json line' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the restored catalog line"; codexkeep=0; }
+grep -qF 'Removed the script-written model catalog' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the script catalog removal"; codexkeep=0; }
+grep -qx 'catalog_value=' "$GP/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: precat manifest catalog_value not cleared"; codexkeep=0; }
 # Menu option 4 (interactive variant, unbaked): answer 4, then Enter keeps the default base_url. Must behave
 # exactly like the baked keep variant: provider wiring, no model pin, no catalog. Answer BOTH prompts: the
 # script falls back to /dev/tty once the piped stdin is exhausted, so a run with a controlling terminal

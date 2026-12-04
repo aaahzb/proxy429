@@ -11,8 +11,10 @@
 #   1 = use gpt-5-codex (matches the gpt-5* route in the proxy config template)
 #   2 = use claude-fable-5 (adaptive thinking on by default)
 #   3 = custom model name
-#   4 = leave Codex's own model choice alone (Codex sends its built-in default
-#       model name, e.g. gpt-6.2-sol; match it with a gpt-* route pattern)
+#   4 = leave Codex's own model choice alone (no model pin; on a re-run this
+#       undoes an earlier pin and catalog, so Codex uses its built-in default,
+#       e.g. gpt-6.2-sol, or the model line this config had before the
+#       install; match it with a gpt-* route pattern)
 #   9 = restore the default config (remove everything this script wrote)
 #
 # Same logic as codex-setup.ps1 (Windows). Structure follows DeepSeek's official
@@ -31,7 +33,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.3.0'
+SCRIPT_VERSION='1.3.1'
 PROVIDER_ID='proxy429'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
@@ -43,10 +45,11 @@ BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
 # (replacement anchors, do not change the format). Non-empty values skip the
 # corresponding prompts, so paste-and-run works.
 # BAKED_MODEL = __restore__ goes straight to restore; __keep__ leaves Codex's
-# own model choice untouched (no model pin AND no catalog: with a catalog
+# own model choice alone (no model pin AND no catalog: with a catalog
 # configured but no top-level model, Codex adopts the catalog's first entry as
 # the default model, the opposite of leaving the choice alone - probe-verified
-# on 0.173.0).
+# on 0.173.0). Over an earlier install, __keep__ undoes that install's pin and
+# catalog: the model/model_catalog_json lines go back to their pre-install state.
 # BAKED_CATALOG is a comma-separated model list (one representative name per
 # routes pattern), all listed in the Codex /model menu.
 # BAKED_CONTEXT_WINDOW / BAKED_COMPACT_PERCENT override the catalog's context
@@ -59,7 +62,7 @@ BAKED_COMPACT_PERCENT=''
 
 MODEL_SLUG=''   # chosen from the menu or baked in
 BASE_URL=''     # asked at install time or baked in
-IS_KEEP=0       # 1 = __keep__: pin no model, leave Codex's own choice alone
+IS_KEEP=0       # 1 = __keep__: no model pin; a switch undoes an earlier pin/catalog
 
 # catalog context declarations: defaults match the cc-switch template (256k, compact at 95%)
 CONTEXT_WINDOW=262144
@@ -319,7 +322,7 @@ Nothing to restore - this script was probably never installed, or was already re
     info "  $n. Delete $MODELS_PATH"; n=$((n+1))
   else
     info "  $n. Leave $MODELS_PATH untouched"; n=$((n+1))
-    info "     ${C_DIM}(this install never wrote it: keep mode leaves Codex's own model choice alone)${C_RST}"
+    info "     ${C_DIM}(no script-written catalog to remove: a keep install never writes one, and a keep rerun already deleted the one an earlier pin wrote)${C_RST}"
   fi
   info "  $n. Delete backup directory $BACKUP_DIR"
 
@@ -353,7 +356,7 @@ Nothing to restore - this script was probably never installed, or was already re
   if [ "$drop_catalog" -eq 1 ]; then
     ok "$CATALOG_FILENAME deleted"
   else
-    ok "$CATALOG_FILENAME left untouched (this install never wrote it)"
+    ok "$CATALOG_FILENAME left untouched (the script has no catalog file of its own to remove)"
   fi
 
   rm -rf "$BACKUP_DIR"
@@ -519,28 +522,102 @@ manifest_set() {
   { grep -v "^$k=" "$MANIFEST" 2>/dev/null; printf '%s\n' "$kv"; } > "$tmpm" && mv "$tmpm" "$MANIFEST"
 }
 
+# Print the complete top-level assignment for KEY (first line plus any
+# multi-line continuation) from FILE; prints nothing when the key is absent.
+# Keep-mode switches use it to restore the model area from the backup.
+snapshot_key() {
+  local file="$1" want="$2" l i=0 n=0 t
+  # a first install on a machine without a config.toml leaves no backup config;
+  # that means the key did not exist before the install, not an error
+  [ -f "$file" ] || return 0
+  local lines=()
+  while IFS= read -r l || [ -n "$l" ]; do
+    lines[$n]="${l%$'\r'}"; n=$((n+1))
+  done < "$file"
+  _depth=0; _mlstate=''
+  while [ "$i" -lt "$n" ]; do
+    l="${lines[$i]-}"
+    if [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; then
+      _scan_line "$l"; i=$((i+1)); continue
+    fi
+    t=$(_trim "$l")
+    case "$t" in '['*) return 0 ;; esac
+    if [ "$(_key_of "$l")" = "$want" ]; then
+      printf '%s\n' "$l"
+      _scan_line "$l"; i=$((i+1))
+      while { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; } && [ "$i" -lt "$n" ]; do
+        printf '%s\n' "${lines[$i]-}"
+        _scan_line "${lines[$i]-}"; i=$((i+1))
+      done
+      return 0
+    fi
+    _scan_line "$l"; i=$((i+1))
+  done
+  return 0
+}
+
 # ---------------------------------------------------------------- fast path: switch model only
 
 # When the backup looks as expected, the model and model_catalog_json keys in
-# the top-level area of config.toml are rewritten (keep mode leaves both alone);
-# everything else (base_url, the result of the previous surgery, ...) stays untouched.
+# the top-level area of config.toml are rewritten: pin mode writes the selected
+# slug and catalog, keep mode (only when an earlier run pinned a model) restores
+# both lines to their pre-install state (undoing a pin and catalog written by
+# that run, while a model line the user had before installing comes back); a
+# keep rerun with nothing to undo leaves the model area alone; everything else
+# (base_url, the result of the previous surgery, ...) stays untouched.
 switch_model_only() {
+  local keep_model='' keep_catalog='' prev_catalog='' keep_undo=0
+  # keep mode: when the last install pinned a model (manifest model_slug is not
+  # __keep__), the pre-install model area from the backup replaces whatever that
+  # pin left; a keep rerun over a keep install has nothing to undo and leaves the
+  # model area alone. prev_catalog tells whether the script currently owns the
+  # catalog file (a manifest without that line predates the ownership record,
+  # same reading as restore: the script wrote the catalog).
   if [ "$IS_KEEP" -eq 1 ]; then
-    head1 'Leaving the model alone (Codex keeps its own model choice)'
-    dim 'Backup from this script detected; the model field and the model catalog stay untouched,'
-    dim 'only the script-owned provider block is synced (name/wire_api; base_url only when baked in).'
+    local prev_slug=''
+    if [ -f "$MANIFEST" ]; then
+      prev_slug=$(sed -n 's/^model_slug=//p' "$MANIFEST" 2>/dev/null | head -n 1)
+      if grep -q '^catalog_value=' "$MANIFEST" 2>/dev/null; then
+        prev_catalog=$(sed -n 's/^catalog_value=//p' "$MANIFEST" 2>/dev/null | head -n 1)
+      else
+        prev_catalog='__legacy__'
+      fi
+    fi
+    # a missing manifest cannot prove an earlier pin; aborting is worse than
+    # restoring, so an empty slug (not __keep__) counts as pinned
+    if [ "$prev_slug" != "$MODEL_SLUG" ]; then
+      keep_undo=1
+      keep_model=$(snapshot_key "$BACKUP_CONFIG" model)
+      keep_catalog=$(snapshot_key "$BACKUP_CONFIG" model_catalog_json)
+    fi
+  fi
+  if [ "$IS_KEEP" -eq 1 ]; then
+    head1 'Leaving the model choice to Codex (keep mode)'
+    if [ "$keep_undo" -eq 1 ]; then
+      dim 'Backup from this script detected; the model/model_catalog_json lines go back to their'
+      dim 'pre-install state (an earlier pin and the script-written catalog are removed), and the'
+      dim 'script-owned provider block is synced (name/wire_api; base_url only when baked in).'
+    else
+      dim 'Backup from this script detected; the last run also left the model choice to Codex,'
+      dim 'so there is no pin to undo - the model area stays as it is; only the script-owned'
+      dim 'provider block is synced (name/wire_api; base_url only when baked in).'
+    fi
   else
     head1 "Switching default model -> $MODEL_SLUG"
     dim 'Backup from this script detected; refreshing the model catalog, switching the model field,'
     dim 'and syncing the script-owned provider block (name/wire_api; base_url only when baked in).'
   fi
 
-  local nlines=0 i=0 l trimmed k is_header hdr nv
+  local nlines=0 i=0 l l2 trimmed k is_header hdr nv ml
   local lines=() out=() nout=0 replaced=0 catalog_replaced=0 in_leading=1
   local cur_sec='' prov_synced=''
   # only the web-console variant carries a base URL; interactive re-runs keep the existing line
   local sync_base_url=''
   [ -n "$BAKED_BASE_URL" ] && sync_base_url="${BAKED_BASE_URL%/}"
+  # surgery: pin mode always rewrites the model area; keep mode only when an
+  # earlier pin is there to undo (otherwise those lines pass through untouched)
+  local surgery=0
+  if [ "$IS_KEEP" -eq 0 ] || [ "$keep_undo" -eq 1 ]; then surgery=1; fi
   while IFS= read -r l || [ -n "$l" ]; do
     l="${l%$'\r'}"   # normalize CRLF configs to LF before processing
     lines[$nlines]="$l"; nlines=$((nlines+1))
@@ -602,8 +679,8 @@ switch_model_only() {
     is_header=0
     case "$trimmed" in '['*) is_header=1 ;; esac
     if [ "$is_header" -eq 1 ]; then
-      # top-level area ended without seeing the managed keys -> insert them before the first header
-      # (a keep install writes neither, so the pin switch after keep is the first writer)
+      # top-level area ended without seeing the managed keys -> insert them before the
+      # first header (pin: the chosen values; keep: only what the backup had there)
       if [ "$IS_KEEP" -eq 0 ] && { [ "$replaced" -eq 0 ] || [ "$catalog_replaced" -eq 0 ]; }; then
         if [ "$replaced" -eq 0 ]; then
           out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
@@ -614,28 +691,53 @@ switch_model_only() {
           catalog_replaced=1
         fi
         out[$nout]=''; nout=$((nout+1))
+      elif [ "$keep_undo" -eq 1 ]; then
+        ml=''
+        if [ "$replaced" -eq 0 ] && [ -n "$keep_model" ]; then
+          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_model"
+          replaced=1; ml=1
+        fi
+        if [ "$catalog_replaced" -eq 0 ] && [ -n "$keep_catalog" ]; then
+          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_catalog"
+          catalog_replaced=1; ml=1
+        fi
+        [ -n "$ml" ] && { out[$nout]=''; nout=$((nout+1)); }
       fi
       in_leading=0
       out[$nout]="$l"; nout=$((nout+1)); i=$((i+1)); continue
     fi
     k=$(_key_of "$l")
-    if [ "$k" = model ] && [ "$IS_KEEP" -eq 0 ]; then
-      # swallow the complete assignment (could theoretically be a multi-line string)
+    if [ "$k" = model ] && [ "$surgery" -eq 1 ]; then
+      # swallow the complete assignment (could theoretically be a multi-line string),
+      # then write the pin value or, in keep mode, whatever the backup had there
       _scan_line "$l"; i=$((i+1))
       while { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; } && [ "$i" -lt "$nlines" ]; do
         _scan_line "${lines[$i]-}"; i=$((i+1))
       done
-      out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
+      if [ "$IS_KEEP" -eq 1 ]; then
+        if [ -n "$keep_model" ]; then
+          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_model"
+        fi
+      else
+        out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
+      fi
       replaced=1
       continue
     fi
-    if [ "$k" = model_catalog_json ] && [ "$IS_KEEP" -eq 0 ]; then
-      # script-owned (same rule as the catalog file): normalize to the current catalog path
+    if [ "$k" = model_catalog_json ] && [ "$surgery" -eq 1 ]; then
+      # pin mode: script-owned (same rule as the catalog file), normalize to the
+      # current catalog path; keep mode: restore the backup's line (or none)
       _scan_line "$l"; i=$((i+1))
       while { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; } && [ "$i" -lt "$nlines" ]; do
         _scan_line "${lines[$i]-}"; i=$((i+1))
       done
-      out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
+      if [ "$IS_KEEP" -eq 1 ]; then
+        if [ -n "$keep_catalog" ]; then
+          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_catalog"
+        fi
+      else
+        out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
+      fi
       catalog_replaced=1
       continue
     fi
@@ -648,6 +750,13 @@ switch_model_only() {
     fi
     if [ "$catalog_replaced" -eq 0 ]; then
       out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
+    fi
+  elif [ "$keep_undo" -eq 1 ]; then
+    if [ "$replaced" -eq 0 ] && [ -n "$keep_model" ]; then
+      while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_model"
+    fi
+    if [ "$catalog_replaced" -eq 0 ] && [ -n "$keep_catalog" ]; then
+      while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_catalog"
     fi
   fi
 
@@ -672,8 +781,8 @@ switch_model_only() {
   py=$(find_python)
   if [ -n "$py" ]; then
     # tomllib needs Python 3.11+; rc=3 means no tomllib, skip the parse check.
-    # $IS_KEEP: 1 = keep mode, the model field was deliberately not touched (the
-    # file still has to parse; a pin from an earlier run stays whatever it was).
+    # $IS_KEEP: 1 = keep mode (no pin written; an earlier pin, when there was
+    # one, has been restored away); the file still has to parse.
     if "$py" - "$tmp" "$IS_KEEP" "$MODEL_SLUG" <<'PYTOML' 2>/dev/null
 import sys
 try:
@@ -710,13 +819,32 @@ PYTOML
     mv "$tmp_models" "$MODELS_PATH" || { rm -f "$tmp"; die 'Failed to write models.json'; }
   fi
   mv "$tmp" "$CONFIG_PATH" || die 'Failed to write config.toml'
-  # record the new state; catalog_value is sticky on keep runs (it says whether
-  # this script ever wrote the catalog file, not what this run touched)
+  # record the new state; keep mode now owns no catalog file, so when an earlier
+  # pin wrote one and the restored config no longer references it, delete it and
+  # clear the manifest (otherwise leave the sticky catalog_value alone)
   manifest_set "model_slug=$MODEL_SLUG"
-  if [ "$IS_KEEP" -eq 0 ]; then manifest_set "catalog_value=$CATALOG_VALUE"; fi
+  local catalog_removed=0
+  if [ "$IS_KEEP" -eq 0 ]; then
+    manifest_set "catalog_value=$CATALOG_VALUE"
+  elif [ "$keep_undo" -eq 1 ] && [ -n "$prev_catalog" ] && [ -f "$MODELS_PATH" ] && ! grep -qF "$CATALOG_FILENAME" "$CONFIG_PATH" 2>/dev/null; then
+    rm -f "$MODELS_PATH" && manifest_set "catalog_value=" && catalog_removed=1
+  fi
   if [ "$IS_KEEP" -eq 1 ]; then
-    ok 'config.toml model field left as it was (a pin written by an earlier run stays in effect; to fall back to the built-in Codex default, delete both the model and model_catalog_json lines - a catalog without a model makes Codex use the catalog''s first entry)'
-    ok "Model catalog left untouched ($CATALOG_FILENAME)"
+    if [ "$keep_undo" -eq 1 ]; then
+      if [ -n "$keep_model" ]; then
+        ok "Restored the model line this config had before the script's first install (an earlier pin is gone)"
+      else
+        ok 'No model pin (an earlier pin is gone; Codex chooses its own model)'
+      fi
+      if [ -n "$keep_catalog" ]; then
+        ok 'Restored the pre-install model_catalog_json line (its file is left untouched)'
+      fi
+      if [ "$catalog_removed" -eq 1 ]; then
+        ok "Removed the script-written model catalog ($CATALOG_FILENAME)"
+      fi
+    else
+      ok 'Model area left as it was (the last run also left the model choice to Codex; no earlier pin to undo)'
+    fi
   else
     ok "Refreshed $CATALOG_FILENAME (this file is rewritten by the script; manual edits are overwritten)"
     ok "config.toml updated: model = \"$MODEL_SLUG\" + model_catalog_json"
@@ -732,7 +860,7 @@ PYTOML
   info ''
   info 'How to verify:'
   if [ "$IS_KEEP" -eq 1 ]; then
-    info "  - the Codex CLI startup banner shows Codex's own model choice (the built-in default name when no model is pinned)"
+    info "  - the Codex CLI startup banner shows Codex's own model choice (nothing pinned: a model line in the config wins, otherwise the built-in default or the first entry of a model catalog)"
     info '  - the proxy Logs tab shows a [route] line for that model name (add a gpt-* route pattern if it misses)'
   else
     info "  - the Codex CLI startup banner shows model: $MODEL_SLUG"
@@ -1298,7 +1426,7 @@ EOF
   info ''
   info 'How to verify:'
   if [ "$IS_KEEP" -eq 1 ]; then
-    info "  - the Codex CLI startup banner shows Codex's own model choice (the built-in default name when no model is pinned)"
+    info "  - the Codex CLI startup banner shows Codex's own model choice (nothing pinned: a model line in the config wins, otherwise the built-in default or the first entry of a model catalog)"
     info '  - the proxy Logs tab shows a [route] line for that model name (add a gpt-* route pattern if it misses)'
   else
     info "  - the Codex CLI startup banner shows model: $MODEL_SLUG"
@@ -1350,7 +1478,7 @@ environment variable and retry:
     info '  1. Use gpt-5-codex (matches the gpt-5* route in the proxy config template)'
     info '  2. Use claude-fable-5 (adaptive thinking on by default)'
     info '  3. Custom model name (takes part in proxy route matching and the thinking lookup)'
-    info '  4. Leave the model alone (Codex sends its built-in default model name, e.g. gpt-6.2-sol; match it with a gpt-* route pattern)'
+    info '  4. Leave the model choice to Codex (no model pin; re-running undoes an earlier pin + catalog; Codex sends its built-in default model name, e.g. gpt-6.2-sol, or the model line this config had before the install; match it with a gpt-* route pattern)'
     info '  9. Restore the default Codex config (remove everything this script wrote)'
     info ''
 

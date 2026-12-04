@@ -33,7 +33,7 @@ Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / 兜底 
 export ANTHROPIC_AUTH_TOKEN="your API key"
 claude</pre>
           路由条目带 <code>api</code> 时，这里的 token 可以填任意非空串，真实 key 由代理注入。只认真实 <code>Authorization: Bearer</code> 的上游（如火山 ARK）必须用 <code>ANTHROPIC_AUTH_TOKEN</code>，不能用 <code>ANTHROPIC_API_KEY</code>，否则会 401。</li>
-        <li><b>接 Codex CLI</b>。先在配置页确认 <code>responses_listen</code> 已启用，再在配置页底部的客户端下拉选 Codex（「Codex 一键配置」），复制对应系统的命令执行，然后重启 Codex。不想固定默认模型就选「（不修改默认模型）」：脚本不写 model、不写模型目录，Codex 发它内置的默认模型名，由 <code>gpt-*</code> 这类路由 pattern 接住。细节见「Codex 与 Responses 翻译」。</li>
+        <li><b>接 Codex CLI</b>。先在配置页确认 <code>responses_listen</code> 已启用，再在配置页底部的客户端下拉选 Codex（「Codex 一键配置」），复制对应系统的命令执行，然后重启 Codex。不想固定默认模型就选「（不修改默认模型）」：脚本不写 model、不写模型目录，Codex 发它内置的默认模型名，由 <code>gpt-*</code> 这类路由 pattern 接住（此前用本脚本钉过模型的，重跑会把 model 和 model_catalog_json 恢复成安装前的样子，脚本写过的目录文件一并删除）。细节见「Codex 与 Responses 翻译」。</li>
         <li><b>接 Grok Build</b>。同样先在配置页启用 <code>responses_listen</code>，再在配置页底部的客户端下拉选 Grok Build（「Grok 一键配置」）复制命令执行，然后重启 Grok。细节见「Codex 与 Responses 翻译」。</li>
         <li><b>接 Claude Code（一键）</b>。也可以不手敲上面的 export：到配置页底部的客户端下拉选 Claude Code（「Claude Code 一键配置」）复制命令执行——Windows 写用户级环境变量，macOS/Linux 往 shell 启动脚本追加带标记的块，可用下拉里的「（还原默认 Claude Code 配置）」撤销。细节见「Codex 与 Responses 翻译」下的「接入 Claude Code」。</li>
       </ol>
@@ -159,7 +159,7 @@ claude</pre>
       <h4>接入 Claude Code</h4>
       <p>Claude Code 直连 Anthropic 协议，本来不需要翻译；它的一键配置也在这个页面：客户端下拉选 Claude Code（「Claude Code 一键配置」）同样按上方编辑框实时生成命令。脚本写的是环境变量而不是配置文件。Windows 写用户级（User）环境变量 <code>ANTHROPIC_BASE_URL</code>、<code>ANTHROPIC_AUTH_TOKEN</code>（占位符 <code>proxy429</code>，真实密钥由路由的 <code>api</code> 注入）和可选的 <code>ANTHROPIC_MODEL</code>，新开的终端才生效；macOS/Linux 往当前 shell 的启动文件（zsh 为 <code>~/.zshrc</code>，bash 为 <code>~/.bashrc</code>，认 <code>ZDOTDIR</code>）追加一段以 <code># &gt;&gt;&gt; proxy429 claude code setup &gt;&gt;&gt;</code> 开头、<code># &lt;&lt;&lt; proxy429 claude code setup &lt;&lt;&lt;</code> 结尾的标记块，重新打开终端或 source 该文件后生效。地址取自 <code>listen</code>（Anthropic 口）。下拉里的「（不修改默认模型）」让脚本不碰 <code>ANTHROPIC_MODEL</code>；「（还原默认 Claude Code 配置）」生成撤销命令（先确认再动手）：Windows 上只还原仍然等于脚本写入值的变量，macOS/Linux 上只删掉启动文件里标记的块，块外的行一概不动。安装前的备份在 <code>~/.claude/backup-proxy429/</code>（认 <code>CLAUDE_CONFIG_DIR</code>），撤销后备份目录一并删除。重复运行安全，不会叠加块。注意环境里若已有 <code>ANTHROPIC_API_KEY</code>，它会盖过 <code>ANTHROPIC_AUTH_TOKEN</code>；脚本检测到会给出警告，需要先清掉。</p>
       <h4>接入 Codex</h4>
-      <p>最省事的方式是配置页底部的客户端下拉选 Codex（「Codex 一键配置」）。两行命令按上方编辑框实时生成，自动备份并改写 <code>~/.codex/config.toml</code>，还会写模型目录。下拉选「（还原默认 Codex 配置）」得到的命令可以撤销。下拉里的「（不修改默认模型）」让脚本既不写 model、也不写模型目录（有目录而不写 model 时 Codex 会把目录第一条当默认模型，实测如此）：Codex 发送它内置的默认模型名（如 <code>gpt-6.2-sol</code>，随版本变化），用 <code>gpt-*</code> 这类路由 pattern 接住即可；重跑该命令不会动已有的 model 行（想退回内置默认，要把这一行和 model_catalog_json 一起删掉——有目录而不写 model 时 Codex 会拿目录第一条当默认模型）。改完重启 Codex。</p>
+      <p>最省事的方式是配置页底部的客户端下拉选 Codex（「Codex 一键配置」）。两行命令按上方编辑框实时生成，自动备份并改写 <code>~/.codex/config.toml</code>，还会写模型目录。下拉选「（还原默认 Codex 配置）」得到的命令可以撤销。下拉里的「（不修改默认模型）」让脚本既不写 model、也不写模型目录（有目录而不写 model 时 Codex 会把目录第一条当默认模型，实测如此）：Codex 发送它内置的默认模型名（如 <code>gpt-6.2-sol</code>，随版本变化），用 <code>gpt-*</code> 这类路由 pattern 接住即可；首次安装时配置里已有的 model 行原样保留，若此前用本脚本钉过模型，重跑会把 model 和 model_catalog_json 恢复成安装前的样子（脚本写过的目录文件一并删除）。改完重启 Codex。</p>
       <p>手动配置如下。</p>
       <pre data-copy="复制" data-done="已复制">model_provider = "proxy429"
 model = "gpt-5-codex"
