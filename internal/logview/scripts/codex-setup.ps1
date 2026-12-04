@@ -83,6 +83,15 @@ function Die {
     throw $ABORT_SENTINEL
 }
 
+function Test-SameBytes {
+    param([string]$A, [string]$B)
+    $ba = [System.IO.File]::ReadAllBytes($A)
+    $bb = [System.IO.File]::ReadAllBytes($B)
+    if ($ba.Length -ne $bb.Length) { return $false }
+    for ($i = 0; $i -lt $ba.Length; $i++) { if ($ba[$i] -ne $bb[$i]) { return $false } }
+    return $true
+}
+
 # ---------------------------------------------------------------- paths
 
 $CodexHomeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
@@ -597,7 +606,19 @@ function Invoke-Proxy429Restore {
     }
 
     if ($hadConfig) {
-        Copy-Item -LiteralPath $BackupConfig -Destination $ConfigPath -Force
+        # Write beside the target and rename over it: a workspace folder synced by a client (Synology
+        # Drive and friends) can replay a truncate-and-stream copy as the previous or a half file.
+        $restoreTmp = "${ConfigPath}.restore-tmp.$PID"
+        try {
+            Copy-Item -LiteralPath $BackupConfig -Destination $restoreTmp -Force
+            Move-Item -LiteralPath $restoreTmp -Destination $ConfigPath -Force
+        } catch {
+            if (Test-Path -LiteralPath $restoreTmp) { Remove-Item -LiteralPath $restoreTmp -Force }
+            Die 'Failed to restore config.toml'
+        }
+        if (-not (Test-SameBytes $BackupConfig $ConfigPath)) {
+            Die 'config.toml does not match the backup after the restore; a folder-sync client may have replayed the old file - wait for it to settle and retry.'
+        }
         Write-Ok 'config.toml restored'
     } else {
         if (Test-Path -LiteralPath $ConfigPath) { Remove-Item -LiteralPath $ConfigPath -Force }
@@ -1040,7 +1061,35 @@ function Invoke-Proxy429Install {
     $OrigExisted = Test-Path -LiteralPath $ConfigPath
     $script:OrigExisted = $OrigExisted
     if ($OrigExisted) {
-        Copy-Item -LiteralPath $ConfigPath -Destination $BackupConfig -Force
+        # Atomic copy (tmp + rename) with read-back checks before and after the rename: a
+        # folder-sync client can replay a truncate-and-stream copy as the previous or a half
+        # file. On any mismatch the just-created backup directory is removed again - a retry
+        # must redo the backup, not keep (and later restore) a torn file.
+        $backupTmp = "${BackupConfig}.tmp.$PID"
+        $copyOk = $false
+        $copyThrew = $false
+        try {
+            Copy-Item -LiteralPath $ConfigPath -Destination $backupTmp -Force
+            if (Test-SameBytes $ConfigPath $backupTmp) {
+                Move-Item -LiteralPath $backupTmp -Destination $BackupConfig -Force
+                $copyOk = $true
+            }
+        } catch {
+            $copyThrew = $true
+        } finally {
+            if (Test-Path -LiteralPath $backupTmp) { Remove-Item -LiteralPath $backupTmp -Force }
+        }
+        if (-not $copyOk) {
+            Remove-Item -LiteralPath $BackupDir -Recurse -Force
+            if ($copyThrew) { Die 'Failed to back up config.toml' }
+            Die 'The config.toml backup copy does not match its source; a folder-sync client may have replayed the file - wait for it to settle and retry.'
+        }
+        $readBackOk = $false
+        try { $readBackOk = Test-SameBytes $ConfigPath $BackupConfig } catch { $readBackOk = $false }
+        if (-not $readBackOk) {
+            Remove-Item -LiteralPath $BackupDir -Recurse -Force
+            Die 'The config.toml backup does not match its source; a folder-sync client may have replayed the file - wait for it to settle and retry.'
+        }
         Write-Ok "Backed up config.toml -> $BackupConfig"
     } else {
         Write-Warn2 'config.toml does not exist; a new one will be created'

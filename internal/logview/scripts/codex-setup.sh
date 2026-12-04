@@ -358,7 +358,11 @@ Nothing to restore - this script was probably never installed, or was already re
     rm -f "$MODELS_PATH"
   fi
   if [ "$had_config" -eq 1 ]; then
-    cp "$BACKUP_CONFIG" "$CONFIG_PATH" || die 'Failed to restore config.toml'
+    # Write beside the target and rename over it: a workspace folder synced by a client (Synology
+    # Drive and friends) can replay a truncate-and-stream copy as the previous or a half file.
+    local restore_tmp="$CONFIG_PATH.restore-tmp.$$"
+    cp "$BACKUP_CONFIG" "$restore_tmp" && mv -f "$restore_tmp" "$CONFIG_PATH" || { rm -f "$restore_tmp"; die 'Failed to restore config.toml'; }
+    cmp -s "$BACKUP_CONFIG" "$CONFIG_PATH" || die 'config.toml does not match the backup after the restore; a folder-sync client may have replayed the old file - wait for it to settle and retry.'
     ok 'config.toml restored'
   else
     rm -f "$CONFIG_PATH"
@@ -1302,8 +1306,19 @@ do_install() {
 
   ORIG_EXISTED=1
   if [ -f "$CONFIG_PATH" ]; then
-    cp "$CONFIG_PATH" "$BACKUP_CONFIG" || die 'Failed to back up config.toml'
-    ok "Backed up config.toml -> $BACKUP_CONFIG"
+    # Atomic copy (tmp + rename) with read-back checks before and after the rename: a
+    # folder-sync client can replay a truncate-and-stream copy as the previous or a half
+    # file. On any mismatch the just-created backup directory is removed again - a retry
+    # must redo the backup, not keep (and later restore) a torn file.
+    backup_tmp="$BACKUP_CONFIG.tmp.$$"
+    if cp "$CONFIG_PATH" "$backup_tmp" && cmp -s "$CONFIG_PATH" "$backup_tmp" &&
+       mv -f "$backup_tmp" "$BACKUP_CONFIG" && cmp -s "$CONFIG_PATH" "$BACKUP_CONFIG"; then
+      ok "Backed up config.toml -> $BACKUP_CONFIG"
+    else
+      rm -f "$backup_tmp"
+      rm -rf "$BACKUP_DIR"
+      die 'The config.toml backup does not match its source; a folder-sync client may have replayed the file - wait for it to settle and retry.'
+    fi
   else
     ORIG_EXISTED=0
     warn 'config.toml does not exist; a new one will be created'
