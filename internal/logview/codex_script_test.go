@@ -1,21 +1,19 @@
 package logview
 
-// End-to-end lock for the Windows Codex one-click setup: the baked ps1 script runs through
-// keep install → pin switch → keep rerun → pin → restore against an isolated CODEX_HOME. This pins
-// the behaviors the bash smoke cannot reach on Windows CI: the fast path writes both the model
-// pin and model_catalog_json, a keep rerun restores the pre-install model area (dropping the
-// earlier pin, the script-written catalog and its manifest ownership), the manifest stays in
-// sync (model_slug/catalog_value), restore deletes the catalog only when the install wrote
-// one, a keep install is allowed with a pre-existing catalog file, and duplicate keys in keep
-// mode die with a readable error instead of a StrictMode variable exception. A stale keep
-// state (v1.3.0 recorded model_slug=__keep__ while leaving the pin in config.toml) must be
-// recognized from the config itself and cleaned by a later keep rerun. A manifest-recorded
-// slug that the config's model line still holds (case-insensitively, even without the
-// catalog reference) counts as a pin too; a model line the user changed away from it stays.
-// The manifest's recorded catalog path still matches a pin written under another CODEX_HOME
-// shape, a missing manifest reads the script as the catalog's writer (like restore), and a
-// backup config that itself references the script catalog suppresses the undo.
-// The sh side is covered by test/smoke/smoke.sh.
+// End-to-end lock for the Windows Codex one-click setup: the baked ps1 script runs against an
+// isolated CODEX_HOME. Keep mode (model=__keep__) is a fresh-install rebuild: config.toml is
+// rebuilt from scratch with only the permission/trust settings carried over (approval_policy &
+// co., [projects.*], [windows], [sandbox_workspace_write], [permissions.*], [permission_profiles.*])
+// plus this script's [model_providers.proxy429] wiring; every other provider (deepseek, ...),
+// model pin, catalog, and client-state section ([tui], [mcp_servers.*], ...) is dropped, and a
+// stale user models.json is moved to backup-proxy429 so restore can put it back. The tests pin:
+// the rebuild itself (first install and rerun produce identical bytes), the pin fast path still
+// writing model+model_catalog_json, a keep rerun undoing an earlier pin, a user-owned catalog
+// file surviving every keep path (pin mode still refuses it), restore returning the original
+// config byte-exact with models.json restored, an inline-commented base_url and a UTF-8 BOM
+// parsing like the sh side, a reappearing models.json never overwriting the quarantine, and a
+// readable abort on duplicate top-level keys.
+// The sh side of the same semantics is covered by test/smoke/smoke.sh.
 
 import (
 	"context"
@@ -95,91 +93,140 @@ func manifestHasLine(t *testing.T, path, line string) bool {
 	return false
 }
 
-// TestCodexScriptKeepLifecyclePS1 drives the full keep → pin → keep → pin → restore lifecycle.
+// richSeed is a config.toml as left by other tools: a deepseek provider with a token, a second
+// provider, model pins, a catalog pointer, and client-state sections a fresh install would not have.
+const richSeed = `# user settings
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+model = "deepseek-v4-pro"
+model_provider = "deepseek"
+model_catalog_json = "~/.codex/models.json"
+model_reasoning_effort = "high"
+notify = ["notify-send", "codex"]
+
+[model_providers.deepseek]
+name = "deepseek"
+base_url = "https://api.deepseek.com/"
+wire_api = "responses"
+experimental_bearer_token = "sk-TEST-ONLY"
+
+[model_providers.Model_Studio]
+name = "Model Studio"
+base_url = "https://example.invalid/v1"
+wire_api = "chat"
+
+[projects.'d:\work\demo']
+trust_level = "trusted"
+
+[tui]
+model = "deepseek-v4-flash"
+
+[mcp_servers.demo]
+command = "npx"
+args = ["demo"]
+`
+
+// assertKeepRebuilt checks the core contract of a keep rebuild result: only permission/trust
+// material plus the proxy wiring survives.
+func assertKeepRebuilt(t *testing.T, cfg string) {
+	t.Helper()
+	for _, want := range []string{
+		"approval_policy = \"never\"",
+		"sandbox_mode = \"workspace-write\"",
+		"[projects.'d:\\work\\demo']",
+		"trust_level = \"trusted\"",
+		"model_provider = \"proxy429\"",
+		"forced_login_method = \"api\"",
+		"[model_providers.proxy429]",
+		"base_url = \"http://127.0.0.1:8081/v1\"",
+		"wire_api = \"responses\"",
+		"experimental_bearer_token = \"proxy429\"",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("keep 重建后 config.toml 缺少 %q\nconfig:\n%s", want, cfg)
+		}
+	}
+	for _, unwanted := range []string{
+		"deepseek", "Model_Studio", "model_reasoning_effort", "notify", "model_catalog_json",
+		"[tui]", "[mcp_servers", "model = \"",
+	} {
+		if strings.Contains(cfg, unwanted) {
+			t.Errorf("keep 重建后 config.toml 不应残留 %q\nconfig:\n%s", unwanted, cfg)
+		}
+	}
+	if n := strings.Count(cfg, "forced_login_method"); n != 1 {
+		t.Errorf("forced_login_method 应恰好出现 1 次（接线恒写），实际 %d 次\nconfig:\n%s", n, cfg)
+	}
+}
+
+// TestCodexScriptKeepLifecyclePS1 drives keep install → pin switch → keep rerun → restore.
 func TestCodexScriptKeepLifecyclePS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
-	orig := "# user settings kept across setups\napproval_policy = \"never\"\nmodel = \"o3\"\n\n[profiles.work]\n  model = \"o4-mini\"\n"
 	cfgPath := filepath.Join(home, "config.toml")
 	modelsPath := filepath.Join(home, "proxy429-models.json")
 	manifestPath := filepath.Join(home, "backup-proxy429", "manifest.txt")
-	if err := os.WriteFile(cfgPath, []byte(orig), 0o644); err != nil {
+	userModels := filepath.Join(home, "models.json")
+	userModelsContent := "{\"models\":[{\"slug\":\"deepseek-v4-pro\"}]}\n"
+	if err := os.WriteFile(cfgPath, []byte(richSeed), 0o644); err != nil {
 		t.Fatalf("写入种子 config 失败: %v", err)
+	}
+	if err := os.WriteFile(userModels, []byte(userModelsContent), 0o644); err != nil {
+		t.Fatalf("写入用户 models.json 失败: %v", err)
 	}
 
 	keepScript := bakeCodexPS1(t, codexKeepQ)
 	pinScript := bakeCodexPS1(t, codexPinQ)
 	restoreScript := bakeCodexPS1(t, codexRestoreQ)
 
-	// 1) keep install: provider wiring only; the user's existing model pin survives; no catalog.
-	mustRunCodexPS1(t, shell, keepScript, home, "")
+	// 1) keep install: full rebuild; the stale user models.json is quarantined in the backup dir.
+	out1 := mustRunCodexPS1(t, shell, keepScript, home, "")
 	cfg := readFile(t, cfgPath)
-	for _, want := range []string{
-		"[model_providers.proxy429]",
-		"model_provider = \"proxy429\"",
-		"model_reasoning_effort = \"high\"",
-		"base_url = \"http://127.0.0.1:8081/v1\"",
-		"model = \"o3\"", // the existing pin is left untouched
-		"  model = \"o4-mini\"",
-		"approval_policy = \"never\"",
-	} {
-		if !strings.Contains(cfg, want) {
-			t.Errorf("keep 安装后 config.toml 缺少 %q\nconfig:\n%s", want, cfg)
-		}
-	}
-	if strings.Contains(cfg, "model_catalog_json") {
-		t.Errorf("keep 安装不应写 model_catalog_json\nconfig:\n%s", cfg)
+	assertKeepRebuilt(t, cfg)
+	if !strings.Contains(out1, "Rebuilt config.toml from scratch") || !strings.Contains(out1, "codex app-server daemon restart") {
+		t.Errorf("keep 安装输出缺少重建/重启提示:\n%s", out1)
 	}
 	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
 		t.Errorf("keep 安装不应写模型目录文件")
 	}
-	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
-		t.Errorf("keep 安装的 manifest 应记录 model_slug=__keep__ 且 catalog_value 为空:\n%s", readFile(t, manifestPath))
+	if _, err := os.Stat(userModels); !os.IsNotExist(err) {
+		t.Errorf("keep 安装应把旧 models.json 移到备份目录")
+	}
+	if b := readFile(t, filepath.Join(home, "backup-proxy429", "models.json")); b != userModelsContent {
+		t.Errorf("备份里的 models.json 与原件不一致:\n%s", b)
+	}
+	if _, err := os.Stat(filepath.Join(home, "backup-proxy429", "config.toml.prev")); !os.IsNotExist(err) {
+		t.Errorf("首次安装不写 config.toml.prev（安装前备份在 config.toml）")
+	}
+	for _, line := range []string{"script_version=1.4.0", "model_slug=__keep__", "catalog_value=", "original_config_existed=1"} {
+		if !manifestHasLine(t, manifestPath, line) {
+			t.Errorf("keep 安装的 manifest 缺少 %q:\n%s", line, readFile(t, manifestPath))
+		}
 	}
 	assertValidTOML(t, cfgPath, cfg)
 
-	// 2) pin switch over the fast path: writes the model pin AND model_catalog_json, refreshes the manifest.
+	// 2) pin switch over the fast path: writes the model pin AND model_catalog_json.
 	mustRunCodexPS1(t, shell, pinScript, home, "")
-	cfg = readFile(t, cfgPath)
-	if !strings.Contains(cfg, "model = \"fable\"") || strings.Contains(cfg, "model = \"o3\"") {
-		t.Errorf("pin 切换未正确改写 model\nconfig:\n%s", cfg)
+	pinned := readFile(t, cfgPath)
+	if !strings.Contains(pinned, "model = \"fable\"") || !strings.Contains(pinned, "model_catalog_json = ") {
+		t.Errorf("pin 切换未正确写 model/model_catalog_json\nconfig:\n%s", pinned)
 	}
-	if !strings.Contains(cfg, "model_catalog_json = ") {
-		t.Errorf("pin 切换未写 model_catalog_json\nconfig:\n%s", cfg)
-	}
-	// PS 5.1's ConvertTo-Json writes two spaces after the colon; match the slug value loosely.
 	if b, err := os.ReadFile(modelsPath); err != nil || !strings.Contains(string(b), "\"fable\"") {
 		t.Errorf("pin 切换未写含 fable 的模型目录: err=%v", err)
 	}
-	if !manifestHasLine(t, manifestPath, "model_slug=fable") {
-		t.Errorf("pin 切换后 manifest 的 model_slug 未同步:\n%s", readFile(t, manifestPath))
+	if !manifestHasLine(t, manifestPath, "model_slug=fable") || manifestHasLine(t, manifestPath, "catalog_value=") {
+		t.Errorf("pin 切换后 manifest 的 model_slug/catalog_value 未同步:\n%s", readFile(t, manifestPath))
 	}
-	if manifestHasLine(t, manifestPath, "catalog_value=") {
-		t.Errorf("pin 切换后 manifest 的 catalog_value 应为非空（脚本写过目录）:\n%s", readFile(t, manifestPath))
-	}
-	assertValidTOML(t, cfgPath, cfg)
+	assertValidTOML(t, cfgPath, pinned)
 
-	// 3) keep rerun undoes the earlier pin: the model line goes back to the seed's o3, the
-	// script-written catalog file is deleted, and the manifest forgets catalog ownership.
+	// 3) keep rerun: rebuild is byte-identical to the first keep install (the pin is undone by
+	// the rebuild itself), and the script-written catalog is deleted.
 	out3 := mustRunCodexPS1(t, shell, keepScript, home, "")
-	cfg = readFile(t, cfgPath)
-	if !strings.Contains(cfg, "model = \"o3\"") {
-		t.Errorf("keep 重跑应恢复安装前的 model 行 (o3)\nconfig:\n%s", cfg)
-	}
-	if !strings.Contains(out3, "Restored the model line this config had before the script's first install") {
-		t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out3)
-	}
-	if strings.Contains(out3, "Restored the pre-install model_catalog_json line") {
-		t.Errorf("备份没有 catalog 行，重跑却报告恢复了 catalog 行:\n%s", out3)
+	if got := readFile(t, cfgPath); got != cfg {
+		t.Errorf("keep 重跑应与初次 keep 重建字节一致\n之前:\n%s\n之后:\n%s", cfg, got)
 	}
 	if !strings.Contains(out3, "Removed the script-written model catalog") {
 		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out3)
-	}
-	if strings.Contains(cfg, "model = \"fable\"") || strings.Contains(cfg, "model_catalog_json") {
-		t.Errorf("keep 重跑应清除此前的 pin 和 model_catalog_json\nconfig:\n%s", cfg)
-	}
-	if !strings.Contains(cfg, "  model = \"o4-mini\"") || !strings.Contains(cfg, "[profiles.work]") {
-		t.Errorf("keep 重跑不应动 section 内的 model 行\nconfig:\n%s", cfg)
 	}
 	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
 		t.Errorf("keep 重跑应删除脚本写过的模型目录文件")
@@ -189,31 +236,26 @@ func TestCodexScriptKeepLifecyclePS1(t *testing.T) {
 	}
 	assertValidTOML(t, cfgPath, cfg)
 
-	// 3b) pin again so the restore below still exercises the catalog-deletion path (the keep
-	// rerun just removed the catalog file a direct restore would delete).
-	mustRunCodexPS1(t, shell, pinScript, home, "")
-	if _, err := os.Stat(modelsPath); err != nil {
-		t.Fatalf("重新 pin 后应存在模型目录文件: %v", err)
-	}
-
-	// 4) restore: config bytes return to the seed; the script-owned catalog and backup are removed.
+	// 4) restore: config bytes return to the seed; models.json comes back; the backup is removed.
 	out := mustRunCodexPS1(t, shell, restoreScript, home, "y\n")
-	if cfg := readFile(t, cfgPath); cfg != orig {
-		t.Errorf("restore 未恢复原始 config 字节\n得到:\n%s", cfg)
+	if got := readFile(t, cfgPath); got != richSeed {
+		t.Errorf("restore 未恢复原始 config 字节\n得到:\n%s", got)
 	}
-	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("restore 应删除脚本写过的模型目录文件")
+	if b := readFile(t, userModels); b != userModelsContent {
+		t.Errorf("restore 未把 models.json 放回:\n%s", b)
 	}
 	if _, err := os.Stat(filepath.Dir(manifestPath)); !os.IsNotExist(err) {
 		t.Errorf("restore 应删除备份目录")
 	}
-	if !strings.Contains(out, "deleted") {
-		t.Errorf("restore 输出缺少删除提示:\n%s", out)
+	if !strings.Contains(out, "models.json restored") {
+		t.Errorf("restore 输出缺少 models.json 还原提示:\n%s", out)
 	}
 }
 
 // TestCodexScriptUserCatalogPS1 locks the catalog-ownership rule: a keep install is allowed with a
-// pre-existing catalog file and restore must leave that file byte-identical (the install never wrote it).
+// pre-existing catalog file, every later keep rerun must leave it alone too (the manifest's empty
+// catalog_value says the script never wrote one), pin mode still refuses it, and restore must
+// leave that file byte-identical.
 func TestCodexScriptUserCatalogPS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
@@ -249,6 +291,16 @@ func TestCodexScriptUserCatalogPS1(t *testing.T) {
 		t.Errorf("keep 安装改动了用户目录:\n%s", b)
 	}
 
+	// a keep rerun must not delete the user file either: the manifest records an empty
+	// catalog_value, so the script owns no catalog and says so.
+	out3 := mustRunCodexPS1(t, shell, keepScript, home, "")
+	if strings.Contains(out3, "Removed the script-written model catalog") {
+		t.Errorf("keep 重跑不应删除用户目录:\n%s", out3)
+	}
+	if b := readFile(t, modelsPath); b != userCatalog {
+		t.Errorf("keep 重跑改动了用户目录:\n%s", b)
+	}
+
 	out := mustRunCodexPS1(t, shell, restoreScript, home, "y\n")
 	if b := readFile(t, modelsPath); b != userCatalog {
 		t.Errorf("restore 删改了一份安装从未写过的用户目录:\n%s", b)
@@ -261,17 +313,18 @@ func TestCodexScriptUserCatalogPS1(t *testing.T) {
 	}
 }
 
-// TestCodexScriptKeepDuplicateKeyPS1 locks the readable abort: a duplicate top-level key under keep
-// must reach the "duplicate top-level key" Die, not a StrictMode variable exception.
+// TestCodexScriptKeepDuplicateKeyPS1 locks the readable abort: duplicate kept top-level keys must
+// reach the "duplicate top-level key" Die, not a StrictMode variable exception, and the original
+// file stays untouched.
 func TestCodexScriptKeepDuplicateKeyPS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
 	cfgPath := filepath.Join(home, "config.toml")
-	if err := os.WriteFile(cfgPath, []byte("approval_policy = \"never\"\napproval_policy = \"on-request\"\n"), 0o644); err != nil {
+	seed := "approval_policy = \"never\"\napproval_policy = \"on-request\"\n"
+	if err := os.WriteFile(cfgPath, []byte(seed), 0o644); err != nil {
 		t.Fatalf("写入种子 config 失败: %v", err)
 	}
-	keepScript := bakeCodexPS1(t, codexKeepQ)
-	out, err := runCodexPS1(t, shell, keepScript, home, "")
+	out, err := runCodexPS1(t, shell, bakeCodexPS1(t, codexKeepQ), home, "")
 	if err == nil {
 		t.Fatalf("重复顶层键应中止安装:\n%s", out)
 	}
@@ -281,14 +334,17 @@ func TestCodexScriptKeepDuplicateKeyPS1(t *testing.T) {
 	if strings.Contains(out, "cannot be retrieved") {
 		t.Errorf("StrictMode 变量异常泄漏到了用户输出:\n%s", out)
 	}
+	if got := readFile(t, cfgPath); got != seed {
+		t.Errorf("中止后原始 config 应保持不变:\n%s", got)
+	}
 	if matches, _ := filepath.Glob(filepath.Join(home, "*.proxy429-tmp")); len(matches) > 0 {
 		t.Errorf("中止后残留临时文件: %v", matches)
 	}
 }
 
 // TestCodexScriptKeepFreshMachinePS1 locks the fresh-machine path: the first install creates
-// config.toml itself, so no backup config is stored; a later keep rerun must read the missing
-// backup as "no pre-install model area" (delete the pin and catalog, no raw PowerShell error).
+// config.toml itself, so no backup config is stored; a later keep rerun rebuilds without reading
+// any backup, and restore deletes the file this script created.
 func TestCodexScriptKeepFreshMachinePS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
@@ -296,10 +352,7 @@ func TestCodexScriptKeepFreshMachinePS1(t *testing.T) {
 	modelsPath := filepath.Join(home, "proxy429-models.json")
 	manifestPath := filepath.Join(home, "backup-proxy429", "manifest.txt")
 
-	pinScript := bakeCodexPS1(t, codexPinQ)
-	keepScript := bakeCodexPS1(t, codexKeepQ)
-
-	mustRunCodexPS1(t, shell, pinScript, home, "")
+	mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexPinQ), home, "")
 	if _, err := os.Stat(modelsPath); err != nil {
 		t.Fatalf("新机器 pin 安装应写出模型目录: %v", err)
 	}
@@ -307,10 +360,13 @@ func TestCodexScriptKeepFreshMachinePS1(t *testing.T) {
 		t.Fatalf("安装自己创建的 config 不应被当作安装前备份")
 	}
 
-	out := mustRunCodexPS1(t, shell, keepScript, home, "")
+	out := mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexKeepQ), home, "")
 	cfg := readFile(t, cfgPath)
 	if strings.Contains(cfg, "model = \"fable\"") || strings.Contains(cfg, "model_catalog_json") {
 		t.Errorf("keep 重跑应清除此前的 pin 和 catalog 行\nconfig:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "model_provider = \"proxy429\"") || !strings.Contains(cfg, "[model_providers.proxy429]") {
+		t.Errorf("keep 重跑应写出 provider 接线\nconfig:\n%s", cfg)
 	}
 	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
 		t.Errorf("keep 重跑应删除脚本写过的模型目录文件")
@@ -318,89 +374,41 @@ func TestCodexScriptKeepFreshMachinePS1(t *testing.T) {
 	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
 		t.Errorf("keep 重跑后 manifest 应记录 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
 	}
-	if !strings.Contains(out, "No model pin") || !strings.Contains(out, "Removed the script-written model catalog") {
-		t.Errorf("keep 重跑输出缺少还原/删除提示:\n%s", out)
-	}
-	if strings.Contains(out, "Cannot find path") {
+	if strings.Contains(out, "Cannot find path") || strings.Contains(out, "cannot be retrieved") {
 		t.Errorf("缺失的备份 config 泄漏了原始 PowerShell 异常:\n%s", out)
 	}
 	assertValidTOML(t, cfgPath, cfg)
+
+	// restore on a machine that had no config: the script-created file is deleted again.
+	mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexRestoreQ), home, "y\n")
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Errorf("安装前无 config 的机器，restore 应删除脚本创建的 config.toml")
+	}
 }
 
-// TestCodexScriptPreInstallCatalogPS1 locks the catalog half of the undo: a pin switch replaces a
-// user-owned model_catalog_json line, and a keep rerun must restore that line, delete the script
-// catalog, and leave the user's catalog file byte-identical.
-func TestCodexScriptPreInstallCatalogPS1(t *testing.T) {
-	shell := requirePowershell(t)
-	home := t.TempDir()
-	userCatalogPath := filepath.Join(home, "my-own-models.json")
-	cfgPath := filepath.Join(home, "config.toml")
-	modelsPath := filepath.Join(home, "proxy429-models.json")
-	manifestPath := filepath.Join(home, "backup-proxy429", "manifest.txt")
-	userCatalog := "{\"models\":[{\"slug\":\"my-own-model\"}]}\n"
-	userLine := "model_catalog_json = \"" + filepath.ToSlash(userCatalogPath) + "\""
-	orig := "approval_policy = \"never\"\n" + userLine + "\n"
-	if err := os.WriteFile(cfgPath, []byte(orig), 0o644); err != nil {
-		t.Fatalf("写入种子 config 失败: %v", err)
-	}
-	if err := os.WriteFile(userCatalogPath, []byte(userCatalog), 0o644); err != nil {
-		t.Fatalf("写入用户目录失败: %v", err)
-	}
-
-	keepScript := bakeCodexPS1(t, codexKeepQ)
-	pinScript := bakeCodexPS1(t, codexPinQ)
-
-	mustRunCodexPS1(t, shell, keepScript, home, "")
-	if cfg := readFile(t, cfgPath); !strings.Contains(cfg, userLine) {
-		t.Fatalf("keep 安装丢掉了安装前的 catalog 行:\n%s", cfg)
-	}
-	mustRunCodexPS1(t, shell, pinScript, home, "")
-	if cfg := readFile(t, cfgPath); !strings.Contains(cfg, "proxy429-models.json") {
-		t.Fatalf("pin 切换未接管 catalog 行:\n%s", cfg)
-	}
-
-	out := mustRunCodexPS1(t, shell, keepScript, home, "")
-	cfg := readFile(t, cfgPath)
-	if !strings.Contains(cfg, userLine) || strings.Contains(cfg, "proxy429-models.json") {
-		t.Errorf("keep 重跑未恢复安装前的 catalog 行\nconfig:\n%s", cfg)
-	}
-	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("keep 重跑应删除脚本写过的模型目录文件")
-	}
-	if b := readFile(t, userCatalogPath); b != userCatalog {
-		t.Errorf("keep 重跑改动了用户自己的目录:\n%s", b)
-	}
-	if !strings.Contains(out, "Restored the pre-install model_catalog_json line") {
-		t.Errorf("keep 重跑应报告恢复 catalog 行:\n%s", out)
-	}
-	if !strings.Contains(out, "Removed the script-written model catalog") {
-		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out)
-	}
-	if !manifestHasLine(t, manifestPath, "catalog_value=") {
-		t.Errorf("keep 重跑后 manifest 的 catalog_value 应清空:\n%s", readFile(t, manifestPath))
-	}
-	assertValidTOML(t, cfgPath, cfg)
-}
-
-// TestCodexScriptKeepUndoStaleKeepPS1 reproduces the state left by the keep mode shipped in
-// v1.3.0: the manifest already reads model_slug=__keep__ while the script-written pin and
-// catalog are still in config.toml. Every keep rerun resets the model area to the pre-install
-// backup; with a backup model line this run restores it, and a second rerun is a no-op.
-func TestCodexScriptKeepUndoStaleKeepPS1(t *testing.T) {
+// TestCodexScriptKeepStaleStatePS1 reproduces the state left by the earlier keep modes: the
+// manifest says model_slug=__keep__ while config.toml still carries a model pin, client-state
+// sections and another provider. One keep rerun must rebuild the file from scratch - the backup
+// config is not consulted, so nothing from the old state comes back.
+func TestCodexScriptKeepStaleStatePS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
 	cfgPath := filepath.Join(home, "config.toml")
 	modelsPath := filepath.Join(home, "proxy429-models.json")
 	backupDir := filepath.Join(home, "backup-proxy429")
 	manifestPath := filepath.Join(backupDir, "manifest.txt")
-	cfg := "model_provider = \"proxy429\"\n" +
+	cfg := "approval_policy = \"never\"\n" +
+		"model_provider = \"proxy429\"\n" +
 		"model = \"fable\"\n" +
 		"model_catalog_json = \"" + filepath.ToSlash(modelsPath) + "\"\n" +
 		"\n" +
 		"[model_providers.proxy429]\n" +
 		"name = \"Proxy429 Local Proxy\"\n" +
 		"base_url = \"http://127.0.0.1:8081/v1\"\n" +
-		"wire_api = \"responses\"\n"
+		"wire_api = \"responses\"\n" +
+		"\n" +
+		"[tui]\n" +
+		"model = \"fable\"\n"
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
 		t.Fatalf("创建备份目录失败: %v", err)
 	}
@@ -410,11 +418,13 @@ func TestCodexScriptKeepUndoStaleKeepPS1(t *testing.T) {
 	if err := os.WriteFile(modelsPath, []byte("{\"models\":[{\"slug\":\"fable\"}]}\n"), 0o644); err != nil {
 		t.Fatalf("写入脚本目录失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(backupDir, "config.toml"), []byte("approval_policy = \"never\"\nmodel = \"o3\"\n"), 0o644); err != nil {
+	// the backup config itself references the script catalog; a rebuild must ignore it
+	if err := os.WriteFile(filepath.Join(backupDir, "config.toml"),
+		[]byte("approval_policy = \"never\"\nmodel = \"o3\"\nmodel_catalog_json = \""+filepath.ToSlash(modelsPath)+"\"\n"), 0o644); err != nil {
 		t.Fatalf("写入备份 config 失败: %v", err)
 	}
-	manifest := "script_version=1.3.0\n" +
-		"installed_at=2026-12-04 16:25:00\n" +
+	manifest := "script_version=1.3.2\n" +
+		"installed_at=2026-12-04 18:00:00\n" +
 		"original_config_existed=1\n" +
 		"base_url=http://127.0.0.1:8081/v1\n" +
 		"codex_home=" + home + "\n" +
@@ -427,290 +437,139 @@ func TestCodexScriptKeepUndoStaleKeepPS1(t *testing.T) {
 	keepScript := bakeCodexPS1(t, codexKeepQ)
 	out := mustRunCodexPS1(t, shell, keepScript, home, "")
 	got := readFile(t, cfgPath)
-	if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "model = \"fable\"") {
-		t.Errorf("过期 keep 状态应恢复安装前的 model 行 (o3)\nconfig:\n%s", got)
+	if !strings.Contains(got, "approval_policy = \"never\"") {
+		t.Errorf("keep 重建应保留 approval_policy\nconfig:\n%s", got)
 	}
-	if strings.Contains(got, "model_catalog_json") {
-		t.Errorf("过期 keep 状态应清除 catalog 行\nconfig:\n%s", got)
+	if strings.Contains(got, "model = \"") || strings.Contains(got, "model_catalog_json") ||
+		strings.Contains(got, "[tui]") || strings.Contains(got, "o3") {
+		t.Errorf("keep 重建不应恢复任何旧状态（pin/catalog/tui/备份里的 model）\nconfig:\n%s", got)
 	}
 	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("过期 keep 状态应删除脚本写过的模型目录文件")
+		t.Errorf("keep 重建应删除脚本写过的模型目录文件")
 	}
 	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
 		t.Errorf("清理后 manifest 应保持 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
 	}
-	if !strings.Contains(out, "Restored the model line this config had before the script's first install") {
-		t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out)
-	}
 	if !strings.Contains(out, "Removed the script-written model catalog") {
 		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out)
 	}
 	assertValidTOML(t, cfgPath, got)
 
-	out2 := mustRunCodexPS1(t, shell, keepScript, home, "")
+	// a second rerun is byte-identical
+	mustRunCodexPS1(t, shell, keepScript, home, "")
 	if got2 := readFile(t, cfgPath); got2 != got {
-		t.Errorf("清理后的 keep 重跑不应再改模型区\n之前:\n%s\n之后:\n%s", got, got2)
-	}
-	if !strings.Contains(out2, "Restored the model line this config had before the script's first install") {
-		t.Errorf("清理后的 keep 重跑应报告恢复安装前的 model 行:\n%s", out2)
+		t.Errorf("清理后的 keep 重跑不应再改 config\n之前:\n%s\n之后:\n%s", got, got2)
 	}
 }
 
-// TestCodexScriptKeepUndoPinnedSlugPS1 covers a manifest-recorded pin slug while the
-// script-written catalog reference is already gone. A keep rerun must restore the pre-install
-// model line; a model the user changed to after the pin does not survive the reset either.
-func TestCodexScriptKeepUndoPinnedSlugPS1(t *testing.T) {
+// TestCodexScriptKeepBomAndCommentPS1 locks two parsing edges of a keep rebuild: a UTF-8 BOM
+// at the start of config.toml must not hide the first key, and when nothing is baked the
+// base_url recovered from the existing provider block must drop its inline TOML comment.
+func TestCodexScriptKeepBomAndCommentPS1(t *testing.T) {
 	shell := requirePowershell(t)
+	// the old provider line as double- and single-quoted TOML, both with an inline comment
+	for _, tc := range []struct{ name, line string }{
+		{"double-quoted", "base_url = \"http://127.0.0.1:9999/v1\" # laptop\n"},
+		{"single-quoted", "base_url = 'http://127.0.0.1:9999/v1' # laptop\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			cfgPath := filepath.Join(home, "config.toml")
+			manifestPath := filepath.Join(home, "backup-proxy429", "manifest.txt")
+			seed := "\xef\xbb\xbfapproval_policy = \"never\"\n" +
+				"\n" +
+				"[model_providers.proxy429]\n" +
+				"name = \"Proxy429 Local Proxy\"\n" +
+				tc.line +
+				"wire_api = \"responses\"\n"
+			if err := os.WriteFile(cfgPath, []byte(seed), 0o644); err != nil {
+				t.Fatalf("写入种子 config 失败: %v", err)
+			}
+			// a keep rerun (manifest present) so the base URL is recovered from the provider
+			// block instead of prompting; the manifest's stale base_url must lose to it
+			if err := os.MkdirAll(filepath.Dir(manifestPath), 0o755); err != nil {
+				t.Fatalf("创建备份目录失败: %v", err)
+			}
+			manifest := "script_version=1.4.0\n" +
+				"original_config_existed=1\n" +
+				"base_url=http://127.0.0.1:19999/v1\n" +
+				"catalog_value=\n" +
+				"model_slug=__keep__\n"
+			if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+				t.Fatalf("写入 manifest 失败: %v", err)
+			}
+			out := mustRunCodexPS1(t, shell, bakeCodexPS1(t, "?model=__keep__"), home, "")
+			cfg := readFile(t, cfgPath)
+			if !strings.Contains(cfg, "approval_policy = \"never\"") {
+				t.Errorf("keep 重建丢失了 BOM 后的第一个键\nconfig:\n%s\n脚本输出:\n%s", cfg, out)
+			}
+			if strings.Contains(cfg, "laptop") || !strings.Contains(cfg, "base_url = \"http://127.0.0.1:9999/v1\"\n") {
+				t.Errorf("keep 重建未从旧 provider 块恢复干净的 base_url\nconfig:\n%s", cfg)
+			}
+			if !manifestHasLine(t, manifestPath, "base_url=http://127.0.0.1:9999/v1") {
+				t.Errorf("manifest 的 base_url 未同步为 provider 块里的值:\n%s", readFile(t, manifestPath))
+			}
+			if strings.HasPrefix(cfg, "\xef\xbb\xbf") {
+				t.Errorf("keep 重建输出仍带 BOM")
+			}
+			assertValidTOML(t, cfgPath, cfg)
+		})
+	}
+}
+
+// TestCodexScriptQuarantineNeverOverwritesPS1 locks the restore-point guarantee: a models.json
+// that reappears before a later keep run must not replace the quarantined pre-install file -
+// it is parked beside it (models.json.later2) - and restore still writes the original back.
+func TestCodexScriptQuarantineNeverOverwritesPS1(t *testing.T) {
+	shell := requirePowershell(t)
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, "config.toml")
+	userModels := filepath.Join(home, "models.json")
+	backupModels := filepath.Join(home, "backup-proxy429", "models.json")
+	first := "{\"models\":[{\"slug\":\"first\"}]}\n"
+	second := "{\"models\":[{\"slug\":\"second\"}]}\n"
+	if err := os.WriteFile(cfgPath, []byte("approval_policy = \"never\"\n"), 0o644); err != nil {
+		t.Fatalf("写入种子 config 失败: %v", err)
+	}
+	if err := os.WriteFile(userModels, []byte(first), 0o644); err != nil {
+		t.Fatalf("写入用户 models.json 失败: %v", err)
+	}
 	keepScript := bakeCodexPS1(t, codexKeepQ)
-	newHome := func(t *testing.T, modelLine string) (home, cfgPath, modelsPath, manifestPath string) {
-		t.Helper()
-		home = t.TempDir()
-		cfgPath = filepath.Join(home, "config.toml")
-		modelsPath = filepath.Join(home, "proxy429-models.json")
-		backupDir := filepath.Join(home, "backup-proxy429")
-		manifestPath = filepath.Join(backupDir, "manifest.txt")
-		cfg := "model_provider = \"proxy429\"\n" +
-			modelLine + "\n" +
-			"\n" +
-			"[model_providers.proxy429]\n" +
-			"name = \"Proxy429 Local Proxy\"\n" +
-			"base_url = \"http://127.0.0.1:8081/v1\"\n" +
-			"wire_api = \"responses\"\n"
-		if err := os.MkdirAll(backupDir, 0o755); err != nil {
-			t.Fatalf("创建备份目录失败: %v", err)
-		}
-		if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
-			t.Fatalf("写入种子 config 失败: %v", err)
-		}
-		if err := os.WriteFile(modelsPath, []byte("{\"models\":[{\"slug\":\"fable\"}]}\n"), 0o644); err != nil {
-			t.Fatalf("写入脚本目录失败: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(backupDir, "config.toml"), []byte("approval_policy = \"never\"\nmodel = \"o3\"\n"), 0o644); err != nil {
-			t.Fatalf("写入备份 config 失败: %v", err)
-		}
-		manifest := "script_version=1.3.2\n" +
-			"installed_at=2026-12-04 18:00:00\n" +
-			"original_config_existed=1\n" +
-			"base_url=http://127.0.0.1:8081/v1\n" +
-			"codex_home=" + home + "\n" +
-			"catalog_value=" + filepath.ToSlash(modelsPath) + "\n" +
-			"model_slug=fable\n"
-		if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
-			t.Fatalf("写入 manifest 失败: %v", err)
-		}
-		return home, cfgPath, modelsPath, manifestPath
+	mustRunCodexPS1(t, shell, keepScript, home, "")
+	if b := readFile(t, backupModels); b != first {
+		t.Fatalf("首次安装的隔离备份不是原件:\n%s", b)
 	}
 
-	t.Run("recorded slug still in config (any case)", func(t *testing.T) {
-		home, cfgPath, modelsPath, manifestPath := newHome(t, "model = \"Fable\"")
-		out := mustRunCodexPS1(t, shell, keepScript, home, "")
-		got := readFile(t, cfgPath)
-		if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "Fable") {
-			t.Errorf("记录过 pin 的 keep 重跑应恢复安装前的 model 行 (o3)\nconfig:\n%s", got)
-		}
-		if strings.Contains(got, "model_catalog_json") {
-			t.Errorf("记录过 pin 的 keep 重跑不应写入 catalog 行\nconfig:\n%s", got)
-		}
-		if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-			t.Errorf("记录过 pin 的 keep 重跑应删除脚本写过的模型目录文件")
-		}
-		if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
-			t.Errorf("清理后 manifest 应保持 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
-		}
-		if !strings.Contains(out, "Restored the model line this config had before the script's first install") {
-			t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out)
-		}
-		assertValidTOML(t, cfgPath, got)
-	})
-
-	t.Run("model changed after the pin", func(t *testing.T) {
-		home, cfgPath, modelsPath, manifestPath := newHome(t, "model = \"gpt-6.2-sol\"")
-		out := mustRunCodexPS1(t, shell, keepScript, home, "")
-		got := readFile(t, cfgPath)
-		if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "gpt-6.2-sol") {
-			t.Errorf("keep 重跑应把 pin 之后改过的 model 行也恢复成安装前的样子 (o3)\nconfig:\n%s", got)
-		}
-		if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-			t.Errorf("恢复后的配置不再引用脚本目录，应删除该文件")
-		}
-		if !manifestHasLine(t, manifestPath, "catalog_value=") {
-			t.Errorf("清理后 manifest 的 catalog_value 应清空:\n%s", readFile(t, manifestPath))
-		}
-		if !strings.Contains(out, "Restored the model line this config had before the script's first install") {
-			t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out)
-		}
-	})
-}
-
-// TestCodexScriptKeepUndoPathShapeChangePS1 covers a stale keep state whose
-// catalog reference was written in the default "~/.codex/..." shape while this
-// rerun resolves an absolute CODEX_HOME: the manifest-recorded catalog value
-// must still identify the pin.
-func TestCodexScriptKeepUndoPathShapeChangePS1(t *testing.T) {
-	shell := requirePowershell(t)
-	home := t.TempDir()
-	cfgPath := filepath.Join(home, "config.toml")
-	backupDir := filepath.Join(home, "backup-proxy429")
-	manifestPath := filepath.Join(backupDir, "manifest.txt")
-	tilded := "~/.codex/proxy429-models.json"
-	cfg := "model_provider = \"proxy429\"\n" +
-		"model = \"fable\"\n" +
-		"model_catalog_json = \"" + tilded + "\"\n" +
-		"\n" +
-		"[model_providers.proxy429]\n" +
-		"name = \"Proxy429 Local Proxy\"\n" +
-		"base_url = \"http://127.0.0.1:8081/v1\"\n" +
-		"wire_api = \"responses\"\n"
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
-		t.Fatalf("创建备份目录失败: %v", err)
+	// a different catalog appears before the next keep run: park it, keep the original
+	if err := os.WriteFile(userModels, []byte(second), 0o644); err != nil {
+		t.Fatalf("重建用户 models.json 失败: %v", err)
 	}
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
-		t.Fatalf("写入种子 config 失败: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(backupDir, "config.toml"), []byte("approval_policy = \"never\"\nmodel = \"o3\"\n"), 0o644); err != nil {
-		t.Fatalf("写入备份 config 失败: %v", err)
-	}
-	manifest := "script_version=1.3.2\n" +
-		"installed_at=2026-12-04 18:00:00\n" +
-		"original_config_existed=1\n" +
-		"base_url=http://127.0.0.1:8081/v1\n" +
-		"codex_home=" + home + "\n" +
-		"catalog_value=" + tilded + "\n" +
-		"model_slug=__keep__\n"
-	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写入 manifest 失败: %v", err)
-	}
-
-	out := mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexKeepQ), home, "")
-	got := readFile(t, cfgPath)
-	if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "model = \"fable\"") {
-		t.Errorf("路径形态不同的 stale keep 状态应恢复安装前的 model 行 (o3)\nconfig:\n%s", got)
-	}
-	if strings.Contains(got, "model_catalog_json") {
-		t.Errorf("路径形态不同的 stale keep 状态应清除 catalog 行\nconfig:\n%s", got)
-	}
-	if !strings.Contains(out, "Restored the model line this config had before the script's first install") {
-		t.Errorf("keep 重跑应报告恢复 model 行:\n%s", out)
-	}
-	assertValidTOML(t, cfgPath, got)
-}
-
-// TestCodexScriptKeepBackupCarriesCatalogPS1 covers a backup config that itself
-// references the script catalog (the backup was rebuilt over an already pinned
-// config). The backup is the only trusted source, so a keep rerun restores it
-// verbatim - including the catalog line, whose file must then be kept.
-func TestCodexScriptKeepBackupCarriesCatalogPS1(t *testing.T) {
-	shell := requirePowershell(t)
-	home := t.TempDir()
-	cfgPath := filepath.Join(home, "config.toml")
-	modelsPath := filepath.Join(home, "proxy429-models.json")
-	backupDir := filepath.Join(home, "backup-proxy429")
-	manifestPath := filepath.Join(backupDir, "manifest.txt")
-	catalogLine := "model_catalog_json = \"" + filepath.ToSlash(modelsPath) + "\""
-	cfg := "model_provider = \"proxy429\"\n" +
-		"model = \"my-own-model\"\n" +
-		catalogLine + "\n" +
-		"\n" +
-		"[model_providers.proxy429]\n" +
-		"name = \"Proxy429 Local Proxy\"\n" +
-		"base_url = \"http://127.0.0.1:8081/v1\"\n" +
-		"wire_api = \"responses\"\n"
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
-		t.Fatalf("创建备份目录失败: %v", err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
-		t.Fatalf("写入种子 config 失败: %v", err)
-	}
-	if err := os.WriteFile(modelsPath, []byte("{\"models\":[{\"slug\":\"fable\"}]}\n"), 0o644); err != nil {
-		t.Fatalf("写入脚本目录失败: %v", err)
-	}
-	backup := "approval_policy = \"never\"\nmodel = \"o3\"\n" + catalogLine + "\n"
-	if err := os.WriteFile(filepath.Join(backupDir, "config.toml"), []byte(backup), 0o644); err != nil {
-		t.Fatalf("写入备份 config 失败: %v", err)
-	}
-	manifest := "script_version=1.3.2\n" +
-		"installed_at=2026-12-04 18:00:00\n" +
-		"original_config_existed=1\n" +
-		"base_url=http://127.0.0.1:8081/v1\n" +
-		"codex_home=" + home + "\n" +
-		"catalog_value=\n" +
-		"model_slug=__keep__\n"
-	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写入 manifest 失败: %v", err)
-	}
-
-	out := mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexKeepQ), home, "")
-	got := readFile(t, cfgPath)
-	if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "my-own-model") {
-		t.Errorf("备份自带脚本目录时 keep 重跑应按备份恢复 model 行 (o3)\nconfig:\n%s", got)
-	}
-	if !strings.Contains(got, catalogLine) {
-		t.Errorf("备份自带脚本目录时 keep 重跑应恢复备份里的 catalog 行\nconfig:\n%s", got)
-	}
-	if _, err := os.Stat(modelsPath); err != nil {
-		t.Errorf("恢复后的配置仍引用该目录，不应删除: %v", err)
-	}
-	if !strings.Contains(out, "Restored the model line this config had before the script's first install") ||
-		!strings.Contains(out, "Restored the pre-install model_catalog_json line") {
-		t.Errorf("keep 重跑应报告按备份恢复模型区:\n%s", out)
-	}
-}
-
-// TestCodexScriptKeepUndoMissingManifestPS1 covers an undo that fires from the
-// config alone when the manifest is gone: like restore, the script reads itself
-// as the catalog's writer, deletes the script-written catalog, and a second
-// rerun stays idempotent.
-func TestCodexScriptKeepUndoMissingManifestPS1(t *testing.T) {
-	shell := requirePowershell(t)
-	home := t.TempDir()
-	cfgPath := filepath.Join(home, "config.toml")
-	modelsPath := filepath.Join(home, "proxy429-models.json")
-	backupDir := filepath.Join(home, "backup-proxy429")
-	manifestPath := filepath.Join(backupDir, "manifest.txt")
-	cfg := "model_provider = \"proxy429\"\n" +
-		"model = \"fable\"\n" +
-		"model_catalog_json = \"" + filepath.ToSlash(modelsPath) + "\"\n" +
-		"\n" +
-		"[model_providers.proxy429]\n" +
-		"name = \"Proxy429 Local Proxy\"\n" +
-		"base_url = \"http://127.0.0.1:8081/v1\"\n" +
-		"wire_api = \"responses\"\n"
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
-		t.Fatalf("创建备份目录失败: %v", err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
-		t.Fatalf("写入种子 config 失败: %v", err)
-	}
-	if err := os.WriteFile(modelsPath, []byte("{\"models\":[{\"slug\":\"fable\"}]}\n"), 0o644); err != nil {
-		t.Fatalf("写入脚本目录失败: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(backupDir, "config.toml"), []byte("approval_policy = \"never\"\nmodel = \"o3\"\n"), 0o644); err != nil {
-		t.Fatalf("写入备份 config 失败: %v", err)
-	}
-
-	keepScript := bakeCodexPS1(t, codexKeepQ)
 	out := mustRunCodexPS1(t, shell, keepScript, home, "")
-	got := readFile(t, cfgPath)
-	if !strings.Contains(got, "model = \"o3\"") || strings.Contains(got, "model_catalog_json") {
-		t.Errorf("缺 manifest 的 keep 重跑应恢复模型区并清除 catalog 行\nconfig:\n%s", got)
+	if b := readFile(t, backupModels); b != first {
+		t.Errorf("keep 重跑覆盖了隔离的原始 models.json\n得到:\n%s", b)
 	}
-	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("缺 manifest 的 keep 重跑应删除脚本写过的模型目录文件")
+	if b := readFile(t, backupModels+".later2"); b != second {
+		t.Errorf("重新出现的 models.json 没有原样存放到 models.json.later2:\n%s", b)
 	}
-	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
-		t.Errorf("缺 manifest 的 keep 重跑应补一份记录 keep 状态的 manifest:\n%s", readFile(t, manifestPath))
+	if _, err := os.Stat(userModels); !os.IsNotExist(err) {
+		t.Errorf("keep 重跑应把重新出现的 models.json 移走")
 	}
-	if !strings.Contains(out, "Removed the script-written model catalog") {
-		t.Errorf("keep 重跑应报告删除脚本写过的 catalog:\n%s", out)
+	if !strings.Contains(out, "Moved the old model catalog (models.json)") {
+		t.Errorf("keep 重跑未报告 models.json 隔离:\n%s", out)
 	}
-	assertValidTOML(t, cfgPath, got)
 
-	out2 := mustRunCodexPS1(t, shell, keepScript, home, "")
-	if got2 := readFile(t, cfgPath); got2 != got {
-		t.Errorf("清理后的 keep 重跑不应再改模型区\n之前:\n%s\n之后:\n%s", got, got2)
+	// an identical duplicate is dropped without spawning yet another copy
+	if err := os.WriteFile(userModels, []byte(first), 0o644); err != nil {
+		t.Fatalf("再次写入 models.json 失败: %v", err)
 	}
-	if !strings.Contains(out2, "Restored the model line this config had before the script's first install") {
-		t.Errorf("清理后的 keep 重跑应报告恢复安装前的 model 行:\n%s", out2)
+	mustRunCodexPS1(t, shell, keepScript, home, "")
+	if _, err := os.Stat(backupModels + ".later3"); !os.IsNotExist(err) {
+		t.Errorf("与备份相同的 models.json 不应再生成 models.json.later3")
+	}
+
+	mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexRestoreQ), home, "y\n")
+	if b := readFile(t, userModels); b != first {
+		t.Errorf("restore 应放回安装前的 models.json\n得到:\n%s", b)
 	}
 }
 

@@ -37,12 +37,14 @@
 # Claude Code setup: the client dropdown wires the Claude panel in the served page; both script endpoints
 # bake base/model after whitelist validation; a functional sh run in an isolated HOME covers install
 # (marked rc block + manifest), idempotent rerun, and restore (block and backup directory removed).
-# Codex setup keep mode: the Codex panel carries the 「不修改默认模型」 option and its command branch; both
-# endpoints bake model=__keep__; a functional sh run in an isolated CODEX_HOME covers keep install (the
-# user's model line stays, no catalog file, provider wiring only), keep rerun, switching to a pinned model
-# over the fast path, a keep rerun that must undo that pin (restoring the seeded model line and deleting
-# the script-written catalog), a keep undo of a pre-install catalog line, restore back to the original
-# bytes, and menu option 4.
+# Codex setup keep mode: the Codex panel carries the fresh-rebuild option and its command branch; both
+# endpoints bake model=__keep__; a functional sh run in an isolated CODEX_HOME covers the keep install
+# (config.toml rebuilt as a fresh Codex install: permission/trust settings only plus the provider wiring,
+# no model pin, no catalog file), idempotent keep reruns, switching to a pinned model over the fast path,
+# a keep rerun that must drop that pin by rebuilding (no backup restore), stale-pin fixtures from older
+# versions, the user models.json quarantine/restore (a reappearing catalog is parked as .laterN, never
+# overwriting the restore point), UTF-8 BOM / inline-comment parsing edges, the foreign-catalog abort,
+# restore back to the original bytes, and menu option 4.
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
@@ -892,10 +894,10 @@ else
 fi
 [ "$claudescript" = 1 ] && echo "CLAUDE SETUP SCRIPT SMOKE PASS" || { echo "CLAUDE SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
-# --- Codex one-click setup keep mode: the served page carries the keep option and the keep branch of the
-# command generator (no catalog/ctx/compact baked, the two numeric inputs disabled); both endpoints bake the
-# __keep__ sentinel (a plain slug inside the whitelist - underscores are allowed - so this is a regression
-# lock on the sentinel pass-through, not proof of a special case).
+# --- Codex one-click setup keep mode: the served page carries the fresh-rebuild option and the keep branch
+# of the command generator (no catalog/ctx/compact baked, the two numeric inputs disabled); both endpoints
+# bake the __keep__ sentinel (a plain slug inside the whitelist - underscores are allowed - so this is a
+# regression lock on the sentinel pass-through, not proof of a special case).
 codexkeep=1
 grep -qF "'&model=__keep__'" "$OUT/page.html" || { echo "CODEX KEEP COMMAND BRANCH MISSING in served page"; codexkeep=0; }
 grep -qF "document.getElementById('codexCtx').disabled = isKeep;" "$OUT/page.html" || { echo "CODEX KEEP CTX DISABLE MISSING in served page"; codexkeep=0; }
@@ -909,10 +911,11 @@ code=$(curl -s -o "$OUT/codexsetup-keep.ps1" -w "%{http_code}" --max-time 10 "ht
 [ "$code" = "200" ] || { echo "CODEXSETUP KEEP PS1 HTTP $code"; codexkeep=0; }
 grep -qF "\$BAKED_MODEL    = '__keep__'" "$OUT/codexsetup-keep.ps1" || { echo "CODEXSETUP KEEP PS1 NOT BAKED"; codexkeep=0; }
 
-# Functional sh run: isolated CODEX_HOME with user content (a top-level and a section-scoped model line
-# must survive a keep install; the fixture's pinned-level key must be rewritten). Keep install: provider
-# wiring only - the user's own model line stays, NO catalog key, NO catalog file (a catalog without a
-# model pin would become the default model).
+# Functional sh run: isolated CODEX_HOME shaped like a real machine (user permissions, a model pin, an
+# unrelated top-level key and a profiles section). Keep mode rebuilds config.toml as a fresh Codex
+# install plus the Proxy429 wiring: permission settings survive, every other key/section is dropped,
+# and there is NO model pin, NO catalog key and NO catalog file (a catalog without a model pin would
+# become the default model).
 GX="$(pwd -W 2>/dev/null || pwd)/$OUT/codexhome"
 rm -rf "$GX"; mkdir -p "$GX"
 cat > "$GX/config.toml" <<'EOF'
@@ -929,23 +932,43 @@ CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT
 cfg="$GX/config.toml"
 grep -qF '[model_providers.proxy429]' "$cfg" || { echo "CODEX SCRIPT: provider block missing"; codexkeep=0; }
 grep -qF 'model_provider = "proxy429"' "$cfg" || { echo "CODEX SCRIPT: model_provider not written"; codexkeep=0; }
-grep -qF 'model_reasoning_effort = "high"' "$cfg" || { echo "CODEX SCRIPT: reasoning level not rewritten"; codexkeep=0; }
 grep -qF 'base_url = "http://127.0.0.1:18083/v1"' "$cfg" || { echo "CODEX SCRIPT: provider base_url wrong"; codexkeep=0; }
 grep -qF 'experimental_bearer_token = "proxy429"' "$cfg" || { echo "CODEX SCRIPT: bearer placeholder missing"; codexkeep=0; }
-grep -qx 'model = "o3"' "$cfg" || { echo "CODEX SCRIPT: keep install lost the user's top-level model line"; codexkeep=0; }
-[ "$(grep -c '^model = ' "$cfg")" = 1 ] || { echo "CODEX SCRIPT: keep install rewrote the top-level model line"; codexkeep=0; }
+grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: user permission key lost"; codexkeep=0; }
+grep -q '^model = ' "$cfg" && { echo "CODEX SCRIPT: keep install left a model pin"; codexkeep=0; }
+grep -qF 'model_reasoning_effort' "$cfg" && { echo "CODEX SCRIPT: keep install kept a non-permission top-level key"; codexkeep=0; }
+grep -qF '[profiles' "$cfg" && { echo "CODEX SCRIPT: keep install kept a profiles section"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$cfg" && { echo "CODEX SCRIPT: keep install wrote a catalog key"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep install wrote a catalog file"; codexkeep=0; }
-grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: user top-level key lost"; codexkeep=0; }
-grep -qF '  model = "o3"' "$cfg" || { echo "CODEX SCRIPT: section-scoped model line lost"; codexkeep=0; }
 grep -q $'\r' "$cfg" && { echo "CODEX SCRIPT: output carries CR"; codexkeep=0; }
+# The rebuilt file is exactly the fresh-install shape: the single kept permission key, the wiring,
+# nothing else (byte-level lock).
+cat > "$OUT/codex-keep-state.toml" <<'EOF'
+approval_policy = "never"
+model_provider = "proxy429"
+forced_login_method = "api"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cmp -s "$OUT/codex-keep-state.toml" "$cfg" || { echo "CODEX SCRIPT: keep install is not the expected fresh-install shape"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-keep-install.log" || { echo "CODEX SCRIPT: keep install did not report the rebuild"; codexkeep=0; }
+grep -qF 'Dropped top-level keys: model, model_reasoning_effort' "$OUT/codex-keep-install.log" || { echo "CODEX SCRIPT: keep install did not report the dropped keys"; codexkeep=0; }
+grep -qF 'Dropped sections: profiles.work' "$OUT/codex-keep-install.log" || { echo "CODEX SCRIPT: keep install did not report the dropped section"; codexkeep=0; }
+grep -qF 'Rebuilt ' "$OUT/codex-keep-install.log" && grep -qF '(permissions kept, Proxy429 wiring written)' "$OUT/codex-keep-install.log" || { echo "CODEX SCRIPT: keep install completion line missing"; codexkeep=0; }
 grep -qF 'model_slug=__keep__' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest keep slug missing"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest catalog_value line missing or not empty in keep mode"; codexkeep=0; }
-# Keep rerun takes the fast path and must stay idempotent.
+[ -f "$GX/backup-proxy429/config.toml.prev" ] && { echo "CODEX SCRIPT: keep install wrote a config.toml.prev (only a rerun/switch snapshots)"; codexkeep=0; }
+# Keep rerun takes the fast path, must stay byte-identical, and snapshots the pre-rewrite file.
 CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep-install2.log" 2>&1 || { echo "CODEX SCRIPT KEEP RERUN FAILED"; tail -5 "$OUT/codex-keep-install2.log"; codexkeep=0; }
-[ "$(grep -cF '[model_providers.proxy429]' "$cfg")" = 1 ] && [ "$(grep -c '^model_provider = ' "$cfg")" = 1 ] || { echo "CODEX SCRIPT: keep rerun not idempotent"; codexkeep=0; }
+cmp -s "$OUT/codex-keep-state.toml" "$cfg" || { echo "CODEX SCRIPT: keep rerun not byte-identical"; codexkeep=0; }
+cmp -s "$OUT/codex-keep-state.toml" "$GX/backup-proxy429/config.toml.prev" || { echo "CODEX SCRIPT: keep rerun did not snapshot the pre-rewrite config"; codexkeep=0; }
+grep -qF '(permissions kept, Proxy429 wiring refreshed)' "$OUT/codex-keep-install2.log" || { echo "CODEX SCRIPT: keep rerun completion line missing"; codexkeep=0; }
 # Switching to a pinned model over the fast path (allowed because the manifest says the last install was keep):
-# must now write the model pin AND the catalog, and keep the user content.
+# must write the model pin AND the catalog, and keep the permission settings.
 code=$(curl -s -o "$OUT/codexsetup-pin.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?base=http://127.0.0.1:18083/v1&model=fable&catalog=gpt-5-codex,fable&ctx=131072&compact=90")
 [ "$code" = "200" ] || { echo "CODEXSETUP PIN SH HTTP $code"; codexkeep=0; }
 CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin.log" 2>&1 || { echo "CODEX SCRIPT PIN SWITCH FAILED"; tail -5 "$OUT/codex-pin.log"; codexkeep=0; }
@@ -953,20 +976,19 @@ grep -qF 'model = "fable"' "$cfg" || { echo "CODEX SCRIPT: pin switch did not wr
 grep -qF 'model_catalog_json = "' "$cfg" || { echo "CODEX SCRIPT: pin switch did not write the catalog key"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: pin switch did not write the catalog file"; codexkeep=0; }
 grep -qF '"slug": "fable"' "$GX/proxy429-models.json" || { echo "CODEX SCRIPT: catalog missing the selected model"; codexkeep=0; }
-grep -qF '  model = "o3"' "$cfg" || { echo "CODEX SCRIPT: section-scoped model line lost on pin switch"; codexkeep=0; }
-# A keep rerun after a pinned install must undo the pin: the seeded top-level model line comes back,
-# the catalog key and the script-written catalog file are removed and the manifest forgets catalog
-# ownership. The section-scoped model line must survive.
+grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: pin switch lost the permission key"; codexkeep=0; }
+# A keep rerun after a pinned install must undo the pin by rebuilding the whole file: no model line at
+# all (the backup is NOT consulted), catalog key and script-written catalog file removed, manifest
+# forgets catalog ownership, and the result is byte-identical to the fresh-install shape.
 CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-keep3.log" 2>&1 || { echo "CODEX SCRIPT KEEP-AFTER-PIN FAILED"; tail -5 "$OUT/codex-keep3.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$cfg" || { echo "CODEX SCRIPT: keep rerun did not restore the pre-install model line"; codexkeep=0; }
-grep -q '^model = "fable"' "$cfg" && { echo "CODEX SCRIPT: keep rerun left the earlier pin"; codexkeep=0; }
+grep -q '^model = ' "$cfg" && { echo "CODEX SCRIPT: keep rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$cfg" && { echo "CODEX SCRIPT: keep rerun left the catalog key"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep rerun left the script-written catalog file"; codexkeep=0; }
-grep -qF '  model = "o3"' "$cfg" || { echo "CODEX SCRIPT: keep rerun lost the section-scoped model line"; codexkeep=0; }
+cmp -s "$OUT/codex-keep-state.toml" "$cfg" || { echo "CODEX SCRIPT: keep-after-pin is not the fresh-install shape"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest catalog_value not cleared after keep rerun"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the catalog removal"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the restored model line"; codexkeep=0; }
-grep -qF 'Restored the pre-install model_catalog_json line' "$OUT/codex-keep3.log" && { echo "CODEX SCRIPT: keep rerun claimed a catalog line the backup never had"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the rebuild"; codexkeep=0; }
+grep -q 'Dropped top-level keys:.*model_catalog_json' "$OUT/codex-keep3.log" || { echo "CODEX SCRIPT: keep rerun did not report the dropped catalog key"; codexkeep=0; }
 # Pin again so the restore below still exercises the catalog-deletion path (the keep rerun just
 # removed the catalog file a direct restore would delete).
 CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-pin2.log" 2>&1 || { echo "CODEX SCRIPT RE-PIN FAILED"; tail -5 "$OUT/codex-pin2.log"; codexkeep=0; }
@@ -979,25 +1001,39 @@ printf 'y\n' | CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-
 cmp -s "$OUT/codex-orig.toml" "$cfg" || { echo "CODEX SCRIPT: restore did not bring back the original config bytes"; codexkeep=0; }
 [ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: restore left the catalog file"; codexkeep=0; }
 [ -d "$GX/backup-proxy429" ] && { echo "CODEX SCRIPT: restore left the backup directory"; codexkeep=0; }
-# Restore must not delete a catalog the install never wrote: seed a user-owned models.json, install with
-# keep (allowed although the file exists), then restore - the file must survive byte-identical.
+# A foreign/user-owned file named proxy429-models.json (and no backup dir) is not ours to delete: pin
+# mode must abort with the readable "Found an existing file" error, while a keep install is allowed to
+# proceed (it never writes a catalog). The file must stay byte-identical across the install, a later
+# keep rerun (manifest catalog_value is empty -> not script-owned), and the restore.
 GK="$OUT/codexhome-usercat"
 rm -rf "$GK"; mkdir -p "$GK"
 printf 'approval_policy = "never"\n' > "$GK/config.toml"
 printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GK/proxy429-models.json"
 cp "$GK/config.toml" "$OUT/usercat-orig.toml"
 cp "$GK/proxy429-models.json" "$OUT/usercat-orig.json"
-CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-install.log" 2>&1 || { echo "CODEX SCRIPT USERCAT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-usercat-install.log"; codexkeep=0; }
-cp "$GK/config.toml" "$OUT/usercat-installed.toml"
-grep -qF 'model_provider = "proxy429"' "$OUT/usercat-installed.toml" || { echo "CODEX SCRIPT: usercat keep install wrote no provider"; codexkeep=0; }
-grep -qF '"my-own-model"' "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: keep install modified the user catalog"; codexkeep=0; }
-printf 'y\n' | CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-usercat-restore.log" 2>&1 || { echo "CODEX SCRIPT USERCAT RESTORE FAILED"; tail -5 "$OUT/codex-usercat-restore.log"; codexkeep=0; }
-cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: restore deleted or changed the user catalog"; codexkeep=0; }
-cmp -s "$OUT/usercat-orig.toml" "$GK/config.toml" || { echo "CODEX SCRIPT: usercat restore did not bring back the original config bytes"; codexkeep=0; }
-grep -qF 'left untouched' "$OUT/codex-usercat-restore.log" || { echo "CODEX SCRIPT: restore did not report the catalog as left untouched"; codexkeep=0; }
-# A pre-install model_catalog_json line is part of the model area too: after a pin switch replaced it,
-# a keep rerun must restore the original line (pointing at the user's own catalog), delete the script
-# catalog the pin wrote, and leave the user's catalog byte-identical.
+if CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-usercat-pin.log" 2>&1; then
+  echo "CODEX SCRIPT: pin install over a foreign catalog file should have aborted"; codexkeep=0
+fi
+grep -qF 'Found an existing file' "$OUT/codex-usercat-pin.log" || { echo "CODEX SCRIPT: foreign-catalog pin abort message missing"; codexkeep=0; }
+cmp -s "$OUT/usercat-orig.toml" "$GK/config.toml" || { echo "CODEX SCRIPT: foreign-catalog pin abort modified config.toml"; codexkeep=0; }
+cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: foreign-catalog pin abort modified the catalog file"; codexkeep=0; }
+[ -d "$GK/backup-proxy429" ] && { echo "CODEX SCRIPT: foreign-catalog pin abort created a backup dir"; codexkeep=0; }
+CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-install.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG KEEP INSTALL FAILED"; tail -5 "$OUT/codex-usercat-install.log"; codexkeep=0; }
+grep -qF 'Found an existing file' "$OUT/codex-usercat-install.log" && { echo "CODEX SCRIPT: keep install over a user catalog file should not abort"; codexkeep=0; }
+grep -qF 'model_provider = "proxy429"' "$GK/config.toml" || { echo "CODEX SCRIPT: user-catalog keep install did not write the provider"; codexkeep=0; }
+grep -q '^model = ' "$GK/config.toml" && { echo "CODEX SCRIPT: user-catalog keep install left a model pin"; codexkeep=0; }
+cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: user-catalog keep install touched the catalog file"; codexkeep=0; }
+CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-usercat-keep2.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG KEEP RERUN FAILED"; tail -5 "$OUT/codex-usercat-keep2.log"; codexkeep=0; }
+grep -qF 'Removed the script-written model catalog' "$OUT/codex-usercat-keep2.log" && { echo "CODEX SCRIPT: keep rerun deleted a user-owned catalog"; codexkeep=0; }
+cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: user-catalog keep rerun touched the catalog file"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-usercat-restore.log" 2>&1 || { echo "CODEX SCRIPT USER-CATALOG RESTORE FAILED"; tail -5 "$OUT/codex-usercat-restore.log"; codexkeep=0; }
+cmp -s "$OUT/usercat-orig.toml" "$GK/config.toml" || { echo "CODEX SCRIPT: user-catalog restore did not bring back the original config bytes"; codexkeep=0; }
+cmp -s "$OUT/usercat-orig.json" "$GK/proxy429-models.json" || { echo "CODEX SCRIPT: user-catalog restore touched the catalog file"; codexkeep=0; }
+grep -qF 'left untouched' "$OUT/codex-usercat-restore.log" || { echo "CODEX SCRIPT: user-catalog restore did not report the untouched catalog"; codexkeep=0; }
+# A pre-install model_catalog_json line is dropped like every other model-area key: the keep install
+# unwires the user's own catalog (the file itself must stay byte-identical on disk), a later pin switch
+# writes the script catalog, and the next keep rerun drops it again - then restore returns the original
+# config bytes, catalog line included, with the user's catalog still untouched.
 GP="$OUT/codexhome-precat"
 rm -rf "$GP"; mkdir -p "$GP"
 printf 'approval_policy = "never"\n' > "$GP/config.toml"
@@ -1006,20 +1042,25 @@ printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GP/my-own-models.json"
 cp "$GP/config.toml" "$OUT/precat-orig.toml"
 cp "$GP/my-own-models.json" "$OUT/precat-orig.json"
 CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP INSTALL FAILED"; tail -5 "$OUT/codex-precat-keep.log"; codexkeep=0; }
-grep -qF "model_catalog_json = \"$GP/my-own-models.json\"" "$GP/config.toml" || { echo "CODEX SCRIPT: keep install dropped the pre-install catalog line"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GP/config.toml" && { echo "CODEX SCRIPT: keep install kept the pre-install catalog line"; codexkeep=0; }
+cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: keep install touched the user catalog"; codexkeep=0; }
 CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-pin.sh" >"$OUT/codex-precat-pin.log" 2>&1 || { echo "CODEX SCRIPT PRECAT PIN FAILED"; tail -5 "$OUT/codex-precat-pin.log"; codexkeep=0; }
 grep -qF 'proxy429-models.json' "$GP/config.toml" || { echo "CODEX SCRIPT: pin switch did not adopt the script catalog"; codexkeep=0; }
 [ -f "$GP/proxy429-models.json" ] || { echo "CODEX SCRIPT: precat pin wrote no catalog file"; codexkeep=0; }
 CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-precat-keep2.log" 2>&1 || { echo "CODEX SCRIPT PRECAT KEEP RERUN FAILED"; tail -5 "$OUT/codex-precat-keep2.log"; codexkeep=0; }
-grep -qF "model_catalog_json = \"$GP/my-own-models.json\"" "$GP/config.toml" || { echo "CODEX SCRIPT: keep rerun did not restore the pre-install catalog line"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GP/config.toml" && { echo "CODEX SCRIPT: keep rerun left the catalog key"; codexkeep=0; }
 [ -f "$GP/proxy429-models.json" ] && { echo "CODEX SCRIPT: keep rerun left the script-written catalog file"; codexkeep=0; }
 cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: keep rerun touched the user catalog"; codexkeep=0; }
-grep -qF 'Restored the pre-install model_catalog_json line' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the restored catalog line"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-precat-keep2.log" || { echo "CODEX SCRIPT: keep rerun did not report the script catalog removal"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GP/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: precat manifest catalog_value not cleared"; codexkeep=0; }
-# A stale keep state left by the keep mode shipped in v1.3.0: the manifest already reads
-# model_slug=__keep__ although the pin (model + catalog key + catalog file) is still in the
-# config. A keep rerun must recognize the pin from the config itself and undo it.
+printf 'y\n' | CODEX_HOME="$GP" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-precat-restore.log" 2>&1 || { echo "CODEX SCRIPT PRECAT RESTORE FAILED"; tail -5 "$OUT/codex-precat-restore.log"; codexkeep=0; }
+cmp -s "$OUT/precat-orig.toml" "$GP/config.toml" || { echo "CODEX SCRIPT: precat restore did not bring back the original config bytes"; codexkeep=0; }
+cmp -s "$OUT/precat-orig.json" "$GP/my-own-models.json" || { echo "CODEX SCRIPT: precat restore touched the user catalog"; codexkeep=0; }
+# A stale keep state left by the keep mode shipped in v1.3.x: the manifest already reads
+# model_slug=__keep__ although the pin (model + catalog key + catalog file) is still in the config,
+# and the pre-install backup holds an older model line. Under the fresh-rebuild semantics the backup
+# is never consulted by a keep rerun: the pin is dropped (NOT restored from the backup), the catalog
+# file is deleted, and the pre-rewrite file is snapshotted to config.toml.prev.
 GS="$OUT/codexhome-stalekeep"
 rm -rf "$GS"; mkdir -p "$GS/backup-proxy429"
 cat > "$GS/config.toml" <<EOF
@@ -1046,24 +1087,26 @@ catalog_value=$GS/proxy429-models.json
 model_slug=__keep__
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GS/proxy429-models.json"
+cp "$GS/config.toml" "$OUT/stalekeep-before.toml"
 CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-stalekeep.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$GS/config.toml" || { echo "CODEX SCRIPT: stale-keep rerun did not restore the pre-install model line"; codexkeep=0; }
-grep -q '^model = "fable"' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left the earlier pin"; codexkeep=0; }
+grep -q '^model = ' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left a model line"; codexkeep=0; }
+grep -qx 'model = "o3"' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun resurrected the backup model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GS/config.toml" && { echo "CODEX SCRIPT: stale-keep rerun left the catalog key"; codexkeep=0; }
 [ -f "$GS/proxy429-models.json" ] && { echo "CODEX SCRIPT: stale-keep rerun left the script-written catalog file"; codexkeep=0; }
+grep -qF 'approval_policy = "never"' "$GS/config.toml" || { echo "CODEX SCRIPT: stale-keep rerun lost the permission key"; codexkeep=0; }
+grep -qx 'model_slug=__keep__' "$GS/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: stale-keep manifest keep slug missing"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GS/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: stale-keep manifest catalog_value not cleared"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-stalekeep.log" || { echo "CODEX SCRIPT: stale-keep rerun did not report the restored model line"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-stalekeep.log" || { echo "CODEX SCRIPT: stale-keep rerun did not report the rebuild"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-stalekeep.log" || { echo "CODEX SCRIPT: stale-keep rerun did not report the catalog removal"; codexkeep=0; }
-# Every keep rerun resets the model area from the pre-install backup: a second rerun restores
-# the same backup line again and leaves the config byte-identical.
+cmp -s "$OUT/stalekeep-before.toml" "$GS/backup-proxy429/config.toml.prev" || { echo "CODEX SCRIPT: stale-keep rerun did not snapshot the pre-rewrite config"; codexkeep=0; }
+# A second rerun rebuilds the same way and leaves the config byte-identical.
 cp "$GS/config.toml" "$OUT/stalekeep-after.toml"
 CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep2.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP SECOND RERUN FAILED"; tail -5 "$OUT/codex-stalekeep2.log"; codexkeep=0; }
-cmp -s "$OUT/stalekeep-after.toml" "$GS/config.toml" || { echo "CODEX SCRIPT: second stale-keep rerun changed the restored config"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-stalekeep2.log" || { echo "CODEX SCRIPT: second stale-keep rerun did not report the restored model line"; codexkeep=0; }
-# A pin whose catalog key the user deleted afterwards: the manifest records the real slug and the
-# model line still holds it (case-insensitively), but nothing points at the script catalog. A keep
-# rerun must still undo that pin from the config itself; a model line the user changed to something
-# else since the pin is reset to the backup as well (the backup is the only trusted source).
+cmp -s "$OUT/stalekeep-after.toml" "$GS/config.toml" || { echo "CODEX SCRIPT: second stale-keep rerun changed the rebuilt config"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-stalekeep2.log" || { echo "CODEX SCRIPT: second stale-keep rerun did not report the rebuild"; codexkeep=0; }
+# Stale-pin shapes left by older versions: the manifest's recorded slug does not matter and neither
+# does a model line the user changed afterwards - a keep rerun rebuilds from the permission settings
+# alone and drops every model-area remnant, then normalizes the manifest back to the keep state.
 GV="$OUT/codexhome-slugpin"
 rm -rf "$GV"; mkdir -p "$GV/backup-proxy429"
 cat > "$GV/config.toml" <<EOF
@@ -1090,12 +1133,12 @@ model_slug=fable
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GV/proxy429-models.json"
 CODEX_HOME="$GV" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN RERUN FAILED"; tail -5 "$OUT/codex-slugpin.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$GV/config.toml" || { echo "CODEX SCRIPT: slugpin rerun did not restore the pre-install model line"; codexkeep=0; }
-grep -q '^model = "Fable"' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left the earlier pin"; codexkeep=0; }
+grep -q '^model = ' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun wrote a catalog key"; codexkeep=0; }
 [ -f "$GV/proxy429-models.json" ] && { echo "CODEX SCRIPT: slugpin rerun left the script-written catalog file"; codexkeep=0; }
+grep -qx 'model_slug=__keep__' "$GV/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: slugpin manifest keep slug missing"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GV/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: slugpin manifest catalog_value not cleared"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-slugpin.log" || { echo "CODEX SCRIPT: slugpin rerun did not report the restored model line"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-slugpin.log" || { echo "CODEX SCRIPT: slugpin rerun did not report the rebuild"; codexkeep=0; }
 GW="$OUT/codexhome-slugpin-user"
 rm -rf "$GW"; mkdir -p "$GW/backup-proxy429"
 cat > "$GW/config.toml" <<EOF
@@ -1122,14 +1165,12 @@ model_slug=fable
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GW/proxy429-models.json"
 CODEX_HOME="$GW" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin-user.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN USER RERUN FAILED"; tail -5 "$OUT/codex-slugpin-user.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$GW/config.toml" || { echo "CODEX SCRIPT: slugpin rerun did not reset a model changed since the pin"; codexkeep=0; }
-grep -q '^model = "gpt-6.2-sol"' "$GW/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left the model picked after the pin"; codexkeep=0; }
+grep -q '^model = ' "$GW/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left the model picked after the pin"; codexkeep=0; }
 [ -f "$GW/proxy429-models.json" ] && { echo "CODEX SCRIPT: slugpin rerun left the script-written catalog file"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GW/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: slugpin user manifest catalog_value not cleared"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-slugpin-user.log" || { echo "CODEX SCRIPT: slugpin user rerun did not report the restored model line"; codexkeep=0; }
-# A stale keep state whose catalog reference was written in the default "~/.codex/..." shape
-# while this run resolves an absolute CODEX_HOME: the manifest-recorded catalog value must
-# still identify the pin.
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-slugpin-user.log" || { echo "CODEX SCRIPT: slugpin user rerun did not report the rebuild"; codexkeep=0; }
+# A stale keep state whose catalog reference was written in the default "~/.codex/..." shape;
+# the rebuild does not need to resolve it at all - the whole model area goes away.
 GT="$OUT/codexhome-tildekeep"
 rm -rf "$GT"; mkdir -p "$GT/backup-proxy429"
 cat > "$GT/config.toml" <<EOF
@@ -1155,13 +1196,13 @@ catalog_value=~/.codex/proxy429-models.json
 model_slug=__keep__
 EOF
 CODEX_HOME="$GT" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-tildekeep.log" 2>&1 || { echo "CODEX SCRIPT TILDE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-tildekeep.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$GT/config.toml" || { echo "CODEX SCRIPT: tilde-keep rerun did not restore the pre-install model line"; codexkeep=0; }
-grep -q '^model = "fable"' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left the earlier pin"; codexkeep=0; }
+grep -q '^model = ' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left the catalog key"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-tildekeep.log" || { echo "CODEX SCRIPT: tilde-keep rerun did not report the restored model line"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-tildekeep.log" || { echo "CODEX SCRIPT: tilde-keep rerun did not report the rebuild"; codexkeep=0; }
 # A backup config that itself references the script catalog (the backup was rebuilt over an
-# already pinned config): the backup is the only trusted source, so a keep rerun restores it
-# verbatim - including the catalog line, whose file must then be kept.
+# already pinned config): the rebuild does not read it - the rebuilt config carries no model or
+# catalog key, and the catalog file survives (the manifest's empty catalog_value records that
+# the previous install wrote no catalog, so any file there is not the script's to delete).
 GY="$OUT/codexhome-bkcat"
 rm -rf "$GY"; mkdir -p "$GY/backup-proxy429"
 cat > "$GY/config.toml" <<EOF
@@ -1189,15 +1230,13 @@ model_slug=__keep__
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GY/proxy429-models.json"
 CODEX_HOME="$GY" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-bkcat.log" 2>&1 || { echo "CODEX SCRIPT BKCAT RERUN FAILED"; tail -5 "$OUT/codex-bkcat.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$GY/config.toml" || { echo "CODEX SCRIPT: bkcat rerun did not restore the backup model line"; codexkeep=0; }
-grep -q '^model = "my-own-model"' "$GY/config.toml" && { echo "CODEX SCRIPT: bkcat rerun left the model it replaced"; codexkeep=0; }
-grep -qF "model_catalog_json = \"$GY/proxy429-models.json\"" "$GY/config.toml" || { echo "CODEX SCRIPT: bkcat rerun did not restore the backup catalog line"; codexkeep=0; }
-[ -f "$GY/proxy429-models.json" ] || { echo "CODEX SCRIPT: bkcat rerun deleted a catalog file the restored config still references"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-bkcat.log" || { echo "CODEX SCRIPT: bkcat rerun did not report the restored model line"; codexkeep=0; }
-grep -qF 'Restored the pre-install model_catalog_json line' "$OUT/codex-bkcat.log" || { echo "CODEX SCRIPT: bkcat rerun did not report the restored catalog line"; codexkeep=0; }
-# An undo that fires from the config alone when the manifest is gone: like restore, the
-# script reads itself as the catalog's writer, deletes the script-written catalog, records
-# the keep state, and a second rerun stays idempotent.
+grep -q '^model = ' "$GY/config.toml" && { echo "CODEX SCRIPT: bkcat rerun left a model line"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GY/config.toml" && { echo "CODEX SCRIPT: bkcat rerun left a catalog key"; codexkeep=0; }
+[ -f "$GY/proxy429-models.json" ] || { echo "CODEX SCRIPT: bkcat rerun deleted a catalog file it does not own"; codexkeep=0; }
+grep -qF 'Removed the script-written model catalog' "$OUT/codex-bkcat.log" && { echo "CODEX SCRIPT: bkcat rerun claimed to remove a catalog it does not own"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-bkcat.log" || { echo "CODEX SCRIPT: bkcat rerun did not report the rebuild"; codexkeep=0; }
+# A keep rerun with the manifest gone (backup dir exists, no manifest): the rebuild itself does the
+# undo, records the keep state in a fresh manifest, and a second rerun stays byte-identical.
 GZ="$OUT/codexhome-nomanifest"
 rm -rf "$GZ"; mkdir -p "$GZ/backup-proxy429"
 cat > "$GZ/config.toml" <<EOF
@@ -1218,21 +1257,23 @@ model = "o3"
 EOF
 printf '{"models":[{"slug":"fable"}]}\n' > "$GZ/proxy429-models.json"
 CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST RERUN FAILED"; tail -5 "$OUT/codex-nomanifest.log"; codexkeep=0; }
-grep -qx 'model = "o3"' "$GZ/config.toml" || { echo "CODEX SCRIPT: nomanifest rerun did not restore the pre-install model line"; codexkeep=0; }
+grep -q '^model = ' "$GZ/config.toml" && { echo "CODEX SCRIPT: nomanifest rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GZ/config.toml" && { echo "CODEX SCRIPT: nomanifest rerun left the catalog key"; codexkeep=0; }
 [ -f "$GZ/proxy429-models.json" ] && { echo "CODEX SCRIPT: nomanifest rerun left the script-written catalog file"; codexkeep=0; }
 grep -qx 'model_slug=__keep__' "$GZ/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: nomanifest rerun did not record the keep state"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GZ/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: nomanifest manifest catalog_value not cleared"; codexkeep=0; }
 grep -qF 'Removed the script-written model catalog' "$OUT/codex-nomanifest.log" || { echo "CODEX SCRIPT: nomanifest rerun did not report the catalog removal"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-nomanifest.log" || { echo "CODEX SCRIPT: nomanifest rerun did not report the rebuild"; codexkeep=0; }
 cp "$GZ/config.toml" "$OUT/nomanifest-after.toml"
 CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest2.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST SECOND RERUN FAILED"; tail -5 "$OUT/codex-nomanifest2.log"; codexkeep=0; }
-cmp -s "$OUT/nomanifest-after.toml" "$GZ/config.toml" || { echo "CODEX SCRIPT: second nomanifest rerun changed the restored config"; codexkeep=0; }
-grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-nomanifest2.log" || { echo "CODEX SCRIPT: second nomanifest rerun did not report the restored model line"; codexkeep=0; }
-# The real-machine shape that motivated the unconditional reset: the config carries a model Codex
-# (or the user) picked after the script's first install plus an unrelated user catalog, while the
-# pre-install backup holds no model keys at all. A keep rerun must remove both managed lines,
-# leave the user's catalog file byte-identical, keep every other key/section, snapshot the file
-# before the rewrite, and delete the script-written catalog.
+cmp -s "$OUT/nomanifest-after.toml" "$GZ/config.toml" || { echo "CODEX SCRIPT: second nomanifest rerun changed the rebuilt config"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-nomanifest2.log" || { echo "CODEX SCRIPT: second nomanifest rerun did not report the rebuild"; codexkeep=0; }
+# The real-machine shape that motivated the fresh rebuild: the config carries a model Codex (or the
+# user) picked after the script's first install, an unrelated reasoning key, another provider
+# (deepseek), client-state sections and a user models.json. A keep rerun must rebuild the file as a
+# fresh Codex install plus the wiring: permissions and [projects.*] trust survive, everything else
+# is dropped, the user models.json is moved into the backup (restore puts it back), the script
+# catalog is deleted, and the pre-rewrite file is snapshotted.
 GR="$OUT/codexhome-realmix"
 rm -rf "$GR"; mkdir -p "$GR/backup-proxy429"
 cat > "$GR/config.toml" <<EOF
@@ -1277,20 +1318,89 @@ EOF
 CODEX_HOME="$GR" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-realmix.log" 2>&1 || { echo "CODEX SCRIPT REALMIX RERUN FAILED"; tail -5 "$OUT/codex-realmix.log"; codexkeep=0; }
 grep -q '^model = ' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun left a model line"; codexkeep=0; }
 grep -qF 'model_catalog_json' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun left a catalog key"; codexkeep=0; }
+grep -qF 'model_reasoning_effort' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun kept a non-permission top-level key"; codexkeep=0; }
+grep -qF '[model_providers.deepseek]' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun kept another provider section"; codexkeep=0; }
+grep -qF '[tui]' "$GR/config.toml" && { echo "CODEX SCRIPT: realmix rerun kept a client-state section"; codexkeep=0; }
 grep -qF 'model_provider = "proxy429"' "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rerun lost the provider wiring"; codexkeep=0; }
-grep -qF 'model_reasoning_effort = "max"' "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rerun lost an unrelated top-level key"; codexkeep=0; }
-grep -qF '[model_providers.deepseek]' "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rerun lost another provider section"; codexkeep=0; }
+grep -qF 'approval_policy = "never"' "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rerun lost the permission key"; codexkeep=0; }
 grep -qF '[projects."c:/work/x"]' "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rerun lost a projects section"; codexkeep=0; }
-cmp -s "$OUT/realmix-user-models.json" "$GR/models.json" || { echo "CODEX SCRIPT: realmix rerun touched the user's own catalog"; codexkeep=0; }
+[ -f "$GR/models.json" ] && { echo "CODEX SCRIPT: realmix rerun left the user models.json in place"; codexkeep=0; }
+cmp -s "$OUT/realmix-user-models.json" "$GR/backup-proxy429/models.json" || { echo "CODEX SCRIPT: realmix rerun did not move models.json byte-identically into the backup"; codexkeep=0; }
 [ -f "$GR/proxy429-models.json" ] && { echo "CODEX SCRIPT: realmix rerun left the script-written catalog file"; codexkeep=0; }
 cmp -s "$OUT/realmix-before.toml" "$GR/backup-proxy429/config.toml.prev" || { echo "CODEX SCRIPT: realmix rerun did not snapshot the pre-rewrite config"; codexkeep=0; }
 grep -qx 'catalog_value=' "$GR/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: realmix manifest catalog_value not cleared"; codexkeep=0; }
-grep -qF 'No model pin (the model area is reset to its pre-install state' "$OUT/codex-realmix.log" || { echo "CODEX SCRIPT: realmix rerun did not report the pre-install reset"; codexkeep=0; }
-# Beyond the two managed lines, the config must be byte-identical (CRLF-normalized): the provider sync
-# must leave this already-correct provider block alone.
-grep -v -E '^model[[:space:]]*=|^model_catalog_json' "$OUT/realmix-before.toml" | tr -d '\r' > "$OUT/realmix-expected.toml"
-tr -d '\r' < "$GR/config.toml" > "$OUT/realmix-after.toml"
-cmp -s "$OUT/realmix-expected.toml" "$OUT/realmix-after.toml" || { echo "CODEX SCRIPT: realmix rerun changed lines beyond the managed keys"; codexkeep=0; }
+grep -qF 'Rebuilt config.toml from scratch (fresh Codex install + this script' "$OUT/codex-realmix.log" || { echo "CODEX SCRIPT: realmix rerun did not report the rebuild"; codexkeep=0; }
+grep -qF 'Dropped sections: model_providers.deepseek, tui' "$OUT/codex-realmix.log" || { echo "CODEX SCRIPT: realmix rerun did not report the dropped sections"; codexkeep=0; }
+grep -qF 'Dropped top-level keys: model, model_reasoning_effort, model_catalog_json' "$OUT/codex-realmix.log" || { echo "CODEX SCRIPT: realmix rerun did not report the dropped keys"; codexkeep=0; }
+grep -qF 'Moved the old model catalog (models.json)' "$OUT/codex-realmix.log" || { echo "CODEX SCRIPT: realmix rerun did not report the models.json quarantine"; codexkeep=0; }
+# The rebuilt file is byte-exactly the fresh-install shape plus the kept projects section.
+cat > "$OUT/realmix-expected.toml" <<'EOF'
+approval_policy = "never"
+model_provider = "proxy429"
+forced_login_method = "api"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+
+[projects."c:/work/x"]
+trust_level = "trusted"
+EOF
+cmp -s "$OUT/realmix-expected.toml" "$GR/config.toml" || { echo "CODEX SCRIPT: realmix rebuilt config is not the expected fresh-install shape"; codexkeep=0; }
+# Restore: the pre-install backup config returns byte-exactly and the quarantined models.json is moved back.
+cp "$GR/backup-proxy429/config.toml" "$OUT/realmix-backup-config.toml"
+printf 'y\n' | CODEX_HOME="$GR" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-realmix-restore.log" 2>&1 || { echo "CODEX SCRIPT REALMIX RESTORE FAILED"; tail -5 "$OUT/codex-realmix-restore.log"; codexkeep=0; }
+cmp -s "$OUT/realmix-backup-config.toml" "$GR/config.toml" || { echo "CODEX SCRIPT: realmix restore did not bring back the backup config bytes"; codexkeep=0; }
+cmp -s "$OUT/realmix-user-models.json" "$GR/models.json" || { echo "CODEX SCRIPT: realmix restore did not put models.json back byte-identically"; codexkeep=0; }
+[ -d "$GR/backup-proxy429" ] && { echo "CODEX SCRIPT: realmix restore left the backup directory"; codexkeep=0; }
+# Parsing edges shared with the ps1 side. The fixture is a keep rerun (manifest present) so the base
+# URL is recovered from the existing provider block instead of a prompt: (a) a UTF-8 BOM at the start
+# of config.toml must not hide the first key from the keep rebuild; (b) the recovered base_url must
+# drop its inline TOML comment, and it must win over the stale base_url in the manifest.
+GB="$OUT/codexhome-bom"
+rm -rf "$GB"; mkdir -p "$GB/backup-proxy429"
+printf '\357\273\277approval_policy = "never"\n\n[model_providers.proxy429]\nname = "Proxy429 Local Proxy"\nbase_url = "http://127.0.0.1:18083/v1" # laptop\nwire_api = "responses"\n' > "$GB/config.toml"
+cat > "$GB/backup-proxy429/manifest.txt" <<EOF
+script_version=1.4.0
+original_config_existed=1
+base_url=http://127.0.0.1:19999/v1
+catalog_value=
+model_slug=__keep__
+EOF
+code=$(curl -s -o "$OUT/codexsetup-keep-nobase.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?model=__keep__")
+[ "$code" = "200" ] || { echo "CODEXSETUP KEEP-NOBASE SH HTTP $code"; codexkeep=0; }
+CODEX_HOME="$GB" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep-nobase.sh" >"$OUT/codex-bom.log" 2>&1 || { echo "CODEX SCRIPT BOM/COMMENT KEEP FAILED"; tail -5 "$OUT/codex-bom.log"; codexkeep=0; }
+grep -qF 'approval_policy = "never"' "$GB/config.toml" || { echo "CODEX SCRIPT: keep dropped the first key behind a UTF-8 BOM"; codexkeep=0; }
+grep -qF 'base_url = "http://127.0.0.1:18083/v1"' "$GB/config.toml" || { echo "CODEX SCRIPT: recovered base_url missing or not clean"; codexkeep=0; }
+grep -qx 'base_url=http://127.0.0.1:18083/v1' "$GB/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest base_url not synced from the provider block"; codexkeep=0; }
+grep -qF 'laptop' "$GB/config.toml" && { echo "CODEX SCRIPT: inline comment leaked into the rebuilt config"; codexkeep=0; }
+[ "$(head -c 3 "$GB/config.toml" | od -An -tx1 | tr -d ' \n')" = 'efbbbf' ] && { echo "CODEX SCRIPT: rebuilt config still carries a BOM"; codexkeep=0; }
+# The quarantined models.json is the restore point: a catalog that reappears before a later keep run
+# is parked beside it (models.json.later2), never overwriting the original; restore must still write
+# the pre-install bytes back.
+GQ="$OUT/codexhome-quarantine"
+rm -rf "$GQ"; mkdir -p "$GQ"
+printf 'approval_policy = "never"\n' > "$GQ/config.toml"
+printf '{"models":[{"slug":"first"}]}\n' > "$GQ/models.json"
+cp "$GQ/models.json" "$OUT/quarantine-first.json"
+CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar1.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE INSTALL FAILED"; tail -5 "$OUT/codex-quar1.log"; codexkeep=0; }
+cmp -s "$OUT/quarantine-first.json" "$GQ/backup-proxy429/models.json" || { echo "CODEX SCRIPT: quarantine install backup mismatch"; codexkeep=0; }
+printf '{"models":[{"slug":"second"}]}\n' > "$GQ/models.json"
+cp "$GQ/models.json" "$OUT/quarantine-second.json"
+CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar2.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE RERUN FAILED"; tail -5 "$OUT/codex-quar2.log"; codexkeep=0; }
+cmp -s "$OUT/quarantine-first.json" "$GQ/backup-proxy429/models.json" || { echo "CODEX SCRIPT: keep rerun overwrote the quarantined original models.json"; codexkeep=0; }
+cmp -s "$OUT/quarantine-second.json" "$GQ/backup-proxy429/models.json.later2" || { echo "CODEX SCRIPT: reappeared models.json not parked as models.json.later2"; codexkeep=0; }
+[ -f "$GQ/models.json" ] && { echo "CODEX SCRIPT: keep rerun left the reappeared models.json in place"; codexkeep=0; }
+# an identical duplicate is dropped without spawning yet another copy
+cp "$OUT/quarantine-first.json" "$GQ/models.json"
+CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-quar2b.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE DUP RERUN FAILED"; tail -5 "$OUT/codex-quar2b.log"; codexkeep=0; }
+[ -e "$GQ/backup-proxy429/models.json.later3" ] && { echo "CODEX SCRIPT: identical models.json spawned models.json.later3"; codexkeep=0; }
+[ -f "$GQ/models.json" ] && { echo "CODEX SCRIPT: identical models.json left in place"; codexkeep=0; }
+cmp -s "$OUT/quarantine-first.json" "$GQ/backup-proxy429/models.json" || { echo "CODEX SCRIPT: identical duplicate touched the quarantined original"; codexkeep=0; }
+printf 'y\n' | CODEX_HOME="$GQ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-restore.sh" >"$OUT/codex-quar3.log" 2>&1 || { echo "CODEX SCRIPT QUARANTINE RESTORE FAILED"; tail -5 "$OUT/codex-quar3.log"; codexkeep=0; }
+cmp -s "$OUT/quarantine-first.json" "$GQ/models.json" || { echo "CODEX SCRIPT: restore did not put the quarantined original back"; codexkeep=0; }
 # Menu option 4 (interactive variant, unbaked): answer 4, then Enter keeps the default base_url. Must behave
 # exactly like the baked keep variant: provider wiring, no model pin, no catalog. Answer BOTH prompts: the
 # script falls back to /dev/tty once the piped stdin is exhausted, so a run with a controlling terminal

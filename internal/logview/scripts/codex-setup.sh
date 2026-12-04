@@ -11,11 +11,14 @@
 #   1 = use gpt-5-codex (matches the gpt-5* route in the proxy config template)
 #   2 = use claude-fable-5 (adaptive thinking on by default)
 #   3 = custom model name
-#   4 = leave Codex's own model choice alone (no model pin; a re-run resets
-#       the model/model_catalog_json lines to their pre-install state whatever
-#       the config carries now, so Codex uses its built-in default,
-#       e.g. gpt-6.2-sol, or the model line this config had before the
-#       install; match it with a gpt-* route pattern)
+#   4 = fresh-install rebuild: back up config.toml, then rebuild it from
+#       scratch as a fresh Codex install plus this script's provider wiring.
+#       Only permission settings (approval_policy, sandbox_mode, ...), project
+#       trust sections ([projects.*]) and the Windows sandbox mode survive;
+#       model pins, catalogs, other model providers (deepseek, ...) and
+#       client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
+#       [marketplaces.*], [features], ...) are dropped. Codex chooses its own
+#       model; chat history (sessions, sqlite state) is never touched.
 #   9 = restore the default config (remove everything this script wrote)
 #
 # Same logic as codex-setup.ps1 (Windows). Structure follows DeepSeek's official
@@ -34,7 +37,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.3.4'
+SCRIPT_VERSION='1.4.0'
 PROVIDER_ID='proxy429'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
@@ -45,14 +48,13 @@ BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
 # this proxy: these empty strings get replaced with real values
 # (replacement anchors, do not change the format). Non-empty values skip the
 # corresponding prompts, so paste-and-run works.
-# BAKED_MODEL = __restore__ goes straight to restore; __keep__ leaves Codex's
-# own model choice alone (no model pin AND no catalog: with a catalog
-# configured but no top-level model, Codex adopts the catalog's first entry as
-# the default model, the opposite of leaving the choice alone - probe-verified
-# on 0.173.0). On a re-run, __keep__ resets the model/model_catalog_json lines
-# to their pre-install state whatever the config carries now (a model Codex or
-# the user picked after the install does not survive); the file before the
-# rewrite is snapshotted to backup-proxy429/config.toml.prev.
+# BAKED_MODEL = __restore__ goes straight to restore; __keep__ rebuilds
+# config.toml from scratch: a fresh Codex install (no model pin, no catalog,
+# only the permission/trust settings carried over) plus this script's
+# [model_providers.proxy429] wiring. Codex then chooses its own model, and
+# nothing from an older install (other providers, catalogs, client-state
+# sections) survives. The file before each rerun's rewrite is snapshotted to
+# backup-proxy429/config.toml.prev.
 # BAKED_CATALOG is a comma-separated model list (one representative name per
 # routes pattern), all listed in the Codex /model menu.
 # BAKED_CONTEXT_WINDOW / BAKED_COMPACT_PERCENT override the catalog's context
@@ -65,7 +67,7 @@ BAKED_COMPACT_PERCENT=''
 
 MODEL_SLUG=''   # chosen from the menu or baked in
 BASE_URL=''     # asked at install time or baked in
-IS_KEEP=0       # 1 = __keep__: no model pin; a switch resets the model area to its pre-install state
+IS_KEEP=0       # 1 = __keep__: rebuild config.toml from scratch (fresh install + proxy wiring)
 
 # catalog context declarations: defaults match the cc-switch template (256k, compact at 95%)
 CONTEXT_WINDOW=262144
@@ -327,6 +329,12 @@ Nothing to restore - this script was probably never installed, or was already re
     info "  $n. Leave $MODELS_PATH untouched"; n=$((n+1))
     info "     ${C_DIM}(no script-written catalog to remove: a keep install never writes one, and a keep rerun already deleted the one an earlier pin wrote)${C_RST}"
   fi
+  local restore_user_models=0
+  if [ -f "$BACKUP_DIR/models.json" ]; then
+    restore_user_models=1
+    info "  $n. Restore models.json"; n=$((n+1))
+    info "     ${C_DIM}(moved aside by the keep-mode rebuild: $BACKUP_DIR/models.json -> $CODEX_HOME_DIR/models.json)${C_RST}"
+  fi
   info "  $n. Delete backup directory $BACKUP_DIR"
 
   local agent_plist="$HOME/Library/LaunchAgents/$LAUNCHAGENT_LABEL.plist"
@@ -360,6 +368,10 @@ Nothing to restore - this script was probably never installed, or was already re
     ok "$CATALOG_FILENAME deleted"
   else
     ok "$CATALOG_FILENAME left untouched (the script has no catalog file of its own to remove)"
+  fi
+  if [ "$restore_user_models" -eq 1 ]; then
+    mv "$BACKUP_DIR/models.json" "$CODEX_HOME_DIR/models.json" || die 'Failed to restore models.json'
+    ok 'models.json restored (the keep-mode rebuild had moved it aside)'
   fi
 
   rm -rf "$BACKUP_DIR"
@@ -456,6 +468,32 @@ _val_of() {
   esac
 }
 
+# Print a TOML value with its inline comment removed: the first '#' outside a
+# quoted string ends the value (TOML semantics), e.g. `"http://x" # laptop`.
+_strip_inline_comment() {
+  local s="$1"
+  local out='' instr='' ch i=0 n=${#s}
+  while [ "$i" -lt "$n" ]; do
+    ch=${s:i:1}
+    if [ -n "$instr" ]; then
+      out="$out$ch"
+      if [ "$instr" = '"' ] && [ "$ch" = '\' ]; then
+        i=$((i+1)); out="$out${s:i:1}"
+      elif [ "$ch" = "$instr" ]; then
+        instr=''
+      fi
+    else
+      case "$ch" in
+        '"'|"'") instr="$ch"; out="$out$ch" ;;
+        '#') break ;;
+        *) out="$out$ch" ;;
+      esac
+    fi
+    i=$((i+1))
+  done
+  _trim "$out"
+}
+
 _in_list() {
   local needle="$1"; shift
   local x
@@ -525,87 +563,374 @@ manifest_set() {
   { grep -v "^$k=" "$MANIFEST" 2>/dev/null; printf '%s\n' "$kv"; } > "$tmpm" && mv "$tmpm" "$MANIFEST"
 }
 
-# Print the complete top-level assignment for KEY (first line plus any
-# multi-line continuation) from FILE; prints nothing when the key is absent.
-# Keep-mode switches use it to reset the model area from the backup.
-snapshot_key() {
-  local file="$1" want="$2" l i=0 n=0 t
-  # a first install on a machine without a config.toml leaves no backup config;
-  # that means the key did not exist before the install, not an error
+# ---------------------------------------------------------------- keep mode: fresh-install rebuild
+
+# Keep mode rebuilds config.toml from scratch: a fresh Codex install plus this
+# script's [model_providers.proxy429] wiring. Only permission/trust settings
+# survive (KEEP_TOP_KEYS and keep_section_wanted below).
+KEEP_TOP_KEYS=' approval_policy approvals_reviewer sandbox_mode permission_profile '
+
+# Sections carried over verbatim: project trust plus sandbox/permission config.
+keep_section_wanted() {
+  case "$1" in
+    projects|projects.*|windows|windows.*|sandbox_workspace_write|sandbox_workspace_write.*|permissions|permissions.*|permission_profiles|permission_profiles.*) return 0 ;;
+  esac
+  return 1
+}
+
+brief_list() {
+  local total=0 shown=0 out='' x
+  for x in "$@"; do total=$((total+1)); done
+  for x in "$@"; do
+    shown=$((shown+1))
+    [ "$shown" -le 8 ] || break
+    out="${out:+$out, }$x"
+  done
+  [ "$total" -gt 8 ] && out="$out, ... ($((total-8)) more)"
+  printf '%s' "$out"
+}
+
+# Print the base_url of [model_providers.<PROVIDER_ID>] in FILE, or nothing.
+provider_base_url() {
+  local file="$1" l t hdr in_sec=0 v='' first=1
   [ -f "$file" ] || return 0
-  local lines=()
-  while IFS= read -r l || [ -n "$l" ]; do
-    lines[$n]="${l%$'\r'}"; n=$((n+1))
-  done < "$file"
   _depth=0; _mlstate=''
-  while [ "$i" -lt "$n" ]; do
+  while IFS= read -r l || [ -n "$l" ]; do
+    if [ "$first" -eq 1 ]; then first=0; l="${l#$'\xef\xbb\xbf'}"; fi
+    l="${l%$'\r'}"
+    if [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; then _scan_line "$l"; continue; fi
+    t=$(_trim "$l")
+    case "$t" in
+      '['*)
+        hdr="$t"; hdr="${hdr%%]*}"; hdr="${hdr#[}"; hdr=$(_trim "$hdr"); hdr=$(printf '%s' "$hdr" | tr -d '"'"'")
+        if [ "$hdr" = "model_providers.$PROVIDER_ID" ]; then in_sec=1; else in_sec=0; fi
+        _scan_line "$l"; continue
+        ;;
+    esac
+    if [ "$in_sec" -eq 1 ] && [ "$(_key_of "$l")" = base_url ]; then
+      v=$(_strip_inline_comment "$(_val_of "$t")")
+      v=$(printf '%s' "$v" | tr -d '"'"'")
+      printf '%s' "$v"
+      return 0
+    fi
+    _scan_line "$l"
+  done < "$file"
+  return 0
+}
+
+# build_keep_config SRC BASE_URL: fills KR_OUT (the rebuilt config.toml lines)
+# and KR_REPORT (what was kept and what was dropped, one line per group).
+build_keep_config() {
+  local src="$1" base="$2"
+  KR_OUT=(); KR_N=0
+  KR_REPORT=(); KR_REPN=0
+  local lines=() nlines=0 l t k hdr i=0 in_sec=0 capture=0
+  local kept_top=() ntop=0 kept_sec=() nsec=0
+  local dropped_top=() dropped_secs=() dx seen=0 nproj=0 nother=0 nrewritten=0
+
+  if [ -f "$src" ]; then
+    while IFS= read -r l || [ -n "$l" ]; do
+      if [ "$nlines" -eq 0 ]; then l="${l#$'\xef\xbb\xbf'}"; fi
+      l="${l%$'\r'}"; lines[$nlines]="$l"; nlines=$((nlines+1))
+    done < "$src"
+  fi
+
+  _depth=0; _mlstate=''
+  while [ "$i" -lt "$nlines" ]; do
     l="${lines[$i]-}"
     if [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; then
+      if [ "$capture" -eq 1 ]; then
+        if [ "$in_sec" -eq 1 ]; then kept_sec[$nsec]="$l"; nsec=$((nsec+1)); else kept_top[$ntop]="$l"; ntop=$((ntop+1)); fi
+      fi
       _scan_line "$l"; i=$((i+1)); continue
     fi
     t=$(_trim "$l")
-    case "$t" in '['*) return 0 ;; esac
-    if [ "$(_key_of "$l")" = "$want" ]; then
-      printf '%s\n' "$l"
-      _scan_line "$l"; i=$((i+1))
-      while { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; } && [ "$i" -lt "$n" ]; do
-        printf '%s\n' "${lines[$i]-}"
-        _scan_line "${lines[$i]-}"; i=$((i+1))
-      done
-      return 0
+    case "$t" in
+      '['*)
+        hdr="$t"; hdr="${hdr%%]*}"; hdr="${hdr#[}"; hdr=$(_trim "$hdr"); hdr=$(printf '%s' "$hdr" | tr -d '"'"'")
+        in_sec=1; capture=0
+        case "$hdr" in
+          "model_providers.$PROVIDER_ID"|"model_providers.$PROVIDER_ID".*)
+            nrewritten=$((nrewritten+1))
+            ;;
+          *)
+            if keep_section_wanted "$hdr"; then
+              capture=1
+              # drop the source's trailing blank lines: this rebuild writes its
+              # own single separator, so a rerun stays byte-identical
+              while [ "$nsec" -gt 0 ] && [ -z "${kept_sec[$((nsec-1))]}" ]; do nsec=$((nsec-1)); done
+              if [ "$nsec" -gt 0 ]; then kept_sec[$nsec]=''; nsec=$((nsec+1)); fi
+              kept_sec[$nsec]="$l"; nsec=$((nsec+1))
+              case "$hdr" in projects|projects.*) nproj=$((nproj+1)) ;; *) nother=$((nother+1)) ;; esac
+            else
+              seen=0
+              for dx in ${dropped_secs[@]+"${dropped_secs[@]}"}; do [ "$dx" = "$hdr" ] && { seen=1; break; }; done
+              [ "$seen" -eq 0 ] && dropped_secs+=("$hdr")
+            fi
+            ;;
+        esac
+        _scan_line "$l"; i=$((i+1)); continue
+        ;;
+    esac
+    if [ "$in_sec" -eq 1 ]; then
+      if [ "$capture" -eq 1 ]; then kept_sec[$nsec]="$l"; nsec=$((nsec+1)); fi
+      _scan_line "$l"; i=$((i+1)); continue
     fi
+    k=$(_key_of "$l")
+    if [ -z "$k" ]; then
+      capture=0; _scan_line "$l"; i=$((i+1)); continue
+    fi
+    if [ "$k" = model_provider ] || [ "$k" = forced_login_method ]; then
+      nrewritten=$((nrewritten+1)); capture=0; _scan_line "$l"; i=$((i+1)); continue
+    fi
+    if _in_list "$k" $KEEP_TOP_KEYS; then
+      kept_top[$ntop]="$l"; ntop=$((ntop+1)); capture=1
+      _scan_line "$l"; i=$((i+1)); continue
+    fi
+    capture=0
+    seen=0
+    for dx in ${dropped_top[@]+"${dropped_top[@]}"}; do [ "$dx" = "$k" ] && { seen=1; break; }; done
+    [ "$seen" -eq 0 ] && dropped_top+=("$k")
     _scan_line "$l"; i=$((i+1))
   done
-  return 0
+  while [ "$nsec" -gt 0 ] && [ -z "${kept_sec[$((nsec-1))]}" ]; do nsec=$((nsec-1)); done
+
+  local n=0 kept_names='' x
+  local kk=0
+  while [ "$kk" -lt "$ntop" ]; do
+    k=$(_key_of "${kept_top[$kk]}")
+    if [ -n "$k" ]; then
+      case " $kept_names " in *" $k "*) ;; *) kept_names="${kept_names:+$kept_names }$k" ;; esac
+    fi
+    kk=$((kk+1))
+  done
+  i=0; while [ "$i" -lt "$ntop" ]; do KR_OUT[$n]="${kept_top[$i]}"; n=$((n+1)); i=$((i+1)); done
+  KR_OUT[$n]="model_provider = \"$PROVIDER_ID\""; n=$((n+1))
+  KR_OUT[$n]='forced_login_method = "api"'; n=$((n+1))
+  KR_OUT[$n]=''; n=$((n+1))
+  KR_OUT[$n]="[model_providers.$PROVIDER_ID]"; n=$((n+1))
+  KR_OUT[$n]='name = "Proxy429 Local Proxy"'; n=$((n+1))
+  KR_OUT[$n]="base_url = \"$base\""; n=$((n+1))
+  KR_OUT[$n]='wire_api = "responses"'; n=$((n+1))
+  KR_OUT[$n]="experimental_bearer_token = \"$BEARER_TOKEN\""; n=$((n+1))
+  if [ "$nsec" -gt 0 ]; then KR_OUT[$n]=''; n=$((n+1)); fi
+  i=0; while [ "$i" -lt "$nsec" ]; do KR_OUT[$n]="${kept_sec[$i]}"; n=$((n+1)); i=$((i+1)); done
+  KR_N=$n
+
+  local kept_line='Kept permission/trust settings: none'
+  if [ "$ntop" -gt 0 ] || [ "$nsec" -gt 0 ]; then
+    kept_line="Kept permission/trust settings: ${kept_names:-none}; [projects.*] trust sections: $nproj; other permission sections: $nother"
+  fi
+  local drop_line='Dropped top-level keys: none'
+  [ "${#dropped_top[@]}" -gt 0 ] && drop_line="Dropped top-level keys: $(brief_list "${dropped_top[@]}")"
+  local drop_sec_line='Dropped sections: none'
+  [ "${#dropped_secs[@]}" -gt 0 ] && drop_sec_line="Dropped sections: $(brief_list "${dropped_secs[@]}")"
+  KR_REPORT[0]="Rebuilt config.toml from scratch (fresh Codex install + this script's provider wiring)"
+  KR_REPORT[1]="$kept_line"
+  KR_REPORT[2]="$drop_line"
+  KR_REPORT[3]="$drop_sec_line"
+  KR_REPN=4
+  if [ "$nrewritten" -gt 0 ]; then
+    KR_REPORT[KR_REPN]="Rewrote model_provider and [model_providers.$PROVIDER_ID]"
+    KR_REPN=$((KR_REPN+1))
+  fi
+}
+
+# do_keep_rebuild install|switch: rebuild config.toml as a fresh Codex install
+# plus the proxy wiring, and quarantine the stale model catalogs. The install
+# path has already taken the pre-install backup; the switch path snapshots the
+# current file to config.toml.prev first.
+do_keep_rebuild() {
+  local how="$1" base='' i rc=0
+  if [ "$IS_KEEP" -ne 1 ]; then die 'internal: do_keep_rebuild in pin mode'; fi
+
+  base="$BASE_URL"
+  [ -z "$base" ] && base="$BAKED_BASE_URL"
+  while [ -n "$base" ] && [ "${base%/}" != "$base" ]; do base="${base%/}"; done
+  [ -z "$base" ] && base=$(provider_base_url "$CONFIG_PATH")
+  if [ -z "$base" ] && [ -f "$MANIFEST" ]; then
+    base=$(sed -n 's/^base_url=//p' "$MANIFEST" 2>/dev/null | head -n 1)
+  fi
+  [ -z "$base" ] && base="$DEFAULT_BASE_URL"
+  case "$base" in
+    http://*|https://*) ;;
+    *) die 'base_url must start with http:// or https://; exiting (no files were modified).' ;;
+  esac
+  case "$base" in
+    *'"'*) die 'base_url must not contain double quotes.' ;;
+  esac
+  BASE_URL="$base"
+
+  if [ "$how" = 'switch' ]; then
+    head1 'Rebuilding config.toml as a fresh Codex install (permissions kept, keep mode)'
+    dim 'Only permission/trust settings and the proxy wiring survive; every model pin, catalog,'
+    dim 'other provider and client-state section is dropped. Codex chooses its own model.'
+  fi
+
+  build_keep_config "$CONFIG_PATH" "$base"
+
+  if [ "$how" = 'switch' ]; then
+    local prev_copy="$BACKUP_DIR/config.toml.prev"
+    cp "$CONFIG_PATH" "$prev_copy.tmp.$$" && mv "$prev_copy.tmp.$$" "$prev_copy" || {
+      rm -f "$prev_copy.tmp.$$"
+      die "Cannot snapshot the current config to $prev_copy"
+    }
+  fi
+
+  local tmp="$CONFIG_PATH.proxy429-tmp.$$"
+  : > "$tmp" || die "Cannot write temporary file: $tmp"
+  i=0
+  while [ "$i" -lt "$KR_N" ]; do
+    printf '%s\n' "${KR_OUT[$i]}" >> "$tmp"
+    i=$((i+1))
+  done
+
+  local py
+  py=$(find_python)
+  if [ -n "$py" ]; then
+    # tomllib needs Python 3.11+; rc=3 means no tomllib, skip the parse check
+    if "$py" - "$tmp" <<'PYTOML' 2>/dev/null
+import sys
+try:
+    import tomllib
+except ImportError:
+    sys.exit(3)
+with open(sys.argv[1],'rb') as f:
+    c=tomllib.load(f)
+assert c.get('model_provider')=='proxy429', 'model_provider missing'
+assert 'proxy429' in c.get('model_providers',{}), 'model_providers.proxy429 missing'
+assert not c.get('model'), 'a model pin must not survive a keep rebuild'
+assert not c.get('model_catalog_json'), 'model_catalog_json must not survive a keep rebuild'
+PYTOML
+    then
+      :
+    else
+      rc=$?
+      if [ "$rc" -ne 3 ]; then
+        rm -f "$tmp"
+        die 'The rebuilt config.toml failed TOML validation; aborted (the original file was not modified).'
+      fi
+    fi
+  fi
+  mv "$tmp" "$CONFIG_PATH" || die 'Failed to write config.toml'
+
+  # quarantine the stale catalogs: only a script-written proxy429-models.json is
+  # deleted - the manifest's catalog_value is the ownership record (same reading
+  # as restore); a third-party/user models.json (model_catalog_json target, or
+  # simply picked up by Codex) is moved to the backup dir so a restore can put
+  # it back
+  local removed=0 moved_user=0 owned=0
+  if [ "$how" = 'switch' ]; then
+    if [ ! -f "$MANIFEST" ]; then
+      owned=1
+    elif ! grep -q '^catalog_value=' "$MANIFEST" 2>/dev/null; then
+      owned=1
+    elif ! grep -q '^catalog_value=[[:space:]]*$' "$MANIFEST" 2>/dev/null; then
+      owned=1
+    fi
+  fi
+  if [ "$owned" -eq 1 ] && [ -f "$MODELS_PATH" ]; then
+    rm -f "$MODELS_PATH" && removed=1
+  fi
+  local user_models="$CODEX_HOME_DIR/models.json" moved_to=''
+  if [ "$user_models" != "$MODELS_PATH" ] && [ -f "$user_models" ]; then
+    mkdir -p "$BACKUP_DIR" || die "Cannot create backup directory: $BACKUP_DIR"
+    # never overwrite the quarantined original: backup-proxy429/models.json is
+    # the restore point, so a catalog that reappeared after an earlier install
+    # is parked beside it instead of replacing it
+    moved_to="$BACKUP_DIR/models.json"
+    if [ -e "$moved_to" ]; then
+      if cmp -s "$user_models" "$moved_to"; then
+        rm -f "$user_models"
+      else
+        local later=2
+        while [ -e "$moved_to.later$later" ]; do later=$((later+1)); done
+        moved_to="$moved_to.later$later"
+        mv "$user_models" "$moved_to" || die "Cannot quarantine $user_models"
+      fi
+    else
+      mv "$user_models" "$moved_to" || die "Cannot quarantine $user_models"
+    fi
+    moved_user=1
+  fi
+  [ "$removed" -eq 1 ] && { KR_REPORT[KR_REPN]="Removed the script-written model catalog ($CATALOG_FILENAME)"; KR_REPN=$((KR_REPN+1)); }
+  [ "$moved_user" -eq 1 ] && { KR_REPORT[KR_REPN]="Moved the old model catalog (models.json) to $moved_to"; KR_REPN=$((KR_REPN+1)); }
+
+  if [ "$how" = 'install' ]; then
+    {
+      printf 'script_version=%s\n' "$SCRIPT_VERSION"
+      printf 'installed_at=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+      printf 'original_config_existed=%s\n' "$ORIG_EXISTED"
+      printf 'model_slug=%s\n' '__keep__'
+      printf 'base_url=%s\n' "$BASE_URL"
+      printf 'catalog_value=\n'
+      printf 'codex_home=%s\n' "$CODEX_HOME_DIR"
+      printf -- '--- config.toml changes ---\n'
+      i=0; while [ "$i" -lt "$KR_REPN" ]; do printf '%s\n' "${KR_REPORT[$i]}"; i=$((i+1)); done
+    } > "$MANIFEST" 2>/dev/null
+  else
+    [ -f "$MANIFEST" ] || printf 'model_slug=__keep__\n' > "$MANIFEST"
+    manifest_set 'model_slug=__keep__'
+    manifest_set 'catalog_value='
+    manifest_set "base_url=$BASE_URL"
+  fi
+
+  if [ "$how" = 'install' ]; then
+    ok "Rebuilt $CONFIG_PATH as a fresh Codex config (permissions kept, Proxy429 wiring written)"
+  else
+    ok "Rebuilt $CONFIG_PATH as a fresh Codex config (permissions kept, Proxy429 wiring refreshed)"
+  fi
+  head1 'Changes to the existing config'
+  i=0; while [ "$i" -lt "$KR_REPN" ]; do printf '  - %s\n' "${KR_REPORT[$i]}"; i=$((i+1)); done
+  head1 'Configuration written'
+  cat <<EOF
+  model_provider = "$PROVIDER_ID"
+  forced_login_method = "api"
+  (no model pin and no model_catalog_json: Codex chooses its own model)
+
+  [model_providers.$PROVIDER_ID]
+  base_url  = "$BASE_URL"
+  wire_api  = "responses"
+EOF
+  check_proxy_for_loopback
+
+  info ''
+  ok 'Done.'
+  info ''
+  warn 'Restart Codex for this to take effect - including the app-server daemon:'
+  info '  codex app-server daemon restart'
+  info '(a running Codex daemon keeps the old config and model catalog in memory)'
+  info ''
+  dim 'Chat history and sessions are untouched. The previous config is kept in'
+  dim "  $BACKUP_CONFIG (before the first install) and $BACKUP_DIR/config.toml.prev (before each later re-run)."
+  dim 'Run this script again to switch models (1/2/3/4) or restore the default config (9).'
 }
 
 # ---------------------------------------------------------------- fast path: switch model only
 
-# When the backup looks as expected, the model and model_catalog_json keys in
-# the top-level area of config.toml are rebuilt: pin mode writes the selected
-# slug and catalog; keep mode resets both keys to the pre-install state from
-# the backup - when the backup had no such key the lines are removed, whatever
-# the current values are (a model Codex or the user picked after the install
-# does not survive a keep rerun). Everything else (other top-level keys,
-# sections, the result of the previous provider sync, ...) stays untouched, and
-# the file before the rewrite is snapshotted to backup-proxy429/config.toml.prev.
+# When the backup looks as expected, the top-level model area of config.toml is
+# rebuilt: the selected slug and catalog are written, and everything else
+# (other top-level keys, sections, the result of the previous provider sync,
+# ...) stays untouched. Keep mode takes the fresh-rebuild path instead
+# (do_keep_rebuild), and the file before either rewrite is snapshotted to
+# backup-proxy429/config.toml.prev.
 switch_model_only() {
-  local keep_model='' keep_catalog='' prev_catalog='' keep_undo=0
-  # keep mode always resets the model area; the pre-install backup is the only
-  # trusted source. prev_catalog tells whether the script owns the catalog
-  # file: a missing manifest, or a manifest without that line, predates the
-  # ownership record - the same reading as restore (the script wrote it).
   if [ "$IS_KEEP" -eq 1 ]; then
-    if [ -f "$MANIFEST" ] && grep -q '^catalog_value=' "$MANIFEST" 2>/dev/null; then
-      prev_catalog=$(sed -n 's/^catalog_value=//p' "$MANIFEST" 2>/dev/null | head -n 1)
-    else
-      prev_catalog='__legacy__'
-    fi
-    keep_undo=1
-    keep_model=$(snapshot_key "$BACKUP_CONFIG" model)
-    keep_catalog=$(snapshot_key "$BACKUP_CONFIG" model_catalog_json)
+    do_keep_rebuild switch
+    exit 0
   fi
-  if [ "$IS_KEEP" -eq 1 ]; then
-    head1 'Leaving the model choice to Codex (keep mode)'
-    dim 'Backup from this script detected; the model/model_catalog_json lines are reset to their'
-    dim 'pre-install state (a model pin and the script-written catalog are removed; a model the'
-    dim 'config carries now does not survive), and the script-owned provider block is synced'
-    dim '(name/wire_api; base_url only when baked in).'
-  else
-    head1 "Switching default model -> $MODEL_SLUG"
-    dim 'Backup from this script detected; refreshing the model catalog, switching the model field,'
-    dim 'and syncing the script-owned provider block (name/wire_api; base_url only when baked in).'
-  fi
+  head1 "Switching default model -> $MODEL_SLUG"
+  dim 'Backup from this script detected; refreshing the model catalog, switching the model field,'
+  dim 'and syncing the script-owned provider block (name/wire_api; base_url only when baked in).'
 
-  local nlines=0 i=0 l l2 trimmed k is_header hdr nv ml
+  local nlines=0 i=0 l trimmed k is_header hdr nv
   local lines=() out=() nout=0 replaced=0 catalog_replaced=0 in_leading=1
   local cur_sec='' prov_synced=''
   # only the web-console variant carries a base URL; interactive re-runs keep the existing line
   local sync_base_url=''
   [ -n "$BAKED_BASE_URL" ] && sync_base_url="${BAKED_BASE_URL%/}"
-  # surgery: both modes rebuild the model area (keep mode from the backup state)
-  local surgery=1
   while IFS= read -r l || [ -n "$l" ]; do
+    if [ "$nlines" -eq 0 ]; then l="${l#$'\xef\xbb\xbf'}"; fi
     l="${l%$'\r'}"   # normalize CRLF configs to LF before processing
     lines[$nlines]="$l"; nlines=$((nlines+1))
   done < "$CONFIG_PATH"
@@ -666,9 +991,9 @@ switch_model_only() {
     is_header=0
     case "$trimmed" in '['*) is_header=1 ;; esac
     if [ "$is_header" -eq 1 ]; then
-      # top-level area ended without seeing the managed keys -> insert them before the
-      # first header (pin: the chosen values; keep: only what the backup had there)
-      if [ "$IS_KEEP" -eq 0 ] && { [ "$replaced" -eq 0 ] || [ "$catalog_replaced" -eq 0 ]; }; then
+      # top-level area ended without seeing the managed keys -> insert them before
+      # the first header
+      if [ "$replaced" -eq 0 ] || [ "$catalog_replaced" -eq 0 ]; then
         if [ "$replaced" -eq 0 ]; then
           out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
           replaced=1
@@ -678,73 +1003,41 @@ switch_model_only() {
           catalog_replaced=1
         fi
         out[$nout]=''; nout=$((nout+1))
-      elif [ "$keep_undo" -eq 1 ]; then
-        ml=''
-        if [ "$replaced" -eq 0 ] && [ -n "$keep_model" ]; then
-          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_model"
-          replaced=1; ml=1
-        fi
-        if [ "$catalog_replaced" -eq 0 ] && [ -n "$keep_catalog" ]; then
-          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_catalog"
-          catalog_replaced=1; ml=1
-        fi
-        [ -n "$ml" ] && { out[$nout]=''; nout=$((nout+1)); }
       fi
       in_leading=0
       out[$nout]="$l"; nout=$((nout+1)); i=$((i+1)); continue
     fi
     k=$(_key_of "$l")
-    if [ "$k" = model ] && [ "$surgery" -eq 1 ]; then
-      # swallow the complete assignment (could theoretically be a multi-line string),
-      # then write the pin value or, in keep mode, whatever the backup had there
+    if [ "$k" = model ]; then
+      # swallow the complete assignment (could theoretically be a multi-line
+      # string), then write the pin value
       _scan_line "$l"; i=$((i+1))
       while { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; } && [ "$i" -lt "$nlines" ]; do
         _scan_line "${lines[$i]-}"; i=$((i+1))
       done
-      if [ "$IS_KEEP" -eq 1 ]; then
-        if [ -n "$keep_model" ]; then
-          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_model"
-        fi
-      else
-        out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
-      fi
+      out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
       replaced=1
       continue
     fi
-    if [ "$k" = model_catalog_json ] && [ "$surgery" -eq 1 ]; then
-      # pin mode: script-owned (same rule as the catalog file), normalize to the
-      # current catalog path; keep mode: restore the backup's line (or none)
+    if [ "$k" = model_catalog_json ]; then
+      # script-owned (same rule as the catalog file): normalize to the current
+      # catalog path
       _scan_line "$l"; i=$((i+1))
       while { [ -n "$_mlstate" ] || [ "$_depth" -ne 0 ]; } && [ "$i" -lt "$nlines" ]; do
         _scan_line "${lines[$i]-}"; i=$((i+1))
       done
-      if [ "$IS_KEEP" -eq 1 ]; then
-        if [ -n "$keep_catalog" ]; then
-          while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_catalog"
-        fi
-      else
-        out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
-      fi
+      out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
       catalog_replaced=1
       continue
     fi
     _scan_line "$l"
     out[$nout]="$l"; nout=$((nout+1)); i=$((i+1))
   done
-  if [ "$IS_KEEP" -eq 0 ]; then
-    if [ "$replaced" -eq 0 ]; then
-      out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
-    fi
-    if [ "$catalog_replaced" -eq 0 ]; then
-      out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
-    fi
-  elif [ "$keep_undo" -eq 1 ]; then
-    if [ "$replaced" -eq 0 ] && [ -n "$keep_model" ]; then
-      while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_model"
-    fi
-    if [ "$catalog_replaced" -eq 0 ] && [ -n "$keep_catalog" ]; then
-      while IFS= read -r l2 || [ -n "$l2" ]; do out[$nout]="$l2"; nout=$((nout+1)); done <<< "$keep_catalog"
-    fi
+  if [ "$replaced" -eq 0 ]; then
+    out[$nout]="model = \"$MODEL_SLUG\""; nout=$((nout+1))
+  fi
+  if [ "$catalog_replaced" -eq 0 ]; then
+    out[$nout]="model_catalog_json = \"$CATALOG_VALUE\""; nout=$((nout+1))
   fi
 
   # snapshot the current file before this rewrite; the pre-install backup itself
@@ -762,22 +1055,17 @@ switch_model_only() {
     i=$((i+1))
   done
 
-  local tmp_models=''
-  if [ "$IS_KEEP" -eq 0 ]; then
-    tmp_models="$MODELS_PATH.proxy429-tmp.$$"
-    write_models_json "$tmp_models" || {
-      rm -f "$tmp" "$tmp_models"
-      die "Cannot write temporary file: $tmp_models"
-    }
-  fi
+  local tmp_models="$MODELS_PATH.proxy429-tmp.$$"
+  write_models_json "$tmp_models" || {
+    rm -f "$tmp" "$tmp_models"
+    die "Cannot write temporary file: $tmp_models"
+  }
 
   local py
   py=$(find_python)
   if [ -n "$py" ]; then
-    # tomllib needs Python 3.11+; rc=3 means no tomllib, skip the parse check.
-    # $IS_KEEP: 1 = keep mode (no pin written; the model area is reset to the
-    # pre-install state); the file still has to parse.
-    if "$py" - "$tmp" "$IS_KEEP" "$MODEL_SLUG" <<'PYTOML' 2>/dev/null
+    # tomllib needs Python 3.11+; rc=3 means no tomllib, skip the parse check
+    if "$py" - "$tmp" "$MODEL_SLUG" <<'PYTOML' 2>/dev/null
 import sys
 try:
     import tomllib
@@ -785,9 +1073,8 @@ except ImportError:
     sys.exit(3)
 with open(sys.argv[1],'rb') as f:
     c=tomllib.load(f)
-if sys.argv[2] != '1':
-    assert c.get('model')==sys.argv[3], 'model was not written correctly'
-    assert c.get('model_catalog_json'), 'model_catalog_json missing'
+assert c.get('model')==sys.argv[2], 'model was not written correctly'
+assert c.get('model_catalog_json'), 'model_catalog_json missing'
 PYTOML
     then
       :
@@ -800,45 +1087,19 @@ PYTOML
     fi
   fi
 
-  if [ "$IS_KEEP" -eq 0 ]; then
-    check_models_json "$py" "$tmp_models" || {
-      rm -f "$tmp" "$tmp_models"
-      die "The generated models.json failed validation (missing model $MODEL_SLUG); aborted (the original files were not modified)."
-    }
-  fi
+  check_models_json "$py" "$tmp_models" || {
+    rm -f "$tmp" "$tmp_models"
+    die "The generated models.json failed validation (missing model $MODEL_SLUG); aborted (the original files were not modified)."
+  }
 
   # the new catalog is a superset of the current one, so write it first: if the
   # config.toml write then fails, previously chosen models still resolve
-  if [ "$IS_KEEP" -eq 0 ]; then
-    mv "$tmp_models" "$MODELS_PATH" || { rm -f "$tmp"; die 'Failed to write models.json'; }
-  fi
+  mv "$tmp_models" "$MODELS_PATH" || { rm -f "$tmp"; die 'Failed to write models.json'; }
   mv "$tmp" "$CONFIG_PATH" || die 'Failed to write config.toml'
-  # record the new state; keep mode now owns no catalog file, so when an earlier
-  # pin wrote one and the restored config no longer references it, delete it and
-  # clear the manifest (otherwise leave the sticky catalog_value alone)
   manifest_set "model_slug=$MODEL_SLUG"
-  local catalog_removed=0
-  if [ "$IS_KEEP" -eq 0 ]; then
-    manifest_set "catalog_value=$CATALOG_VALUE"
-  elif [ "$keep_undo" -eq 1 ] && [ -n "$prev_catalog" ] && [ -f "$MODELS_PATH" ] && ! grep -qF "$CATALOG_FILENAME" "$CONFIG_PATH" 2>/dev/null; then
-    rm -f "$MODELS_PATH" && manifest_set "catalog_value=" && catalog_removed=1
-  fi
-  if [ "$IS_KEEP" -eq 1 ]; then
-    if [ -n "$keep_model" ]; then
-      ok "Restored the model line this config had before the script's first install"
-    else
-      ok 'No model pin (the model area is reset to its pre-install state; Codex chooses its own model)'
-    fi
-    if [ -n "$keep_catalog" ]; then
-      ok 'Restored the pre-install model_catalog_json line (its file is left untouched)'
-    fi
-    if [ "$catalog_removed" -eq 1 ]; then
-      ok "Removed the script-written model catalog ($CATALOG_FILENAME)"
-    fi
-  else
-    ok "Refreshed $CATALOG_FILENAME (this file is rewritten by the script; manual edits are overwritten)"
-    ok "config.toml updated: model = \"$MODEL_SLUG\" + model_catalog_json"
-  fi
+  manifest_set "catalog_value=$CATALOG_VALUE"
+  ok "Refreshed $CATALOG_FILENAME (this file is rewritten by the script; manual edits are overwritten)"
+  ok "config.toml updated: model = \"$MODEL_SLUG\" + model_catalog_json"
   [ -n "$prov_synced" ] && ok "Synced [model_providers.$PROVIDER_ID]:$prov_synced"
 
   # ---- proxy check (same 503 trap as install; the base_url was recorded in the install manifest)
@@ -849,13 +1110,8 @@ PYTOML
   warn 'Restart Codex for this to take effect (config.toml is only read at startup)'
   info ''
   info 'How to verify:'
-  if [ "$IS_KEEP" -eq 1 ]; then
-    info "  - the Codex CLI startup banner shows Codex's own model choice (nothing pinned: a model line in the config wins, otherwise the built-in default or the first entry of a model catalog)"
-    info '  - the proxy Logs tab shows a [route] line for that model name (add a gpt-* route pattern if it misses)'
-  else
-    info "  - the Codex CLI startup banner shows model: $MODEL_SLUG"
-    info '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
-  fi
+  info "  - the Codex CLI startup banner shows model: $MODEL_SLUG"
+  info '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
   info ''
   dim 'Run this script again to switch models (1/2/3/4) or restore the default config (9).'
   exit 0
@@ -1016,15 +1272,8 @@ check_proxy_for_loopback() {
 # ---------------------------------------------------------------- install (first run)
 
 do_install() {
-  # keep mode: never write a model pin or a catalog entry point - only the
-  # provider wiring (mirrors the Claude Code keep semantics)
   local TK="$TARGET_KEYS"
-  if [ "$IS_KEEP" -eq 1 ]; then
-    head1 "First-time installation (model: leave Codex's own choice alone)"
-    TK='model_provider forced_login_method model_reasoning_effort'
-  else
-    head1 "First-time installation (target model: $MODEL_SLUG)"
-  fi
+  head1 "First-time installation (target model: $MODEL_SLUG)"
 
   # ---- proxy address (the real upstream key lives in the proxy config; no API key needed here)
 
@@ -1060,12 +1309,20 @@ do_install() {
     warn 'config.toml does not exist; a new one will be created'
   fi
 
+  # keep mode: rebuild the file as a fresh Codex install plus the proxy wiring
+  # (never a model pin or a catalog entry point), everything else dropped
+  if [ "$IS_KEEP" -eq 1 ]; then
+    do_keep_rebuild install
+    return 0
+  fi
+
   # ---- read the original file
 
   NLINES=0
   LINES=()
   if [ "$ORIG_EXISTED" -eq 1 ]; then
     while IFS= read -r __l || [ -n "$__l" ]; do
+      if [ "$NLINES" -eq 0 ]; then __l="${__l#$'\xef\xbb\xbf'}"; fi
       __l="${__l%$'\r'}"   # normalize CRLF configs to LF before processing
       LINES[$NLINES]="$__l"; NLINES=$((NLINES+1))
     done < "$CONFIG_PATH"
@@ -1241,31 +1498,23 @@ do_install() {
     printf 'experimental_bearer_token = "%s"\n' "$BEARER_TOKEN"
   } >> "$TMP_CONFIG"
 
-  # ---- write the model catalog (keep mode: no catalog at all - with a catalog
-  # configured but no top-level model, Codex adopts the catalog's first entry
-  # as the default model, the opposite of leaving the choice alone)
+  # ---- write the model catalog
 
-  TMP_MODELS=''
-  if [ "$IS_KEEP" -eq 0 ]; then
-    TMP_MODELS="$MODELS_PATH.proxy429-tmp.$$"
-    write_models_json "$TMP_MODELS" || {
-      rm -f "$TMP_MODELS" "$TMP_CONFIG"
-      die "Cannot write temporary file: $TMP_MODELS"
-    }
-  fi
+  TMP_MODELS="$MODELS_PATH.proxy429-tmp.$$"
+  write_models_json "$TMP_MODELS" || {
+    rm -f "$TMP_MODELS" "$TMP_CONFIG"
+    die "Cannot write temporary file: $TMP_MODELS"
+  }
 
   # ---- validate
 
   PY=$(find_python)
 
-  VALIDATED_JSON=0
-  if [ "$IS_KEEP" -eq 0 ]; then
-    check_models_json "$PY" "$TMP_MODELS" || {
-      rm -f "$TMP_MODELS" "$TMP_CONFIG"
-      die "The generated models.json failed validation (missing model $MODEL_SLUG); aborted (the original files were not modified)."
-    }
-    VALIDATED_JSON=$MODELS_JSON_PARSED
-  fi
+  check_models_json "$PY" "$TMP_MODELS" || {
+    rm -f "$TMP_MODELS" "$TMP_CONFIG"
+    die "The generated models.json failed validation (missing model $MODEL_SLUG); aborted (the original files were not modified)."
+  }
+  VALIDATED_JSON=$MODELS_JSON_PARSED
 
   # duplicate-key self-check: duplicate top-level TOML keys would prevent Codex from starting at all
   _depth=0; _mlstate=''; IN_LEADING=1; DUPSEEN=' '
@@ -1292,10 +1541,8 @@ Aborted; the original file is untouched. Backup is at: $BACKUP_DIR"
 
   VALIDATED_TOML=0
   if [ -n "$PY" ]; then
-    # tomllib needs Python 3.11+; it also catches duplicate keys.
-    # $IS_KEEP: 1 = keep mode, no model pin and no catalog are expected (an old
-    # pin already present in the file was deliberately left in place)
-    if "$PY" - "$TMP_CONFIG" "$IS_KEEP" <<'PYTOML' 2>/dev/null
+    # tomllib needs Python 3.11+; it also catches duplicate keys
+    if "$PY" - "$TMP_CONFIG" <<'PYTOML' 2>/dev/null
 import sys
 try:
     import tomllib
@@ -1304,9 +1551,8 @@ except ImportError:
 with open(sys.argv[1],'rb') as f:
     c=tomllib.load(f)
 assert c.get('model_provider'), 'model_provider missing'
-if sys.argv[2] != '1':
-    assert c.get('model'), 'model missing'
-    assert c.get('model_catalog_json'), 'model_catalog_json missing'
+assert c.get('model'), 'model missing'
+assert c.get('model_catalog_json'), 'model_catalog_json missing'
 assert 'proxy429' in c.get('model_providers',{}), 'model_providers.proxy429 missing'
 PYTOML
     then
@@ -1325,24 +1571,16 @@ The original file was not modified; backup is at: $BACKUP_DIR"
 
   # the new catalog is a superset of the current one, so write it first: if the
   # config.toml write then fails, previously chosen models still resolve
-  if [ "$IS_KEEP" -eq 0 ]; then
-    mv "$TMP_MODELS" "$MODELS_PATH" || die 'Failed to write models.json'
-  fi
+  mv "$TMP_MODELS" "$MODELS_PATH" || die 'Failed to write models.json'
   mv "$TMP_CONFIG" "$CONFIG_PATH" || die 'Failed to write config.toml'
 
   {
     printf 'script_version=%s\n' "$SCRIPT_VERSION"
     printf 'installed_at=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
     printf 'original_config_existed=%s\n' "$ORIG_EXISTED"
-    if [ "$IS_KEEP" -eq 1 ]; then
-      printf 'model_slug=%s\n' '__keep__'
-      printf 'base_url=%s\n' "$BASE_URL"
-      printf 'catalog_value=\n'
-    else
-      printf 'model_slug=%s\n' "$MODEL_SLUG"
-      printf 'base_url=%s\n' "$BASE_URL"
-      printf 'catalog_value=%s\n' "$CATALOG_VALUE"
-    fi
+    printf 'model_slug=%s\n' "$MODEL_SLUG"
+    printf 'base_url=%s\n' "$BASE_URL"
+    printf 'catalog_value=%s\n' "$CATALOG_VALUE"
     printf 'codex_home=%s\n' "$CODEX_HOME_DIR"
     printf -- '--- config.toml changes ---\n'
     i=0
@@ -1354,12 +1592,8 @@ The original file was not modified; backup is at: $BACKUP_DIR"
 
   # ---- report
 
-  if [ "$IS_KEEP" -eq 1 ]; then
-    ok "Updated $CONFIG_PATH (no model pin and no catalog written; any existing model/model_catalog_json line stays as it was)"
-  else
-    ok "Wrote $MODELS_PATH (model catalog for the /model menu)"
-    ok "Updated $CONFIG_PATH"
-  fi
+  ok "Wrote $MODELS_PATH (model catalog for the /model menu)"
+  ok "Updated $CONFIG_PATH"
 
   if [ "$NREPORT" -gt 0 ]; then
     head1 "Changes to the existing config ($NREPORT total)"
@@ -1371,20 +1605,7 @@ The original file was not modified; backup is at: $BACKUP_DIR"
   fi
 
   head1 'Configuration written'
-  if [ "$IS_KEEP" -eq 1 ]; then
-    cat <<EOF
-  model_provider         = "$PROVIDER_ID"
-  forced_login_method    = "api"
-  model_reasoning_effort = "high"
-  (no model pin and no model_catalog_json written: existing lines stay as
-   they were; Codex sends its own model name unless one is already pinned)
-
-  [model_providers.$PROVIDER_ID]
-  base_url  = "$BASE_URL"
-  wire_api  = "responses"
-EOF
-  else
-    cat <<EOF
+  cat <<EOF
   model                  = "$MODEL_SLUG"
   model_provider         = "$PROVIDER_ID"
   forced_login_method    = "api"
@@ -1395,12 +1616,9 @@ EOF
   base_url  = "$BASE_URL"
   wire_api  = "responses"
 EOF
-  fi
 
   head1 'Validation'
-  if [ "$IS_KEEP" -eq 1 ]; then
-    dim '(models.json validation skipped: no catalog written in keep mode)'
-  elif [ "$VALIDATED_JSON" -eq 1 ]; then ok 'models.json is valid JSON'
+  if [ "$VALIDATED_JSON" -eq 1 ]; then ok 'models.json is valid JSON'
   else warn 'Python not found; models.json only got a basic check (grep for the model name)'; fi
   ok 'config.toml has no duplicate top-level keys'
   if [ "$VALIDATED_TOML" -eq 1 ]; then ok 'config.toml parses with Python tomllib'
@@ -1415,18 +1633,11 @@ EOF
   warn 'Restart Codex for this to take effect (config.toml and the model catalog are only read at startup)'
   info ''
   info 'How to verify:'
-  if [ "$IS_KEEP" -eq 1 ]; then
-    info "  - the Codex CLI startup banner shows Codex's own model choice (nothing pinned: a model line in the config wins, otherwise the built-in default or the first entry of a model catalog)"
-    info '  - the proxy Logs tab shows a [route] line for that model name (add a gpt-* route pattern if it misses)'
-  else
-    info "  - the Codex CLI startup banner shows model: $MODEL_SLUG"
-    info '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
-  fi
+  info "  - the Codex CLI startup banner shows model: $MODEL_SLUG"
+  info '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
   info ''
-  if [ "$IS_KEEP" -eq 0 ]; then
-    dim 'If the Codex log shows "fallback model metadata" or "Unknown model",'
-    dim 'the model catalog was not loaded - please re-run this script.'
-  fi
+  dim 'If the Codex log shows "fallback model metadata" or "Unknown model",'
+  dim 'the model catalog was not loaded - please re-run this script.'
   dim 'If Codex reports 503 and the proxy console shows no request at all, a system/environment proxy hijacked 127.0.0.1:'
   dim 'make sure the NO_PROXY environment variable contains 127.0.0.1 (see the check output above), then restart Codex.'
   info ''
@@ -1458,7 +1669,7 @@ environment variable and retry:
     # web-console variant: the model was chosen on the page and baked in; skip the menu
     MODEL_SLUG="$BAKED_MODEL"
     if [ "$MODEL_SLUG" = '__keep__' ]; then
-      ok "Target model (set by the web-console variant): Codex's own choice (nothing pinned)"
+      ok 'Action (set by the web-console variant): rebuild as a fresh Codex config (permissions kept, no model pin)'
     else
       ok "Target model (set by the web-console variant): $MODEL_SLUG"
     fi
@@ -1468,7 +1679,7 @@ environment variable and retry:
     info '  1. Use gpt-5-codex (matches the gpt-5* route in the proxy config template)'
     info '  2. Use claude-fable-5 (adaptive thinking on by default)'
     info '  3. Custom model name (takes part in proxy route matching and the thinking lookup)'
-    info '  4. Leave the model choice to Codex (no model pin; re-running resets the model/model_catalog_json lines to their pre-install state whatever the config carries now; Codex sends its built-in default model name, e.g. gpt-6.2-sol, or the model line this config had before the install; match it with a gpt-* route pattern)'
+    info '  4. Rebuild config.toml as a fresh Codex install (back up the current file; keep only approval/sandbox/permission settings and [projects.*] trust; drop model pins, catalogs, other providers and client-state sections; write the Proxy429 wiring; Codex chooses its own model)'
     info '  9. Restore the default Codex config (remove everything this script wrote)'
     info ''
 
@@ -1506,11 +1717,10 @@ environment variable and retry:
     if [ -f "$MANIFEST" ]; then
       grep -q '^model_slug=__keep__$' "$MANIFEST" 2>/dev/null && PREV_KEEP=1
     fi
-    # a missing catalog is normal only when the previous install kept the model
-    # (keep writes no catalog file); a pin install always leaves one behind, so
-    # its absence - even on a keep run - means the config references a missing
-    # catalog and the fast path must not proceed
-    if [ ! -f "$MODELS_PATH" ] && [ "$PREV_KEEP" -eq 0 ]; then
+    # a missing catalog is normal when the previous install kept the model or
+    # this run rebuilds in keep mode (neither writes a catalog file); a pin run
+    # needs the existing catalog as its starting point
+    if [ ! -f "$MODELS_PATH" ] && [ "$PREV_KEEP" -eq 0 ] && [ "$IS_KEEP" -eq 0 ]; then
       PROBLEMS="$PROBLEMS
   - missing $MODELS_PATH"
     fi
@@ -1537,7 +1747,8 @@ Suggested fixes (either one):
     switch_model_only
   fi
 
-  # keep mode does not need (and must not touch) a catalog file
+  # without this script's backup dir an existing catalog file is not ours to
+  # delete; a keep install never writes a catalog, so it is allowed to proceed
   if [ -f "$MODELS_PATH" ] && [ "$IS_KEEP" -eq 0 ]; then
     die "Found an existing file:
   $MODELS_PATH

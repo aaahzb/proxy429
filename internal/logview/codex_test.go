@@ -27,8 +27,9 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 	if !bytes.Contains(codexSetupPS1, []byte("'__restore__'")) {
 		t.Error("脚本缺少 __restore__ 还原哨兵")
 	}
-	// Keep sentinel: the web's 「不修改默认模型」 option is baked into BAKED_MODEL = __keep__
-	// (no model pin, no catalog — Codex then sends its own built-in default model name).
+	// Keep sentinel: the web's "(Rebuild as a fresh Codex config, keep only permission settings)"
+	// option is baked into BAKED_MODEL = __keep__, which rebuilds config.toml as a fresh Codex
+	// install plus this script's provider wiring.
 	if !bytes.Contains(codexSetupPS1, []byte("$KEEP_MODEL = '__keep__'")) {
 		t.Error("脚本缺少 __keep__ 哨兵定义")
 	}
@@ -38,14 +39,15 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 	if !bytes.Contains(codexSetupPS1, []byte("$DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'")) {
 		t.Error("脚本默认 base_url 不是 http://127.0.0.1:8081/v1")
 	}
-	// System-proxy health-check block: defined once + invoked once on the install path (auto-repair of the invisible-503 pitfall; do not delete).
-	if n := bytes.Count(codexSetupPS1, []byte("Ensure-NoProxyForLoopback")); n != 2 {
-		t.Errorf("Ensure-NoProxyForLoopback 出现 %d 次（应为 2：定义+安装调用）", n)
+	// System-proxy health-check block: defined once, invoked once on the install path and once on
+	// the keep rebuild path (auto-repair of the invisible-503 pitfall; do not delete).
+	if n := bytes.Count(codexSetupPS1, []byte("Ensure-NoProxyForLoopback")); n != 3 {
+		t.Errorf("Ensure-NoProxyForLoopback 出现 %d 次（应为 3：定义+安装调用+keep 重建调用）", n)
 	}
-	// The English name must appear twice: once for the fresh-install provider block append + once for the quick model-switch path sync
-	// (configs installed by the old Chinese script are upgraded to the English name via the latter).
-	if n := bytes.Count(codexSetupPS1, []byte("Proxy429 Local Proxy")); n != 2 {
-		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 2：install + switch 路径同步）", n)
+	// The English name must appear three times: the fresh-install provider block append, the quick
+	// model-switch path sync (upgrades configs written by old script versions), and the keep rebuild.
+	if n := bytes.Count(codexSetupPS1, []byte("Proxy429 Local Proxy")); n != 3 {
+		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 3：install + switch 路径同步 + keep 重建）", n)
 	}
 	if !bytes.Contains(codexSetupPS1, []byte("PROXY429_SKIP_PROXY_FIX")) {
 		t.Error("脚本缺少 PROXY429_SKIP_PROXY_FIX 测试逃生门")
@@ -61,10 +63,10 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 	}
 	// Scripts must be pure ASCII (user requirement: Chinese garbles/misbehaves on some systems) — no BOM, no byte >= 0x80.
 	assertPureASCII(t, "codex-setup.sh", codexSetupSH)
-	// The English name must appear twice: once for the fresh-install provider block append + once for the quick model-switch path sync
-	// (configs installed by the old Chinese script are upgraded to the English name via the latter).
-	if n := bytes.Count(codexSetupSH, []byte("Proxy429 Local Proxy")); n != 2 {
-		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 2：install + switch 路径同步）", n)
+	// The English name must appear three times: the fresh-install provider block append, the quick
+	// model-switch path sync (upgrades configs written by old script versions), and the keep rebuild.
+	if n := bytes.Count(codexSetupSH, []byte("Proxy429 Local Proxy")); n != 3 {
+		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 3：install + switch 路径同步 + keep 重建）", n)
 	}
 	if !bytes.HasPrefix(codexSetupSH, []byte("#!")) {
 		t.Error("codex-setup.sh 缺 shebang")
@@ -73,7 +75,7 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 		"backup-proxy429",                // Backup directory name (same as ps1; both restore and health-check recognize it)
 		"proxy429-models.json",           // Model-catalog file name (written into model_catalog_json)
 		"'__restore__'",                  // Restore sentinel
-		"'__keep__'",                     // Keep sentinel (no model pin, no catalog — Codex keeps its own choice)
+		"'__keep__'",                     // Keep sentinel (fresh-install rebuild + proxy wiring)
 		"PROXY429_SKIP_PROXY_FIX",        // Proxy health-check escape hatch
 		"You are Codex, a coding agent.", // Catalog entry base_instructions (same as cc-switch)
 	} {
@@ -196,7 +198,7 @@ func TestCodexScriptHandlerValidation(t *testing.T) {
 	if !bytes.Contains(body, []byte(want)) {
 		t.Errorf("model=__restore__ 烤制结果缺少 %q", want)
 	}
-	// The keep sentinel is a legal model value too (no model pin; Codex keeps its own choice) on both platforms.
+	// The keep sentinel is a legal model value too (fresh-install rebuild) on both platforms.
 	code, body = serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=__keep__")
 	if code != http.StatusOK {
 		t.Fatalf("sh model=__keep__ 状态码 = %d（应为 200）", code)
