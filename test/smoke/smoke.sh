@@ -1059,6 +1059,170 @@ cp "$GS/config.toml" "$OUT/stalekeep-after.toml"
 CODEX_HOME="$GS" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-stalekeep2.log" 2>&1 || { echo "CODEX SCRIPT STALE-KEEP SECOND RERUN FAILED"; tail -5 "$OUT/codex-stalekeep2.log"; codexkeep=0; }
 cmp -s "$OUT/stalekeep-after.toml" "$GS/config.toml" || { echo "CODEX SCRIPT: second stale-keep rerun changed the restored config"; codexkeep=0; }
 grep -qF 'Model area left as it was' "$OUT/codex-stalekeep2.log" || { echo "CODEX SCRIPT: second stale-keep rerun did not report the untouched model area"; codexkeep=0; }
+# A pin whose catalog key the user deleted afterwards: the manifest records the real slug and the
+# model line still holds it (case-insensitively), but nothing points at the script catalog. A keep
+# rerun must still undo that pin from the config itself; a model line the user changed to something
+# else no longer matches the recorded slug and must stay untouched.
+GV="$OUT/codexhome-slugpin"
+rm -rf "$GV"; mkdir -p "$GV/backup-proxy429"
+cat > "$GV/config.toml" <<EOF
+approval_policy = "never"
+model_provider = "proxy429"
+model = "Fable"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cat > "$GV/backup-proxy429/config.toml" <<'EOF'
+approval_policy = "never"
+model = "o3"
+EOF
+cat > "$GV/backup-proxy429/manifest.txt" <<EOF
+script_version=1.3.2
+original_config_existed=1
+original_models_json_existed=1
+catalog_value=$GV/proxy429-models.json
+model_slug=fable
+EOF
+printf '{"models":[{"slug":"fable"}]}\n' > "$GV/proxy429-models.json"
+CODEX_HOME="$GV" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN RERUN FAILED"; tail -5 "$OUT/codex-slugpin.log"; codexkeep=0; }
+grep -qx 'model = "o3"' "$GV/config.toml" || { echo "CODEX SCRIPT: slugpin rerun did not restore the pre-install model line"; codexkeep=0; }
+grep -q '^model = "Fable"' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun left the earlier pin"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GV/config.toml" && { echo "CODEX SCRIPT: slugpin rerun wrote a catalog key"; codexkeep=0; }
+[ -f "$GV/proxy429-models.json" ] && { echo "CODEX SCRIPT: slugpin rerun left the script-written catalog file"; codexkeep=0; }
+grep -qx 'catalog_value=' "$GV/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: slugpin manifest catalog_value not cleared"; codexkeep=0; }
+grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-slugpin.log" || { echo "CODEX SCRIPT: slugpin rerun did not report the restored model line"; codexkeep=0; }
+GW="$OUT/codexhome-slugpin-user"
+rm -rf "$GW"; mkdir -p "$GW/backup-proxy429"
+cat > "$GW/config.toml" <<EOF
+approval_policy = "never"
+model_provider = "proxy429"
+model = "gpt-6.2-sol"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cat > "$GW/backup-proxy429/config.toml" <<'EOF'
+approval_policy = "never"
+model = "o3"
+EOF
+cat > "$GW/backup-proxy429/manifest.txt" <<EOF
+script_version=1.3.2
+original_config_existed=1
+original_models_json_existed=1
+catalog_value=$GW/proxy429-models.json
+model_slug=fable
+EOF
+printf '{"models":[{"slug":"fable"}]}\n' > "$GW/proxy429-models.json"
+cp "$GW/config.toml" "$OUT/slugpin-user-before.toml"
+CODEX_HOME="$GW" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-slugpin-user.log" 2>&1 || { echo "CODEX SCRIPT SLUGPIN USER RERUN FAILED"; tail -5 "$OUT/codex-slugpin-user.log"; codexkeep=0; }
+cmp -s "$OUT/slugpin-user-before.toml" "$GW/config.toml" || { echo "CODEX SCRIPT: slugpin rerun changed a user-owned model line"; codexkeep=0; }
+grep -qF 'Model area left as it was' "$OUT/codex-slugpin-user.log" || { echo "CODEX SCRIPT: slugpin user rerun did not report the untouched model area"; codexkeep=0; }
+# A stale keep state whose catalog reference was written in the default "~/.codex/..." shape
+# while this run resolves an absolute CODEX_HOME: the manifest-recorded catalog value must
+# still identify the pin.
+GT="$OUT/codexhome-tildekeep"
+rm -rf "$GT"; mkdir -p "$GT/backup-proxy429"
+cat > "$GT/config.toml" <<EOF
+approval_policy = "never"
+model_provider = "proxy429"
+model = "fable"
+model_catalog_json = "~/.codex/proxy429-models.json"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cat > "$GT/backup-proxy429/config.toml" <<'EOF'
+approval_policy = "never"
+model = "o3"
+EOF
+cat > "$GT/backup-proxy429/manifest.txt" <<EOF
+script_version=1.3.2
+original_config_existed=1
+catalog_value=~/.codex/proxy429-models.json
+model_slug=__keep__
+EOF
+CODEX_HOME="$GT" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-tildekeep.log" 2>&1 || { echo "CODEX SCRIPT TILDE-KEEP RERUN FAILED"; tail -5 "$OUT/codex-tildekeep.log"; codexkeep=0; }
+grep -qx 'model = "o3"' "$GT/config.toml" || { echo "CODEX SCRIPT: tilde-keep rerun did not restore the pre-install model line"; codexkeep=0; }
+grep -q '^model = "fable"' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left the earlier pin"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GT/config.toml" && { echo "CODEX SCRIPT: tilde-keep rerun left the catalog key"; codexkeep=0; }
+grep -qF "Restored the model line this config had before the script's first install" "$OUT/codex-tildekeep.log" || { echo "CODEX SCRIPT: tilde-keep rerun did not report the restored model line"; codexkeep=0; }
+# A backup config that itself references the script catalog predates the install's pin:
+# restoring it would not remove the pin and would clobber later user edits, so a keep rerun
+# must leave the model area alone.
+GY="$OUT/codexhome-bkcat"
+rm -rf "$GY"; mkdir -p "$GY/backup-proxy429"
+cat > "$GY/config.toml" <<EOF
+approval_policy = "never"
+model_provider = "proxy429"
+model = "my-own-model"
+model_catalog_json = "$GY/proxy429-models.json"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cat > "$GY/backup-proxy429/config.toml" <<EOF
+approval_policy = "never"
+model = "o3"
+model_catalog_json = "$GY/proxy429-models.json"
+EOF
+cat > "$GY/backup-proxy429/manifest.txt" <<EOF
+script_version=1.3.2
+original_config_existed=1
+catalog_value=
+model_slug=__keep__
+EOF
+printf '{"models":[{"slug":"fable"}]}\n' > "$GY/proxy429-models.json"
+cp "$GY/config.toml" "$OUT/bkcat-before.toml"
+CODEX_HOME="$GY" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-bkcat.log" 2>&1 || { echo "CODEX SCRIPT BKCAT RERUN FAILED"; tail -5 "$OUT/codex-bkcat.log"; codexkeep=0; }
+cmp -s "$OUT/bkcat-before.toml" "$GY/config.toml" || { echo "CODEX SCRIPT: bkcat rerun changed a model area the backup already pinned"; codexkeep=0; }
+[ -f "$GY/proxy429-models.json" ] || { echo "CODEX SCRIPT: bkcat rerun deleted a catalog file the config still references"; codexkeep=0; }
+grep -qF 'Model area left as it was' "$OUT/codex-bkcat.log" || { echo "CODEX SCRIPT: bkcat rerun did not report the untouched model area"; codexkeep=0; }
+# An undo that fires from the config alone when the manifest is gone: like restore, the
+# script reads itself as the catalog's writer, deletes the script-written catalog, records
+# the keep state, and a second rerun stays idempotent.
+GZ="$OUT/codexhome-nomanifest"
+rm -rf "$GZ"; mkdir -p "$GZ/backup-proxy429"
+cat > "$GZ/config.toml" <<EOF
+approval_policy = "never"
+model_provider = "proxy429"
+model = "fable"
+model_catalog_json = "$GZ/proxy429-models.json"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:18083/v1"
+wire_api = "responses"
+experimental_bearer_token = "proxy429"
+EOF
+cat > "$GZ/backup-proxy429/config.toml" <<'EOF'
+approval_policy = "never"
+model = "o3"
+EOF
+printf '{"models":[{"slug":"fable"}]}\n' > "$GZ/proxy429-models.json"
+CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST RERUN FAILED"; tail -5 "$OUT/codex-nomanifest.log"; codexkeep=0; }
+grep -qx 'model = "o3"' "$GZ/config.toml" || { echo "CODEX SCRIPT: nomanifest rerun did not restore the pre-install model line"; codexkeep=0; }
+grep -qF 'model_catalog_json' "$GZ/config.toml" && { echo "CODEX SCRIPT: nomanifest rerun left the catalog key"; codexkeep=0; }
+[ -f "$GZ/proxy429-models.json" ] && { echo "CODEX SCRIPT: nomanifest rerun left the script-written catalog file"; codexkeep=0; }
+grep -qx 'model_slug=__keep__' "$GZ/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: nomanifest rerun did not record the keep state"; codexkeep=0; }
+grep -qx 'catalog_value=' "$GZ/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: nomanifest manifest catalog_value not cleared"; codexkeep=0; }
+grep -qF 'Removed the script-written model catalog' "$OUT/codex-nomanifest.log" || { echo "CODEX SCRIPT: nomanifest rerun did not report the catalog removal"; codexkeep=0; }
+cp "$GZ/config.toml" "$OUT/nomanifest-after.toml"
+CODEX_HOME="$GZ" PROXY429_SKIP_PROXY_FIX=1 bash "$OUT/codexsetup-keep.sh" >"$OUT/codex-nomanifest2.log" 2>&1 || { echo "CODEX SCRIPT NOMANIFEST SECOND RERUN FAILED"; tail -5 "$OUT/codex-nomanifest2.log"; codexkeep=0; }
+cmp -s "$OUT/nomanifest-after.toml" "$GZ/config.toml" || { echo "CODEX SCRIPT: second nomanifest rerun changed the restored config"; codexkeep=0; }
+grep -qF 'Model area left as it was' "$OUT/codex-nomanifest2.log" || { echo "CODEX SCRIPT: second nomanifest rerun did not report the untouched model area"; codexkeep=0; }
 # Menu option 4 (interactive variant, unbaked): answer 4, then Enter keeps the default base_url. Must behave
 # exactly like the baked keep variant: provider wiring, no model pin, no catalog. Answer BOTH prompts: the
 # script falls back to /dev/tty once the piped stdin is exhausted, so a run with a controlling terminal

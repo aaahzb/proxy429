@@ -11,8 +11,9 @@
 #   1 = use gpt-5-codex (matches the gpt-5* route in the proxy config template)
 #   2 = use claude-fable-5 (adaptive thinking on by default)
 #   3 = custom model name
-#   4 = leave Codex's own model choice alone (no model pin; on a re-run this
-#       undoes an earlier pin and catalog, so Codex uses its built-in default,
+#   4 = leave Codex's own model choice alone (no model pin; on a re-run over a
+#       config that still carries an earlier pin this undoes that pin and
+#       catalog, so Codex uses its built-in default,
 #       e.g. gpt-6.2-sol, or the model line this config had before the
 #       install; match it with a gpt-* route pattern)
 #   9 = restore the default config (remove everything this script wrote)
@@ -33,7 +34,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.3.2'
+SCRIPT_VERSION='1.3.3'
 PROVIDER_ID='proxy429'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
@@ -48,8 +49,9 @@ BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
 # own model choice alone (no model pin AND no catalog: with a catalog
 # configured but no top-level model, Codex adopts the catalog's first entry as
 # the default model, the opposite of leaving the choice alone - probe-verified
-# on 0.173.0). Over an earlier install, __keep__ undoes that install's pin and
-# catalog: the model/model_catalog_json lines go back to their pre-install state.
+# on 0.173.0). Over an earlier install whose config still carries that
+# install's pin, __keep__ undoes it: the model/model_catalog_json lines go back
+# to their pre-install state.
 # BAKED_CATALOG is a comma-separated model list (one representative name per
 # routes pattern), all listed in the Codex /model menu.
 # BAKED_CONTEXT_WINDOW / BAKED_COMPACT_PERCENT override the catalog's context
@@ -62,7 +64,7 @@ BAKED_COMPACT_PERCENT=''
 
 MODEL_SLUG=''   # chosen from the menu or baked in
 BASE_URL=''     # asked at install time or baked in
-IS_KEEP=0       # 1 = __keep__: no model pin; a switch undoes an earlier pin/catalog
+IS_KEEP=0       # 1 = __keep__: no model pin; a switch undoes an earlier pin still in the config
 
 # catalog context declarations: defaults match the cc-switch template (256k, compact at 95%)
 CONTEXT_WINDOW=262144
@@ -512,7 +514,8 @@ truncate_val() {
 }
 
 # Value of a `key = value` assignment line (first line only, quotes stripped),
-# used to compare a top-level assignment against a script constant.
+# used to compare a top-level assignment against script constants and
+# manifest-recorded values.
 assignment_value() {
   local v=${1%%$'\n'*}
   v=${v#*=}
@@ -535,9 +538,25 @@ manifest_set() {
   { grep -v "^$k=" "$MANIFEST" 2>/dev/null; printf '%s\n' "$kv"; } > "$tmpm" && mv "$tmpm" "$MANIFEST"
 }
 
+# Whether VALUE (already backslash->slash and lowercased) names the file this
+# script writes: this run's path, or the path the manifest recorded at pin time.
+# The two differ when CODEX_HOME changed shape since the pin ("~/.codex/..."
+# written by the default path vs an absolute one) or across the sh/ps1 variants.
+catalog_is_script_owned() {
+  local v="$1" prev="$2" want
+  want=$(printf '%s' "$CATALOG_VALUE" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+  [ "$v" = "$want" ] && return 0
+  if [ -n "$prev" ] && [ "$prev" != '__legacy__' ]; then
+    want=$(printf '%s' "$prev" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+    [ "$v" = "$want" ] && return 0
+  fi
+  return 1
+}
+
 # Print the complete top-level assignment for KEY (first line plus any
 # multi-line continuation) from FILE; prints nothing when the key is absent.
-# Keep-mode switches use it to restore the model area from the backup.
+# Keep-mode switches use it to restore the model area from the backup and to
+# read the current config for pin detection.
 snapshot_key() {
   local file="$1" want="$2" l i=0 n=0 t
   # a first install on a machine without a config.toml leaves no backup config;
@@ -582,13 +601,16 @@ snapshot_key() {
 switch_model_only() {
   local keep_model='' keep_catalog='' prev_catalog='' keep_undo=0
   # keep mode: undo an earlier pin only when this config still carries it -
-  # model_catalog_json points at the script-written catalog file, or the model
-  # line still holds the slug the manifest recorded for the last pin. The
-  # manifest alone cannot decide: keep mode shipped in v1.3.0 recorded
-  # model_slug=__keep__ while leaving the pin behind, so a rerun must still
-  # recognize that state from the config itself. prev_catalog tells whether the
-  # script owns the catalog file (a manifest without that line predates the
-  # ownership record, same reading as restore: the script wrote the catalog).
+  # model_catalog_json names the script-written catalog file (this run's path or
+  # the one the manifest recorded at pin time), or the model line still holds the
+  # slug the manifest recorded for the last pin. The manifest alone cannot decide:
+  # keep mode shipped in v1.3.0 recorded model_slug=__keep__ while leaving the pin
+  # behind, so a rerun must still recognize that state from the config itself. A
+  # backup config that itself references the script catalog predates this
+  # install's pin, so it never triggers an undo. prev_catalog tells whether the
+  # script owns the catalog file: a missing manifest, or a manifest without that
+  # line, predates the ownership record - the same reading as restore (the script
+  # wrote the catalog).
   if [ "$IS_KEEP" -eq 1 ]; then
     local prev_slug=''
     if [ -f "$MANIFEST" ]; then
@@ -598,17 +620,29 @@ switch_model_only() {
       else
         prev_catalog='__legacy__'
       fi
+    else
+      prev_catalog='__legacy__'
     fi
-    local script_pin=0 cur_catalog='' cur_model='' cur_value='' want_value=''
+    local script_pin=0 cur_catalog='' cur_model='' cur_value=''
     cur_catalog=$(snapshot_key "$CONFIG_PATH" model_catalog_json)
     if [ -n "$cur_catalog" ]; then
       cur_value=$(assignment_value "$cur_catalog" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
-      want_value=$(printf '%s' "$CATALOG_VALUE" | tr '[:upper:]' '[:lower:]')
-      if [ "$cur_value" = "$want_value" ]; then script_pin=1; fi
+      if catalog_is_script_owned "$cur_value" "$prev_catalog"; then script_pin=1; fi
     fi
     if [ "$script_pin" -eq 0 ] && [ -n "$prev_slug" ] && [ "$prev_slug" != "$MODEL_SLUG" ]; then
       cur_model=$(snapshot_key "$CONFIG_PATH" model)
-      if [ -n "$cur_model" ] && [ "$(assignment_value "$cur_model")" = "$prev_slug" ]; then script_pin=1; fi
+      if [ -n "$cur_model" ]; then
+        cur_value=$(assignment_value "$cur_model" | tr '[:upper:]' '[:lower:]')
+        if [ "$cur_value" = "$(printf '%s' "$prev_slug" | tr '[:upper:]' '[:lower:]')" ]; then script_pin=1; fi
+      fi
+    fi
+    if [ "$script_pin" -eq 1 ]; then
+      local backup_catalog='' backup_value=''
+      backup_catalog=$(snapshot_key "$BACKUP_CONFIG" model_catalog_json)
+      if [ -n "$backup_catalog" ]; then
+        backup_value=$(assignment_value "$backup_catalog" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+        if catalog_is_script_owned "$backup_value" "$prev_catalog"; then script_pin=0; fi
+      fi
     fi
     if [ "$script_pin" -eq 1 ]; then
       keep_undo=1
@@ -1503,7 +1537,7 @@ environment variable and retry:
     info '  1. Use gpt-5-codex (matches the gpt-5* route in the proxy config template)'
     info '  2. Use claude-fable-5 (adaptive thinking on by default)'
     info '  3. Custom model name (takes part in proxy route matching and the thinking lookup)'
-    info '  4. Leave the model choice to Codex (no model pin; re-running undoes an earlier pin + catalog; Codex sends its built-in default model name, e.g. gpt-6.2-sol, or the model line this config had before the install; match it with a gpt-* route pattern)'
+    info '  4. Leave the model choice to Codex (no model pin; re-running over a config that still carries an earlier pin undoes that pin + catalog; Codex sends its built-in default model name, e.g. gpt-6.2-sol, or the model line this config had before the install; match it with a gpt-* route pattern)'
     info '  9. Restore the default Codex config (remove everything this script wrote)'
     info ''
 
