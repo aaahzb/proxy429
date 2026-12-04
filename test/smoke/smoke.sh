@@ -26,6 +26,10 @@
 # Grok search effort: r4 sends the marker-less structural search shape on a claudeSearchThinking:max route (upstream
 # must get adaptive+max with sampling knobs dropped, row carries the [Search] badge); r5 is the Codex negative on the
 # same route (function tools alongside web_search must keep the client's own thinking shape and no badge).
+# Grok title refresh (fixGrokTitleToolsMiss on here): t2 continues t1 on the same session with the title prompt as
+# its final user turn and no tools; the upstream body must carry t1's tools, the row titleRefresh=true, the log a
+# [titlefix] restored line, and the client-side body must stay tool-less. t3 quotes the marker in history with an
+# ordinary final turn — no badge, no injection.
 # Grok chat lane: GET /v1/models advertises the routes-derived ids; POST /v1/chat/completions (streaming and
 # non-streaming, plus the search route) must emit well-formed chat chunks / chat.completion with [DONE];
 # the console row must carry translated=chat. The setup-script smoke also asserts the [endpoints]
@@ -538,6 +542,64 @@ if [ -n "$r5id" ]; then
 fi
 [ "$groksearcheff" = 1 ] && echo "GROK SEARCH EFFORT SMOKE PASS" || { echo "GROK SEARCH EFFORT SMOKE FAIL"; exit 1; }
 
+# --- Grok title refresh (fixGrokTitleToolsMiss, on in this config): t2 continues t1 on the same session and
+# replays the conversation plus the title prompt without a tools list. The proxy must splice t1's tools into
+# the body actually sent upstream (side=up), log [titlefix] ... restored 1 tools from parent, and flag the row
+# titleRefresh=true; the client-side body stays untouched. t3 quotes the marker in history with an ordinary
+# final turn: the detector must not flag it and no tools may be injected.
+titlefix=1
+cat > "$OUT/t1.json" <<'EOF'
+{"model":"smoke-title","stream":true,"prompt_cache_key":"smoke-title-sess","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"title smoke A"}]}],"tools":[{"type":"function","name":"Read","parameters":{"type":"object","properties":{}}}]}
+EOF
+code=$(curl -s -o "$OUT/t1.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/responses" -H "Content-Type: application/json" --data-binary "@$OUT/t1.json")
+echo "responses t1 -> HTTP $code"
+[ "$code" = "200" ] || { echo "T1 HTTP NOT 200"; titlefix=0; }
+cat > "$OUT/t2.json" <<'EOF'
+{"model":"smoke-title","stream":true,"prompt_cache_key":"smoke-title-sess","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"title smoke A"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"a1"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"<system-reminder>Generate a session title for the conversation above, then respond with only the title.</system-reminder>"}]}]}
+EOF
+code=$(curl -s -o "$OUT/t2.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/responses" -H "Content-Type: application/json" --data-binary "@$OUT/t2.json")
+echo "responses t2 -> HTTP $code"
+[ "$code" = "200" ] || { echo "T2 HTTP NOT 200"; titlefix=0; }
+trow=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 10 "http://127.0.0.1:18083/__recentflights" > "$OUT/recent-title.json"
+  trow=$(sed 's/},{/}\n{/g' "$OUT/recent-title.json" | grep '"titleRefresh":true' | head -1)
+  [ -n "$trow" ] && break
+  sleep 0.2
+done
+[ -n "$trow" ] || { echo "T2 [Title] BADGE ROW MISSING"; titlefix=0; }
+tid=$(echo "$trow" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+if [ -n "$tid" ]; then
+  tup=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$tid&side=up")
+  echo "$tup" | grep -q '"name":"Read"' || { echo "T2 PARENT TOOLS NOT SPLICED UPSTREAM"; titlefix=0; }
+  tdown=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$tid&side=down")
+  echo "$tdown" | grep -q '"tools"' && { echo "T2 CLIENT BODY MUST STAY TOOL-LESS"; titlefix=0; }
+fi
+curl -s --max-time 10 "http://127.0.0.1:18083/__logs/data" > "$OUT/titlelog.json"
+grep -qE '\[titlefix\] #[0-9]+ title refresh restored 1 tools from parent #[0-9]+' "$OUT/titlelog.json" || { echo "T2 TITLEFIX LOG LINE MISSING"; titlefix=0; }
+# t3 negative: the marker sits in history, the final user turn is ordinary talk.
+cat > "$OUT/t3.json" <<'EOF'
+{"model":"smoke-title-neg","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"<system-reminder>Generate a session title for the conversation above, then respond with only the title.</system-reminder>"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Title: smoke"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"keep going"}]}]}
+EOF
+code=$(curl -s -o "$OUT/t3.resp" -w "%{http_code}" --max-time 30 -X POST "http://127.0.0.1:18084/v1/responses" -H "Content-Type: application/json" --data-binary "@$OUT/t3.json")
+echo "responses t3 -> HTTP $code"
+[ "$code" = "200" ] || { echo "T3 HTTP NOT 200"; titlefix=0; }
+t3row=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  curl -s --max-time 10 "http://127.0.0.1:18083/__recentflights" > "$OUT/recent-title.json"
+  t3row=$(sed 's/},{/}\n{/g' "$OUT/recent-title.json" | grep '"model":"smoke-title-neg"' | head -1)
+  [ -n "$t3row" ] && break
+  sleep 0.2
+done
+[ -n "$t3row" ] || { echo "T3 ROW MISSING"; titlefix=0; }
+echo "$t3row" | grep -q '"titleRefresh":false' || { echo "T3 FALSE POSITIVE TITLE BADGE"; titlefix=0; }
+t3id=$(echo "$t3row" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+if [ -n "$t3id" ]; then
+  t3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$t3id&side=up")
+  echo "$t3up" | grep -q '"tools"' && { echo "T3 HISTORY QUOTE GOT TOOLS INJECTED"; titlefix=0; }
+fi
+[ "$titlefix" = 1 ] && echo "GROK TITLE REFRESH SMOKE PASS" || { echo "GROK TITLE REFRESH SMOKE FAIL"; exit 1; }
+
 # --- Grok Build chat lane: built-ins pointed at a custom endpoint speak OpenAI Chat Completions. The model
 # list (GET /v1/models) derives from the routes patterns, exactly like the console's catalog dropdown; the
 # chat lane reuses the Responses translation pipeline, so streaming clients get chat.completion.chunk
@@ -620,10 +682,10 @@ code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18
 code=$(curl -s -o "$OUT/groksetup-cache.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=1")
 [ "$code" = "200" ] || { echo "GROKSETUP CACHE BAKE HTTP $code"; grokgui=0; }
 grep -qF "BAKED_CACHE_FRIENDLY='1'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE NOT BAKED"; grokgui=0; }
-# The cache-friendly branch must carry both edits: pruning.retained and features.title_refresh.
+# The cache-friendly branch must carry the pruning.retained edit (the title_refresh rewrite was
+# removed in 1.5.0: the proxy now restores the parent chain's tools on the refresh instead).
 grep -qF "out_add '[compaction.pruning]'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE PRUNING EDIT MISSING"; grokgui=0; }
-grep -qF "out_add '[features]'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE FEATURES EDIT MISSING"; grokgui=0; }
-grep -qF "out_add 'title_refresh = false'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE TITLE REFRESH EDIT MISSING"; grokgui=0; }
+grep -qF "title_refresh" "$OUT/groksetup-cache.sh" && { echo "GROKSETUP CACHE STILL CARRIES TITLE REFRESH EDIT"; grokgui=0; }
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?model=fable&cache=2")
 [ "$code" = "400" ] || { echo "GROKSETUP BAD-CACHE NOT 400 (got $code)"; grokgui=0; }
 [ "$grokgui" = 1 ] && echo "GROK SETUP UI SMOKE PASS" || { echo "GROK SETUP UI SMOKE FAIL"; exit 1; }

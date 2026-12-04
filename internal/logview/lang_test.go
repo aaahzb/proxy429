@@ -402,9 +402,8 @@ func TestLogViewerHeatmap(t *testing.T) {
 	}
 	// 活跃度 must not sit next to 清空统计 (misclick hazard): it lives at the far end of the toolbar row.
 	iReset := strings.Index(logViewerHTML, `id="resetStatsBtn"`)
-	iFull := strings.Index(logViewerHTML, `id="fullStoreChk"`)
 	iHeat := strings.Index(logViewerHTML, `id="heatBtn"`)
-	if !(iReset >= 0 && iFull > iReset && iHeat > iFull) {
-		t.Errorf("活跃度按钮应排在工具行末尾（resetStatsBtn < fullStoreChk < heatBtn），实际 %d/%d/%d", iReset, iFull, iHeat)
+	if !(iReset >= 0 && iHeat > iReset) {
+		t.Errorf("活跃度按钮应排在工具行末尾（resetStatsBtn < heatBtn），实际 %d/%d", iReset, iHeat)
 	}
 }

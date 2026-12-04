@@ -145,7 +145,6 @@ const logViewerHTML = `<!DOCTYPE html>
     <label style="margin-left:12px;color:#9a9a9a">保留完成流: <input id="finishedCapInput" type="number" min="0" max="200" value="10" style="width:50px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"></label>
     <button id="finishedCapBtn" class="ghost" style="padding:2px 8px">设置</button>
     <span id="finishedCapMsg"></span>
-    <label style="margin-left:12px;color:#9a9a9a;font-weight:normal" title="开启后新开始的请求记录完整请求体与输出（不设 256KB 上限），流查看器出现「下载请求体/下载输出」按钮；关闭立即清空已存的完整副本，仅能浏览截断内容"><input type="checkbox" id="fullStoreChk"> 储存完整结构体</label>
     <button id="heatBtn" class="ghost" style="margin-left:12px;padding:2px 8px" onclick="document.getElementById('heatModalBody').innerHTML=heatHTML();document.getElementById('heatModal').style.display='flex'">活跃度</button>
   </div>
   <div id="hijackWarn" style="display:none;background:#3d1414;border:1px solid #c0392b;border-radius:4px;padding:8px 10px;margin-bottom:8px;color:#f0b9b0">⚠ 检测到系统代理已开启，但 NO_PROXY 环境变量未排除回环地址——遵循系统代理的客户端（如 Codex）会把发往 127.0.0.1 的请求交给代理服务器，表现为 503 且本代理收不到任何请求。修复：到「配置」页底部重跑一次 Codex 一键命令（脚本会自动修好），然后重启 Codex。</div>
@@ -277,12 +276,12 @@ const logViewerHTML = `<!DOCTYPE html>
       </select>
       <input id="grokModelCustom" placeholder="自定义模型名" style="display:none">
       &nbsp;上下文窗口: <input id="grokCtx" type="number" value="262144" min="4096" max="2000000" style="width:84px" title="写进 Grok 配置每个模型目录条目的 context_window（tokens）">
-      &nbsp;<label title="勾选后脚本还会把 [compaction.pruning] 的 retained 设为 &quot;after_request&quot;（低于半个上下文窗口的请求不再重写已存历史），并把 [features] 的 title_refresh 设为 false（不再发起会话早期标题刷新——它重放整段历史、不带工具表，永远命中不了主链缓存；若 shell 导出了 GROK_TITLE_REFRESH，此环境变量优先于配置文件，该项改写不生效）：缓存的前缀得以保留；不勾选则脚本不碰这两项配置"><input type="checkbox" id="grokCache"> 缓存友好</label>
+      &nbsp;<label title="勾选后脚本还会把 [compaction.pruning] 的 retained 设为 &quot;after_request&quot;（低于半个上下文窗口的请求不再重写已存历史）：缓存的前缀得以保留；不勾选则脚本不碰这项配置。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），脚本不改 [features]"><input type="checkbox" id="grokCache"> 缓存友好</label>
       <span id="grokMsg"></span>
     </div>
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="grokCmdWin"></code><button id="grokCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="grokCmdSh"></code><button id="grokCopySh" class="ghost">复制</button></div>
-    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。同时写 [endpoints] 表的 models_base_url（已有该表则只改写这一个键）：所有模型配置——含内置模型与未来版本新增、脚本没见过的 id——都继承它指向本代理，客户端升级后原生 grok 模型仍走本代理、无需重跑。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（启动时拉取模型列表用，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会做两项利于缓存的改写（已有该表则只改这一个键，没有则追加该表）：[compaction.pruning] 的 retained 设为 "after_request"——低于半个上下文窗口的请求不再重写已存历史；[features] 的 title_refresh 设为 false——会话早期的标题刷新重放整段历史但不带工具表，永远命中不了主链缓存，关掉它就不再为大段历史付全价（若 shell 导出了 GROK_TITLE_REFRESH，此环境变量优先于配置文件，该项改写不生效）。不勾选则脚本不碰这两项配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。同时写 [endpoints] 表的 models_base_url（已有该表则只改写这一个键）：所有模型配置——含内置模型与未来版本新增、脚本没见过的 id——都继承它指向本代理，客户端升级后原生 grok 模型仍走本代理、无需重跑。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（启动时拉取模型列表用，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 "after_request"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss：把主链的工具表补回标题刷新请求，使其命中同一前缀缓存；控制台对应流标 [Title]），脚本不再改 [features]。不勾选则脚本不碰这些配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
     </div>
   </div>
 </div>
@@ -316,7 +315,7 @@ let flightEnded = false; // 选中的流是否已结束（结束后停止拉取�
 let flightViewWhat = 'resp'; // 手选单流查看内容四态：'req'=请求体，'resp'=输出[渲染]（SSE 解析成可读文本，默认），'raw'=输出[流式原始]（SSE 原文），'asm'=输出[非流式]（事件流组装成最终 JSON）（仅手选单流可切，「看…」按钮按 请求体→输出[渲染]→输出[流式原始]→输出[非流式] 循环）
 let lastReqRaw = ''; // 当前选中流当前链路侧的请求体缓存（切到 req 或切链路侧时拉一次；请求体静态不变）
 let flightViewSide = 'up'; // 查看链路侧：'up'=代理↔上游（默认观测面），'down'=下游↔代理；请求体/输出共用，点「链路」按钮切换
-let fullStoreOn = false; // 「储存完整结构体」开关（以服务端为准）：开=可下载完整请求体/输出
+let fullStoreOn = false; // 储存完整结构体恒为开启（以服务端下发为准）：true=可下载完整请求体/输出
 let flightFlags = {}; // 流 id -> {rt: 请求体被截断, hf: 仍持有完整输出}，poll 时在途/完成两表下发，用于置灰下载按钮
 let flightViewTree = false; // 单流交互式 JSON 树视图：true=查看区显示可折叠树（点击时的静态快照，poll 不刷新）
 let flightViewTreeManual = false; // 用户本次选择内手动点过「交互式JSON/退出交互」：钉住其选择，自动成树不再介入（重选流时复位）
@@ -523,6 +522,10 @@ function modelCell(f){
   // [Compact] marks a client context-compaction request; finished rows fold the reduction percent in
   // ([Compact 88%], the full numbers on hover). The compactEffort level rides the model string's [level] slot.
   if(f.compaction) model = '<span style="color:#ce9178"'+(f.compactSave?' title="'+escAttr(f.compactSave)+'"':'')+'>[Compact'+(f.compactSavePct?' '+esc(f.compactSavePct):'')+']</span>' + model;
+  // [Title] marks Grok Build's title refresh (the whole conversation replayed without the tools list).
+  // With fixGrokTitleToolsMiss the proxy restores the parent chain's tools so the prefix cache still
+  // hits; the badge itself only reports the detection, on in-flight and finished rows alike.
+  if(f.titleRefresh) model = '<span style="color:#c586c0">[Title]</span>' + model;
   // 独立搜索子代理徽标：所有标记命中挂 [Search]，摘要注入成功升级为 [SearchSummary-档位]（青绿 #4ec9b0，与路由标签淡蓝区分）
   if(f.searchMarker) model = (f.searchLevel ? '<span style="color:#4ec9b0">[SearchSummary-'+esc(f.searchLevel)+']</span>' : '<span style="color:#4ec9b0">[Search]</span>') + model;
   if(f.countTokens) model = '<span style="color:#9d9d9d">[count_tokens]</span>' + model;
@@ -787,8 +790,8 @@ function parseSSEHTML(raw){
   });
   return html;
 }
-// 查看区按钮/标签可见性：看请求体仅手选单流时出现；下载按钮还要「储存完整结构体」开启
-// （完整副本只在该模式下记录，关闭即被服务端清空）；交互式JSON 不要求开关——能浏览的内容就能成树。
+// 查看区按钮/标签可见性：看请求体仅手选单流时出现；下载按钮以服务端下发的 fullStore（恒真）为准；
+// 交互式JSON 不要求完整副本——能浏览的内容就能成树。
 // 该流数据残缺时下载按钮置灰带悬停提示：
 // 请求体被截断（rt）的不能当完整版下载，无完整输出副本（!hf）的不能下载输出。
 function updateFlightViewChrome(){
@@ -815,8 +818,8 @@ function updateFlightViewChrome(){
     dlBtn.title = dlBtn.disabled ? '该流请求体只剩截断版（前 256KB），完整版未记录或已清空' : '';
     dlOutBtn.style.display = fullStoreOn ? '' : 'none';
     dlOutBtn.disabled = down ? fl.hfd === false : fl.hf === false;
-    dlOutBtn.title = dlOutBtn.disabled ? '该流未记录完整输出（开启前已开始/已清空/无透传内容）' : '';
-    treeBtn.style.display = ''; // 四态都可交互看树，不要求储存开关：该侧有完整副本优先拉完整版，否则对手头浏览内容（前 256KB）成树；非流式态对组装结果成树
+    dlOutBtn.title = dlOutBtn.disabled ? '该流未记录完整输出（无透传内容）' : '';
+    treeBtn.style.display = ''; // 四态都可交互看树，不要求完整副本：该侧有完整副本优先拉完整版，否则对手头浏览内容（前 256KB）成树；非流式态对组装结果成树
     rawBtn.style.display = 'none'; // 单流四态循环已含 渲染/流式原始，解析/原始切换按钮只留给 grid 多流自动跟踪
     treeBtn.textContent = flightViewTree ? '退出交互' : '交互式JSON';
   } else {
@@ -831,7 +834,7 @@ function updateFlightViewChrome(){
   }
 }
 // 请求体渲染：解析=JSON 美化（非完整 JSON 退回原文并注明），原始=逐字原文。
-// 显示永远只给前 256KB：开关关闭时服务端本就截断；开启时服务端存完整体，显示截断、完整体走下载。
+// 显示永远只给前 256KB：服务端存完整体，显示截断、完整体走下载。
 // rt（服务端下发）= 该流请求体只剩截断版：被 purge 截回的流不再提示「下载获取完整」。
 function renderReqBody(){
   var fv = document.getElementById('flightView');
@@ -1053,10 +1056,8 @@ async function poll(){
   try{
     const r = await fetch('/__logs/data',{cache:'no-store'});
     const d = await r.json();
-    // 储存完整结构体开关：以服务端为准（决定下载按钮显隐）
+    // 储存完整结构体恒为开启（服务端默认开启，开关已移除），下载按钮始终可用
     fullStoreOn = !!d.fullStore;
-    var fsChk = document.getElementById('fullStoreChk');
-    if(fsChk.checked !== fullStoreOn) fsChk.checked = fullStoreOn;
     // 状态灯
     stEl.className = 'st ' + (d.active>0?'active':d.waiting>0?'wait':'idle');
     stEl.textContent = d.active>0?'🟢 流式中':d.waiting>0?'🟡 等待首字节':'⚪ 空闲';
@@ -1879,9 +1880,9 @@ document.getElementById('flightViewSideBtn').onclick = async () => {
   // 树开着则跟随切侧重成树；树没开但当前是 JSON 格式状态且未被手动钉住时默认成树；不能成树由 autoFlightTree 退回常规渲染并关状态
   if(flightViewTree || (!flightViewTreeManual && jsonViewState())) await autoFlightTree();
 };
-// ---- 交互式 JSON 树查看（按钮恒可用，不要求「储存完整结构体」；第一层默认展开，更深层点键懒展开）----
-// 数据源：请求体视图用已拉取的 lastReqRaw（开关开启时即完整体）；输出视图该侧有完整副本时优先拉 full=1 完整版，
-// 取不到（开关关闭/缺侧/已清空/拉取失败）就对手头浏览内容 lastRaw（前 256KB，截断尾事件按原文挂入）成树——
+// ---- 交互式 JSON 树查看（按钮恒可用；第一层默认展开，更深层点键懒展开）----
+// 数据源：请求体视图用已拉取的 lastReqRaw；输出视图该侧有完整副本时优先拉 full=1 完整版，
+// 取不到（缺侧/无副本/拉取失败）就对手头浏览内容 lastRaw（前 256KB，截断尾事件按原文挂入）成树——
 // 能显示在屏上的内容就能交互看。切链路侧/切「看…」状态时由 autoFlightTree 重调本函数，树跟随内容。
 // 返回 true=已成树；false=内容不可成树（已把提示文案写进查看区，调用方据此退回常规渲染）。
 async function renderFlightTree(){
@@ -1905,7 +1906,7 @@ async function renderFlightTree(){
   }
   if(err){ fv.textContent = err; return false; }
   // 先按整个 JSON 解析；失败按状态分流：非流式视图把 SSE 事件流组装成最终对象（便于按结构看树），其余按事件数组解析。
-  // 完整副本整理不出（如储存开关中途才开、副本缺头）时退回手头浏览内容再试一次——能显示在屏上的内容就能交互看。
+  // 完整副本整理不出（如副本缺头）时退回手头浏览内容再试一次——能显示在屏上的内容就能交互看。
   var tryTreeVal = function(t){
     if(!t) return null;
     try{ return JSON.parse(t); }catch(e){}
@@ -1947,7 +1948,7 @@ document.getElementById('flightViewTreeBtn').onclick = async () => {
   updateFlightViewChrome();
   await renderFlightTree();
 };
-// ---- 下载（仅「储存完整结构体」开启时按钮可见）：点击才拉取完整内容，Blob 落盘 ----
+// ---- 下载（服务端下发 fullStore 为真时按钮可见，恒真）：点击才拉取完整内容，Blob 落盘 ----
 // saveBlobText 落盘文本：能解析成 JSON 则美化（pretty，2 空格缩进）存 .json，否则逐字原文存 .txt。
 function saveBlobText(text, base){
   var ext = '.txt';
@@ -1977,16 +1978,6 @@ document.getElementById('flightViewDlOutBtn').onclick = async () => {
     if(!r.ok){ alert('下载失败: '+await r.text()); return; }
     saveBlobText(await r.text(), 'flight-'+selectedFlight+'-output-'+(r.headers.get('X-Proxy429-Side')||flightViewSide));
   }catch(e){ alert('下载失败: '+e); }
-};
-// ---- 储存完整结构体开关：POST 服务端，失败回滚勾选 ----
-document.getElementById('fullStoreChk').onchange = async function(){
-  var want = this.checked;
-  try{
-    const r = await fetch('/__fullstore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:want})});
-    if(!r.ok) throw await r.text();
-    fullStoreOn = want;
-  }catch(e){ alert('设置失败: '+e); this.checked = !want; }
-  updateFlightViewChrome();
 };
 
 // ---- 缓存命中明细：hover tooltip + 点击放大弹窗 ----
@@ -2203,8 +2194,6 @@ var enHTMLRepl = [][2]string{
 	{`>清空统计</button>`, `>Clear stats</button>`},
 	{`保留完成流: `, `Keep finished: `},
 	{`>设置</button>`, `>Set</button>`},
-	{`title="开启后新开始的请求记录完整请求体与输出（不设 256KB 上限），流查看器出现「下载请求体/下载输出」按钮；关闭立即清空已存的完整副本，仅能浏览截断内容"`, `title="When on, new requests have their full request body and output recorded (no 256KB cap), and the stream viewer shows Download request/output buttons; turning it off immediately purges stored full copies, leaving only truncated content viewable"`},
-	{`> 储存完整结构体</label>`, `> Store full payloads</label>`},
 	{`在途流 <label`, `In-flight <label`},
 	{`自动跟踪最新`, `Auto-track latest`},
 	{`最多显示`, `Show at most`},
@@ -2270,9 +2259,9 @@ var enHTMLRepl = [][2]string{
 	{`（还原默认 Grok 配置）`, `(Restore default Grok config)`},
 	{`orr.textContent = '（还原默认 Grok 配置）'`, `orr.textContent = '(Restore default Grok config)'`},
 	{`写进 Grok 配置每个模型目录条目的 context_window（tokens）`, `Written into every catalog entry as its context_window (tokens)`},
-	{`title="勾选后脚本还会把 [compaction.pruning] 的 retained 设为 &quot;after_request&quot;（低于半个上下文窗口的请求不再重写已存历史），并把 [features] 的 title_refresh 设为 false（不再发起会话早期标题刷新——它重放整段历史、不带工具表，永远命中不了主链缓存；若 shell 导出了 GROK_TITLE_REFRESH，此环境变量优先于配置文件，该项改写不生效）：缓存的前缀得以保留；不勾选则脚本不碰这两项配置"`, `title="When checked the script also sets [compaction.pruning] retained to &quot;after_request&quot; (requests below half the context window stop rewriting the saved history) and [features] title_refresh to false (the early-session title refresh is no longer sent - it replays the whole history without the tools list, so it can never hit the main chain's cache; an exported GROK_TITLE_REFRESH environment variable outranks config.toml): the cached prefix survives; unchecked, the script leaves both settings untouched"`},
+	{`title="勾选后脚本还会把 [compaction.pruning] 的 retained 设为 &quot;after_request&quot;（低于半个上下文窗口的请求不再重写已存历史）：缓存的前缀得以保留；不勾选则脚本不碰这项配置。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），脚本不改 [features]"`, `title="When checked the script also sets [compaction.pruning] retained to &quot;after_request&quot; (requests below half the context window stop rewriting the saved history): the cached prefix survives; unchecked, the script leaves this setting untouched. The early-session title refresh's cache miss is fixed proxy-side (config key fixGrokTitleToolsMiss); the script no longer touches [features]"`},
 	{`> 缓存友好</label>`, `> Cache-friendly</label>`},
-	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。同时写 [endpoints] 表的 models_base_url（已有该表则只改写这一个键）：所有模型配置——含内置模型与未来版本新增、脚本没见过的 id——都继承它指向本代理，客户端升级后原生 grok 模型仍走本代理、无需重跑。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（启动时拉取模型列表用，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会做两项利于缓存的改写（已有该表则只改这一个键，没有则追加该表）：[compaction.pruning] 的 retained 设为 "after_request"——低于半个上下文窗口的请求不再重写已存历史；[features] 的 title_refresh 设为 false——会话早期的标题刷新重放整段历史但不带工具表，永远命中不了主链缓存，关掉它就不再为大段历史付全价（若 shell 导出了 GROK_TITLE_REFRESH，此环境变量优先于配置文件，该项改写不生效）。不勾选则脚本不碰这两项配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.grok/config.toml (directory follows GROK_HOME), and the command from choosing "(Restore default Grok config)" asks for confirmation, then puts the pre-install backup back (the whole file returns to its pre-install state; edits made after installation are lost). The dropdown lists one representative name per routes pattern (same derivation as the Codex panel, but a Grok entry name doubles as a TOML table key, so only names made of letters/digits/_/- are kept): all names are written as Grok [model.*] entries and enter the /model menu, the selection being [models] default; each model entry declares context_window and reasoning_efforts (low/medium/high/xhigh/max — without this effort menu Grok never sends a reasoning level at all, so conversations show no effort; this proxy echoes the effort as response.reasoning.effort: the pinned level when a route effort pin applies, otherwise the client's selection). A &lt;selected-name&gt;-search entry (supports_backend_search = true, carrying only the search-specific fields) is written as well and [models] web_search points at it: Grok's built-in web search then takes the same route, translated by this proxy into the upstream's native search. It also writes [endpoints] models_base_url (an existing table is kept; only this key is rewritten): every model config — including built-ins and ids a future release adds that the script has never seen — inherits it and stays on this proxy across client upgrades with no re-run. When XAI_API_KEY is unset the Windows script persists the placeholder proxy429 at User scope (used by the startup model-list fetch; the proxy does not verify it), and the macOS/Linux script prints the export line when the shell lacks it. With "Cache-friendly" checked the script also makes two cache-oriented edits (an existing table has only that key rewritten; otherwise the table is appended): [compaction.pruning] retained is set to "after_request" — requests below half the context window stop rewriting the saved history; [features] title_refresh is set to false (an exported GROK_TITLE_REFRESH environment variable outranks config.toml) — the early-session title refresh replays the whole history without the tools list, so it can never hit the main chain's cache, and disabling it stops paying full price for the history on those turns. Unchecked, the script leaves both settings untouched. After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
+	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），下拉选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。下拉列出 routes 每个 pattern 的一个代表名（与 Codex 面板同一份推导，但 Grok 的条目名要当 TOML 表名用，只保留字母/数字/_/- 的合规名）：它们全部写成 Grok 的 [model.*] 条目并进入 /model 菜单，选中项为 [models] 的 default；每个模型条目声明 context_window 与 reasoning_efforts（low/medium/high/xhigh/max——不写这份档位菜单时 Grok 根本不会发送思考强度，对话里也就没有 effort 显示；本代理把档位回显到 response.reasoning.effort：路由 effort 钉位生效时回显实际钉到的档位，否则回显客户端所选）。同时写一个 &lt;选中名&gt;-search 条目（supports_backend_search = true，只带搜索所需字段）并把 [models] web_search 指向它：Grok 的内置联网搜索走同一路由，由本代理翻译成上游原生搜索。同时写 [endpoints] 表的 models_base_url（已有该表则只改写这一个键）：所有模型配置——含内置模型与未来版本新增、脚本没见过的 id——都继承它指向本代理，客户端升级后原生 grok 模型仍走本代理、无需重跑。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（启动时拉取模型列表用，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 "after_request"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss：把主链的工具表补回标题刷新请求，使其命中同一前缀缓存；控制台对应流标 [Title]），脚本不再改 [features]。不勾选则脚本不碰这些配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.grok/config.toml (directory follows GROK_HOME), and the command from choosing "(Restore default Grok config)" asks for confirmation, then puts the pre-install backup back (the whole file returns to its pre-install state; edits made after installation are lost). The dropdown lists one representative name per routes pattern (same derivation as the Codex panel, but a Grok entry name doubles as a TOML table key, so only names made of letters/digits/_/- are kept): all names are written as Grok [model.*] entries and enter the /model menu, the selection being [models] default; each model entry declares context_window and reasoning_efforts (low/medium/high/xhigh/max — without this effort menu Grok never sends a reasoning level at all, so conversations show no effort; this proxy echoes the effort as response.reasoning.effort: the pinned level when a route effort pin applies, otherwise the client's selection). A &lt;selected-name&gt;-search entry (supports_backend_search = true, carrying only the search-specific fields) is written as well and [models] web_search points at it: Grok's built-in web search then takes the same route, translated by this proxy into the upstream's native search. It also writes [endpoints] models_base_url (an existing table is kept; only this key is rewritten): every model config — including built-ins and ids a future release adds that the script has never seen — inherits it and stays on this proxy across client upgrades with no re-run. When XAI_API_KEY is unset the Windows script persists the placeholder proxy429 at User scope (used by the startup model-list fetch; the proxy does not verify it), and the macOS/Linux script prints the export line when the shell lacks it. With "Cache-friendly" checked the script also sets [compaction.pruning] retained to "after_request" (an existing table has only that key rewritten; otherwise the table is appended): requests below half the context window stop rewriting the saved history. The early-session title refresh's cache miss is fixed proxy-side instead (config key fixGrokTitleToolsMiss: the main chain's tools block is restored into the refresh request so it hits the same prefix cache; the console marks those streams [Title]); the script no longer touches [features]. Unchecked, the script leaves these settings untouched. After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
 	{`模型名只能由 A-Z a-z 0-9 _ - 组成且不超过 64 字符（__restore__ 保留），命令保持上次有效内容`, `Model names may only contain A-Z a-z 0-9 _ - and at most 64 characters (__restore__ is reserved); commands keep the last valid content`},
 	{`模型名需不超过 57 字符：还要生成 &lt;名&gt;-search 搜索条目，条目名上限 64 字符，命令保持上次有效内容`, `Model names must not exceed 57 characters: a &lt;name&gt;-search search entry is generated too, and entry names cap at 64 characters; commands keep the last valid content`},
 	{`模型目录超出服务端上限（64 个 / 4000 字符），只写入其中 ' + cat.length + ' 个模型`, `The model catalog exceeds the server limit (64 entries / 4000 chars); only ' + cat.length + ' models are written`},
@@ -2353,7 +2342,7 @@ var enHTMLRepl = [][2]string{
 	{`'（该流暂无输出内容可交互查看）'`, `'(No output content for this stream to browse interactively yet)'`},
 	{`'（内容不是 JSON 也不是 SSE 事件流，无法交互查看）'`, `'(Content is neither JSON nor an SSE event stream; cannot browse interactively)'`},
 	{`'该流请求体只剩截断版（前 256KB），完整版未记录或已清空'`, `'Only a truncated copy (first 256KB) of this stream request body remains; the full version was not recorded or was purged'`},
-	{`'该流未记录完整输出（开启前已开始/已清空/无透传内容）'`, `'No full output recorded for this stream (started before the switch was on / purged / no proxied content)'`},
+	{`'该流未记录完整输出（无透传内容）'`, `'No full output recorded for this stream (no proxied content)'`},
 	{`flightViewWhat==='req' ? '看输出[渲染]' : (flightViewWhat==='resp' ? '看输出[流式原始]' : (flightViewWhat==='raw' ? '看输出[非流式]' : '看请求体'))`, `flightViewWhat==='req' ? 'Output [rendered]' : (flightViewWhat==='resp' ? 'Output [raw stream]' : (flightViewWhat==='raw' ? 'Output [non-stream]' : 'Request body'))`},
 	{`flightViewWhat==='req' ? '请求体' : (flightViewWhat==='resp' ? '输出[渲染]' : (flightViewWhat==='raw' ? '输出[流式原始]' : '输出[非流式]'))`, `flightViewWhat==='req' ? 'Request body' : (flightViewWhat==='resp' ? 'Output [rendered]' : (flightViewWhat==='raw' ? 'Output [raw stream]' : 'Output [non-stream]'))`},
 	{`'（无法整理：输出不是 JSON 也不是可识别的 SSE 事件流；切回 输出[流式原始] 查看）'`, `'(Cannot assemble: the output is neither JSON nor a recognizable SSE event stream; switch back to Output [raw stream])'`},

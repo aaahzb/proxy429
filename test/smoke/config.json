@@ -11,6 +11,7 @@
   "log_request_detail": false,
   "recent_sample_window": 20,
   "compactEffort": "mid",
+  "fixGrokTitleToolsMiss": true,
   "vars": { "SMOKE_KEY": "smoke" },
   "classifier_route": { "url": "http://127.0.0.1:9099/think", "classifier_thinking_cc": "off", "classifier_thinking_codex": "low" },
   "search_fallback": { "url": "http://127.0.0.1:9099/search", "api": "$SMOKE_KEY", "model": "searchmodel", "claudeSearchThinking": "low", "claudeSearchSummary": "forceMid" },

@@ -866,6 +866,80 @@ func isCompactionRequest(body []byte) bool {
 	return false
 }
 
+// titleRefreshMarker is the exact opening of Grok Build's title-refresh prompt: the client replays the
+// whole conversation without the tools list and appends this system-reminder as the final user turn,
+// asking for a plain-text session title. Only that final turn is judged, so the same words merely
+// quoted in history (or in a tool description) don't count.
+const titleRefreshMarker = "<system-reminder>Generate a session title for the conversation above"
+
+// isTitleRefreshRequest reports whether the request is Grok Build's early-session title refresh.
+// Mirrors isCompactionRequest: a byte pre-filter keeps ordinary requests on the zero-allocation path,
+// then the final user turn's opening decides.
+func isTitleRefreshRequest(body []byte) bool {
+	if !bytes.Contains(body, []byte(titleRefreshMarker)) {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(lastUserMessageText(body)), titleRefreshMarker)
+}
+
+// reqShape classifies a recorded body's protocol shape for the tools splice: the responses-raw
+// passthrough stores the client's Responses original (Responses tool objects), every other lane
+// (native Anthropic port, translated Responses, Chat Completions) stores Anthropic-format bodies.
+func reqShape(translated string) string {
+	if translated == translate.TranslatedResponsesRaw {
+		return "responses"
+	}
+	return "anthropic"
+}
+
+// restoreTitleTools re-inserts the tools block of a title refresh's lineage parent into the refresh
+// body. Grok Build's refresh replays the conversation WITHOUT the tools list, so the rendered prompt
+// (tools -> system -> messages) diverges from the main chain's cached prefix at token 0 and the whole
+// history is billed at full price again. Copying the parent's tools value verbatim restores the prefix
+// match (measured: parent turn 99.8% cached vs refresh 1.3%). A body that already carries tools keeps
+// them — nothing to restore, and a parent recorded on the other protocol lane (Responses tools vs
+// Anthropic tools) must not be spliced in. Returns the rewritten body, the tool count, whether an
+// injection happened, and on failure the reason for the log ("" on success); on any doubt the original
+// body comes back untouched.
+func restoreTitleTools(body []byte, parentID uint64, refreshTranslated string) ([]byte, int, bool, string) {
+	spans, ok := jsonutil.LocateTopFields(body)
+	if !ok {
+		return body, 0, false, "refresh body unparsable"
+	}
+	for _, s := range spans {
+		if s.Name == "tools" {
+			return body, 0, false, "refresh already carries tools"
+		}
+	}
+	parent, parentTranslated := recorder.FindReqBody(parentID)
+	if len(parent) == 0 {
+		return body, 0, false, "parent body not recorded"
+	}
+	if reqShape(parentTranslated) != reqShape(refreshTranslated) {
+		return body, 0, false, "parent recorded on the other protocol lane"
+	}
+	pspans, ok := jsonutil.LocateTopFields(parent)
+	if !ok {
+		return body, 0, false, "parent body unparsable"
+	}
+	var tools []byte
+	for _, s := range pspans {
+		if s.Name == "tools" {
+			tools = parent[s.ValStart:s.ValEnd]
+			break
+		}
+	}
+	var arr []json.RawMessage
+	if json.Unmarshal(tools, &arr) != nil || len(arr) == 0 {
+		return body, 0, false, "parent has no usable tools"
+	}
+	out, ok := jsonutil.SetTopLevelJSONValue(body, "tools", tools)
+	if !ok {
+		return body, 0, false, "splice failed"
+	}
+	return out, len(arr), true, ""
+}
+
 // chatMessage is one entry of an Anthropic messages array or a Responses input array.
 type chatMessage struct {
 	Role    string          `json:"role"`

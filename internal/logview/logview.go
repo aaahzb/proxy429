@@ -37,7 +37,6 @@ const (
 	flightReqPath     = "/__flightreq"      // GET a stream's downstream request body verbatim (?id=N; in-flight and finished both queryable)
 	RecentFlightsPath = "/__recentflights"  // GET the recently finished streams list (summary)
 	finishedCapPath   = "/__finishedcap"    // POST sets how many finished streams to keep, N
-	fullStorePath     = "/__fullstore"      // POST toggles 储存完整结构体 (record full request bodies/output for download)
 	uiLangPath        = "/__uilang"         // GET the current UI language / POST switches the language (writes program-settings.txt, effective hot)
 )
 
@@ -114,7 +113,6 @@ func RegisterHandlers() {
 	http.HandleFunc(flightReqPath, FlightReqHandler)
 	http.HandleFunc(RecentFlightsPath, RecentFlightsHandler)
 	http.HandleFunc(finishedCapPath, finishedCapHandler)
-	http.HandleFunc(fullStorePath, FullStoreHandler)
 	http.HandleFunc(uiLangPath, uiLangHandler)
 }
 

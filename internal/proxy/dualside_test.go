@@ -146,10 +146,10 @@ func TestFlightSideEndpoints(t *testing.T) {
 }
 
 // TestFlightSideFullDownload verifies the full=1 full-output download picks the copy by side: the downstream-side copy is downloadable
-// when the 储存完整结构体 toggle is on and differing content exists; without a downstream-side copy it falls back to the upstream side and says so truthfully.
+// when full store is on (always, outside tests) and differing content exists; without a downstream-side copy it falls back to the upstream side and says so truthfully.
 func TestFlightSideFullDownload(t *testing.T) {
 	ensureFlightsMap()
-	defer recorder.FullStore.Store(false)
+	defer recorder.FullStore.Store(true)
 	recorder.FullStore.Store(true)
 
 	f := &recorder.Flight{ID: recorder.Flights.NextID.Add(1), Start: time.Now()}

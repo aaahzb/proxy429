@@ -1,9 +1,9 @@
 package logview
 
 // End-to-end lock for the cache-friendly merge: the scripts served by /__groksetup.* are executed
-// against a temp GROK_HOME with seeded configs, covering every [compaction.pruning] and [features]
-// path — append, in-place rewrite, key insertion (mid-file and at EOF), option-off no-op, multi-line
-// string/array content that must survive untouched, whitespace-variant table headers, and the
+// against a temp GROK_HOME with seeded configs, covering every [compaction.pruning] path — append,
+// in-place rewrite, key insertion (mid-file and at EOF), option-off no-op, multi-line string/array
+// content that must survive untouched, whitespace-variant table headers, and the
 // implicit-definition conflict skips (bare, no-space, and quoted inline-table forms). Every output
 // config.toml is parsed by Python's tomllib when available, so "never invalid TOML" is asserted,
 // not just substring counts.
@@ -46,12 +46,11 @@ type grokScriptCase struct {
 	wantOut   []string // substrings that must appear in the combined output of all runs
 }
 
-// TestGrokScriptCacheFriendlyMerge runs the baked scripts to prove the two cache-friendly edits
-// ([compaction.pruning] retained, [features] title_refresh) only do what they should: append the
-// table when absent (idempotent on re-run), rewrite the key in place, insert a missing key into an
-// existing table, stay away entirely when the option is off, and skip only the conflicting edit
-// (with a warning, exit 0) when the config defines the table implicitly and an explicit table
-// would be invalid TOML.
+// TestGrokScriptCacheFriendlyMerge runs the baked scripts to prove the cache-friendly edit
+// ([compaction.pruning] retained) only does what it should: append the table when absent
+// (idempotent on re-run), rewrite the key in place, insert a missing key into an existing table,
+// stay away entirely when the option is off, and skip only the conflicting edit (with a warning,
+// exit 0) when the config defines the table implicitly and an explicit table would be invalid TOML.
 func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 	const q = "?base=http://127.0.0.1:8081/v1&model=fable&catalog=fable&search=fable-search:fable&ctx=131072"
 	cacheQ, plainQ := q+"&cache=1", q
@@ -225,145 +224,6 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 			},
 			forbidden: []string{`"every_prompt"`},
 			wantOut:   []string{"Rewrote compaction.pruning.retained"},
-		},
-
-		// ---- [features] title_refresh = false (cache-friendly)
-
-		{
-			name:  "features-append-then-idempotent",
-			query: cacheQ,
-			runs:  2,
-			want: map[string]int{
-				"[features]":                 1,
-				"title_refresh = false":      1,
-				"[compaction.pruning]":       1,
-				`retained = "after_request"`: 1,
-			},
-			wantOut: []string{
-				"Added [features] title_refresh = false",
-				"Kept features.title_refresh = false", // second run finds the key and keeps it
-			},
-		},
-		{
-			name:  "features-rewrite-true",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "[features]\ntitle_refresh = true\n"},
-			want: map[string]int{
-				"[features]":            1,
-				"title_refresh = false": 1,
-			},
-			forbidden: []string{"title_refresh = true"},
-			wantOut:   []string{"Rewrote features.title_refresh"},
-		},
-		{
-			name:  "features-insert-key-into-existing-table",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "[features]\nsession_recap = true\n\n[models]\ndefault = \"old\"\n"},
-			want: map[string]int{
-				"[features]":            1,
-				"session_recap = true":  1,
-				"title_refresh = false": 1,
-			},
-			wantOut: []string{"Added title_refresh = false to existing [features]"},
-		},
-		{
-			name:  "features-insert-key-at-eof",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "[models]\ndefault = \"old\"\n\n[features]\nsession_recap = true\n"},
-			want: map[string]int{
-				"[features]":            1,
-				"title_refresh = false": 1,
-				"session_recap = true":  1,
-			},
-			wantOut: []string{"Added title_refresh = false to existing [features]"},
-		},
-		{
-			name:  "features-rewrite-quoted-key",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "[features]\n\"title_refresh\" = true\n"},
-			want: map[string]int{
-				"title_refresh = false": 1,
-			},
-			forbidden: []string{`"title_refresh"`},
-			wantOut:   []string{"Rewrote features.title_refresh"},
-		},
-		{
-			name:  "features-spaced-header",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "[features ]\ntitle_refresh = true\n"},
-			want: map[string]int{
-				"[features ]":           1,
-				"[features]":            0,
-				"title_refresh = false": 1,
-			},
-			forbidden: []string{"title_refresh = true"},
-			wantOut:   []string{"Rewrote features.title_refresh"},
-		},
-		{
-			name:  "features-option-off-leaves-table-alone",
-			query: plainQ,
-			seed:  map[string]string{"config.toml": "[features]\ntitle_refresh = true\n"},
-			want: map[string]int{
-				"[features]":           1,
-				"title_refresh = true": 1,
-			},
-			forbidden: []string{"title_refresh = false"},
-		},
-		{
-			name:  "features-conflict-top-level-dotted-key",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "features.title_refresh = true\n"},
-			want: map[string]int{
-				"features.title_refresh = true": 1,
-				"[compaction.pruning]":          1, // the pruning edit still ran
-				"[endpoints]":                   1, // the rest of the install still ran
-			},
-			forbidden: []string{"[features]"},
-			wantOut:   []string{"Cache-friendly edit skipped"},
-		},
-		{
-			name:  "features-conflict-inline-table",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "features = { title_refresh = true }\n"},
-			want: map[string]int{
-				"features = { title_refresh = true }": 1,
-				"[compaction.pruning]":                1,
-			},
-			forbidden: []string{"[features]"},
-			wantOut:   []string{"Cache-friendly edit skipped"},
-		},
-		{
-			name:  "features-conflict-inline-no-space",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "features={title_refresh=true}\n"},
-			want: map[string]int{
-				"features={title_refresh=true}": 1,
-				"[compaction.pruning]":          1,
-			},
-			forbidden: []string{"[features]"},
-			wantOut:   []string{"Cache-friendly edit skipped"},
-		},
-		{
-			name:  "features-conflict-quoted-inline",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": `"features" = { title_refresh = true }` + "\n"},
-			want: map[string]int{
-				`"features" = { title_refresh = true }`: 1,
-				"[compaction.pruning]":                  1,
-			},
-			forbidden: []string{"[features]"},
-			wantOut:   []string{"Cache-friendly edit skipped"},
-		},
-		{
-			name:  "features-multiline-content-not-rewritten",
-			query: cacheQ,
-			seed:  map[string]string{"config.toml": "[features]\nnote = \"\"\"\ntitle_refresh = true\n\"\"\"\n"},
-			want: map[string]int{
-				"title_refresh = true":  1, // inside the multi-line string, untouched
-				"title_refresh = false": 1, // the real key, added because the table has none
-				`"""`:                   2,
-			},
-			wantOut: []string{"Added title_refresh = false to existing [features]"},
 		},
 	}
 	for _, v := range grokScriptVariants {

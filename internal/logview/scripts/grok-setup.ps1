@@ -38,19 +38,14 @@ a placeholder at User scope when no key is set, so the fetch succeeds without
 an xAI account.
 
 With the web console's "cache-friendly" option baked in (BAKED_CACHE_FRIENDLY=1),
-the script also makes two edits that keep the upstream prompt prefix cacheable,
-each rewriting its key in place when the table exists and appending the table
-otherwise. [compaction.pruning] retained = "after_request" stops requests below
-half the context window from replacing old tool results, so their cached prompt
-prefix survives across turns. [features] title_refresh = false disables the
-early-session title refresh (an exported GROK_TITLE_REFRESH outranks
-config.toml): that request replays the whole conversation without the tools
-list, so its prompt never matches the main conversation's cached prefix and pays
-full price for the history on every early turn. Without the
-option both tables are left untouched. A config that already defines either
-table implicitly (a top-level dotted key naming the table itself, or an inline
-table) cannot take an explicit table header; the script warns and skips that
-one edit instead of writing invalid TOML.
+the script also rewrites [compaction.pruning] retained = "after_request" in
+place when the table exists and appends the table otherwise. That setting stops
+requests below half the context window from replacing old tool results, so
+their cached prompt prefix survives across turns. Without the option the table
+is left untouched. A config that already defines compaction.pruning implicitly
+(a top-level dotted key naming the table itself, or an inline table) cannot
+take an explicit table header; the script warns and skips that one edit instead
+of writing invalid TOML.
 #>
 
 # This script often runs via irm | iex in the user's current session, where exit
@@ -58,7 +53,7 @@ one edit instead of writing invalid TOML.
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '1.4.0'
+$SCRIPT_VERSION   = '1.5.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $BACKUP_DIRNAME   = 'backup-proxy429'
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
@@ -305,9 +300,8 @@ function Invoke-Proxy429Restore {
 # Rewrites the config: [models] default/web_search/default_reasoning_effort and
 # [endpoints] models_base_url are set, every managed [model.<id>] section is
 # replaced with fresh entries, and with the cache-friendly option baked in,
-# [compaction.pruning] retained = "after_request" and [features]
-# title_refresh = false are set. All other content is preserved (the whole file
-# is rewritten: UTF-8 without BOM, LF line endings).
+# [compaction.pruning] retained = "after_request" is set. All other content is
+# preserved (the whole file is rewritten: UTF-8 without BOM, LF line endings).
 # Asked in Invoke-Proxy429Main and again in Invoke-Proxy429Install when BaseUrl
 # is still empty; keeping this one prompt in order preserves piped-input
 # automation.
@@ -396,11 +390,6 @@ function Invoke-Proxy429Install {
     $pruningFound = $false
     $seenRetained = $false
     $pruningConflict = ''   # non-empty: the config defines compaction.pruning implicitly; appending would be invalid TOML
-    # cache-friendly: [features] title_refresh = false (only when the option is baked in)
-    $inFeatures = $false
-    $featuresFound = $false
-    $seenTitleRefresh = $false
-    $featuresConflict = ''   # non-empty: the config defines features implicitly; appending would be invalid TOML
 
     function Consume-Block {
         while ($script:idx -lt $Lines.Count) {
@@ -435,14 +424,6 @@ function Invoke-Proxy429Install {
                     $Report.Add('Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)')
                 }
                 $inPruning = $false
-            }
-            if ($inFeatures) {
-                if ($CacheFriendly -and -not $seenTitleRefresh) {
-                    $Out.Add('title_refresh = false')
-                    $seenTitleRefresh = $true
-                    $Report.Add('Added title_refresh = false to existing [features] (cache-friendly)')
-                }
-                $inFeatures = $false
             }
             $inCompaction = $false
             $rawHdr = $trimmed
@@ -488,10 +469,6 @@ function Invoke-Proxy429Install {
                 $seenRetained = $false
             } elseif ($hdr -ceq 'compaction') {
                 $inCompaction = $true
-            } elseif ($hdr -ceq 'features') {
-                $inFeatures = $true
-                $featuresFound = $true
-                $seenTitleRefresh = $false
             }
             Update-ScanState $line
             $script:idx++
@@ -530,22 +507,6 @@ function Invoke-Proxy429Install {
                     if ($kp -cmatch '^pruning(\.|$)') {
                         $pruningConflict = "config.toml defines '$trimmed' inside [compaction], which makes an explicit [compaction.pruning] table invalid TOML"
                     }
-                }
-            }
-        }
-
-        # Same implicit-definition danger for the cache-friendly [features] append:
-        # a top-level 'features' assignment or any features.* dotted key / inline
-        # table creates the features table implicitly, and a later explicit
-        # [features] header would make the file invalid TOML. Unlike pruning there
-        # is no sibling exception - [features] itself is the table being appended,
-        # so every top-level features.* definition conflicts. Warn and skip that
-        # one edit instead of refusing the whole install.
-        if ($CacheFriendly -and -not $featuresFound -and $featuresConflict -eq '') {
-            if (-not $script:MlState -and $script:Depth -eq 0 -and -not $seenHeader) {
-                $kp = Get-TomlKeyPath $trimmed
-                if ($kp -cmatch '^features(\.|$)') {
-                    $featuresConflict = "config.toml defines '$trimmed' before any table header, which makes an explicit [features] table invalid TOML"
                 }
             }
         }
@@ -606,20 +567,6 @@ function Invoke-Proxy429Install {
             }
         }
 
-        if ($inFeatures -and $CacheFriendly -and -not $script:MlState -and $script:Depth -eq 0) {
-            $k = Get-TomlKey $line
-            if ($k -ceq 'title_refresh') {
-                $oldv = Get-TomlValue $trimmed
-                $newv = 'false'
-                Consume-Block
-                $Out.Add("title_refresh = $newv")
-                $seenTitleRefresh = $true
-                if ($oldv -ne $newv) { $Report.Add("Rewrote features.title_refresh: $(Format-Val $oldv) -> $newv (cache-friendly)") }
-                else { $Report.Add("Kept features.title_refresh = $newv (cache-friendly)") }
-                continue
-            }
-        }
-
         $Out.Add($line)
         Update-ScanState $line
         $script:idx++
@@ -637,11 +584,6 @@ function Invoke-Proxy429Install {
         $Out.Add('retained = "after_request"')
         $seenRetained = $true
         $Report.Add('Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)')
-    }
-    if ($inFeatures -and $CacheFriendly -and -not $seenTitleRefresh) {
-        $Out.Add('title_refresh = false')
-        $seenTitleRefresh = $true
-        $Report.Add('Added title_refresh = false to existing [features] (cache-friendly)')
     }
 
     # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
@@ -678,24 +620,6 @@ function Invoke-Proxy429Install {
                 $Out.Add('[compaction.pruning]')
                 $Out.Add('retained = "after_request"')
                 $Report.Add('Added [compaction.pruning] retained = "after_request" (cache-friendly)')
-            }
-        }
-    }
-
-    # Cache-friendly option (web console checkbox): [features] title_refresh = false disables the
-    # early-session title refresh - a request that replays the whole conversation without the tools
-    # list, so its prompt never matches the main conversation's cached prefix and the history is
-    # paid full price on every early turn. An existing [features] table was already handled in the
-    # scan; without a table, append one - unless the config defines features implicitly (then skip + warn).
-    if ($CacheFriendly) {
-        if (-not $featuresFound) {
-            if ($featuresConflict -ne '') {
-                Write-Warn2 "Cache-friendly edit skipped: $featuresConflict. Fix the config and re-run if you want it."
-            } else {
-                $Out.Add('')
-                $Out.Add('[features]')
-                $Out.Add('title_refresh = false')
-                $Report.Add('Added [features] title_refresh = false (cache-friendly)')
             }
         }
     }
@@ -740,9 +664,6 @@ function Invoke-Proxy429Install {
     Write-Dim  "  [endpoints] models_base_url = $($script:BaseUrl) (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
     if ($CacheFriendly -and ($pruningFound -or $pruningConflict -eq '')) {
         Write-Dim  '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
-    }
-    if ($CacheFriendly -and ($featuresFound -or $featuresConflict -eq '')) {
-        Write-Dim  '  [features] title_refresh = false (cache-friendly: no early-session title refresh - its tool-less history request always pays full price)'
     }
     Write-Host ''
     Write-Ok 'Configuration complete.'

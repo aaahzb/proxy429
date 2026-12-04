@@ -38,10 +38,10 @@ type Flight struct {
 	Delivered     atomic.Bool  // Response fully delivered downstream (pass-through saw a clean upstream EOF / assembled JSON written in one shot / synthesized stream reached message_stop); 499 re-marking only applies to incomplete streams — clients often disconnect right after receiving the full stream (Codex especially), which is not an interruption
 	ContentMu     sync.Mutex
 	content       []byte // Last flightContentCap bytes of pass-through content (raw SSE), for the web in-flight stream viewer
-	reqBody       []byte // Raw downstream request body (guarded by contentMu; with the 储存完整结构体 toggle off it's capped at flightContentCap keeping the head, on = untruncated), so the web can show "which request caused this stream"; translation-port streams store the body AFTER translation to Anthropic
-	fullContent   []byte // Full pass-through content (guarded by contentMu, recorded only with the 储存完整结构体 toggle on, no cap), for downloading the raw output
-	fullPartial   bool   // Content bytes flowed while the 储存完整结构体 toggle was off (opened mid-stream or flapped off-on), so no complete full copy exists for this stream: the partial copy is dropped and hasFull*/full=1 report "not recorded" (guarded by contentMu)
-	reqTruncated  bool   // Whether the request body was truncated to just the head (guarded by contentMu): over cap at record time with full-store off, or truncated by purge when the toggle was switched off; the web greys out the download button accordingly
+	reqBody       []byte // Raw downstream request body (guarded by contentMu; capped at flightContentCap keeping the head when full store is off, untruncated when on — full store is always on outside tests), so the web can show "which request caused this stream"; translation-port streams store the body AFTER translation to Anthropic
+	fullContent   []byte // Full pass-through content (guarded by contentMu, recorded only when full store is on, no cap), for downloading the raw output
+	fullPartial   bool   // Content bytes flowed while full store was off (opened mid-stream or flapped off-on, test-only states), so no complete full copy exists for this stream: the partial copy is dropped and hasFull*/full=1 report "not recorded" (guarded by contentMu)
+	reqTruncated  bool   // Whether the request body was truncated to just the head (guarded by contentMu): over cap at record time with full store off (test-only); the web greys out the download button accordingly
 
 	// Downstream side of dual-link recording (proxy↔client): stored only when it differs from the upstream side
 	// (content/reqBody/fullContent above) — Responses translation streams always store (the two protocols necessarily differ),
@@ -51,8 +51,8 @@ type Flight struct {
 	reqDown          []byte // Raw downstream→proxy request body (truncation/full rules same as reqBody)
 	reqDownTruncated bool   // Whether reqDown was truncated to just the head
 	ContentDown      []byte // Proxy→downstream response content (capped at flightContentCap, keeps the tail)
-	FullContentDown  []byte // Proxy→downstream full response (recorded only with the 储存完整结构体 toggle on)
-	FullPartialDown  bool   // Downstream-side mirror of fullPartial: down bytes that flowed with the toggle off mean no complete down full copy (guarded by contentMu)
+	FullContentDown  []byte // Proxy→downstream full response (recorded only when full store is on)
+	FullPartialDown  bool   // Downstream-side mirror of fullPartial: down bytes that flowed with full store off mean no complete down full copy (guarded by contentMu)
 	InTokens         int64  // This stream's cumulative input_tokens (stored from lastInput when forward ends)
 	CacheRead        int64  // This stream's cumulative cache_read
 	CacheCreation    int64  // This stream's cumulative cache_creation (cache writes; part of the hit-rate denominator)
@@ -78,6 +78,7 @@ type Flight struct {
 	Translated       string                     // Translation-port origin tag ("responses"=translated stream, "chat"=Chat Completions lane, "responses-raw"=native passthrough via a route with url_response_api); the web API column shows [translate]/[chat]/[Response]
 	CountTokens      bool                       // count_tokens probe stream (countTokensPath); the response is just {"input_tokens":N}; the web model column shows a [count_tokens] prefix
 	Compaction       atomic.Bool                // The final user message opens with a known client context-compaction prompt (detected at body read); the web model column shows [Compact] (a finished row folds the reduction percent in, [Compact 88%]). Atomic because logDataHandler reads it from another goroutine
+	TitleRefresh     atomic.Bool                // Grok Build's title refresh: the final user message opens with the title-generation reminder (detected at body read); the web model column shows [Title]. Atomic because logDataHandler reads it from another goroutine
 	compactEffort    atomic.Value               // Configured top-level compactEffort pin in wire form (mid->medium), stored once at body read when the request is a context compaction; ModelDisplay shows it in the model column's [level] slot. Atomic because logDataHandler reads it from another goroutine
 	SearchStripped   atomic.Int32               // Total replayed search blocks stripped (conversation-watermark strip + 400-fallback strip; the web shows a red [剥N] badge, the split only goes to the log)
 	StripThinking    atomic.Bool                // convertOff2Low upgrade (off->low): thinking blocks are stripped from the response before writing downstream (the client keeps seeing a thinking-off response)
@@ -350,8 +351,8 @@ func (f *Flight) AppendContent(data []byte) {
 			f.fullContent = append(f.fullContent, data...) // Full copy: uncapped, for download
 		}
 	} else if !f.fullPartial {
-		// Bytes flowed while the toggle was off (opened mid-stream / flapped off-on): no complete full copy can
-		// exist for this stream, so drop any partial copy and stop full recording — hasFull*/full=1 report "not recorded".
+		// Bytes flowed while full store was off (test-only states: opened mid-stream / flapped off-on): no complete
+		// full copy can exist for this stream, so drop any partial copy and stop full recording — hasFull*/full=1 report "not recorded".
 		f.fullPartial = true
 		f.fullContent = nil
 	}
@@ -375,7 +376,7 @@ func (f *Flight) SnapshotContent() []byte {
 	return out
 }
 
-// setReqBody records the raw downstream request body. With the 储存完整结构体 toggle off, an over-cap body is truncated keeping the head
+// setReqBody records the raw downstream request body. With full store off, an over-cap body is truncated keeping the head
 // (the model/system/tools at the head locate a request better than the tail); with it on, no truncation, for full download.
 // Called once when the handler finishes reading the body; never changes afterwards.
 func (f *Flight) SetReqBody(b []byte) {
@@ -388,6 +389,28 @@ func (f *Flight) SetReqBody(b []byte) {
 	f.reqBody = b
 	f.reqTruncated = truncated
 	f.ContentMu.Unlock()
+}
+
+// FindReqBody returns the upstream-bound request body recorded for a flight id (in-flight first, then
+// the finished ring) as a copy plus that flight's origin tag ("" native Anthropic port, "responses"/
+// "chat" translated to Anthropic, "responses-raw" untranslated passthrough); nil body when the flight
+// is gone or no body was recorded. The Grok title-refresh tools restore uses it to replay the lineage
+// parent's tools block verbatim, guarding against splicing one protocol's tool shape into the other.
+func FindReqBody(id uint64) ([]byte, string) {
+	Flights.Mu.RLock()
+	f, ok := Flights.M[id]
+	Flights.Mu.RUnlock()
+	if ok {
+		return f.SnapshotReqBody(), f.Translated
+	}
+	FinishedMu.Lock()
+	defer FinishedMu.Unlock()
+	for i := len(Finished) - 1; i >= 0; i-- {
+		if Finished[i].ID == id {
+			return bytes.Clone(Finished[i].ReqBody), Finished[i].Translated
+		}
+	}
+	return nil, ""
 }
 
 // snapshotReqBody returns a copy of the raw request body (nil if not recorded), for the web endpoints.
@@ -414,24 +437,6 @@ func (f *Flight) SnapshotFullContent() []byte {
 	return out
 }
 
-// purgeFull releases the full copies when the 储存完整结构体 toggle is switched off: fullContent is set to nil, reqBody cut back to the cap
-// (the cut sets the reqTruncated flag; the web greys out the download button accordingly — a truncated copy must not be downloadable as a full one).
-func (f *Flight) PurgeFull() {
-	f.ContentMu.Lock()
-	f.fullContent = nil
-	if len(f.reqBody) > FlightContentCap {
-		f.reqBody = f.reqBody[:FlightContentCap]
-		f.reqTruncated = true
-	}
-	// Downstream-side mirror: the full copy is likewise cleared and the downstream request body likewise cut back to the cap.
-	f.FullContentDown = nil
-	if len(f.reqDown) > FlightContentCap {
-		f.reqDown = f.reqDown[:FlightContentCap]
-		f.reqDownTruncated = true
-	}
-	f.ContentMu.Unlock()
-}
-
 // reqTrunc returns whether the request body was truncated to just the head, for the web endpoints.
 func (f *Flight) ReqTrunc() bool {
 	f.ContentMu.Lock()
@@ -448,7 +453,7 @@ func (f *Flight) AppendContentDown(data []byte) {
 			f.FullContentDown = append(f.FullContentDown, data...)
 		}
 	} else if !f.FullPartialDown {
-		// Same as appendContent: down bytes flowed with the toggle off → drop the partial down full copy, stop full recording.
+		// Same as appendContent: down bytes flowed with full store off → drop the partial down full copy, stop full recording.
 		f.FullPartialDown = true
 		f.FullContentDown = nil
 	}
@@ -564,8 +569,8 @@ type FinishedFlight struct {
 	Ended         time.Time
 	TotalMs       int64  // Total duration: downstream request received to response fully sent back downstream (= internal processing like translation/routing/buffering + first-byte wait + streaming + closing internal processing)
 	Content       []byte // Pass-through content copy, capped at flightContentCap
-	ReqBody       []byte // Raw downstream request body copy, capped at flightContentCap (uncapped with the 储存完整结构体 toggle on; nil if not recorded)
-	FullContent   []byte // Full pass-through content copy (recorded only with the 储存完整结构体 toggle on; nil if not recorded)
+	ReqBody       []byte // Raw downstream request body copy, capped at flightContentCap (uncapped with full store on; nil if not recorded)
+	FullContent   []byte // Full pass-through content copy (recorded only when full store is on; nil if not recorded)
 	ReqTruncated  bool   // Whether the request body was truncated to just the head (for the web to grey out the download button)
 	// Dual-link downstream-side (proxy↔client) mirror: populated only for streams that differ from the upstream side (rules per the flight field comments).
 	ReqDown          []byte  // Raw downstream→proxy request body (nil = not recorded; endpoints fall back to the other side)
@@ -585,6 +590,7 @@ type FinishedFlight struct {
 	SearchPrompt     string  // Summary instruction injected into a standalone search sub-agent request (empty when none)
 	SearchMarker     bool    // Standalone search sub-agent request (marker or structural Grok shape; the model column shows [Search])
 	Compaction       bool    // The final user message opened with a known client context-compaction prompt (the model column shows [Compact] with the reduction percent folded in; the compactEffort level already rides the archived Model string)
+	TitleRefresh     bool    // Grok Build's title refresh (the final user message opens with the title-generation reminder); the model column shows [Title]
 	SearchLevel      string  // Injected summary level (empty = none; the badge upgrades to [SearchSummary-<level>])
 	ThinkFrom        string  // Thinking value before the last body-side thinking rewrite (empty = no thinking field, shown as auto)
 	ThinkTo          string  // Level a body-side rewrite wrote upstream (empty = no rewrite; the API column shows [from->to])
@@ -612,12 +618,13 @@ var (
 	FinishedCap atomic.Int32 // How many finished streams to keep; adjustable on the status page; init sets 10
 )
 
-// fullStore is the 储存完整结构体 toggle (switchable on the status page, default off, resets on restart):
-// on = flights additionally record full request bodies/output (no 256KB cap) for download; off = full copies are dropped immediately.
+// fullStore records full request bodies/output (no 256KB cap) so the flight viewer can offer full
+// downloads; always on (the status-page toggle was removed and the console no longer turns it off).
 var FullStore atomic.Bool
 
 func init() {
 	FinishedCap.Store(10)
+	FullStore.Store(true)
 }
 
 // markClientGone corrects the status code to upstream conventions when the flight is archived (goal: match the upstream provider's dashboard):
@@ -713,6 +720,7 @@ func AddFinished(f *Flight) {
 		SearchPrompt:     f.SearchPrompt,
 		SearchMarker:     f.SearchMarker,
 		Compaction:       f.Compaction.Load(),
+		TitleRefresh:     f.TitleRefresh.Load(),
 		SearchLevel:      f.SearchLevel,
 		ThinkFrom:        f.ThinkFrom,
 		ThinkTo:          f.ThinkTo,

@@ -46,16 +46,11 @@ func TestGrokSetupPS1Markers(t *testing.T) {
 		`$Out.Add('[endpoints]')`,
 		`$Out.Add("models_base_url = `,
 		`-ceq 'endpoints'`,
-		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained
-		// and features.title_refresh (the latter kills the tool-less full-conversation title refresh,
-		// which never matches the main prefix's upstream cache).
+		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained.
 		`$CacheFriendly = ($BAKED_CACHE_FRIENDLY -eq '1')`,
 		`-ceq 'compaction.pruning'`,
 		`$Out.Add('[compaction.pruning]')`,
 		`$Out.Add('retained = "after_request"')`,
-		`-ceq 'features'`,
-		`$Out.Add('[features]')`,
-		`$Out.Add('title_refresh = false')`,
 	} {
 		if !bytes.Contains(grokSetupPS1, []byte(marker)) {
 			t.Errorf("grok-setup.ps1 缺少关键标记 %q", marker)
@@ -88,16 +83,11 @@ func TestGrokSetupSHMarkers(t *testing.T) {
 		"out_add '[endpoints]'",
 		`out_add "models_base_url = `,
 		"'endpoints'",
-		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained
-		// and features.title_refresh (the latter kills the tool-less full-conversation title refresh,
-		// which never matches the main prefix's upstream cache).
+		// Cache-friendly option: gated on the baked BAKED_CACHE_FRIENDLY, sets compaction.pruning.retained.
 		`[ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1`,
 		`elif [ "$hdr" = 'compaction.pruning' ]; then`,
 		"out_add '[compaction.pruning]'",
 		`out_add 'retained = "after_request"'`,
-		`elif [ "$hdr" = 'features' ]; then`,
-		"out_add '[features]'",
-		`out_add 'title_refresh = false'`,
 	} {
 		if !bytes.Contains(grokSetupSH, []byte(marker)) {
 			t.Errorf("grok-setup.sh 缺少关键标记 %q", marker)

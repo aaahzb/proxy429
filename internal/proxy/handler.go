@@ -145,7 +145,8 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		downBody = body
 	}
 	// Compaction detection judges the client's own body: the translated body merges consecutive same-role items into one message, so a prompt that opens its own item no longer opens the merged message.
-	f.Compaction.Store(isCompactionRequest(clientBody)) // A client context-compaction request: [Compact] badge in the console, and gates the top-level compactEffort pin below
+	f.Compaction.Store(isCompactionRequest(clientBody))     // A client context-compaction request: [Compact] badge in the console, and gates the top-level compactEffort pin below
+	f.TitleRefresh.Store(isTitleRefreshRequest(clientBody)) // Grok Build's title refresh: [Title] badge in the console; with fixGrokTitleToolsMiss the tools restore below replays the parent chain's cache prefix
 	if f.Compaction.Load() && c.CompactEffort != "" {
 		f.SetCompactEffort(wireEffort(c.CompactEffort)) // Display-only: the model column shows [level] even when the body-side rewrite does not apply
 	}
@@ -494,6 +495,19 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				effKey = r.Header.Get("Authorization")
 			}
 			t.SetSearchTriple(upstream, effKey, m)
+		}
+	}
+
+	// Grok Build title refresh (fixGrokTitleToolsMiss): the refresh replays the whole conversation without
+	// the tools list, so its prompt diverges from the main chain's cached prefix at token 0. Copy the
+	// lineage parent's tools block verbatim into the refresh so [tools -> system -> messages] matches the
+	// cache again (see restoreTitleTools). The [Title] badge shows regardless of this option.
+	if f.TitleRefresh.Load() && c.FixGrokTitleToolsMiss && f.LastFlight != 0 {
+		if nb, n, ok, reason := restoreTitleTools(body, f.LastFlight, f.Translated); ok {
+			log.Printf("[titlefix] #%d title refresh restored %d tools from parent #%d (body %d->%d bytes)", f.ID, n, f.LastFlight, len(body), len(nb))
+			body = nb
+		} else {
+			log.Printf("[titlefix] #%d title refresh kept as sent: %s (parent #%d)", f.ID, reason, f.LastFlight)
 		}
 	}
 

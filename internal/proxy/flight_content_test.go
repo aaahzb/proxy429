@@ -99,8 +99,12 @@ func TestFlightReqHandler(t *testing.T) {
 }
 
 // TestSetReqBodyTruncation verifies an over-long request body keeps only the head (cap truncation),
-// and the truncated content is byte-for-byte identical to a prefix of the original.
+// and the truncated content is byte-for-byte identical to a prefix of the original. Full storage is
+// always on in production (the status-page toggle is gone), so the fallback is exercised by flipping
+// the flag directly here.
 func TestSetReqBodyTruncation(t *testing.T) {
+	recorder.FullStore.Store(false)
+	defer recorder.FullStore.Store(true)
 	var f recorder.Flight
 	big := bytes.Repeat([]byte("a"), recorder.FlightContentCap+100)
 	f.SetReqBody(big)
@@ -111,18 +115,6 @@ func TestSetReqBodyTruncation(t *testing.T) {
 	if !bytes.Equal(snap, big[:recorder.FlightContentCap]) {
 		t.Errorf("截断内容应为原文前 %d 字节", recorder.FlightContentCap)
 	}
-}
-
-// postFullStore POSTs the 储存完整结构体 toggle with a localhost RemoteAddr.
-// enabled: target toggle state. Returns the HTTP status code.
-func postFullStore(t *testing.T, enabled bool) int {
-	t.Helper()
-	body := strings.NewReader(`{"enabled":` + strconv.FormatBool(enabled) + `}`)
-	r := httptest.NewRequest(http.MethodPost, "/__fullstore", body)
-	r.RemoteAddr = "127.0.0.1:43210" // httptest defaults to 192.0.2.1, which isLocalRequest rejects
-	rec := httptest.NewRecorder()
-	logview.FullStoreHandler(rec, r)
-	return rec.Result().StatusCode
 }
 
 // serveFlightFull requests /__flight?id=N&full=1 with a localhost RemoteAddr (download the raw output).
@@ -142,16 +134,14 @@ func serveFlightFull(t *testing.T, id uint64) (int, []byte) {
 	return res.StatusCode, body
 }
 
-// TestFullStoreToggle verifies the 储存完整结构体 toggle semantics:
-// on = request body not truncated + appendContent additionally records a full copy + /__flight?full=1 can download the full output;
-// off = full copies dropped immediately (reqBody cut back to cap, fullContent set to nil) + full=1 becomes 403.
-func TestFullStoreToggle(t *testing.T) {
-	defer recorder.FullStore.Store(false) // Reset afterwards so other cases aren't affected
-
-	// Toggle on: request body over the cap is not truncated; output additionally records a full copy.
-	if code := postFullStore(t, true); code != http.StatusOK {
-		t.Fatalf("开启 code=%d, want 200", code)
+// TestFullStoreAlwaysOn verifies full-structure storage is on by default (the status-page toggle is gone):
+// an over-cap request body is stored untruncated, appendContent records a full output copy, and
+// /__flight?full=1 serves the complete output without any prior switch-on call.
+func TestFullStoreAlwaysOn(t *testing.T) {
+	if !recorder.FullStore.Load() {
+		t.Fatalf("储存完整结构体应默认开启（开关已移除，不再提供关闭途径）")
 	}
+
 	f := &recorder.Flight{ID: recorder.Flights.NextID.Add(1), Start: time.Now()}
 	big := bytes.Repeat([]byte("b"), recorder.FlightContentCap+10)
 	f.SetReqBody(big)
@@ -160,13 +150,13 @@ func TestFullStoreToggle(t *testing.T) {
 	recorder.Flights.Register(f)
 	defer recorder.Flights.Unregister(f.ID)
 	if got := len(f.SnapshotReqBody()); got != len(big) {
-		t.Fatalf("开启时 reqBody 长度=%d, want 不截断 %d", got, len(big))
+		t.Fatalf("reqBody 长度=%d, want 不截断 %d", got, len(big))
 	}
 	if f.ReqTrunc() {
-		t.Errorf("开启时 reqTrunc 应为 false（未截断）")
+		t.Errorf("reqTrunc 应为 false（未截断）")
 	}
 	if !f.HasFullContent() {
-		t.Errorf("开启时 hasFullContent 应为 true（appendContent 记了完整副本）")
+		t.Errorf("hasFullContent 应为 true（appendContent 记了完整副本）")
 	}
 
 	// full=1 download: the two chunks' concatenated full output is returned.
@@ -177,24 +167,6 @@ func TestFullStoreToggle(t *testing.T) {
 	want := "event: message_start\ndata: {}\n\nevent: content_block_delta\ndata: {}\n\n"
 	if string(dl) != want {
 		t.Errorf("full=1 下载内容=%q, want %q", dl, want)
-	}
-
-	// Toggle off: full copies dropped, reqBody cut back to cap, full=1 becomes 403.
-	if code := postFullStore(t, false); code != http.StatusOK {
-		t.Fatalf("关闭 code=%d, want 200", code)
-	}
-	if got := len(f.SnapshotReqBody()); got != recorder.FlightContentCap {
-		t.Errorf("关闭后 reqBody 长度=%d, want 截回 %d", got, recorder.FlightContentCap)
-	}
-	if !f.ReqTrunc() {
-		t.Errorf("关闭后 reqTrunc 应为 true（purge 截断置标，网页据此置灰下载按钮）")
-	}
-	if f.HasFullContent() {
-		t.Errorf("关闭后 hasFullContent 应为 false")
-	}
-	code, _ = serveFlightFull(t, f.ID)
-	if code != http.StatusForbidden {
-		t.Errorf("关闭后 full=1 code=%d, want 403", code)
 	}
 }
 
@@ -234,11 +206,13 @@ func TestSetStageColorDuration(t *testing.T) {
 }
 
 // TestFullStoreMidStreamToggleNotFull verifies a full output copy is only claimed when recording covered the
-// stream from its first byte: opening the 储存完整结构体 toggle mid-stream (or flapping it, leaving a gap) must not
+// stream from its first byte: flipping the flag on mid-stream (or flapping it, leaving a gap) must not
 // produce a "full" copy — otherwise the download button and the interactive tree's full=1 preference would serve
-// a head-less tail as the complete output (the viewer tooltip/404 already call this case "started before the switch was on").
+// a head-less tail as the complete output (the viewer tooltip and the 404 both report the copy as not recorded).
+// The status-page toggle is gone and the flag stays on in production; the guard is exercised here by flipping
+// the flag directly so a future regression in appendContent can't silently serve truncated tails as complete.
 func TestFullStoreMidStreamToggleNotFull(t *testing.T) {
-	defer recorder.FullStore.Store(false)
+	defer recorder.FullStore.Store(true)
 
 	recorder.Flights.Mu.Lock()
 	if recorder.Flights.M == nil {
@@ -246,12 +220,12 @@ func TestFullStoreMidStreamToggleNotFull(t *testing.T) {
 	}
 	recorder.Flights.Mu.Unlock()
 
-	// Mid-stream toggle-on: the head flowed with the switch off → no full copy on either side.
-	postFullStore(t, false)
+	// Mid-stream flag-on: the head flowed with the flag off → no full copy on either side.
+	recorder.FullStore.Store(false)
 	f := &recorder.Flight{ID: recorder.Flights.NextID.Add(1), Start: time.Now()}
 	f.AppendContent([]byte("event: message_start\ndata: {}\n\n"))
 	f.AppendContentDown([]byte("event: message_start\ndata: {}\n\n"))
-	postFullStore(t, true) // the user opens the switch only now
+	recorder.FullStore.Store(true) // the guard must remember the flag only turned on now
 	f.AppendContent([]byte("event: content_block_delta\ndata: {}\n\n"))
 	f.AppendContentDown([]byte("event: content_block_delta\ndata: {}\n\n"))
 	if f.HasFullContent() {
@@ -282,19 +256,17 @@ func TestFullStoreMidStreamToggleNotFull(t *testing.T) {
 	recorder.Flights.Unregister(f.ID)
 
 	// Off-and-on flapping leaves a gap mid-copy → likewise not a full copy.
-	postFullStore(t, true)
 	g := &recorder.Flight{ID: recorder.Flights.NextID.Add(1), Start: time.Now()}
 	g.AppendContent([]byte("event: message_start\ndata: {}\n\n"))
-	postFullStore(t, false)
+	recorder.FullStore.Store(false)
 	g.AppendContent([]byte("event: content_block_delta\ndata: {}\n\n"))
-	postFullStore(t, true)
+	recorder.FullStore.Store(true)
 	g.AppendContent([]byte("event: message_stop\ndata: {}\n\n"))
 	if g.HasFullContent() {
 		t.Errorf("关-开拨动留下缺口后 hasFullContent 应为 false（有缺口的副本不能算完整输出）")
 	}
 
-	// Control: the switch on before the stream's first byte still records a complete full copy.
-	postFullStore(t, true)
+	// Control: the flag on before the stream's first byte still records a complete full copy.
 	h := &recorder.Flight{ID: recorder.Flights.NextID.Add(1), Start: time.Now()}
 	h.AppendContent([]byte("event: message_start\ndata: {}\n\n"))
 	h.AppendContent([]byte("event: message_stop\ndata: {}\n\n"))

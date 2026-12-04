@@ -29,6 +29,7 @@ type flightInfo struct {
 	SearchPrompt string `json:"searchPrompt,omitempty"`
 	SearchMarker bool   `json:"searchMarker,omitempty"` // Standalone search sub-agent hit (Claude Code marker or structural Grok shape); the model column shows [Search]
 	Compaction   bool   `json:"compaction,omitempty"`   // Client context-compaction request; the model column shows [Compact] (the compactEffort level already rides the model string's [level] slot)
+	TitleRefresh bool   `json:"titleRefresh,omitempty"` // Grok Build's title refresh (whole-conversation replay without tools); the model column shows [Title]
 	SearchLevel  string `json:"searchLevel,omitempty"`  // Injected summary level; the badge upgrades to [SearchSummary-<level>]
 	ThinkFrom    string `json:"thinkFrom,omitempty"`    // Thinking value before the last body-side thinking rewrite (empty renders as auto)
 	ThinkTo      string `json:"thinkTo,omitempty"`      // Rewrite target level (empty = none; the API column shows [from->to])
@@ -69,7 +70,7 @@ type logData struct {
 	Flights       []flightInfo               `json:"flights"`
 	CurrentCfg    string                     `json:"currentCfg"`           // Currently active config file name
 	FinishedCap   int32                      `json:"finishedCap"`          // How many finished streams to keep, N (adjustable on the status page)
-	FullStore     bool                       `json:"fullStore"`            // The 储存完整结构体 toggle (switchable on the status page, default off)
+	FullStore     bool                       `json:"fullStore"`            // Full-structure storage state (always true since the toggle was removed; kept so the viewer enables full downloads)
 	HijackRisk    bool                       `json:"hijackRisk,omitempty"` // Loopback-hijack trap armed (system proxy on, NO_PROXY missing) -> status-tab red banner
 
 	// ClassifierNoThink is the thinking-rewrite count: +1 only when a body is actually rewritten (off or low).
@@ -130,6 +131,7 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 			SearchPrompt: f.SearchPrompt,
 			SearchMarker: f.SearchMarker,
 			Compaction:   f.Compaction.Load(),
+			TitleRefresh: f.TitleRefresh.Load(),
 			SearchLevel:  f.SearchLevel,
 			ThinkFrom:    f.ThinkFrom,
 			ThinkTo:      f.ThinkTo,
@@ -218,9 +220,10 @@ func FlightHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	side := r.URL.Query().Get("side") // up=proxy↔upstream (default) / down=downstream↔proxy
 	if r.URL.Query().Get("full") == "1" {
-		// Download the raw output: full content is recorded only with the 储存完整结构体 toggle on.
+		// Download the raw output. Full store is always on outside tests; the guard stays so tests can
+		// exercise the not-recorded path.
 		if !recorder.FullStore.Load() {
-			http.Error(w, "store-full-payloads is off", http.StatusForbidden)
+			http.Error(w, "full store is off", http.StatusForbidden)
 			return
 		}
 		recorder.Flights.Mu.RLock()
@@ -243,7 +246,7 @@ func FlightHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		full, served := pickFlightSide(side, up, down)
 		if len(full) == 0 {
-			http.Error(w, "no full output recorded for this stream (started before the switch was on, or no proxied content)", http.StatusNotFound)
+			http.Error(w, "no full output recorded for this stream", http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -402,6 +405,7 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 			"searchPrompt":   ff.SearchPrompt,
 			"searchMarker":   ff.SearchMarker,
 			"compaction":     ff.Compaction,
+			"titleRefresh":   ff.TitleRefresh,
 			"compactSave":    compactSave,
 			"compactSavePct": compactPct,
 			"searchLevel":    ff.SearchLevel,
@@ -453,44 +457,4 @@ func finishedCapHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[flight] keep-finished set to %d", b.N)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "n": b.N})
-}
-
-// FullStoreHandler toggles 「储存完整结构体」: when on, newly started requests record full request bodies and output
-// (no 256KB cap, for download); switching off immediately drops the full copies of in-flight/archived streams (reqBody cut back to cap),
-// and the web download button disappears accordingly. Localhost only.
-func FullStoreHandler(w http.ResponseWriter, r *http.Request) {
-	if !platform.IsLocalRequest(r) {
-		http.Error(w, "forbidden (local only)", http.StatusForbidden)
-		return
-	}
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var b struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	recorder.FullStore.Store(b.Enabled)
-	if !b.Enabled {
-		// Switching off releases the full copies: in-flight streams are purged one by one, archives likewise.
-		for _, f := range recorder.Flights.Snapshot() {
-			f.PurgeFull()
-		}
-		recorder.FinishedMu.Lock()
-		for i := range recorder.Finished {
-			recorder.Finished[i].FullContent = nil
-			if len(recorder.Finished[i].ReqBody) > recorder.FlightContentCap {
-				recorder.Finished[i].ReqBody = recorder.Finished[i].ReqBody[:recorder.FlightContentCap]
-				recorder.Finished[i].ReqTruncated = true
-			}
-		}
-		recorder.FinishedMu.Unlock()
-	}
-	log.Printf("[fullstore] store-full-payloads set to %v", b.Enabled)
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "enabled": b.Enabled})
 }

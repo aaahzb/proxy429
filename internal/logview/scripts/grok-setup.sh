@@ -38,19 +38,14 @@
 # script points that out.
 #
 # With the web console's "cache-friendly" option baked in (BAKED_CACHE_FRIENDLY=1),
-# the script also makes two edits that keep the upstream prompt prefix cacheable,
-# each rewriting its key in place when the table exists and appending the table
-# otherwise. [compaction.pruning] retained = "after_request" stops requests below
-# half the context window from replacing old tool results, so their cached prompt
-# prefix survives across turns. [features] title_refresh = false disables the
-# early-session title refresh (an exported GROK_TITLE_REFRESH outranks
-# config.toml): that request replays the whole conversation without the tools
-# list, so its prompt never matches the main conversation's cached prefix and
-# pays full price for the history on every early turn. Without the
-# option both tables are left untouched. A config that already defines either
-# table implicitly (a top-level dotted key naming the table itself, or an inline
-# table) cannot take an explicit table header; the script warns and skips that
-# one edit instead of writing invalid TOML.
+# the script also rewrites [compaction.pruning] retained = "after_request" in
+# place when the table exists and appends the table otherwise. That setting stops
+# requests below half the context window from replacing old tool results, so
+# their cached prompt prefix survives across turns. Without the option the table
+# is left untouched. A config that already defines compaction.pruning implicitly
+# (a top-level dotted key naming the table itself, or an inline table) cannot
+# take an explicit table header; the script warns and skips that one edit instead
+# of writing invalid TOML.
 
 set -uo pipefail
 
@@ -60,7 +55,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.4.0'
+SCRIPT_VERSION='1.5.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
@@ -310,9 +305,8 @@ Nothing to restore - this script was probably never run, or was already restored
 # Rewrites the config: [models] default/web_search/default_reasoning_effort and
 # [endpoints] models_base_url are set, every managed [model.<id>] section is
 # replaced with fresh entries, and with the cache-friendly option baked in,
-# [compaction.pruning] retained = "after_request" and [features]
-# title_refresh = false are set. All other content is preserved (the whole file
-# is rewritten: UTF-8 without BOM, LF line endings).
+# [compaction.pruning] retained = "after_request" is set. All other content is
+# preserved (the whole file is rewritten: UTF-8 without BOM, LF line endings).
 do_install() {
   head1 "Configuring Grok for the proxy (default model: $MODEL_SLUG)"
 
@@ -407,12 +401,6 @@ do_install() {
   SEEN_RETAINED=0
   PRUNING_CONFLICT=''   # non-empty: the config defines compaction.pruning implicitly; appending would be invalid TOML
   PRUNING_WARN=''       # printed with the report when the cache-friendly edit had to be skipped
-  # cache-friendly: [features] title_refresh = false (only when the option is baked in)
-  IN_FEATURES=0
-  FEATURES_FOUND=0
-  SEEN_TITLE_REFRESH=0
-  FEATURES_CONFLICT=''  # non-empty: the config defines features implicitly; appending would be invalid TOML
-  FEATURES_WARN=''      # printed with the report when the cache-friendly edit had to be skipped
 
   consume_block() {
     # swallow one complete assignment (including multi-line arrays/strings) starting at IDX, advancing IDX
@@ -460,14 +448,6 @@ do_install() {
           rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
         fi
         IN_PRUNING=0
-      fi
-      if [ "$IN_FEATURES" -eq 1 ]; then
-        if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_TITLE_REFRESH" -eq 0 ]; then
-          out_add 'title_refresh = false'
-          SEEN_TITLE_REFRESH=1
-          rep_add 'Added title_refresh = false to existing [features] (cache-friendly)'
-        fi
-        IN_FEATURES=0
       fi
       IN_COMPACTION=0
       raw_hdr="$trimmed"
@@ -518,10 +498,6 @@ do_install() {
         SEEN_RETAINED=0
       elif [ "$hdr" = 'compaction' ]; then
         IN_COMPACTION=1
-      elif [ "$hdr" = 'features' ]; then
-        IN_FEATURES=1
-        FEATURES_FOUND=1
-        SEEN_TITLE_REFRESH=0
       fi
       _scan_line "$line"
       IDX=$((IDX+1))
@@ -566,23 +542,6 @@ do_install() {
               PRUNING_CONFLICT="config.toml defines '$trimmed' inside [compaction], which makes an explicit [compaction.pruning] table invalid TOML" ;;
           esac
         fi
-      fi
-    fi
-
-    # Same implicit-definition danger for the cache-friendly [features] append: a
-    # top-level 'features' assignment or any features.* dotted key / inline table
-    # creates the features table implicitly, and a later explicit [features] header
-    # would make the file invalid TOML. Unlike pruning there is no sibling exception -
-    # [features] itself is the table being appended, so every top-level features.*
-    # definition conflicts. Warn and skip that one edit instead of refusing the
-    # whole install.
-    if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$FEATURES_FOUND" -eq 0 ] && [ -z "$FEATURES_CONFLICT" ]; then
-      if [ "$SEEN_HEADER" -eq 0 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
-        _kp=$(_key_path "$trimmed")
-        case "$_kp" in
-          features|features.*)
-            FEATURES_CONFLICT="config.toml defines '$trimmed' before any table header, which makes an explicit [features] table invalid TOML" ;;
-        esac
       fi
     fi
 
@@ -651,25 +610,6 @@ do_install() {
       esac
     fi
 
-    if [ "$IN_FEATURES" -eq 1 ] && [ "$CACHE_FRIENDLY" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
-      k=$(_key_of "$line")
-      case "$k" in
-        title_refresh)
-          oldv=$(_val_of "$trimmed")
-          newv='false'
-          consume_block
-          out_add "title_refresh = $newv"
-          SEEN_TITLE_REFRESH=1
-          if [ "$oldv" != "$newv" ]; then
-            rep_add "Rewrote features.title_refresh: $(truncate_val "$oldv") -> $newv (cache-friendly)"
-          else
-            rep_add "Kept features.title_refresh = $newv (cache-friendly)"
-          fi
-          continue
-          ;;
-      esac
-    fi
-
     out_add "$line"
     _scan_line "$line"
     IDX=$((IDX+1))
@@ -685,11 +625,6 @@ do_install() {
     out_add 'retained = "after_request"'
     SEEN_RETAINED=1
     rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
-  fi
-  if [ "$IN_FEATURES" -eq 1 ] && [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$SEEN_TITLE_REFRESH" -eq 0 ]; then
-    out_add 'title_refresh = false'
-    SEEN_TITLE_REFRESH=1
-    rep_add 'Added title_refresh = false to existing [features] (cache-friendly)'
   fi
 
   # No [endpoints] table at all: append one. models_base_url is the upgrade-proof
@@ -725,22 +660,6 @@ do_install() {
       out_add '[compaction.pruning]'
       out_add 'retained = "after_request"'
       rep_add 'Added [compaction.pruning] retained = "after_request" (cache-friendly)'
-    fi
-  fi
-
-  # Cache-friendly option (web console checkbox): [features] title_refresh = false disables the
-  # early-session title refresh - a request that replays the whole conversation without the tools
-  # list, so its prompt never matches the main conversation's cached prefix and the history is
-  # paid full price on every early turn. An existing [features] table was already handled in the
-  # scan; without a table, append one - unless the config defines features implicitly (then skip + warn).
-  if [ "$CACHE_FRIENDLY" -eq 1 ] && [ "$FEATURES_FOUND" -eq 0 ]; then
-    if [ -n "$FEATURES_CONFLICT" ]; then
-      FEATURES_WARN="Cache-friendly edit skipped: $FEATURES_CONFLICT. Fix the config and re-run if you want it."
-    else
-      out_add ''
-      out_add '[features]'
-      out_add 'title_refresh = false'
-      rep_add 'Added [features] title_refresh = false (cache-friendly)'
     fi
   fi
 
@@ -798,7 +717,6 @@ do_install() {
   i=0
   while [ "$i" -lt "$NREPORT" ]; do dim "  - ${REPORT[$i]}"; i=$((i+1)); done
   if [ -n "$PRUNING_WARN" ]; then warn "$PRUNING_WARN"; fi
-  if [ -n "$FEATURES_WARN" ]; then warn "$FEATURES_WARN"; fi
   ok "config.toml written: $CONFIG_PATH"
   dim "  default = $MODEL_SLUG, web_search = $SEARCH_ENTRY"
   dim "  model entries: $(printf '%s' "$CATALOG_IDS" | sed 's/^ //; s/ $//; s/ /, /g')  (+ $SEARCH_ENTRY)"
@@ -806,9 +724,6 @@ do_install() {
   dim "  [endpoints] models_base_url = $BASE_URL (all built-in and future model ids inherit it, so client upgrades stay on the proxy)"
   if [ "$CACHE_FRIENDLY" -eq 1 ] && { [ "$PRUNING_FOUND" -eq 1 ] || [ -z "$PRUNING_CONFLICT" ]; }; then
     dim '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
-  fi
-  if [ "$CACHE_FRIENDLY" -eq 1 ] && { [ "$FEATURES_FOUND" -eq 1 ] || [ -z "$FEATURES_CONFLICT" ]; }; then
-    dim '  [features] title_refresh = false (cache-friendly: no early-session title refresh - its tool-less history request always pays full price)'
   fi
   info ''
   ok 'Configuration complete.'

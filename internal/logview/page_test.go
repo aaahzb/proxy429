@@ -28,6 +28,28 @@ func TestFlightInfoCompactionJSON(t *testing.T) {
 	}
 }
 
+func TestFlightInfoTitleRefreshJSON(t *testing.T) {
+	b, _ := json.Marshal(flightInfo{ID: 80, TitleRefresh: true})
+	if !strings.Contains(string(b), `"titleRefresh":true`) {
+		t.Errorf("flightInfo 应携带 titleRefresh 字段：%s", b)
+	}
+	b2, _ := json.Marshal(flightInfo{ID: 80})
+	if strings.Contains(string(b2), "titleRefresh") {
+		t.Errorf("普通流应省略 titleRefresh 字段：%s", b2)
+	}
+}
+
+// TestTitleRefreshConsoleBadge pins the [Title] badge wiring: modelCell (shared by the in-flight and
+// finished tables) renders it from f.titleRefresh ahead of the model name.
+func TestTitleRefreshConsoleBadge(t *testing.T) {
+	if !strings.Contains(logViewerHTML, `if(f.titleRefresh) model = '<span style="color:#c586c0">[Title]</span>' + model;`) {
+		t.Error("modelCell should render the purple [Title] badge from f.titleRefresh ahead of the model name")
+	}
+	if !strings.Contains(logViewerHTML, "f.titleRefresh") {
+		t.Error("the page JS should read the titleRefresh field served by both flight lists")
+	}
+}
+
 func TestLogViewerLineageLastTag(t *testing.T) {
 	// The web # column renders the parent tag compactly as #N<-M (HTML-escaped as &lt;- in innerHTML
 	// contexts) and the JS reads the last field from both flight lists.
