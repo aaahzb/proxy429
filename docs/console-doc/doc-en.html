@@ -405,7 +405,7 @@ reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</pre>
       <p>Clicking the Cache hit card opens a per-real-upstream-model breakdown. The "Measured cache lifetime" table at the bottom groups by URL and model and gives the lower bound (≥), upper bound (&lt;), how long each bound has stood, and observation counts. Streams with under 1024 input tokens are not sampled.</p>
       <p>Clicking the Classifier card shows hits and rewrite details, split by Claude Code and Codex.</p>
       <p>Activity opens a heatmap of the last 48 hours, one cell per 15 minutes, colorable by request count, input+output, or output. It is stored in <code>heatmap.dat</code> next to the config file and survives restarts.</p>
-      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Keep finished" controls the list length, default 10, maximum 200.</p>
+      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Keep finished" controls the list length, default 15, maximum 200.</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="Console Reference">

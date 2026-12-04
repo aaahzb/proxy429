@@ -411,7 +411,7 @@ reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</pre>
       <p>点击「缓存命中」卡片，弹窗按真实上游模型拆分明细。底部「实测缓存时间」表按 URL 和模型归组，给出缓存存活时间的下界（≥）、上界（&lt;）、各界的形成时间和观测次数。输入不足 1024 token 的流不参与观测。</p>
       <p>点击「分类器」卡片看命中与改写明细，按 Claude Code 和 Codex 分列。</p>
       <p>「活跃度」打开最近 48 小时的热图，每格 15 分钟，可以切换按请求次数、输入+输出或输出着色。热图保存在配置文件旁的 <code>heatmap.dat</code>，重启不丢。</p>
-      <p>「清空统计」清空累计统计、最近完成流和活跃度热图，不清在途流和编号，也不清日志。「保留完成流」控制列表行数，默认 10，最大 200。</p>
+      <p>「清空统计」清空累计统计、最近完成流和活跃度热图，不清在途流和编号，也不清日志。「保留完成流」控制列表行数，默认 15，最大 200。</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="控制台参考">
@@ -893,7 +893,7 @@ reasoning_efforts = ["low", "medium", "high", "xhigh", "max"]</pre>
       <p>Clicking the Cache hit card opens a per-real-upstream-model breakdown. The "Measured cache lifetime" table at the bottom groups by URL and model and gives the lower bound (≥), upper bound (&lt;), how long each bound has stood, and observation counts. Streams with under 1024 input tokens are not sampled.</p>
       <p>Clicking the Classifier card shows hits and rewrite details, split by Claude Code and Codex.</p>
       <p>Activity opens a heatmap of the last 48 hours, one cell per 15 minutes, colorable by request count, input+output, or output. It is stored in <code>heatmap.dat</code> next to the config file and survives restarts.</p>
-      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Keep finished" controls the list length, default 10, maximum 200.</p>
+      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Keep finished" controls the list length, default 15, maximum 200.</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="Console Reference">

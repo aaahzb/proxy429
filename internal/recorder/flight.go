@@ -615,7 +615,7 @@ type FinishedFlight struct {
 var (
 	FinishedMu  sync.Mutex
 	Finished    []FinishedFlight
-	FinishedCap atomic.Int32 // How many finished streams to keep; adjustable on the status page; init sets 10
+	FinishedCap atomic.Int32 // How many finished streams to keep; adjustable on the status page; init sets 15
 )
 
 // fullStore records full request bodies/output (no 256KB cap) so the flight viewer can offer full
@@ -623,7 +623,7 @@ var (
 var FullStore atomic.Bool
 
 func init() {
-	FinishedCap.Store(10)
+	FinishedCap.Store(15)
 	FullStore.Store(true)
 }
 
