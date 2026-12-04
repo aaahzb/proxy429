@@ -27,6 +27,11 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 	if !bytes.Contains(codexSetupPS1, []byte("'__restore__'")) {
 		t.Error("脚本缺少 __restore__ 还原哨兵")
 	}
+	// Keep sentinel: the web's 「不修改默认模型」 option is baked into BAKED_MODEL = __keep__
+	// (no model pin, no catalog — Codex then sends its own built-in default model name).
+	if !bytes.Contains(codexSetupPS1, []byte("$KEEP_MODEL = '__keep__'")) {
+		t.Error("脚本缺少 __keep__ 哨兵定义")
+	}
 	// Scripts must be pure ASCII (user requirement: Chinese garbles/misbehaves on some systems) — no BOM, no byte >= 0x80.
 	assertPureASCII(t, "codex-setup.ps1", codexSetupPS1)
 	// The script requires the proxy Responses listener's default value to match the config template's demo value, guarding against drift between the two.
@@ -68,6 +73,7 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 		"backup-proxy429",                // Backup directory name (same as ps1; both restore and health-check recognize it)
 		"proxy429-models.json",           // Model-catalog file name (written into model_catalog_json)
 		"'__restore__'",                  // Restore sentinel
+		"'__keep__'",                     // Keep sentinel (no model pin, no catalog — Codex keeps its own choice)
 		"PROXY429_SKIP_PROXY_FIX",        // Proxy health-check escape hatch
 		"You are Codex, a coding agent.", // Catalog entry base_instructions (same as cc-switch)
 	} {
@@ -189,6 +195,21 @@ func TestCodexScriptHandlerValidation(t *testing.T) {
 	}
 	if !bytes.Contains(body, []byte(want)) {
 		t.Errorf("model=__restore__ 烤制结果缺少 %q", want)
+	}
+	// The keep sentinel is a legal model value too (no model pin; Codex keeps its own choice) on both platforms.
+	code, body = serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=__keep__")
+	if code != http.StatusOK {
+		t.Fatalf("sh model=__keep__ 状态码 = %d（应为 200）", code)
+	}
+	if !bytes.Contains(body, []byte("BAKED_MODEL='__keep__'")) {
+		t.Error("sh model=__keep__ 烤制结果缺少 BAKED_MODEL='__keep__'")
+	}
+	code, body = serveCodexScript(t, codexScriptHandler(codexSetupPS1, codexPS1Anchors, false), "/__codexsetup.ps1?model=__keep__")
+	if code != http.StatusOK {
+		t.Fatalf("ps1 model=__keep__ 状态码 = %d（应为 200）", code)
+	}
+	if !bytes.Contains(body, []byte("$BAKED_MODEL    = '__keep__'")) {
+		t.Error("ps1 model=__keep__ 烤制结果缺少 $BAKED_MODEL    = '__keep__'")
 	}
 }
 

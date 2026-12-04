@@ -261,6 +261,7 @@ const logViewerHTML = `<!DOCTYPE html>
         <option value="gpt-5-codex">gpt-5-codex（gpt-5*）</option>
         <option value="claude-fable-5">claude-fable-5</option>
         <option value="__custom__">自定义…</option>
+        <option value="__keep__">（不修改默认模型）</option>
         <option value="__restore__">（还原默认 Codex 配置）</option>
       </select>
       <input id="codexModelCustom" placeholder="自定义模型名" style="display:none">
@@ -271,7 +272,7 @@ const logViewerHTML = `<!DOCTYPE html>
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="codexCmdWin"></code><button id="codexCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="codexCmdSh"></code><button id="codexCopySh" class="ghost">复制</button></div>
     <details class="setupHelp"><summary>说明与细节</summary>
-    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。选「（不修改默认模型）」则脚本不写 model、也不写模型目录（上下文窗口与压缩阈值随之不生效）：配置里已有的 model 行原样保留，没有时 Codex 发送内置的默认模型名（随版本变化，用 gpt-* 这类 pattern 接住）。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
     </details>
     </div>
   </div>
@@ -1422,6 +1423,7 @@ function refreshCodexModels(list){
     sel.appendChild(opt);
   }
   const oc = document.createElement('option'); oc.value = '__custom__'; oc.textContent = '自定义…'; sel.appendChild(oc);
+  const okp = document.createElement('option'); okp.value = '__keep__'; okp.textContent = '（不修改默认模型）'; sel.appendChild(okp);
   const orr = document.createElement('option'); orr.value = '__restore__'; orr.textContent = '（还原默认 Codex 配置）'; sel.appendChild(orr);
   let found = false;
   for(const opt of sel.options){ if(opt.value === prev){ found = true; break; } }
@@ -1450,6 +1452,9 @@ function genCodexCmds(){
   // 还原不碰代理：即使 responses_listen 缺失也直接给命令（也就无需「添加该功能」提示）
   if(codexModelChoice() === '__restore__'){
     document.getElementById('codexMsg').textContent = '';
+    // a prior keep selection disables these two; restore must re-enable them
+    document.getElementById('codexCtx').disabled = false;
+    document.getElementById('codexCompact').disabled = false;
     setCodexUiEnabled(true);
     const cmds = codexScriptCmds('model=__restore__');
     document.getElementById('codexCmdWin').textContent = cmds.win;
@@ -1480,9 +1485,21 @@ function genCodexCmds(){
     document.getElementById('codexMsg').innerHTML = '<span class="err">⚠ pattern 不允许全字叫 "' + reservedName + '"（Codex 菜单的保留名：* 兜底路由=Fallback、fast 通道=fast_route），撞名的路由不生效，请改名</span>';
   }
   syncModelLists();
+  const sel = codexModelChoice();
+  // keep：不烤 catalog/ctx/compact —— 脚本既不写 model 也不写模型目录
+  //（目录存在但不写 model 时 Codex 会把目录第一条当默认模型，客户端探针已验证），
+  // Codex 发送它内置的默认模型名，由用户配置的 pattern 接住
+  const isKeep = sel === '__keep__';
+  document.getElementById('codexCtx').disabled = isKeep;
+  document.getElementById('codexCompact').disabled = isKeep;
+  if(isKeep){
+    const cmds = codexScriptCmds('base=' + 'http://' + addr + '/v1' + '&model=__keep__');
+    document.getElementById('codexCmdWin').textContent = cmds.win;
+    document.getElementById('codexCmdSh').textContent = cmds.sh;
+    return;
+  }
   // 目录 = routes 各 pattern 的代表名全集 + 选中项（脚本侧还会并入已存在的目录条目）
   const cat = codexModelList.map(o => o.name);
-  const sel = codexModelChoice();
   if(!cat.includes(sel)) cat.push(sel);
   // 上下文窗口/压缩阈值随命令烤进脚本（写进模型目录每个条目）；输入非法时回落默认，
   // 服务端另有 4096..2M / 1..99 的白名单兜底
@@ -2399,7 +2416,7 @@ var enHTMLRepl = [][2]string{
 	{`Windows（PowerShell）`, `Windows (PowerShell)`},
 	{`macOS / Linux（终端）`, `macOS / Linux (Terminal)`},
 	{`>复制</button>`, `>Copy</button>`},
-	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (non-interactive, no official login, token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.codex/config.toml and the model catalog, and the command from choosing "(Restore default Codex config)" fully undoes it. The dropdown lists one representative name per routes pattern (the route's own model when it matches the pattern, otherwise the pattern without *; a pure * catch-all route is always called Fallback — it catches any model name, so showing a real model name would mislead): all these names go into Codex's /model menu, the selection being the default model; a pattern must not be exactly Fallback or fast_route (reserved names — colliding routes neither take effect nor enter the menu); with fast_route configured and carrying a model, the menu gets a fast_route entry that takes the fast lane when selected (equivalent to the request carrying speed:"fast"). Context window and compact threshold are written into every catalog entry (Codex auto-compacts context at that percentage; top-level override keys like model_context_window are removed by the script so they don't override the catalog). After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
+	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。选「（不修改默认模型）」则脚本不写 model、也不写模型目录（上下文窗口与压缩阈值随之不生效）：配置里已有的 model 行原样保留，没有时 Codex 发送内置的默认模型名（随版本变化，用 gpt-* 这类 pattern 接住）。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (non-interactive, no official login, token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.codex/config.toml and the model catalog, and the command from choosing "(Restore default Codex config)" fully undoes it. The dropdown lists one representative name per routes pattern (the route's own model when it matches the pattern, otherwise the pattern without *; a pure * catch-all route is always called Fallback — it catches any model name, so showing a real model name would mislead): all these names go into Codex's /model menu, the selection being the default model; a pattern must not be exactly Fallback or fast_route (reserved names — colliding routes neither take effect nor enter the menu); with fast_route configured and carrying a model, the menu gets a fast_route entry that takes the fast lane when selected (equivalent to the request carrying speed:"fast"). Context window and compact threshold are written into every catalog entry (Codex auto-compacts context at that percentage; top-level override keys like model_context_window are removed by the script so they don't override the catalog). Choosing "(Leave the default model untouched)" writes neither a model nor a model catalog (context window and compact threshold then have no effect): an existing model line stays as it is; without one, Codex sends its own built-in default model name (it changes across releases; catch it with a gpt-* style pattern). After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
 	{`Grok 一键配置 —— 地址取自 responses_listen，模型目录取自 routes 的 pattern`, `Grok one-line setup - address from responses_listen, model entries from the routes patterns`},
 	{`Claude Code 一键配置 —— 地址取自 listen（Anthropic 口），默认模型取自 routes 的 pattern`, `Claude Code one-line setup - address from listen (the Anthropic port), default model from the routes patterns`},
 	{`（不修改默认模型）`, `(Leave the default model untouched)`},

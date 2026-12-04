@@ -40,7 +40,8 @@ var codexDigitsRE = regexp.MustCompile(`^[0-9]{1,7}$`)
 // codexScriptHandler bakes query parameters into the script template's BAKED anchors before serving — the one-line command
 // the config page gives the user (irm '<url>' | iex / bash <(curl -fsSL '<url>')) pulls exactly this baked version, paste and run:
 //
-//	?model=<slug>     default model (__restore__ = restore defaults directly; empty = interactive menu inside the script)
+//	?model=<slug>     default model (__restore__ = restore defaults directly; __keep__ = pin no model, leave Codex's
+//	                  own choice alone; empty = interactive menu inside the script)
 //	?base=<url>       Responses listener address (empty = the script asks or uses its default)
 //	?catalog=a,b,c    model list written into Codex's /model menu (empty = the script's built-in demo models)
 //	?ctx=262144       context window declared by the catalog (empty = 262144; range 4096..2000000)
@@ -62,7 +63,8 @@ func codexScriptHandler(tpl []byte, anchors [5]string, isSH bool) http.HandlerFu
 		catalog := q.Get("catalog")
 		ctxWin := q.Get("ctx")
 		compact := q.Get("compact")
-		if model != "" && model != "__restore__" && !codexSlugRE.MatchString(model) {
+		// __restore__ / __keep__ pass as plain slugs (the whitelist admits _); codex_test.go pins both sentinels
+		if model != "" && !codexSlugRE.MatchString(model) {
 			http.Error(w, "model parameter contains illegal characters", http.StatusBadRequest)
 			return
 		}
