@@ -245,11 +245,13 @@ func TestConvertInputSearchEnvelopeRestore(t *testing.T) {
 	}
 }
 
-// TestConvertInputSearchResultTrailsSiblings locks the 2026-12-05 field trace (production flights #303/#304 on DeepSeek):
-// the upstream issues a search turn as [thinking, server_tool_use, sibling tool_use, web_search_tool_result] and validates a
-// tool-continuation replay (last message a bare tool_result) against that order. The restored result block must therefore
-// trail the assistant segment; sitting next to its server_tool_use trips a misleading 400 ("content[].thinking in the
-// thinking mode must be passed back to the API") and the pair gets stripped.
+// TestConvertInputSearchResultTrailsSiblings locks the 2026-12-05 field trace on DeepSeek: a search turn's replay is
+// validated against the issued order. A search-only turn issues [thinking, server_tool_use, web_search_tool_result] per
+// step (flight #17) — deferring a result past the next thinking 400s with "tool_use ids ... without tool_result blocks
+// immediately after" (flight #20) — while a turn that also calls a client tool issues [thinking, server_tool_use,
+// tool_use, web_search_tool_result] (flights #303/#304), where the adjacent pair or a per-step hybrid trips a misleading
+// 400 ("content[].thinking in the thinking mode must be passed back to the API"); every result of such a segment must
+// trail after the client tool. Controlled replays: per-step hybrid 400, all-results-trail 200.
 func TestConvertInputSearchResultTrailsSiblings(t *testing.T) {
 	use, res := testSearchBlockPair()
 	tri := NewSearchTriple("https://u1/", "m1", "key1")
@@ -326,6 +328,98 @@ func TestConvertInputSearchResultTrailsSiblings(t *testing.T) {
 	if jsonutil.ObjStr(last, "role") != "user" {
 		b, _ := json.Marshal(msgs)
 		t.Errorf("最后一跳应为 user 文本消息: %s", b)
+	}
+
+	// Step boundary (production #20): an end_turn search turn issues [thinking, server_tool_use, web_search_tool_result]
+	// per step; replaying the result past the next thinking 400s ("tool_use ids ... without tool_result blocks
+	// immediately after"). A following thinking envelope opens the next step, so the result must land before it.
+	thinkEnc := encodeThinkingEnvelope(map[string]interface{}{"type": "thinking", "thinking": "第二步", "signature": "sig-x"})
+	stepItems := []interface{}{
+		map[string]interface{}{"type": "message", "role": "user", "content": "广州天气怎样"},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": enc},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": thinkEnc},
+		map[string]interface{}{"type": "message", "role": "assistant", "content": "多云 27 度"},
+	}
+	msgs, err = convertInputToMessages(stepItems, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"thinking", "server_tool_use", "web_search_tool_result", "text"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("步边界 assistant 块序=%v, want %v（结果闭合签发它的那一步）: %s", got, want, b)
+	}
+
+	// A client tool call in a later step of the same segment still trails every result to the segment end
+	// ([thinking, server_tool_use, tool_use, web_search_tool_result], flights #303/#304); the per-step adjacency
+	// after flattening trips the misleading 400 "content[].thinking in the thinking mode must be passed back".
+	toolLaterItems := []interface{}{
+		map[string]interface{}{"type": "message", "role": "user", "content": "广州天气怎样"},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": enc},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": thinkEnc},
+		map[string]interface{}{"type": "function_call", "call_id": "call_02_y", "name": "search_tool", "arguments": `{"query":"tavily search"}`},
+		map[string]interface{}{"type": "function_call_output", "call_id": "call_02_y", "output": "done"},
+	}
+	msgs, err = convertInputToMessages(toolLaterItems, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"thinking", "server_tool_use", "tool_use", "web_search_tool_result"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("后续步工具 assistant 块序=%v, want %v（结果拖到段尾）: %s", got, want, b)
+	}
+
+	// Two envelopes with nothing between them in one step: each pair must stay adjacent (a batched
+	// [stu, stu, res, res] order is flight #20's rejected shape).
+	twinItems := []interface{}{
+		map[string]interface{}{"type": "message", "role": "user", "content": "广州天气怎样"},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": enc},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": enc},
+		map[string]interface{}{"type": "message", "role": "assistant", "content": "多云 27 度"},
+	}
+	msgs, err = convertInputToMessages(twinItems, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"server_tool_use", "web_search_tool_result", "server_tool_use", "web_search_tool_result", "text"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("相邻双信封 assistant 块序=%v, want %v（配对不批处理）: %s", got, want, b)
+	}
+
+	// A tool call after same-step text: the result trails the tool_use, not the text (flushing the step buffer
+	// at assistant text must not release trailing results — [stu, res, text, tool_use] is flight #303's 400 shape).
+	textThenTool := []interface{}{
+		map[string]interface{}{"type": "message", "role": "user", "content": "广州天气怎样"},
+		map[string]interface{}{"type": "reasoning", "encrypted_content": enc},
+		map[string]interface{}{"type": "message", "role": "assistant", "content": "我来搜索"},
+		map[string]interface{}{"type": "function_call", "call_id": "call_03_z", "name": "search_tool", "arguments": `{"query":"tavily search"}`},
+		map[string]interface{}{"type": "function_call_output", "call_id": "call_03_z", "output": "done"},
+	}
+	msgs, err = convertInputToMessages(textThenTool, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"server_tool_use", "text", "tool_use", "web_search_tool_result"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("文本后接工具 assistant 块序=%v, want %v（结果仍在 tool_use 之后）: %s", got, want, b)
+	}
+
+	// Raw Anthropic-shaped search blocks (not an envelope) followed by a client tool take the same trail path.
+	rawItems := []interface{}{
+		map[string]interface{}{"type": "message", "role": "user", "content": "广州天气怎样"},
+		map[string]interface{}{"type": "server_tool_use", "id": "srvtoolu_9", "name": "web_search",
+			"input": map[string]interface{}{"query": "广州天气"}},
+		map[string]interface{}{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_9",
+			"content": []interface{}{map[string]interface{}{"type": "web_search_result", "url": "https://a.cn"}}},
+		map[string]interface{}{"type": "function_call", "call_id": "call_04_w", "name": "search_tool", "arguments": `{"query":"tavily search"}`},
+		map[string]interface{}{"type": "function_call_output", "call_id": "call_04_w", "output": "done"},
+	}
+	msgs, err = convertInputToMessages(rawItems, buildToolRegistry(nil), tri, nil)
+	if err != nil {
+		t.Fatalf("convertInputToMessages: %v", err)
+	}
+	if got, want := assistantTypes(msgs), []string{"server_tool_use", "tool_use", "web_search_tool_result"}; !eq(got, want) {
+		b, _ := json.Marshal(msgs)
+		t.Errorf("原生形状+工具 assistant 块序=%v, want %v（raw 分支同样拖尾）: %s", got, want, b)
 	}
 }
 
