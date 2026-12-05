@@ -101,6 +101,9 @@ type blockState struct {
 	startInput  string                 // content_block_start's own tool_use input (fallback when no delta arrives)
 	searchBlk   map[string]interface{} // server_tool_use block original text (item shipped + envelope paired after stop completes input)
 	heldText    bool                   // text block pending a Kimi empty-search-preamble decision: deltas held back until the verdict
+	rawText     string                 // text block input while heldText is pending (search-echo verdict needs the whole run)
+	dsml        *dsmlScanner           // text block's DSML tool-call splitter (see dsml.go)
+	textStarted bool                   // the current output message item's added/content_part.added events were sent
 }
 
 // anthToRespStream translates an Anthropic SSE event stream into a Responses SSE event stream.
@@ -123,6 +126,7 @@ type anthToRespStream struct {
 	pendingCitations []webCitation          // Sources from the result blocks since the last completed text block, attached to it as url_citation annotations
 	stripThinking    bool                   // convertOff2Low: strip thinking/redacted_thinking blocks (the downstream sees a thinking-off response)
 	reasoning        map[string]interface{} // Reasoning configuration echoed back in the response object (client effort/summary, or the route-pinned level actually applied)
+	dsmlCallSeq      int                    // recovered DSML tool calls in this response (call_id suffix)
 	seq              int                    // sequence_number for the next event (Responses streams number every event from 0)
 }
 
@@ -226,12 +230,106 @@ func (s *anthToRespStream) allocOutputIndex() int {
 // These two events are deferred from content_block_start to the first preamble-diverging delta (or back-filled at block end),
 // so a Kimi empty-search preamble can be silently dropped wholesale (see kimiSearchPreamble).
 func (s *anthToRespStream) emitTextStart(bs *blockState) {
+	if bs.textStarted {
+		return
+	}
+	if bs.outputIndex < 0 {
+		bs.outputIndex = s.allocOutputIndex()
+	}
+	if bs.itemID == "" {
+		bs.itemID = fmt.Sprintf("%s_msg_%d", s.responseID, bs.outputIndex)
+	}
+	bs.textStarted = true
 	s.send(s.outputItemAdded(bs.outputIndex, respMessageItem(bs.itemID, "in_progress", "", nil)))
 	s.send(s.event("response.content_part.added", map[string]interface{}{
 		"type": "response.content_part.added", "item_id": bs.itemID,
 		"output_index": bs.outputIndex, "content_index": 0,
 		"part": map[string]interface{}{"type": "output_text", "text": "", "annotations": []interface{}{}},
 	}))
+}
+
+// emitTextChunk appends plain text to the current message item and ships it as one delta,
+// starting the item on first use.
+func (s *anthToRespStream) emitTextChunk(bs *blockState, t string) {
+	if t == "" {
+		return
+	}
+	s.emitTextStart(bs)
+	bs.accum += t
+	s.emitTextDelta(bs, t)
+}
+
+// finishTextItem closes the current message item (a DSML call at this point ordered after the
+// prose) and leaves bs ready for a fresh item if more text follows in the same block.
+func (s *anthToRespStream) finishTextItem(bs *blockState) {
+	if !bs.textStarted {
+		return
+	}
+	s.send(s.event("response.output_text.done", map[string]interface{}{
+		"type": "response.output_text.done", "item_id": bs.itemID,
+		"output_index": bs.outputIndex, "content_index": 0, "text": bs.accum,
+	}))
+	annotations := citationAnnotations(s.pendingCitations, bs.accum)
+	s.pendingCitations = nil
+	s.send(s.event("response.content_part.done", map[string]interface{}{
+		"type": "response.content_part.done", "item_id": bs.itemID,
+		"output_index": bs.outputIndex, "content_index": 0,
+		"part": map[string]interface{}{"type": "output_text", "text": bs.accum, "annotations": annotations},
+	}))
+	item := respMessageItem(bs.itemID, "completed", bs.accum, annotations)
+	s.send(s.outputItemDone(bs.outputIndex, item))
+	s.items = append(s.items, item)
+	bs.textStarted = false
+	bs.outputIndex = -1
+	bs.itemID = ""
+	bs.accum = ""
+}
+
+// consumeDSML sends a batch of text/call events in document order: prose streams as message
+// deltas; a recovered tool call closes the message first, then ships a function_call item.
+func (s *anthToRespStream) consumeDSML(bs *blockState, evs []dsmlEvent) {
+	for _, ev := range evs {
+		switch ev.kind {
+		case dsmlTextEvent:
+			s.emitTextChunk(bs, ev.text)
+		case dsmlCallEvent:
+			s.finishTextItem(bs)
+			idx := bs.outputIndex
+			if idx < 0 {
+				idx = s.allocOutputIndex()
+			}
+			bs.outputIndex = -1
+			bs.itemID = ""
+			s.emitDSMLCall(ev.call, idx)
+		}
+	}
+}
+
+// emitDSMLCall emits one recovered tool call as a completed Responses output item.
+func (s *anthToRespStream) emitDSMLCall(call dsmlCall, idx int) {
+	if call.Name == "" {
+		return
+	}
+	s.dsmlCallSeq++
+	tc := buildDSMLToolCallItem(s.reg, s.responseID, s.dsmlCallSeq, call)
+	s.send(s.outputItemAdded(idx, toolCallItemFromRegistry(s.reg, tc.itemID, "in_progress", tc.callID, call.Name, "")))
+	if s.reg.isCustomTool(call.Name) {
+		s.send(s.event("response.custom_tool_call_input.done", map[string]interface{}{
+			"type": "response.custom_tool_call_input.done", "item_id": tc.itemID,
+			"output_index": idx, "input": jsonutil.ObjStr(tc.item, "input"),
+		}))
+	} else {
+		s.send(s.event("response.function_call_arguments.delta", map[string]interface{}{
+			"type": "response.function_call_arguments.delta", "item_id": tc.itemID,
+			"output_index": idx, "delta": tc.args,
+		}))
+		s.send(s.event("response.function_call_arguments.done", map[string]interface{}{
+			"type": "response.function_call_arguments.done", "item_id": tc.itemID,
+			"output_index": idx, "arguments": tc.args,
+		}))
+	}
+	s.send(s.outputItemDone(idx, tc.item))
+	s.items = append(s.items, tc.item)
 }
 
 // emitTextDelta emits one output_text.delta.
@@ -252,8 +350,10 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 	case "text":
 		bs.kind = bkText
 		bs.heldText = true
-		bs.itemID = fmt.Sprintf("%s_msg_%d", s.responseID, itemNum)
-		bs.accum = jsonutil.ObjStr(cb, "text")
+		bs.rawText = jsonutil.ObjStr(cb, "text")
+		if dsmlRecoveryEnabled(s.reg) {
+			bs.dsml = newDSMLScanner()
+		}
 		// item.added / content_part.added are deferred to emitTextStart: the Kimi preamble/query echo
 		// (kimiSearchPreamble, stripSearchQueryEcho) needs whole-block judgment (echo lines deleted whole /
 		// repeated bare preambles stripped bare / pure preamble dropped), so it must wait for the text to diverge from the prefix (or the block to end).
@@ -355,22 +455,30 @@ func (s *anthToRespStream) handleBlockDelta(index int, delta map[string]interfac
 	switch jsonutil.ObjStr(delta, "type") {
 	case "text_delta":
 		t := jsonutil.ObjStr(delta, "text")
-		bs.accum += t
 		if bs.heldText {
+			bs.rawText += t
 			// Preamble fragments not all in yet, or stripped-empty per stripSearchQueryEcho (echo lines not fully received /
-			// no body text yet in the block) → keep holding; otherwise back-fill the start events and send the remaining text as one
-			// delta (the hold condition guarantees the stripped result is non-empty when it diverges).
-			if holdSearchQueryEchoText(bs.accum) {
+			// no body text yet in the block) → keep holding; otherwise hand the whole held run to the DSML splitter, which
+			// streams the safe prose and holds any tool-call envelope (see dsml.go).
+			if holdSearchQueryEchoText(bs.rawText) {
 				return
 			}
-			bs.accum = stripSearchQueryEcho(bs.accum)
-			s.emitTextStart(bs)
-			s.emitTextDelta(bs, bs.accum)
+			rest := stripSearchQueryEcho(bs.rawText)
+			bs.rawText = ""
 			bs.heldText = false
+			if bs.dsml != nil {
+				s.consumeDSML(bs, bs.dsml.feed(rest))
+			} else {
+				s.emitTextChunk(bs, rest)
+			}
 			return
 		}
 		if t != "" {
-			s.emitTextDelta(bs, t)
+			if bs.dsml != nil {
+				s.consumeDSML(bs, bs.dsml.feed(t))
+			} else {
+				s.emitTextChunk(bs, t)
+			}
 		}
 	case "thinking_delta":
 		t := jsonutil.ObjStr(delta, "thinking")
@@ -412,31 +520,21 @@ func (s *anthToRespStream) handleBlockStop(index int) {
 	switch bs.kind {
 	case bkText:
 		if bs.heldText {
-			// Held until block end: stripped echo/preamble empty → the whole block is dropped (no events ever sent, no items);
-			// otherwise (whole content arrived at start, a truncated preamble prefix, etc.) the full event flow is back-filled per the same rules.
-			rest := stripSearchQueryEcho(bs.accum)
-			if strings.TrimSpace(rest) == "" {
-				return
-			}
-			bs.accum = rest
-			s.emitTextStart(bs)
-			s.emitTextDelta(bs, bs.accum)
+			// Held until block end: hand the whole held run to the DSML splitter. A pure preamble/echo
+			// strips to nothing and produces no events; a DSML envelope flushes its recovered calls.
+			rest := stripSearchQueryEcho(bs.rawText)
+			bs.rawText = ""
 			bs.heldText = false
+			if bs.dsml != nil {
+				s.consumeDSML(bs, bs.dsml.feed(rest))
+			} else {
+				s.emitTextChunk(bs, rest)
+			}
 		}
-		s.send(s.event("response.output_text.done", map[string]interface{}{
-			"type": "response.output_text.done", "item_id": bs.itemID,
-			"output_index": bs.outputIndex, "content_index": 0, "text": bs.accum,
-		}))
-		annotations := citationAnnotations(s.pendingCitations, bs.accum)
-		s.pendingCitations = nil
-		s.send(s.event("response.content_part.done", map[string]interface{}{
-			"type": "response.content_part.done", "item_id": bs.itemID,
-			"output_index": bs.outputIndex, "content_index": 0,
-			"part": map[string]interface{}{"type": "output_text", "text": bs.accum, "annotations": annotations},
-		}))
-		item := respMessageItem(bs.itemID, "completed", bs.accum, annotations)
-		s.send(s.outputItemDone(bs.outputIndex, item))
-		s.items = append(s.items, item)
+		if bs.dsml != nil {
+			s.consumeDSML(bs, bs.dsml.flush())
+		}
+		s.finishTextItem(bs)
 	case bkThinking, bkRedactedThinking:
 		if bs.kind == bkThinking {
 			s.send(s.event("response.reasoning_summary_text.done", map[string]interface{}{

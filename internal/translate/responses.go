@@ -1867,6 +1867,7 @@ func anthropicToResponsesObject(msg map[string]interface{}, model string, reg *t
 	var textParts []interface{}
 	var lastSearchUse map[string]interface{} // The most recent server_tool_use block: envelope pairing and the result item's query source
 	var pendingCitations []webCitation       // Sources from the result blocks since the last text part, attached to that part as url_citation annotations
+	dsmlCallSeq := 0                         // Recovered DSML tool calls in this response (call_id suffix)
 	flushText := func() {
 		if len(textParts) == 0 {
 			return
@@ -1886,11 +1887,33 @@ func anthropicToResponsesObject(msg map[string]interface{}, model string, reg *t
 		switch jsonutil.ObjStr(blk, "type") {
 		case "text":
 			// Search query echo lines are deleted whole (see stripSearchQueryEcho); the block is dropped if nothing remains.
-			if t := stripSearchQueryEcho(jsonutil.ObjStr(blk, "text")); strings.TrimSpace(t) != "" {
+			t := stripSearchQueryEcho(jsonutil.ObjStr(blk, "text"))
+			if strings.TrimSpace(t) == "" {
+				continue
+			}
+			if !dsmlRecoveryEnabled(reg) {
 				textParts = append(textParts, map[string]interface{}{
 					"type": "output_text", "text": t, "annotations": citationAnnotations(pendingCitations, t),
 				})
 				pendingCitations = nil
+				continue
+			}
+			for _, ev := range splitDSMLText(t) {
+				switch ev.kind {
+				case dsmlTextEvent:
+					if strings.TrimSpace(ev.text) == "" {
+						continue
+					}
+					textParts = append(textParts, map[string]interface{}{
+						"type": "output_text", "text": ev.text, "annotations": citationAnnotations(pendingCitations, ev.text),
+					})
+					pendingCitations = nil
+				case dsmlCallEvent:
+					flushText()
+					dsmlCallSeq++
+					tc := buildDSMLToolCallItem(reg, responseID, dsmlCallSeq, ev.call)
+					output = append(output, tc.item)
+				}
 			}
 		case "tool_use":
 			flushText()
