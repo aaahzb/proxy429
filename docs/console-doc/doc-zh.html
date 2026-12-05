@@ -228,13 +228,13 @@ context_window = 500000</pre>
 
     <section class="docSec" id="doc-search" data-group="进阶功能">
       <h3>搜索增强与空搜守卫</h3>
-      <p>Claude Code 每次网页搜索会单独起一个子代理请求。<b>独立搜索请求</b>有两种形状：Claude Code 的标记形状是最后一条 user 消息以 <code>Perform a web search for the query</code> 开头，只看最后一条，历史里引用这句话不算；Grok Build 的搜索子请求没有标记，按结构识别（见下文 <code>claudeSearchThinking</code>）。命中判定的请求在 model 列显示青绿色 <code>[Search]</code>。</p>
+      <p>Claude Code 每次网页搜索会单独起一个子代理请求。<b>独立搜索请求</b>有三种形状：Claude Code 的标记形状是最后一条 user 消息以 <code>Perform a web search for the query</code> 开头，只看最后一条，历史里引用这句话不算；Grok Build 的搜索子请求没有标记，按结构识别（只声明托管 <code>web_search</code> 工具、单一新查询，见下文 <code>claudeSearchThinking</code>）；Codex 的独立搜索由它自带的 <code>web.run</code> 工具发起，POST 到本代理的 <code>/alpha/search</code>，代理把 SearchRequest 转成一次内部 Responses 请求——这条内部请求可能带着整段会话历史，结构上无法识别，由代理在内部打标。命中判定的请求在 model 列显示青绿色 <code>[Search]</code>。</p>
       <h4>让上游自己写摘要：enhance_search 与 claudeSearchSummary</h4>
       <p><code>enhance_search</code> 配在 routes 条目上，并且该路由没有标 <code>no_search</code> 时生效。代理把摘要指令注入搜索请求本身，仍走该路由自己的上游，一次请求完成搜索和逐条摘要，响应原样透传。旧的 <code>summary_level</code> 控制详细度（low、mid、high、max），<code>summary_thinking: true</code> 把思考改成 low。</p>
       <p>新字段更灵活，可以挂在 routes 条目或 <code>search_fallback</code> 上。</p>
       <ul>
         <li><code>claudeSearchSummary</code>：<code>forceLow</code>、<code>forceMid</code>、<code>forceHigh</code> 按档注入摘要指令，<code>noForce</code> 不注入。设置后压过 <code>enhance_search</code> 的旧字段。</li>
-        <li><code>claudeSearchThinking</code>：<code>off</code>、<code>low</code>、<code>mid</code>、<code>high</code>、<code>max</code> 改写这条搜索请求的思考档位。客户端本来没开思考时，回传的思考块会被剥掉，客户端看到的仍是原来的形态。Grok Build 的搜索子请求没有标记，按结构识别（只声明托管 <code>web_search</code> 工具、单一新查询），同样套用思考改写、不做摘要注入与空搜索守卫；在其所属路由上设 <code>"claudeSearchThinking": "max"</code> 就能抬高 Grok 的搜索 effort。</li>
+        <li><code>claudeSearchThinking</code>：<code>off</code>、<code>low</code>、<code>mid</code>、<code>high</code>、<code>max</code> 改写这条搜索请求的思考档位。客户端本来没开思考时，回传的思考块会被剥掉，客户端看到的仍是原来的形态。Grok Build 的搜索子请求没有标记，按结构识别（只声明托管 <code>web_search</code> 工具、单一新查询），同样套用思考改写、不做摘要注入与空搜索守卫；在其所属路由上设 <code>"claudeSearchThinking": "max"</code> 就能抬高 Grok 的搜索 effort。Codex 经 <code>/alpha/search</code> 转出的内部搜索请求同样套用思考改写（不做摘要注入与空搜索守卫），在它所命中的路由（或转去的 <code>search_fallback</code>）上设 <code>"claudeSearchThinking"</code> 即可抬高 Codex 搜索的 effort。</li>
       </ul>
       <p>注入摘要后，徽标从 <code>[Search]</code> 升级为 <code>[SearchSummary-档位]</code>。思考被改写时，API 列额外显示 <code>[原-&gt;新]</code>。</p>
       <p><code>search_fallback</code> 自身还保留旧字段：<code>summary_mode: true</code> 对该兜底路由的独立搜索请求注入摘要，档位取 <code>summary_level</code>（默认 low）；<code>summary_thinking: true</code> 把思考改成 low。对应设置了 <code>claudeSearchSummary</code> 或 <code>claudeSearchThinking</code> 时以新字段为准。</p>

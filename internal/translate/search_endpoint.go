@@ -53,6 +53,15 @@ const alphaSearchHTTPTimeout = 20 * time.Second
 // Codex feeds the returned output to its main model as the function-call output.
 const alphaSearchInstructions = `You are the web-search backend of a coding agent. Execute the requested web searches now with the web_search tool, then reply with a concise, factual summary of what you found. Include the source URLs inline. Do not ask clarifying questions. Write the summary in the same language as the user's request.`
 
+// CtxKeyAlphaSearch marks the internal request synthesized by AlphaSearchHandler for the main handler: it
+// identifies Codex's standalone search turn as a standalone search request even when the SearchRequest
+// carries conversation input (which defeats the structural Grok detection). This is what makes a route's
+// or search_fallback's claudeSearchThinking apply to Codex's <base_url>/alpha/search path. Context, not a
+// header or a body field, so nothing leaks upstream.
+type ctxKeyAlphaSearchT struct{}
+
+var CtxKeyAlphaSearch ctxKeyAlphaSearchT
+
 // alphaSearchRequest mirrors the fields of Codex's SearchRequest that this endpoint consumes; unknown fields
 // are ignored so newer clients keep working.
 type alphaSearchRequest struct {
@@ -588,6 +597,7 @@ func runAlphaModelSearch(next http.HandlerFunc, r *http.Request, req *alphaSearc
 
 	capture := &alphaCaptureWriter{}
 	r2 := r.Clone(r.Context())
+	r2 = r2.WithContext(context.WithValue(r2.Context(), CtxKeyAlphaSearch, true))
 	r2.Method = http.MethodPost
 	r2.URL.Path = "/v1/responses"
 	r2.Body = io.NopCloser(bytes.NewReader(bodyJSON))

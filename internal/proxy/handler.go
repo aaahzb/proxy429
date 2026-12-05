@@ -399,14 +399,17 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// searches and answers in one request and its response streams through untouched (no proxy-side synthesis; only
 	// when a thinking rewrite turned thinking on for a client that never asked for it are the returning thinking
 	// blocks stripped, convertOff2Low-style, so that client keeps seeing a thinking-off response).
-	// Two detections share the badge and the thinking rewrite: Claude Code's marker opens the final user message,
-	// while a Grok Build search sub-request is structural — the client's own body declares only hosted web_search
-	// tools and one fresh query. Summary injection and the empty-search guard ride on the marker protocol only: the
-	// structural hit has no marker span to inject after, and its single input is already the search query. Badge
-	// every hit ([Search] in the model column), even when no rewrite applies.
+	// Three detections share the badge and the thinking rewrite: Claude Code's marker opens the final user message,
+	// a Grok Build search sub-request is structural — the client's own body declares only hosted web_search tools
+	// and one fresh query — and the proxy's own /alpha/search turn carries a context marker (Codex may send
+	// conversation input with the SearchRequest, which defeats the structural signature). Summary injection and
+	// the empty-search guard ride on the marker protocol only: the structural/alpha hits have no marker span to
+	// inject after, and their input already is the search query. Badge every hit ([Search] in the model column),
+	// even when no rewrite applies.
 	markerSearch := hasSearchSubagentMarker(body)
-	structuralSearch := !markerSearch && isStandaloneSearchRequest(clientBody)
-	if markerSearch || structuralSearch {
+	alphaSearch, _ := r.Context().Value(translate.CtxKeyAlphaSearch).(bool)
+	structuralSearch := !markerSearch && !alphaSearch && isStandaloneSearchRequest(clientBody)
+	if markerSearch || structuralSearch || alphaSearch {
 		f.SearchMarker = true
 		if markerSearch {
 			f.SearchGuardArmed = searchGuardEnabled
@@ -456,15 +459,17 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		// The structural path never injects (see above); report the level actually applied.
+		// The structural and alpha paths never inject (see above); report the level actually applied.
 		injectApplied := searchInjectLevel
-		if structuralSearch {
+		if structuralSearch || alphaSearch {
 			injectApplied = ""
 		}
 		if injectApplied != "" || searchThinkLevel != "" {
 			f.Think = extractThinkMode(body) // The status page's 「API」 column reflects the rewritten thinking
 			kind := "marker"
-			if structuralSearch {
+			if alphaSearch {
+				kind = "codex-alpha"
+			} else if structuralSearch {
 				kind = "structural"
 			}
 			log.Printf("[searchsum] #%d standalone search sub-agent request (%s): summary-level=%q thinking=%q (single-request)", f.ID, kind, injectApplied, searchThinkLevel)
