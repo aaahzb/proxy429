@@ -266,7 +266,10 @@ function Write-Proxy429Catalog {
         foreach ($s in $BUILTIN_MODELS) { if (-not $slugs.Contains($s)) { $slugs.Add($s) } }
         $entries = @()
         for ($i = 0; $i -lt $slugs.Count; $i++) { $entries += New-MinimalCatalogEntry $slugs[$i] ($i + 1) }
-        $json = [ordered]@{ models = $entries } | ConvertTo-Json -Depth 10
+        # -Compress keeps the fallback byte-format close to the real Codex
+        # dump (compact JSON); Windows PowerShell 5.1 otherwise pretty-prints
+        # with two spaces after each colon.
+        $json = [ordered]@{ models = $entries } | ConvertTo-Json -Depth 10 -Compress
         $source = 'the built-in fallback model list'
     }
     $tmp = "$ModelsPath.proxy429-tmp"
