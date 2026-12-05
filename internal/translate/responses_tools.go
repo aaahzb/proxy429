@@ -242,13 +242,26 @@ func (reg *toolRegistry) addFunctionTool(tool map[string]interface{}, namespace 
 // addCustomTool registers a custom tool: wrapped into an {"input": string} JSON Schema,
 // the original tool definition (including format syntax) inlined as JSON into the description for the model to follow.
 func (reg *toolRegistry) addCustomTool(tool map[string]interface{}) {
+	reg.addCustomNamedTool(tool, "")
+}
+
+// addNamespaceCustomTool registers a custom child of a namespace tool under its flattened wire name.
+func (reg *toolRegistry) addNamespaceCustomTool(tool map[string]interface{}, namespace string) {
+	reg.addCustomNamedTool(tool, namespace)
+}
+
+func (reg *toolRegistry) addCustomNamedTool(tool map[string]interface{}, namespace string) {
 	name := responsesToolName(tool)
 	if name == "" {
 		return
 	}
+	chatName := name
+	if namespace != "" {
+		chatName = flattenNamespaceToolName(namespace, name)
+	}
 	desc := customToolMetadataHead + "\n```json\n" + canonicalJSON(tool) + "\n```"
 	anthTool := map[string]interface{}{
-		"name":        name,
+		"name":        chatName,
 		"description": desc,
 		"input_schema": map[string]interface{}{
 			"type": "object",
@@ -261,7 +274,7 @@ func (reg *toolRegistry) addCustomTool(tool map[string]interface{}) {
 			"required": []interface{}{customToolInputField},
 		},
 	}
-	reg.addTool(name, toolSpec{kind: tkCustom, name: name}, anthTool)
+	reg.addTool(chatName, toolSpec{kind: tkCustom, name: name, namespace: namespace}, anthTool)
 }
 
 // addToolSearchTool registers the tool_search proxy tool (fixed name and parameter shape).
@@ -300,8 +313,11 @@ func (reg *toolRegistry) addNamespaceTool(tool map[string]interface{}) {
 	}
 	for _, c := range children {
 		cm := jsonutil.AsObj(c)
-		if jsonutil.ObjStr(cm, "type") == "function" {
+		switch jsonutil.ObjStr(cm, "type") {
+		case "function":
 			reg.addFunctionTool(cm, namespace)
+		case "custom":
+			reg.addNamespaceCustomTool(cm, namespace)
 		}
 	}
 }
@@ -471,7 +487,7 @@ func toolCallItemFromRegistry(reg *toolRegistry, itemID, status, callID, chatNam
 				"arguments": parseToolArgumentsObject(arguments),
 			}
 		case spec.kind == tkCustom:
-			return map[string]interface{}{
+			item := map[string]interface{}{
 				"id":      itemID,
 				"type":    "custom_tool_call",
 				"status":  status,
@@ -479,6 +495,10 @@ func toolCallItemFromRegistry(reg *toolRegistry, itemID, status, callID, chatNam
 				"name":    spec.name,
 				"input":   customToolInputFromArguments(arguments),
 			}
+			if spec.namespace != "" {
+				item["namespace"] = spec.namespace
+			}
+			return item
 		case spec.namespace != "":
 			item := functionCallItem(itemID, status, callID, spec.name, arguments)
 			item["namespace"] = spec.namespace

@@ -190,11 +190,47 @@ func MatchPassthroughResponsesRoute(c *config.Config, model string) *config.Rout
 	return nil
 }
 
+// responsesTools collects every tool declaration the client sent: the top-level tools array plus
+// the tools inside developer additional_tools input items (Codex's deferred-tool container).
+// Declarations are de-duplicated by name, top-level first.
+func responsesTools(body map[string]interface{}) []interface{} {
+	var out []interface{}
+	seen := map[string]bool{}
+	add := func(raw interface{}) {
+		name := ""
+		if s, ok := raw.(string); ok {
+			name = strings.TrimSpace(s)
+		} else {
+			name = responsesToolName(jsonutil.AsObj(raw))
+		}
+		if name != "" {
+			if seen[name] {
+				return
+			}
+			seen[name] = true
+		}
+		out = append(out, raw)
+	}
+	for _, t := range jsonutil.AsArr(body["tools"]) {
+		add(t)
+	}
+	for _, it := range jsonutil.AsArr(body["input"]) {
+		m := jsonutil.AsObj(it)
+		if m == nil || jsonutil.ObjStr(m, "type") != "additional_tools" {
+			continue
+		}
+		for _, t := range jsonutil.AsArr(m["tools"]) {
+			add(t)
+		}
+	}
+	return out
+}
+
 // responsesHasWebSearch reports whether the Responses request carries a server-side web search tool,
 // matching exactly the shapes buildToolRegistry converts. The main handler's hasWebSearch runs on the
 // translated Anthropic body; the translation-time fallback prediction needs the same answer up front.
 func responsesHasWebSearch(body map[string]interface{}) bool {
-	for _, t := range jsonutil.AsArr(body["tools"]) {
+	for _, t := range responsesTools(body) {
 		tm := jsonutil.AsObj(t)
 		if tm == nil {
 			continue
@@ -441,7 +477,7 @@ func responsesToAnthropicTriple(body map[string]interface{}, reqTriple *SearchTr
 	}
 
 	// The tool registry is built before messages conversion: function_call replay needs it to resolve namespace names back.
-	reg := buildToolRegistry(jsonutil.AsArr(body["tools"]))
+	reg := buildToolRegistry(responsesTools(body))
 
 	// instructions + role=system/developer texts from input → system (joined with \n\n).
 	var sysParts []string
@@ -836,8 +872,10 @@ func convertInputToMessages(items []interface{}, reg *toolRegistry, reqTriple *S
 			}
 			// A custom tool's input is a raw value (usually a string): wrap it into {"input": ...} to match the wrapper schema.
 			input := item["input"]
+			name := jsonutil.ObjStr(item, "name")
 			pushBlock(&msgs, "assistant", map[string]interface{}{
-				"type": "tool_use", "id": callID, "name": jsonutil.ObjStr(item, "name"),
+				"type": "tool_use", "id": callID,
+				"name":  reg.chatNameForFunction(name, jsonutil.ObjStr(item, "namespace")),
 				"input": map[string]interface{}{customToolInputField: input},
 			})
 		case "tool_search_call":
