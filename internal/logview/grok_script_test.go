@@ -1,11 +1,14 @@
 package logview
 
 // End-to-end lock for the scripts served by /__groksetup.*, executed against a temp GROK_HOME
-// with seeded configs: the address-only install ([endpoints] xai_api_base_url only, [features]
-// remote_fetch = false, no model names), the deletion of any [endpoints] models_base_url (earlier
-// script versions wrote one; its presence empties Grok's built-in model catalog), the one-time
-// cleanup of model entries written by earlier script versions (restoring [models] values from the
-// pre-install backup), and every [compaction.pruning] path — append, in-place rewrite, key
+// with seeded configs: the address-only install ([endpoints] xai_api_base_url, [features]
+// remote_fetch = false, no default model name), the deletion of any [endpoints] models_base_url
+// (earlier script versions wrote one; its presence empties Grok's built-in model catalog), the
+// one-time cleanup of model entries written by earlier script versions (restoring [models] values
+// from the pre-install backup), the shared window settings ([session]
+// auto_compact_threshold_percent plus a [model."<id>"] context_window per enumerated built-in
+// model; enumeration comes from a planted `grok models` stub, so the test never depends on the
+// machine's installed Grok), and every [compaction.pruning] path — append, in-place rewrite, key
 // insertion (mid-file and at EOF), option-off no-op, multi-line string/array content that must
 // survive untouched, whitespace-variant table headers, and the implicit-definition conflict
 // skips (bare, no-space, and quoted inline-table forms). Every output config.toml is parsed by
@@ -13,6 +16,7 @@ package logview
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,7 +33,7 @@ type grokScriptVariant struct {
 	endpoint string
 	file     string
 	tpl      []byte
-	anchors  [3]string
+	anchors  [5]string
 	ps1      bool
 }
 
@@ -43,6 +47,11 @@ type grokScriptCase struct {
 	query string
 	seed  map[string]string // files written into GROK_HOME before the first run (subdirs are created)
 	runs  int               // sequential runs with the same baked script; 0 = 1
+	// ctxWin / compact override the baked window values the case's query carries; 0 = 500000 / 95.
+	ctxWin  int
+	compact int
+	// stubFails plants a `grok models` stub that exits non-zero (the enumeration-failure path).
+	stubFails bool
 	// want maps a substring to its exact count in the final config.toml.
 	want      map[string]int
 	forbidden []string // substrings that must not appear in the final config.toml
@@ -72,7 +81,7 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 				"[features]":           1,
 				"remote_fetch = false": 1,
 			},
-			forbidden:    []string{"[model.", "reasoning_efforts", "models_base_url"},
+			forbidden:    []string{"[models]", "reasoning_efforts", "models_base_url", `model = "`},
 			wantManifest: "original_config_existed=0\nmanaged_models=\n",
 		},
 		{
@@ -94,10 +103,12 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 				`default_reasoning_effort = "high"`: 1, // not a model name: kept
 				"[model.fable]":                     0,
 				"[model.fable-search]":              0,
-				"[model.\"grok-4.6\"]":              0,
-				"[model.grok-4.6]":                  1, // user content (nested table, not the literal managed key)
-				"temperature = 0.3":                 1,
-				"models_base_url":                   0, // the old script's key is deleted
+				// The managed quoted override and the newly appended window table share the header:
+				// the old one is removed and the window table re-appended in listing order.
+				"[model.\"grok-4.6\"]":                          1,
+				"[model.grok-4.6]":                              1, // user content (nested table, not the literal managed key)
+				"temperature = 0.3":                             1,
+				"models_base_url":                               0, // the old script's key is deleted
 				`xai_api_base_url = "http://127.0.0.1:8081/v1"`: 1,
 				"remote_fetch = false":                          1,
 			},
@@ -290,7 +301,30 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 				"[compaction.pruning]":       1, // the cache-friendly append still ran
 				`retained = "after_request"`: 1,
 			},
-			forbidden: []string{`[model.`, `default = "fable"`},
+			forbidden: []string{`model = "`, `default = "fable"`},
+		},
+		{
+			// `grok models` missing/failing must not abort the install: the address, the feature
+			// switch and the session-wide threshold are still written; only the per-model
+			// context_window writes are skipped, with an explicit warning.
+			name:      "enumeration-failure-skips-model-windows",
+			query:     plainQ,
+			stubFails: true,
+			want: map[string]int{
+				"[endpoints]":                         1,
+				"[session]":                           1,
+				"auto_compact_threshold_percent = 95": 1,
+			},
+			forbidden: []string{`[model."`, "context_window"},
+			wantOut:   []string{"Could not list Grok's built-in models", "per-model context_window writes are skipped"},
+		},
+		{
+			// The shared console row's values are baked into both the session threshold and every
+			// per-model window: ctx=131072, compact=90.
+			name:    "baked-window-values",
+			query:   q + "&ctx=131072&compact=90",
+			ctxWin:  131072,
+			compact: 90,
 		},
 		{
 			name:  "conflict-inline-no-space",
@@ -396,6 +430,38 @@ func grokShell(t *testing.T, ps1 bool) (string, string) {
 	return "", "找不到认识 /c/... 路径的 bash/sh（MSYS/Cygwin），跳过脚本执行测试"
 }
 
+// writeGrokStub plants `grok` stubs (a .bat for PowerShell's Get-Command, an executable script for
+// sh's command -v) that print the built-in listing "grok models" prints, or fail, and returns the
+// directory in native and MSYS form. The enumeration test never depends on the machine's installed
+// Grok Build or its version.
+func writeGrokStub(t *testing.T, dir string, fail bool) (string, string) {
+	t.Helper()
+	stubDir := filepath.Join(dir, "stub")
+	if err := os.MkdirAll(stubDir, 0o755); err != nil {
+		t.Fatalf("创建 grok stub 目录失败: %v", err)
+	}
+	bat := "@echo off\r\n"
+	sh := "#!/bin/sh\n"
+	if fail {
+		bat += "exit /b 1\r\n"
+		sh += "exit 1\n"
+	} else {
+		bat += "echo   * grok-4.6 (default)\r\n" +
+			"echo   - grok-4.5\r\n" +
+			"exit /b 0\r\n"
+		sh += "echo '  * grok-4.6 (default)'\n" +
+			"echo '  - grok-4.5'\n"
+	}
+	if err := os.WriteFile(filepath.Join(stubDir, "grok.bat"), []byte(bat), 0o644); err != nil {
+		t.Fatalf("写入 grok.bat 失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(stubDir, "grok"), []byte(sh), 0o755); err != nil {
+		t.Fatalf("写入 grok stub 失败: %v", err)
+	}
+	_ = os.Chmod(filepath.Join(stubDir, "grok"), 0o755)
+	return stubDir, msysPath(stubDir)
+}
+
 func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokScriptCase) {
 	t.Helper()
 	dir := t.TempDir()
@@ -403,6 +469,7 @@ func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokSc
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatalf("创建 GROK_HOME 失败: %v", err)
 	}
+	stubNative, stubMSYS := writeGrokStub(t, dir, c.stubFails)
 	for name, content := range c.seed {
 		path := filepath.Join(home, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -428,7 +495,7 @@ func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokSc
 	}
 	var allOut strings.Builder
 	for i := 0; i < runs; i++ {
-		allOut.WriteString(execGrokScript(t, shell, scriptPath, home, v.ps1))
+		allOut.WriteString(execGrokScript(t, shell, scriptPath, home, v.ps1, stubNative, stubMSYS))
 	}
 
 	data, err := os.ReadFile(filepath.Join(home, "config.toml"))
@@ -437,7 +504,28 @@ func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokSc
 	}
 	text := string(data)
 	assertValidTOML(t, filepath.Join(home, "config.toml"), text)
+	// Universal window-settings contract: the stub lists grok-4.6 + grok-4.5, so every successful
+	// install writes one [session] threshold and one context_window per listed model. A case's own
+	// want entries win (they may assert 0 for a conflicting/removed form).
+	want := map[string]int{}
+	if !c.stubFails {
+		ctxWin, compact := 500000, 95
+		if c.ctxWin != 0 {
+			ctxWin = c.ctxWin
+		}
+		if c.compact != 0 {
+			compact = c.compact
+		}
+		want["[session]"] = 1
+		want[fmt.Sprintf("auto_compact_threshold_percent = %d", compact)] = 1
+		want[`[model."grok-4.6"]`] = 1
+		want[`[model."grok-4.5"]`] = 1
+		want[fmt.Sprintf("context_window = %d", ctxWin)] = 2
+	}
 	for s, n := range c.want {
+		want[s] = n
+	}
+	for s, n := range want {
 		if got := strings.Count(text, s); got != n {
 			t.Errorf("config.toml 中 %q 出现 %d 次（应为 %d）\nconfig:\n%s", s, got, n, text)
 		}
@@ -501,21 +589,23 @@ func tomlPython() []string {
 	return tomlPythonCmd
 }
 
-// execGrokScript runs one script invocation against home and returns its combined output.
-func execGrokScript(t *testing.T, shell, scriptPath, home string, ps1 bool) string {
+// execGrokScript runs one script invocation against home and returns its combined output. The
+// planted stub dir goes first on PATH so `grok models` is deterministic on every machine.
+func execGrokScript(t *testing.T, shell, scriptPath, home string, ps1 bool, stubNative, stubMSYS string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	homeEnv, arg := home, scriptPath
+	homeEnv, arg, pathVal := home, scriptPath, stubNative+";"+os.Getenv("PATH")
 	var cmd *exec.Cmd
 	if ps1 {
 		cmd = exec.CommandContext(ctx, shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", arg)
 	} else {
 		homeEnv, arg = msysPath(home), msysPath(scriptPath)
+		pathVal = stubMSYS + ":/usr/local/bin:/usr/bin:/bin"
 		cmd = exec.CommandContext(ctx, shell, arg)
 	}
 	// XAI_API_KEY stops the ps1 variant from persisting the placeholder into the real User environment.
-	cmd.Env = envWithOverrides("GROK_HOME="+homeEnv, "XAI_API_KEY=proxy429")
+	cmd.Env = envWithOverrides("GROK_HOME="+homeEnv, "XAI_API_KEY=proxy429", "PATH="+pathVal)
 	cmd.Stdin = strings.NewReader("")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

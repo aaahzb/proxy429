@@ -43,7 +43,6 @@ const logViewerHTML = `<!DOCTYPE html>
   #codexGen .cmdRow, #grokGen .cmdRow, #claudeGen .cmdRow { display:flex; align-items:center; gap:6px; margin:4px 0; }
   #codexGen .cmdRow .os, #grokGen .cmdRow .os, #claudeGen .cmdRow .os { flex:none; width:165px; color:#9a9a9a; font-size:12px; }
   #codexGen .cmdRow code, #grokGen .cmdRow code, #claudeGen .cmdRow code { flex:1; min-width:0; background:#181818; color:#8ec88e; border:1px solid #333; border-radius:4px; padding:6px 8px; font:12px/1.4 Consolas,monospace; white-space:nowrap; overflow-x:auto; }
-  #codexModelCustom, #claudeModelCustom { background:#1e1e1e; color:#d4d4d4; border:1px solid #333; border-radius:3px; padding:4px 6px; font:inherit; }
   #codexEnable, #grokEnable { background:#2a2410; border:1px solid #6b5d1f; border-radius:4px; padding:8px 10px; margin-bottom:8px; color:#d8c27a; }
   #codexEnable .dim, #grokEnable .dim { color:#9a8a55; font-size:12px; margin-top:4px; }
   #codexGen.off, #grokGen.off, #claudeGen.off { opacity:.35; pointer-events:none; }
@@ -245,10 +244,12 @@ const logViewerHTML = `<!DOCTYPE html>
         <option value="grok">Grok Build</option>
         <option value="claude">Claude Code</option>
       </select>
-      <span class="dim">选中哪个就显示它的命令；两行命令按上方编辑框实时生成，在对应终端粘贴回车即运行</span>
+      &nbsp;上下文窗口: <input id="setupCtx" type="number" value="262144" min="4096" max="2000000" style="width:84px" title="写进所选编程工具的上下文窗口（tokens）；切换工具时填入该工具的默认值，手改后保留">
+      &nbsp;压缩阈值%: <input id="setupCompact" type="number" value="95" min="1" max="99" style="width:56px" title="上下文用到该百分比时自动压缩（95 = 用到 95% 触发）；切换工具时填入该工具的默认值，手改后保留">
+      <span class="dim">选中哪个就显示它的命令；上下文窗口与压缩阈值对该工具生效，两行命令按上方编辑框实时生成，在对应终端粘贴回车即运行</span>
     </div>
   <div id="codexBox">
-    <div class="t">Codex 一键配置 —— 地址取自 responses_listen，模型目录取自 routes 的 pattern</div>
+    <div class="t">Codex 一键配置 —— 地址取自 responses_listen，模型名使用 Codex 内置（不写死）</div>
     <div id="codexEnable" style="display:none">
       当前配置没有 responses_listen，Responses API 监听口未启用。要为本配置增加 Responses API 功能吗？
       <button id="codexEnableBtn">是，添加并保存</button>
@@ -257,27 +258,21 @@ const logViewerHTML = `<!DOCTYPE html>
     </div>
     <div id="codexGen">
     <div style="margin-bottom:6px">
-      默认模型: <select id="codexModel">
-        <option value="gpt-5-codex">gpt-5-codex（gpt-5*）</option>
-        <option value="claude-fable-5">claude-fable-5</option>
-        <option value="__custom__">自定义…</option>
-        <option value="__keep__">（重建为全新 Codex 配置，仅保留权限设置）</option>
-        <option value="__restore__">（还原默认 Codex 配置）</option>
+      操作: <select id="codexAction">
+        <option value="">写入代理配置（使用编程工具内置的模型名）</option>
+        <option value="__restore__">还原配置</option>
       </select>
-      <input id="codexModelCustom" placeholder="自定义模型名" style="display:none">
-      &nbsp;上下文窗口: <input id="codexCtx" type="number" value="262144" min="4096" max="2000000" style="width:84px" title="写进模型目录每个条目的上下文窗口（tokens）">
-      &nbsp;压缩阈值%: <input id="codexCompact" type="number" value="95" min="1" max="99" style="width:56px" title="上下文用到该百分比时 Codex 自动压缩（95 = 用到 95% 触发）">
       <span id="codexMsg"></span>
     </div>
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="codexCmdWin"></code><button id="codexCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="codexCmdSh"></code><button id="codexCopySh" class="ghost">复制</button></div>
     <details class="setupHelp"><summary>说明与细节</summary>
-    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。选「（重建为全新 Codex 配置，仅保留权限设置）」则把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = "api"）；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃（旧 models.json 移入备份、脚本写过的目录文件删除），重跑改写前的文件另存为 backup-proxy429/config.toml.prev；重建后 Codex 发送内置的默认模型名（随版本变化，用 gpt-* 这类 pattern 接住），聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。此模式不写模型目录，上下文窗口与压缩阈值随之不生效。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml，命令只有两个动作：写入代理配置与还原配置。「写入代理配置」把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = "api"）和共享的窗口设置：顶层 model_context_window = 上下文窗口，model_auto_compact_token_limit = floor(上下文窗口 × 压缩阈值 / 100)；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃（旧 models.json 移入备份，旧版本脚本写过的模型目录文件删除），重跑改写前的文件另存为 backup-proxy429/config.toml.prev。脚本不写任何模型名：Codex 使用自己内置的模型名（随版本变化，用 gpt-* 这类 pattern 接住），聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。选「还原配置」得到的是首次安装前的完整还原（安装后的手动改动会一并丢弃）。上下文窗口与压缩阈值取上方的共享设置；改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
     </details>
     </div>
   </div>
   <div id="grokBox" style="display:none">
-    <div class="t">Grok 一键配置 —— 地址取自 responses_listen；只写地址与开关，模型名保持 Grok 原生</div>
+    <div class="t">Grok 一键配置 —— 地址取自 responses_listen；只写地址、开关与窗口设置，模型名保持 Grok 原生</div>
     <div id="grokEnable" style="display:none">
       当前配置没有 responses_listen，Responses API 监听口未启用。要为本配置增加 Responses API 功能吗？
       <button id="grokEnableBtn">是，添加并保存</button>
@@ -287,8 +282,8 @@ const logViewerHTML = `<!DOCTYPE html>
     <div id="grokGen">
     <div style="margin-bottom:6px">
       操作: <select id="grokAction">
-        <option value="">写入代理配置（不改模型名）</option>
-        <option value="__restore__">（还原默认 Grok 配置）</option>
+        <option value="">写入代理配置（使用编程工具内置的模型名）</option>
+        <option value="__restore__">还原配置</option>
       </select>
       &nbsp;<label title="勾选后脚本还会把 [compaction.pruning] 的 retained 设为 &quot;after_request&quot;（低于半个上下文窗口的请求不再重写已存历史）：缓存的前缀得以保留；不勾选则脚本不碰这项配置。写入代理配置本身还会把 [features] remote_fetch 置为 false（启动不拉模型列表，保留 Grok 内置目录）"><input type="checkbox" id="grokCache"> 缓存友好</label>
       <span id="grokMsg"></span>
@@ -296,25 +291,24 @@ const logViewerHTML = `<!DOCTYPE html>
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="grokCmdWin"></code><button id="grokCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="grokCmdSh"></code><button id="grokCopySh" class="ghost">复制</button></div>
     <details class="setupHelp"><summary>说明与细节</summary>
-    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。脚本只写地址，不写任何模型名：[endpoints] 表的 xai_api_base_url 指向本代理——聊天与 Grok 内置联网搜索的子请求都发往这里（本代理把搜索翻译成上游原生搜索），所有模型配置（含内置模型与未来版本新增、脚本没见过的 id）都跟随它，客户端升级后原生 grok 模型仍走本代理、无需重跑。脚本绝不写 models_base_url：实测（Grok Build 1.0.100）只要该键存在，Grok 就跳过内置模型目录，/model 菜单一个模型都不列，任何 [endpoints] 下的 models_base_url（含旧版本脚本写过的）都会被删除。[features] 表的 remote_fetch 置为 false：启动不再拉取模型列表，Grok 保留自己版本的内置模型目录，/model 菜单显示原生 grok 名（随客户端升级自动更新），本代理用 routes 的 pattern 匹配这些原生名完成路由。旧版本脚本写过的 [model.*] 条目与 [models] default/web_search 会在首次用本版本时清理：备份里原有的同名设置会被恢复，default_reasoning_effort 等其它键不动。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（Grok 请求会带上它，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 "after_request"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史，缓存的前缀得以保留；不勾选则脚本不碰这一项。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），无需脚本配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），命令只有两个动作：写入代理配置与还原配置；选「还原配置」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。脚本不写默认模型：[endpoints] 表的 xai_api_base_url 指向本代理——聊天与 Grok 内置联网搜索的子请求都发往这里（本代理把搜索翻译成上游原生搜索），所有模型配置（含内置模型与未来版本新增、脚本没见过的 id）都跟随它，客户端升级后原生 grok 模型仍走本代理、无需重跑。脚本绝不写 models_base_url：实测（Grok Build 1.0.100）只要该键存在，Grok 就跳过内置模型目录，/model 菜单一个模型都不列，任何 [endpoints] 下的 models_base_url（含旧版本脚本写过的）都会被删除。[features] 表的 remote_fetch 置为 false：启动不再拉取模型列表，Grok 保留自己版本的内置模型目录，/model 菜单显示原生 grok 名（随客户端升级自动更新），本代理用 routes 的 pattern 匹配这些原生名完成路由。窗口设置：脚本把 [session] 的 auto_compact_threshold_percent 写成压缩阈值，并对 grok models 列出的每个内置模型写 [model."<id>"] context_window = 上下文窗口（已有的同名表只改/补 context_window，其它键保留；缺的表按列出顺序追加）；列不出模型（grok 未安装或执行失败）时只写会话级阈值并明确警告，Grok 升级后新增的模型不在这次的列表里，重跑一次即可补上。旧版本脚本写过的 [model.*] 条目与 [models] default/web_search 会在首次用本版本时清理：备份里原有的同名设置会被恢复，default_reasoning_effort 等其它键不动。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（Grok 请求会带上它，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 "after_request"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史，缓存的前缀得以保留；不勾选则脚本不碰这一项。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），无需脚本配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
     </details>
     </div>
   </div>
   <div id="claudeBox" style="display:none">
-    <div class="t">Claude Code 一键配置 —— 地址取自 listen（Anthropic 口），默认模型取自 routes 的 pattern</div>
+    <div class="t">Claude Code 一键配置 —— 地址取自 listen（Anthropic 口），模型名使用 Claude Code 内置（不写死）</div>
     <div id="claudeGen">
     <div style="margin-bottom:6px">
-      默认模型: <select id="claudeModel">
-        <option value="__keep__">（不修改默认模型）</option>
-        <option value="__restore__">（还原默认 Claude Code 配置）</option>
+      操作: <select id="claudeAction">
+        <option value="">写入代理配置（使用编程工具内置的模型名）</option>
+        <option value="__restore__">还原配置</option>
       </select>
-      <input id="claudeModelCustom" placeholder="自定义模型名" style="display:none">
       <span id="claudeMsg"></span>
     </div>
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="claudeCmdWin"></code><button id="claudeCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="claudeCmdSh"></code><button id="claudeCopySh" class="ghost">复制</button></div>
     <details class="setupHelp"><summary>说明与细节</summary>
-    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互；Claude Code 用 ANTHROPIC_AUTH_TOKEN，代理不校验它，真实 key 由上面路由的 api 注入）。脚本写环境变量而不是配置文件：Windows 写用户级变量（新开任意终端生效，含 cmd/PowerShell/Git Bash）；macOS/Linux 往当前 shell 的启动脚本（~/.zshrc、~/.bashrc 或 ~/.profile）追加一段带标记的 export 块（新开终端或 source 后生效）。ANTHROPIC_BASE_URL 指向上面 listen 的地址，ANTHROPIC_AUTH_TOKEN=proxy429 占位；选了模型时再写 ANTHROPIC_MODEL（routes 每个 pattern 的代表名，与 Codex 面板同一份推导），选「（不修改默认模型）」则完全不碰这一项。选「（还原默认 Claude Code 配置）」得到的命令会先确认再撤销：Windows 恢复首次安装前记录的用户级取值（安装后手改过的值不动），macOS/Linux 只删除这段带标记的块、启动脚本其他行原样保留。若设置了 ANTHROPIC_API_KEY，Claude Code 可能改用 x-api-key 认证，只认 Authorization: Bearer 的上游（如火山方舟）会返回 401——脚本会提示但不会替你改动。改了 listen 点「保存并重载」后地址即生效，命令跟着变。</div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互；Claude Code 用 ANTHROPIC_AUTH_TOKEN，代理不校验它，真实 key 由上面路由的 api 注入）。脚本写环境变量而不是配置文件：Windows 写用户级变量（新开任意终端生效，含 cmd/PowerShell/Git Bash）；macOS/Linux 往当前 shell 的启动脚本（~/.zshrc、~/.bashrc 或 ~/.profile）追加一段带标记的 export 块（新开终端或 source 后生效）。命令只有两个动作：写入代理配置与还原配置。「写入代理配置」写 ANTHROPIC_BASE_URL（上面 listen 的地址）、ANTHROPIC_AUTH_TOKEN=proxy429 占位，以及 CLAUDE_CODE_AUTO_COMPACT_WINDOW = floor(上下文窗口 × 压缩阈值 / 100)（上方的共享设置）。脚本绝不写 ANTHROPIC_MODEL：Claude Code 使用自己内置的模型名；若该变量已设置，脚本只打印一行警告、原样保留（旧版本脚本写过的值会随它的块被移除）。「还原配置」得到的命令会先确认再撤销：Windows 恢复首次安装前记录的用户级取值（base URL、token、窗口三个变量，安装后手改过的值不动），macOS/Linux 只删除这段带标记的块、启动脚本其他行原样保留。若设置了 ANTHROPIC_API_KEY，Claude Code 可能改用 x-api-key 认证，只认 Authorization: Bearer 的上游（如火山方舟）会返回 401——脚本会提示但不会替你改动。改了 listen 点「保存并重载」后地址即生效，命令跟着变。</div>
     </details>
     </div>
   </div>
@@ -1328,10 +1322,35 @@ document.getElementById('lazyPreviewCloseBtn').onclick = () => {
   document.getElementById('lazyPreviewBox').style.display = 'none';
 };
 
-// ---- Codex 一键命令：按编辑框的 responses_listen + routes + 所选模型实时生成 ----
-// 页面只给一行终端命令（DeepSeek 文档同款格式），脚本由服务端 /__codexsetup.ps1|sh
-// 按 query 参数（base/model/catalog）烤制下发；值全是白名单字符，query 无需转义。
-let codexModelList = [{name:'gpt-5-codex',src:'gpt-5*'},{name:'claude-fable-5',src:''}]; // 上次成功推导的目录模型
+// ---- 一键配置共享窗口设置：上下文窗口与压缩阈值对三个编程工具都生效 ----
+// 每个工具一个默认值；切换工具时只在输入框为空或仍是上一个工具的默认值时替换，手改过的值保留。
+const toolWindowDefaults = {codex:{ctx:262144,compact:95}, grok:{ctx:500000,compact:95}, claude:{ctx:262144,compact:95}};
+let lastSetupTool = document.getElementById('setupClient').value;
+function windowDefaults(tool){ return toolWindowDefaults[tool] || toolWindowDefaults.codex; }
+// 输入非法时按 262144/95 填；服务端对越界值是 400 拒绝，不做静默改值
+function windowQueryParts(){
+  let ctx = parseInt(document.getElementById('setupCtx').value, 10);
+  if(!(ctx >= 4096 && ctx <= 2000000)) ctx = 262144;
+  let compact = parseInt(document.getElementById('setupCompact').value, 10);
+  if(!(compact >= 1 && compact <= 99)) compact = 95;
+  return '&ctx=' + ctx + '&compact=' + compact;
+}
+function regenerateAllSetupCmds(){ genCodexCmds(); genGrokCmds(); genClaudeCmds(); }
+function syncWindowDefaultsForTool(tool){
+  const d = windowDefaults(tool);
+  const pd = windowDefaults(lastSetupTool);
+  const ctxEl = document.getElementById('setupCtx');
+  const compactEl = document.getElementById('setupCompact');
+  if(!ctxEl.value || parseInt(ctxEl.value, 10) === pd.ctx) ctxEl.value = String(d.ctx);
+  if(!compactEl.value || parseInt(compactEl.value, 10) === pd.compact) compactEl.value = String(d.compact);
+  lastSetupTool = tool;
+  regenerateAllSetupCmds();
+}
+document.getElementById('setupCtx').addEventListener('input', regenerateAllSetupCmds);
+document.getElementById('setupCompact').addEventListener('input', regenerateAllSetupCmds);
+// ---- Codex 一键命令：按编辑框的 responses_listen 实时生成 ----
+// 页面只给两行终端命令，脚本由服务端 /__codexsetup.ps1|sh 按 query 参数（base/ctx/compact/action）烤制下发；
+// base 已 encodeURIComponent，ctx/compact/action 是数字或固定字面量。
 // responses_listen 为空 = Responses 口未启用：生成区整组置灰，只留「添加该功能」入口。
 // 绝不回落默认地址——本机 8081 可能被别的程序占用，Codex 指过去会出莫名错误。
 function setCodexUiEnabled(on){
@@ -1357,85 +1376,7 @@ document.getElementById('codexEnableBtn').onclick = () => {
   genCodexCmds();
   document.getElementById('codexMsg').innerHTML = '<span class="ok">已添加并保存 responses_listen（端口可在上方 JSON 改），监听口已随保存启动，现在就能用下面的命令</span>';
 };
-// 与 main.go matchModel 同语义：* 匹配任意长度（含 0）任意字符
-function matchPat(p, n){
-  const parts = String(p).split('*');
-  if(parts.length === 1) return p === n;
-  if(!n.startsWith(parts[0])) return false;
-  n = n.slice(parts[0].length);
-  for(let i = 1; i < parts.length - 1; i++){
-    const idx = n.indexOf(parts[i]);
-    if(idx < 0) return false;
-    n = n.slice(idx + parts[i].length);
-  }
-  return n.endsWith(parts[parts.length - 1]);
-}
-// 从编辑框 routes 推导目录模型（Codex /model 菜单内容）：route.model 自己能命中 pattern 就用真名
-// （thinking 查表更准），否则用去掉 * 的 pattern 代表名（* 可匹配 0 字符，必命中）；
-// 纯 * 兜底路由固定叫 "Fallback"——它接住的是任意模型名，菜单里显示某个真实 model 名会误导。
-// JSON 暂无法解析返回 null（保持现有清单不动，打字途中不闪）。
-function deriveCodexModels(){
-  let c;
-  try{ c = JSON.parse(document.getElementById('cfg').value); }catch(e){ return null; }
-  const out = [];
-  for(const r of (c.routes || [])){
-    if(!r) continue;
-    // pattern 可为数组（OR，等价于复制多份路由）：每个成员各出一个代表名，顺序与服务端展开一致
-    for(const p of (Array.isArray(r.pattern) ? r.pattern : [r.pattern])){
-      if(typeof p !== 'string' || !p) continue;
-      if(p === 'Fallback' || p === 'fast_route') continue; // 保留名（* 兜底 / fast 通道在菜单里的名字）：全字撞名的路由不生效也不进菜单
-      const m = (typeof r.model === 'string') ? r.model.trim() : '';
-      const name = (p === '*') ? 'Fallback' : ((m && matchPat(p, m)) ? m : (p.replace(/\*/g, '') || m));
-      // 名字要过服务端 slug 白名单（烤进脚本单引号串 + URL query 都不能有特殊字符）：不合规的跳过
-      if(name && /^[A-Za-z0-9._*/:+-]+$/.test(name) && !out.some(o => o.name === name)) out.push({name: name, src: p});
-    }
-  }
-  // fast_route 也进菜单：条目名就是字面名 "fast_route"（翻译层认这个名字注入 speed:"fast" 走 fast 通道）；
-  // 没配 model 不列——fast 分支要把 model 改写成 fast_route.model 发给上游
-  const fr = c.fast_route;
-  if(fr && typeof fr.url === 'string' && fr.url && typeof fr.model === 'string' && fr.model.trim()){
-    if(!out.some(o => o.name === 'fast_route')) out.push({name: 'fast_route', src: 'fast_route'});
-  }
-  return out;
-}
-// routes 推导结果同步到 Codex / Claude Code 两个模型下拉（只在清单变化时重建，避免闪烁）
-function syncModelLists(){
-  const derived = deriveCodexModels();
-  if(derived !== null && derived.length &&
-      derived.map(o => o.name).join('|') !== codexModelList.map(o => o.name).join('|')){
-    codexModelList = derived;
-    refreshCodexModels(codexModelList);
-    refreshClaudeModels(codexModelList);
-  }
-}
-// 模型下拉按 routes 重建（选中项尽量保留）；只在清单变化时调用，避免打字途中闪烁
-function refreshCodexModels(list){
-  const sel = document.getElementById('codexModel');
-  const prev = sel.value;
-  sel.innerHTML = '';
-  for(const o of list){
-    const opt = document.createElement('option');
-    opt.value = o.name;
-    opt.textContent = (o.src && o.src !== o.name) ? o.name + '（' + o.src + '）' : o.name;
-    sel.appendChild(opt);
-  }
-  const oc = document.createElement('option'); oc.value = '__custom__'; oc.textContent = '自定义…'; sel.appendChild(oc);
-  const okp = document.createElement('option'); okp.value = '__keep__'; okp.textContent = '（重建为全新 Codex 配置，仅保留权限设置）'; sel.appendChild(okp);
-  const orr = document.createElement('option'); orr.value = '__restore__'; orr.textContent = '（还原默认 Codex 配置）'; sel.appendChild(orr);
-  let found = false;
-  for(const opt of sel.options){ if(opt.value === prev){ found = true; break; } }
-  sel.value = found ? prev : sel.options[0].value;
-  document.getElementById('codexModelCustom').style.display = (sel.value === '__custom__') ? '' : 'none';
-}
-function codexModelChoice(){
-  const v = document.getElementById('codexModel').value;
-  if(v === '__custom__'){
-    const m = document.getElementById('codexModelCustom').value.trim();
-    return /^[A-Za-z0-9._*/:+-]+$/.test(m) ? m : codexModelList[0].name;
-  }
-  return v;
-}
-// 拼两行终端命令；qs 的值全是白名单字符（slug 白名单 / http 地址），无需 URL 转义
+// 拼两行终端命令；qs 里的 base 已 encodeURIComponent，ctx/compact/action 为数字或固定字面量
 function codexScriptCmds(qs){
   const o = location.origin;
   return {
@@ -1447,13 +1388,10 @@ function genCodexCmds(){
   const ta = document.getElementById('cfg');
   if(!ta.value.trim()) return; // 配置尚未加载
   // 还原不碰代理：即使 responses_listen 缺失也直接给命令（也就无需「添加该功能」提示）
-  if(codexModelChoice() === '__restore__'){
+  if(document.getElementById('codexAction').value === '__restore__'){
     document.getElementById('codexMsg').textContent = '';
-    // a prior keep selection disables these two; restore must re-enable them
-    document.getElementById('codexCtx').disabled = false;
-    document.getElementById('codexCompact').disabled = false;
     setCodexUiEnabled(true);
-    const cmds = codexScriptCmds('model=__restore__');
+    const cmds = codexScriptCmds('action=restore');
     document.getElementById('codexCmdWin').textContent = cmds.win;
     document.getElementById('codexCmdSh').textContent = cmds.sh;
     return;
@@ -1479,44 +1417,14 @@ function genCodexCmds(){
     if(reservedName) break;
   }
   if(reservedName){
-    document.getElementById('codexMsg').innerHTML = '<span class="err">⚠ pattern 不允许全字叫 "' + reservedName + '"（Codex 菜单的保留名：* 兜底路由=Fallback、fast 通道=fast_route），撞名的路由不生效，请改名</span>';
+    document.getElementById('codexMsg').innerHTML = '<span class="err">⚠ pattern 不允许全字叫 "' + reservedName + '"（* 兜底路由与 fast 通道的保留名），撞名的路由不生效，请改名</span>';
   }
-  syncModelLists();
-  const sel = codexModelChoice();
-  // keep：不烤 catalog/ctx/compact —— 脚本把 config.toml 重建为全新安装（仅留权限设置 +
-  // provider 接法），既不写 model 也不写模型目录（目录存在但不写 model 时 Codex 会把目录
-  // 第一条当默认模型，客户端探针已验证），Codex 发送它内置的默认模型名，由用户配置的 pattern 接住
-  const isKeep = sel === '__keep__';
-  document.getElementById('codexCtx').disabled = isKeep;
-  document.getElementById('codexCompact').disabled = isKeep;
-  if(isKeep){
-    const cmds = codexScriptCmds('base=' + 'http://' + addr + '/v1' + '&model=__keep__');
-    document.getElementById('codexCmdWin').textContent = cmds.win;
-    document.getElementById('codexCmdSh').textContent = cmds.sh;
-    return;
-  }
-  // 目录 = routes 各 pattern 的代表名全集 + 选中项（脚本侧还会并入已存在的目录条目）
-  const cat = codexModelList.map(o => o.name);
-  if(!cat.includes(sel)) cat.push(sel);
-  // 上下文窗口/压缩阈值随命令烤进脚本（写进模型目录每个条目）；输入非法时回落默认，
-  // 服务端另有 4096..2M / 1..99 的白名单兜底
-  let ctx = parseInt(document.getElementById('codexCtx').value, 10);
-  if(!(ctx >= 4096 && ctx <= 2000000)) ctx = 262144;
-  let compact = parseInt(document.getElementById('codexCompact').value, 10);
-  if(!(compact >= 1 && compact <= 99)) compact = 95;
-  const cmds = codexScriptCmds('base=' + 'http://' + addr + '/v1' + '&model=' + sel + '&catalog=' + cat.join(',') + '&ctx=' + ctx + '&compact=' + compact);
+  const cmds = codexScriptCmds('base=' + encodeURIComponent('http://' + addr + '/v1') + windowQueryParts());
   document.getElementById('codexCmdWin').textContent = cmds.win;
   document.getElementById('codexCmdSh').textContent = cmds.sh;
 }
 document.getElementById('cfg').addEventListener('input', genCodexCmds);
-document.getElementById('codexModel').onchange = () => {
-  document.getElementById('codexModelCustom').style.display =
-    (document.getElementById('codexModel').value === '__custom__') ? '' : 'none';
-  genCodexCmds();
-};
-document.getElementById('codexModelCustom').addEventListener('input', genCodexCmds);
-document.getElementById('codexCtx').addEventListener('input', genCodexCmds);
-document.getElementById('codexCompact').addEventListener('input', genCodexCmds);
+document.getElementById('codexAction').onchange = genCodexCmds;
 function codexCopyCmd(id, hint){
   return async () => {
     try{
@@ -1529,7 +1437,7 @@ document.getElementById('codexCopyWin').onclick = codexCopyCmd('codexCmdWin', '�
 document.getElementById('codexCopySh').onclick = codexCopyCmd('codexCmdSh', '粘贴到终端回车即运行');
 
 // ---- Grok 一键配置：地址取自 responses_listen；命令由 /__groksetup.ps1|sh 按参数烤制 ----
-// 脚本只写地址与开关（不写任何模型名）：模型名由 Grok 内置目录提供，代理按 routes 的 pattern 路由原生名
+// 脚本只写地址、开关与窗口设置（不写默认模型）：模型名由 Grok 内置目录提供，代理按 routes 的 pattern 路由原生名
 function setGrokUiEnabled(on){
   document.getElementById('grokEnable').style.display = on ? 'none' : '';
   document.getElementById('grokGen').classList.toggle('off', !on);
@@ -1567,7 +1475,7 @@ function genGrokCmds(){
   if(document.getElementById('grokAction').value === '__restore__'){
     document.getElementById('grokMsg').textContent = '';
     setGrokUiEnabled(true);
-    const cmds = grokScriptCmds('model=__restore__');
+    const cmds = grokScriptCmds('action=restore');
     document.getElementById('grokCmdWin').textContent = cmds.win;
     document.getElementById('grokCmdSh').textContent = cmds.sh;
     return;
@@ -1582,7 +1490,7 @@ function genGrokCmds(){
   if(!addr || /['"\s]/.test(addr)){ document.getElementById('grokMsg').textContent = ''; setGrokUiEnabled(false); return; }
   document.getElementById('grokMsg').textContent = '';
   setGrokUiEnabled(true);
-  let qs = 'base=' + encodeURIComponent('http://' + addr + '/v1');
+  let qs = 'base=' + encodeURIComponent('http://' + addr + '/v1') + windowQueryParts();
   if(document.getElementById('grokCache').checked) qs += '&cache=1';
   const cmds = grokScriptCmds(qs);
   document.getElementById('grokCmdWin').textContent = cmds.win;
@@ -1603,30 +1511,7 @@ document.getElementById('grokCopyWin').onclick = grokCopyCmd('grokCmdWin', '粘�
 document.getElementById('grokCopySh').onclick = grokCopyCmd('grokCmdSh', '粘贴到终端回车即运行');
 
 // ---- Claude Code 一键配置：写环境变量（ANTHROPIC_BASE_URL 取 listen 地址），不写配置文件 ----
-// 模型下拉与 Codex 共用 routes 推导；ANTHROPIC_MODEL 只是个环境变量，白名单与 Codex 的 slug 相同
-function refreshClaudeModels(list){
-  const sel = document.getElementById('claudeModel');
-  const prev = sel.value;
-  sel.innerHTML = '';
-  for(const o of list){
-    const opt = document.createElement('option');
-    opt.value = o.name;
-    opt.textContent = (o.src && o.src !== o.name) ? o.name + '（' + o.src + '）' : o.name;
-    sel.appendChild(opt);
-  }
-  const oc = document.createElement('option'); oc.value = '__custom__'; oc.textContent = '自定义…'; sel.appendChild(oc);
-  const okp = document.createElement('option'); okp.value = '__keep__'; okp.textContent = '（不修改默认模型）'; sel.appendChild(okp);
-  const orr = document.createElement('option'); orr.value = '__restore__'; orr.textContent = '（还原默认 Claude Code 配置）'; sel.appendChild(orr);
-  let found = false;
-  for(const opt of sel.options){ if(opt.value === prev){ found = true; break; } }
-  sel.value = found ? prev : sel.options[0].value;
-  document.getElementById('claudeModelCustom').style.display = (sel.value === '__custom__') ? '' : 'none';
-}
-function claudeModelChoice(){
-  const v = document.getElementById('claudeModel').value;
-  if(v === '__custom__') return document.getElementById('claudeModelCustom').value.trim();
-  return v;
-}
+// 不写任何模型名：Claude Code 使用自己内置的模型名；ANTHROPIC_MODEL 已设置时脚本只警告、原样保留
 function claudeScriptCmds(qs){
   const o = location.origin;
   return {
@@ -1638,9 +1523,9 @@ function genClaudeCmds(){
   const ta = document.getElementById('cfg');
   if(!ta.value.trim()) return; // 配置尚未加载
   // 还原不碰代理：即使 listen 缺失也直接给命令
-  if(claudeModelChoice() === '__restore__'){
+  if(document.getElementById('claudeAction').value === '__restore__'){
     document.getElementById('claudeMsg').textContent = '';
-    const cmds = claudeScriptCmds('model=__restore__');
+    const cmds = claudeScriptCmds('action=restore');
     document.getElementById('claudeCmdWin').textContent = cmds.win;
     document.getElementById('claudeCmdSh').textContent = cmds.sh;
     return;
@@ -1653,30 +1538,18 @@ function genClaudeCmds(){
   }
   const addr = String(c.listen || '').trim();
   if(!addr || /['"\s]/.test(addr)){
-    document.getElementById('claudeMsg').innerHTML = '<span class="err">配置的 listen 无效，无法生成命令（改好 listen 或从下拉选「还原」）</span>';
+    document.getElementById('claudeMsg').innerHTML = '<span class="err">配置的 listen 无效，无法生成命令（改好 listen 或选「还原配置」）</span>';
     document.getElementById('claudeCmdWin').textContent = '';
     document.getElementById('claudeCmdSh').textContent = '';
     return;
   }
   document.getElementById('claudeMsg').textContent = '';
-  syncModelLists();
-  const sel = claudeModelChoice();
-  if(sel !== '__keep__' && !/^[A-Za-z0-9._*/:+-]{1,100}$/.test(sel)){
-    document.getElementById('claudeMsg').innerHTML = '<span class="err">模型名只能由 A-Z a-z 0-9 . _ * / : + - 组成且不超过 100 字符，命令保持上次有效内容</span>';
-    return;
-  }
-  const qs = 'base=' + encodeURIComponent('http://' + addr) + '&model=' + encodeURIComponent(sel);
-  const cmds = claudeScriptCmds(qs);
+  const cmds = claudeScriptCmds('base=' + encodeURIComponent('http://' + addr) + windowQueryParts());
   document.getElementById('claudeCmdWin').textContent = cmds.win;
   document.getElementById('claudeCmdSh').textContent = cmds.sh;
 }
 document.getElementById('cfg').addEventListener('input', genClaudeCmds);
-document.getElementById('claudeModel').onchange = () => {
-  document.getElementById('claudeModelCustom').style.display =
-    (document.getElementById('claudeModel').value === '__custom__') ? '' : 'none';
-  genClaudeCmds();
-};
-document.getElementById('claudeModelCustom').addEventListener('input', genClaudeCmds);
+document.getElementById('claudeAction').onchange = genClaudeCmds;
 function claudeCopyCmd(id, hint){
   return async () => {
     try{
@@ -1687,7 +1560,6 @@ function claudeCopyCmd(id, hint){
 }
 document.getElementById('claudeCopyWin').onclick = claudeCopyCmd('claudeCmdWin', '粘贴到 PowerShell 窗口回车即运行');
 document.getElementById('claudeCopySh').onclick = claudeCopyCmd('claudeCmdSh', '粘贴到终端回车即运行');
-refreshClaudeModels(codexModelList); // 页面加载即填充（与 Codex 共用推导清单）
 
 // ---- 一键配置客户端下拉：选中哪个就只显示哪个面板 ----
 function showSetupClient(v){
@@ -1698,7 +1570,11 @@ function showSetupClient(v){
   else if(v === 'claude') genClaudeCmds();
   else genCodexCmds();
 }
-document.getElementById('setupClient').onchange = () => showSetupClient(document.getElementById('setupClient').value);
+document.getElementById('setupClient').onchange = () => {
+  const v = document.getElementById('setupClient').value;
+  syncWindowDefaultsForTool(v);
+  showSetupClient(v);
+};
 
 // ---- 配置文件切换 ----
 document.getElementById('cfgSelect').onchange = async () => {
@@ -2311,40 +2187,31 @@ var enHTMLRepl = [][2]string{
 	{`'已按 lazyApply 展开'`, `'Expanded with lazyApply'`},
 	{`已复制到编辑框（尚未保存）`, `Copied to the editor (not saved yet)`},
 	{`一键配置客户端:`, `Setup client:`},
-	{`选中哪个就显示它的命令；两行命令按上方编辑框实时生成，在对应终端粘贴回车即运行`, `Only the selected client is shown; both commands are generated live from the editor above. Paste into the matching terminal and press Enter`},
+	{`选中哪个就显示它的命令；上下文窗口与压缩阈值对该工具生效，两行命令按上方编辑框实时生成，在对应终端粘贴回车即运行`, `Only the selected client is shown; the context window and compact threshold apply to that client, and both commands are generated live from the editor above. Paste into the matching terminal and press Enter`},
 	{`说明与细节`, `Details and notes`},
-	{`Codex 一键配置 —— 地址取自 responses_listen，模型目录取自 routes 的 pattern`, `Codex one-line setup - address from responses_listen, model catalog from the routes patterns`},
+	{`Codex 一键配置 —— 地址取自 responses_listen，模型名使用 Codex 内置（不写死）`, `Codex one-line setup - address from responses_listen; model names built into Codex (not pinned)`},
 	{`当前配置没有 responses_listen，Responses API 监听口未启用。要为本配置增加 Responses API 功能吗？`, `This config has no responses_listen — the Responses API listener is off. Add Responses API support to this config?`},
 	{`>是，添加并保存</button>`, `>Yes, add & save</button>`},
 	{`会在上方 JSON 的 "listen" 行后加一行 "responses_listen": "127.0.0.1:8081"（端口可改）并立即保存；监听口随保存即时启动，不用重启代理。`, `Adds a line "responses_listen": "127.0.0.1:8081" (port editable) after the "listen" line in the JSON above and saves immediately; the listener starts on save, no proxy restart needed.`},
-	{`默认模型: `, `Default model: `},
-	{`>自定义…</option>`, `>Custom…</option>`},
-	{`oc.textContent = '自定义…'`, `oc.textContent = 'Custom…'`},
-	{`（还原默认 Codex 配置）`, `(Restore default Codex config)`},
-	{`orr.textContent = '（还原默认 Codex 配置）'`, `orr.textContent = '(Restore default Codex config)'`},
-	{`（重建为全新 Codex 配置，仅保留权限设置）`, `(Rebuild as a fresh Codex config, keep only permission settings)`},
-	{`placeholder="自定义模型名"`, `placeholder="Custom model name"`},
 	{`上下文窗口: `, `Context window: `},
 	{`压缩阈值%: `, `Compact threshold %: `},
-	{`title="写进模型目录每个条目的上下文窗口（tokens）"`, `title="Written into every catalog entry as its context window (tokens)"`},
-	{`title="上下文用到该百分比时 Codex 自动压缩（95 = 用到 95% 触发）"`, `title="Codex auto-compacts when context usage reaches this percentage (95 = trigger at 95%)"`},
+	{`title="写进所选编程工具的上下文窗口（tokens）；切换工具时填入该工具的默认值，手改后保留"`, `title="Context window (tokens) written into the selected coding client; switching clients fills in that client's default, hand-edited values are kept"`},
+	{`title="上下文用到该百分比时自动压缩（95 = 用到 95% 触发）；切换工具时填入该工具的默认值，手改后保留"`, `title="Auto-compact when context usage reaches this percentage (95 = trigger at 95%); switching clients fills in that client's default, hand-edited values are kept"`},
 	{`Windows（PowerShell）`, `Windows (PowerShell)`},
 	{`macOS / Linux（终端）`, `macOS / Linux (Terminal)`},
 	{`>复制</button>`, `>Copy</button>`},
-	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml 并写模型目录，下拉选「（还原默认 Codex 配置）」得到的命令可完全撤销。下拉列出 routes 每个 pattern 的一个代表名（route.model 能命中 pattern 时用真名，否则用去 * 的 pattern；纯 * 兜底路由固定叫 Fallback——它接住任意模型名，显示某个真实 model 名会误导）：这些名字全部写进 Codex 的 /model 菜单，选中项为默认模型；pattern 不允许全字叫 Fallback 或 fast_route（保留名，撞名的路由不生效也不进菜单）；配了 fast_route 且带 model 时菜单追加 fast_route 条目，选中即走 fast 通道（等效请求带 speed:"fast"）。上下文窗口与压缩阈值写进目录的每个条目（Codex 用到该百分比时自动压缩上下文，顶层 model_context_window 等覆盖键会被脚本清掉以免压过目录声明）。选「（重建为全新 Codex 配置，仅保留权限设置）」则把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = "api"）；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃（旧 models.json 移入备份、脚本写过的目录文件删除），重跑改写前的文件另存为 backup-proxy429/config.toml.prev；重建后 Codex 发送内置的默认模型名（随版本变化，用 gpt-* 这类 pattern 接住），聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。此模式不写模型目录，上下文窗口与压缩阈值随之不生效。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (non-interactive, no official login, token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.codex/config.toml and the model catalog, and the command from choosing "(Restore default Codex config)" fully undoes it. The dropdown lists one representative name per routes pattern (the route's own model when it matches the pattern, otherwise the pattern without *; a pure * catch-all route is always called Fallback — it catches any model name, so showing a real model name would mislead): all these names go into Codex's /model menu, the selection being the default model; a pattern must not be exactly Fallback or fast_route (reserved names — colliding routes neither take effect nor enter the menu); with fast_route configured and carrying a model, the menu gets a fast_route entry that takes the fast lane when selected (equivalent to the request carrying speed:"fast"). Context window and compact threshold are written into every catalog entry (Codex auto-compacts context at that percentage; top-level override keys like model_context_window are removed by the script so they don't override the catalog). Choosing "(Rebuild as a fresh Codex config, keep only permission settings)" rebuilds config.toml as a fresh install: only permission-related top-level keys (approval_policy, approvals_reviewer, sandbox_mode, permission_profile) and permission/trust sections ([projects.*], [windows], [sandbox_workspace_write], [permissions.*], [permission_profiles.*]) survive, plus this proxy's provider wiring (which also writes forced_login_method = "api"); model, model_catalog_json, other model_providers and client-state sections ([tui]/[mcp_servers] etc.) are dropped (an old models.json is moved into the backup, the script-written catalog file is deleted), and the file before each rerun's rewrite is saved as backup-proxy429/config.toml.prev; after the rebuild Codex sends its own built-in default model name (it changes across releases; catch it with a gpt-* style pattern), and chat history in sessions/ and the sqlite state files is unaffected. This mode writes no model catalog, so the context window and compact threshold have no effect. After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
-	{`Grok 一键配置 —— 地址取自 responses_listen；只写地址与开关，模型名保持 Grok 原生`, `Grok one-line setup - address from responses_listen; addresses and switches only, model names stay native to Grok`},
+	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml，命令只有两个动作：写入代理配置与还原配置。「写入代理配置」把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = "api"）和共享的窗口设置：顶层 model_context_window = 上下文窗口，model_auto_compact_token_limit = floor(上下文窗口 × 压缩阈值 / 100)；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃（旧 models.json 移入备份，旧版本脚本写过的模型目录文件删除），重跑改写前的文件另存为 backup-proxy429/config.toml.prev。脚本不写任何模型名：Codex 使用自己内置的模型名（随版本变化，用 gpt-* 这类 pattern 接住），聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。选「还原配置」得到的是首次安装前的完整还原（安装后的手动改动会一并丢弃）。上下文窗口与压缩阈值取上方的共享设置；改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (non-interactive, no official login, token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.codex/config.toml, and offers exactly two actions: write the proxy config and restore the config. "Write proxy config" rebuilds config.toml as a fresh install: only permission-related top-level keys (approval_policy, approvals_reviewer, sandbox_mode, permission_profile) and permission/trust sections ([projects.*], [windows], [sandbox_workspace_write], [permissions.*], [permission_profiles.*]) survive, plus this proxy's provider wiring (including forced_login_method = "api") and the shared window settings: top-level model_context_window = context window and model_auto_compact_token_limit = floor(context window × compact threshold / 100); model, model_catalog_json, other model_providers and client-state sections such as [tui]/[mcp_servers] are dropped (an old models.json is moved into the backup and the catalog file written by earlier script versions is deleted), and the file before each rerun's rewrite is saved as backup-proxy429/config.toml.prev. The script writes no model name: Codex uses its own built-in model names (they change across releases; catch them with a gpt-* style pattern), and chat history in sessions/ and the sqlite state files is unaffected. "Restore config" returns the exact state from before the first install (manual edits made after installation are lost). The context window and compact threshold come from the shared settings above; after changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
+	{`Grok 一键配置 —— 地址取自 responses_listen；只写地址、开关与窗口设置，模型名保持 Grok 原生`, `Grok one-line setup - address from responses_listen; writes the address, switches and window settings only, model names stay native to Grok`},
 	{`操作: <select id="grokAction">`, `Action: <select id="grokAction">`},
-	{`>写入代理配置（不改模型名）</option>`, `>Point Grok at the proxy (no model names)</option>`},
-	{`Claude Code 一键配置 —— 地址取自 listen（Anthropic 口），默认模型取自 routes 的 pattern`, `Claude Code one-line setup - address from listen (the Anthropic port), default model from the routes patterns`},
-	{`（不修改默认模型）`, `(Leave the default model untouched)`},
+	{`>写入代理配置（使用编程工具内置的模型名）</option>`, `>Write proxy config (using the coding client's built-in model names)</option>`},
+	{`Claude Code 一键配置 —— 地址取自 listen（Anthropic 口），模型名使用 Claude Code 内置（不写死）`, `Claude Code one-line setup - address from listen (the Anthropic port); model names built into Claude Code (not pinned)`},
 	{`（还原默认 Claude Code 配置）`, `(Restore default Claude Code config)`},
-	{`配置的 listen 无效，无法生成命令（改好 listen 或从下拉选「还原」）`, `The config listen is invalid, cannot generate commands (fix listen or pick Restore in the dropdown)`},
-	{`模型名只能由 A-Z a-z 0-9 . _ * / : + - 组成且不超过 100 字符，命令保持上次有效内容`, `Model names may only contain A-Z a-z 0-9 . _ * / : + - and at most 100 characters; commands keep the last valid content`},
-	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互；Claude Code 用 ANTHROPIC_AUTH_TOKEN，代理不校验它，真实 key 由上面路由的 api 注入）。脚本写环境变量而不是配置文件：Windows 写用户级变量（新开任意终端生效，含 cmd/PowerShell/Git Bash）；macOS/Linux 往当前 shell 的启动脚本（~/.zshrc、~/.bashrc 或 ~/.profile）追加一段带标记的 export 块（新开终端或 source 后生效）。ANTHROPIC_BASE_URL 指向上面 listen 的地址，ANTHROPIC_AUTH_TOKEN=proxy429 占位；选了模型时再写 ANTHROPIC_MODEL（routes 每个 pattern 的代表名，与 Codex 面板同一份推导），选「（不修改默认模型）」则完全不碰这一项。选「（还原默认 Claude Code 配置）」得到的命令会先确认再撤销：Windows 恢复首次安装前记录的用户级取值（安装后手改过的值不动），macOS/Linux 只删除这段带标记的块、启动脚本其他行原样保留。若设置了 ANTHROPIC_API_KEY，Claude Code 可能改用 x-api-key 认证，只认 Authorization: Bearer 的上游（如火山方舟）会返回 401——脚本会提示但不会替你改动。改了 listen 点「保存并重载」后地址即生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; Claude Code authenticates with ANTHROPIC_AUTH_TOKEN, which the proxy does not verify - the real key is injected by the route api above). The script writes environment variables, not config files: on Windows it sets User-scope variables (effective in any new terminal, including cmd/PowerShell/Git Bash); on macOS/Linux it appends a marked export block to the current shell startup file (~/.zshrc, ~/.bashrc or ~/.profile; effective in new terminals or after source). ANTHROPIC_BASE_URL points at the listen address above, ANTHROPIC_AUTH_TOKEN=proxy429 is a placeholder; when a model is chosen ANTHROPIC_MODEL is written too (one representative name per routes pattern, the same derivation as the Codex panel), and choosing "(Leave the default model untouched)" leaves that variable alone entirely. The command from "(Restore default Claude Code config)" asks for confirmation first: Windows puts back the User-scope values recorded before the first install (values edited by hand afterwards are left alone), macOS/Linux only removes the marked block and keeps every other line of the startup file. If ANTHROPIC_API_KEY is set, Claude Code may authenticate with x-api-key, and upstreams that accept only Authorization: Bearer (such as Volcengine ARK) return 401 - the script warns but never changes it for you. After changing listen and clicking Save & reload the address takes effect and the commands follow.`},
+	{`配置的 listen 无效，无法生成命令（改好 listen 或选「还原配置」）`, `The config listen is invalid, cannot generate commands (fix listen or choose Restore config)`},
+	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互；Claude Code 用 ANTHROPIC_AUTH_TOKEN，代理不校验它，真实 key 由上面路由的 api 注入）。脚本写环境变量而不是配置文件：Windows 写用户级变量（新开任意终端生效，含 cmd/PowerShell/Git Bash）；macOS/Linux 往当前 shell 的启动脚本（~/.zshrc、~/.bashrc 或 ~/.profile）追加一段带标记的 export 块（新开终端或 source 后生效）。命令只有两个动作：写入代理配置与还原配置。「写入代理配置」写 ANTHROPIC_BASE_URL（上面 listen 的地址）、ANTHROPIC_AUTH_TOKEN=proxy429 占位，以及 CLAUDE_CODE_AUTO_COMPACT_WINDOW = floor(上下文窗口 × 压缩阈值 / 100)（上方的共享设置）。脚本绝不写 ANTHROPIC_MODEL：Claude Code 使用自己内置的模型名；若该变量已设置，脚本只打印一行警告、原样保留（旧版本脚本写过的值会随它的块被移除）。「还原配置」得到的命令会先确认再撤销：Windows 恢复首次安装前记录的用户级取值（base URL、token、窗口三个变量，安装后手改过的值不动），macOS/Linux 只删除这段带标记的块、启动脚本其他行原样保留。若设置了 ANTHROPIC_API_KEY，Claude Code 可能改用 x-api-key 认证，只认 Authorization: Bearer 的上游（如火山方舟）会返回 401——脚本会提示但不会替你改动。改了 listen 点「保存并重载」后地址即生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; Claude Code authenticates with ANTHROPIC_AUTH_TOKEN, which the proxy does not verify — the real key is injected by the route api above). The script writes environment variables, not config files: on Windows it sets User-scope variables (effective in any new terminal, including cmd/PowerShell/Git Bash); on macOS/Linux it appends a marked export block to the current shell startup file (~/.zshrc, ~/.bashrc or ~/.profile; effective in new terminals or after source). There are exactly two actions: write the proxy config and restore the config. "Write proxy config" sets ANTHROPIC_BASE_URL (the listen address above), the placeholder ANTHROPIC_AUTH_TOKEN=proxy429, and CLAUDE_CODE_AUTO_COMPACT_WINDOW = floor(context window × compact threshold / 100) (the shared settings above). The script never writes ANTHROPIC_MODEL: Claude Code uses its own built-in model names; if that variable is already set, the script prints a one-line warning and leaves it untouched (a value written by an earlier script version goes away with its block). "Restore config" asks for confirmation first: Windows restores the User-scope values recorded before the first install (the three variables base URL, token, window; values edited by hand after installation are left alone), macOS/Linux only removes the marked block and keeps every other line of the startup file. If ANTHROPIC_API_KEY is set, Claude Code may authenticate with x-api-key, and upstreams that accept only Authorization: Bearer (such as Volcengine ARK) return 401 — the script warns but never changes it for you. After changing listen and clicking Save & reload the address takes effect and the commands follow.`},
 	{`（还原默认 Grok 配置）`, `(Restore default Grok config)`},
 	{`title="勾选后脚本还会把 [compaction.pruning] 的 retained 设为 &quot;after_request&quot;（低于半个上下文窗口的请求不再重写已存历史）：缓存的前缀得以保留；不勾选则脚本不碰这项配置。写入代理配置本身还会把 [features] remote_fetch 置为 false（启动不拉模型列表，保留 Grok 内置目录）"`, `title="When checked the script also sets [compaction.pruning] retained to &quot;after_request&quot; (requests below half the context window stop rewriting the saved history): the cached prefix survives; unchecked, the script leaves this setting untouched. The install itself also sets [features] remote_fetch = false (no model-list fetch at startup; the built-in catalog is kept)"`},
 	{`> 缓存友好</label>`, `> Cache-friendly</label>`},
-	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），选「（还原默认 Grok 配置）」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。脚本只写地址，不写任何模型名：[endpoints] 表的 xai_api_base_url 指向本代理——聊天与 Grok 内置联网搜索的子请求都发往这里（本代理把搜索翻译成上游原生搜索），所有模型配置（含内置模型与未来版本新增、脚本没见过的 id）都跟随它，客户端升级后原生 grok 模型仍走本代理、无需重跑。脚本绝不写 models_base_url：实测（Grok Build 1.0.100）只要该键存在，Grok 就跳过内置模型目录，/model 菜单一个模型都不列，任何 [endpoints] 下的 models_base_url（含旧版本脚本写过的）都会被删除。[features] 表的 remote_fetch 置为 false：启动不再拉取模型列表，Grok 保留自己版本的内置模型目录，/model 菜单显示原生 grok 名（随客户端升级自动更新），本代理用 routes 的 pattern 匹配这些原生名完成路由。旧版本脚本写过的 [model.*] 条目与 [models] default/web_search 会在首次用本版本时清理：备份里原有的同名设置会被恢复，default_reasoning_effort 等其它键不动。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（Grok 请求会带上它，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 "after_request"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史，缓存的前缀得以保留；不勾选则脚本不碰这一项。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），无需脚本配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; token placeholder - the real key is injected by the route's api above); the script backs up before rewriting ~/.grok/config.toml (directory follows GROK_HOME), and the command from choosing "(Restore default Grok config)" asks for confirmation, then puts the pre-install backup back (the whole file returns to its pre-install state; edits made after installation are lost). The script writes addresses only, no model names: [endpoints] xai_api_base_url points at this proxy - both the chat lane and Grok's built-in web-search sub-requests go there (this proxy translates the search into the upstream's native search), and every model config (built-ins included, and ids a future release adds that the script has never seen) follows it, so native grok models stay on this proxy across client upgrades with no re-run. The script never writes models_base_url: measured with Grok Build 1.0.100, the key's mere presence makes Grok skip its built-in catalog and the /model picker lists no models at all; any [endpoints] models_base_url (including one written by earlier script versions) is deleted. [features] remote_fetch is set to false: the startup model-list fetch stops, Grok keeps its own release's built-in catalog, the /model menu shows native grok names (updated automatically with client upgrades), and this proxy routes those native names via the routes patterns. [model.*] entries and [models] default/web_search written by earlier script versions are cleaned up on the first run of this version: a same-named setting the backup also had is restored, and other keys such as default_reasoning_effort are left untouched. When XAI_API_KEY is unset the Windows script persists the placeholder proxy429 at User scope (Grok attaches it to its requests; the proxy does not verify it), and the macOS/Linux script prints the export line when the shell lacks it. With "Cache-friendly" checked the script also sets [compaction.pruning] retained to "after_request" (an existing table has only that key rewritten; otherwise the table is appended): requests below half the context window stop rewriting the saved history, so the cached prefix survives; unchecked, the script leaves this setting untouched. The early-session title refresh's cache miss is fixed proxy-side (config key fixGrokTitleToolsMiss); no script setting is needed. After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
+	{`命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），命令只有两个动作：写入代理配置与还原配置；选「还原配置」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。脚本不写默认模型：[endpoints] 表的 xai_api_base_url 指向本代理——聊天与 Grok 内置联网搜索的子请求都发往这里（本代理把搜索翻译成上游原生搜索），所有模型配置（含内置模型与未来版本新增、脚本没见过的 id）都跟随它，客户端升级后原生 grok 模型仍走本代理、无需重跑。脚本绝不写 models_base_url：实测（Grok Build 1.0.100）只要该键存在，Grok 就跳过内置模型目录，/model 菜单一个模型都不列，任何 [endpoints] 下的 models_base_url（含旧版本脚本写过的）都会被删除。[features] 表的 remote_fetch 置为 false：启动不再拉取模型列表，Grok 保留自己版本的内置模型目录，/model 菜单显示原生 grok 名（随客户端升级自动更新），本代理用 routes 的 pattern 匹配这些原生名完成路由。窗口设置：脚本把 [session] 的 auto_compact_threshold_percent 写成压缩阈值，并对 grok models 列出的每个内置模型写 [model."<id>"] context_window = 上下文窗口（已有的同名表只改/补 context_window，其它键保留；缺的表按列出顺序追加）；列不出模型（grok 未安装或执行失败）时只写会话级阈值并明确警告，Grok 升级后新增的模型不在这次的列表里，重跑一次即可补上。旧版本脚本写过的 [model.*] 条目与 [models] default/web_search 会在首次用本版本时清理：备份里原有的同名设置会被恢复，default_reasoning_effort 等其它键不动。Windows 脚本在 XAI_API_KEY 未设置时会把占位值 proxy429 持久化到用户环境变量（Grok 请求会带上它，代理不校验）；macOS/Linux 脚本在当前 shell 缺失时打印要添加的 export 行。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 "after_request"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史，缓存的前缀得以保留；不勾选则脚本不碰这一项。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），无需脚本配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。`, `The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.grok/config.toml (directory follows GROK_HOME), and offers exactly two actions: write the proxy config and restore the config; "Restore config" asks for confirmation, then puts the pre-install backup back (the whole file returns to its pre-install state; edits made after installation are lost). The script sets no default model: [endpoints] xai_api_base_url points at this proxy — both the chat lane and Grok's built-in web-search sub-requests go there (this proxy translates the search into the upstream's native search) — and every model config (built-ins included, and ids a future release adds that the script has never seen) follows it, so native grok models stay on this proxy across client upgrades with no re-run. The script never writes models_base_url: measured with Grok Build 1.0.100, the key's mere presence makes Grok skip its built-in catalog and the /model picker lists no models at all; any [endpoints] models_base_url (including one written by earlier script versions) is deleted. [features] remote_fetch is set to false: the startup model-list fetch stops, Grok keeps its own release's built-in catalog, the /model menu shows native grok names (updated automatically with client upgrades), and this proxy routes those native names via the routes patterns. Window settings: the script writes [session] auto_compact_threshold_percent = the compact threshold, and for every built-in model listed by grok models writes [model."<id>"] context_window = the context window (an existing table with that name has only context_window changed or added and keeps its other keys; missing tables are appended in listing order); when the models cannot be listed (grok not installed or the command fails) it writes only the session-level threshold and warns explicitly, and models added by a Grok upgrade are not in that listing — rerun once to cover them. [model.*] entries and [models] default/web_search written by earlier script versions are cleaned up on the first run of this version: a same-named setting the backup also had is restored, and other keys such as default_reasoning_effort are left untouched. When XAI_API_KEY is unset the Windows script persists the placeholder proxy429 at User scope (Grok attaches it to its requests; the proxy does not verify it), and the macOS/Linux script prints the export line when the shell lacks it. With "Cache-friendly" checked the script also sets [compaction.pruning] retained to "after_request" (an existing table has only that key rewritten; otherwise the table is appended): requests below half the context window stop rewriting the saved history, so the cached prefix survives; unchecked, the script leaves this setting untouched. The early-session title refresh's cache miss is fixed proxy-side (config key fixGrokTitleToolsMiss); no script setting is needed. After changing responses_listen and clicking "Save & reload", the listener takes effect at the new address and the commands follow.`},
 	{`选择要删除的配置（当前生效的配置不可删除）：`, `Pick a config to delete (the active one cannot be deleted):`},
 	{`>取消</button>`, `>Cancel</button>`},
 	{`>确认删除</button>`, `>Confirm delete</button>`},
@@ -2516,7 +2383,7 @@ var enHTMLRepl = [][2]string{
 	{`(isArr?' 项':' 键')`, `(isArr?' items':' keys')`},
 	{`'<div style="color:#9a9a9a;margin-bottom:2px">流 #'`, `'<div style="color:#9a9a9a;margin-bottom:2px">Stream #'`},
 	{`>配置 JSON 暂无法解析，命令保持上次有效内容</span>`, `>Config JSON is temporarily unparseable; commands keep the last valid content</span>`},
-	{`⚠ pattern 不允许全字叫 "' + reservedName + '"（Codex 菜单的保留名：* 兜底路由=Fallback、fast 通道=fast_route），撞名的路由不生效，请改名`, `⚠ A pattern must not be exactly "' + reservedName + '" (reserved names in the Codex menu: * catch-all = Fallback, fast lane = fast_route) — a colliding route does not take effect; please rename it`},
+	{`⚠ pattern 不允许全字叫 "' + reservedName + '"（* 兜底路由与 fast 通道的保留名），撞名的路由不生效，请改名`, `⚠ A pattern must not be exactly "' + reservedName + '" (reserved names for the * catch-all route and the fast lane) — a colliding route does not take effect; please rename it`},
 	{`已添加并保存 responses_listen（端口可在上方 JSON 改），监听口已随保存启动，现在就能用下面的命令`, `responses_listen added & saved (port editable in the JSON above); the listener started on save — the commands below are ready to use`},
 	{`找不到插入位置，请手动在配置 JSON 里加一行 "responses_listen": "127.0.0.1:8081",`, `Insertion point not found; please add a line "responses_listen": "127.0.0.1:8081", to the config JSON manually`},
 	{`'（文件不存在，保存将创建）'`, `'(file does not exist; saving will create it)'`},
@@ -2524,6 +2391,8 @@ var enHTMLRepl = [][2]string{
 	{`'⚠ pattern 不允许全字叫 "'`, `'⚠ A pattern must not be exactly "'`},
 	{`（gpt-5*）`, ` (gpt-5*)`},
 	{`（codex-fable*）`, ` (codex-fable*)`},
+	{`>还原配置</option>`, `>Restore config</option>`},
+	{`操作: `, `Action: `},
 }
 
 // enThinkRepl maps server-pushed thinking values (extractThinkMode) Chinese → English:

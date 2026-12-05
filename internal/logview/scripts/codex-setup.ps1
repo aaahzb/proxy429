@@ -5,24 +5,35 @@ Usage:
   powershell -ExecutionPolicy Bypass -File .\codex-setup.ps1
   (usually you run the command shown on the web console Config tab:
      irm '<proxy-address>/__codexsetup.ps1?...' | iex
-   with the address/model baked in for the current config - zero interaction)
+   with the address and the context-window settings baked in for the current
+   config - the install runs without prompts)
 
-Menu:
-  1 = use gpt-5-codex (matches the gpt-5* route in the proxy config template)
-  2 = use claude-fable-5 (adaptive thinking on by default)
-  3 = custom model name
-  4 = fresh-install rebuild: back up config.toml, then rebuild it from scratch
-      as a fresh Codex install plus this script's provider wiring. Only
-      permission settings (approval_policy, sandbox_mode, ...), project trust
-      sections ([projects.*]) and the Windows sandbox mode survive; model pins,
-      catalogs, other model providers (deepseek, ...) and client-state sections
-      ([tui], [desktop], [plugins.*], [mcp_servers.*], [marketplaces.*],
-      [features], ...) are dropped. Codex chooses its own model; chat history
-      (sessions, sqlite state) is never touched.
-  9 = restore the default config (remove everything this script wrote)
+The script has exactly two actions:
+  1. Write the proxy config (Codex keeps its own built-in model names)
+  2. Restore the pre-install state
+
+Install rebuilds config.toml from scratch as a fresh Codex install plus this
+script's provider wiring:
+  - only permission settings (approval_policy, sandbox_mode, ...), project
+    trust sections ([projects.*]) and the Windows sandbox mode survive;
+  - model pins, catalogs, other model providers (deepseek, ...) and
+    client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
+    [marketplaces.*], [features], ...) are dropped;
+  - no model is written: Codex chooses its own built-in model names;
+  - model_context_window and model_auto_compact_token_limit come from the
+    console's shared context-window / compact-threshold row (defaults 262144
+    tokens and 95% -> floor(262144 * 95 / 100) = 249036).
+Chat history (sessions, sqlite state) is never touched. The file before each
+rerun's rewrite is snapshotted to backup-proxy429/config.toml.prev.
+
+The first install records a manifest in backup-proxy429/manifest.txt; the
+restore action puts config.toml back exactly as it was before the first
+install (or deletes it if it did not exist), deletes the model catalog only
+when an older version of this script wrote one, puts a quarantined
+models.json back and deletes the backup directory.
 
 Structure follows DeepSeek's official codex-deepseek-setup script: backup/restore +
-surgical config.toml rewrite + model catalog (model_catalog_json) + atomic writes.
+surgical config.toml rewrite + atomic writes.
 Difference: this proxy does not verify the token (the real upstream key is injected
 by the matching route's api field), so there is no API-key prompt, only a placeholder.
 #>
@@ -32,43 +43,34 @@ by the matching route's api field), so there is no API-key prompt, only a placeh
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '1.4.0'
+$SCRIPT_VERSION   = '2.0.0'
 $PROVIDER_ID      = 'proxy429'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $BACKUP_DIRNAME   = 'backup-proxy429'
-$CATALOG_FILENAME = 'proxy429-models.json'
+$CATALOG_FILENAME = 'proxy429-models.json'   # legacy: only an older pin install wrote it
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
 
-# The web-console generated variant replaces these empty strings with real
-# values (replacement anchors, do not change the format); non-empty values skip the
-# corresponding prompts, so paste-and-run works. BAKED_MODEL = __restore__ goes
-# straight to restore; __keep__ rebuilds config.toml from scratch: a fresh
-# Codex install (no model pin, no catalog, only the permission/trust settings
-# carried over) plus this script's [model_providers.proxy429] wiring. Codex then
-# chooses its own model, and nothing from an older install (other providers,
-# catalogs, client-state sections) survives. The file before each rerun's
-# rewrite is snapshotted to backup-proxy429/config.toml.prev.
-# BAKED_CATALOG is a comma-separated model list (one
-# representative name per routes pattern), all listed in the Codex /model menu.
-# BAKED_CONTEXT_WINDOW / BAKED_COMPACT_PERCENT override the catalog's context
-# window and auto-compact percent (digits only, validated server-side).
-$BAKED_BASE_URL = ''
-$BAKED_MODEL    = ''
-$BAKED_CATALOG  = ''
-$BAKED_CONTEXT_WINDOW  = ''
-$BAKED_COMPACT_PERCENT = ''
+# Shared context-window defaults (the console bakes the user's values in).
+$DEFAULT_CTX     = 262144
+$DEFAULT_COMPACT = 95
 
-# catalog context declarations: defaults match the cc-switch template (256k, compact at 95%)
-$ContextWindow  = 262144
-$CompactPercent = 95
-if ($BAKED_CONTEXT_WINDOW  -ne '') { $ContextWindow  = [int]$BAKED_CONTEXT_WINDOW }
-if ($BAKED_COMPACT_PERCENT -ne '') { $CompactPercent = [int]$BAKED_COMPACT_PERCENT }
+# The web-console generated variant replaces these empty strings with real
+# values (replacement anchors, do not change the format); a non-empty address
+# skips the prompt, so paste-and-run works. BAKED_ACTION = restore goes
+# straight to restore; otherwise the install runs non-interactively when the
+# address is baked.
+$BAKED_BASE_URL = ''
+$BAKED_CONTEXT_WINDOW = ''
+$BAKED_COMPACT_PERCENT = ''
+$BAKED_ACTION = ''
 
 $ABORT_SENTINEL = '__PROXY429_SETUP_ABORT__'
 
-$script:ModelSlug = ''   # chosen from the menu
-$script:BaseUrl   = ''   # asked at install time
-$KEEP_MODEL = '__keep__'   # sentinel: rebuild config.toml from scratch (fresh install + proxy wiring)
+$script:BaseUrl          = ''   # asked at install time or baked in
+$script:CtxWindow        = $DEFAULT_CTX
+$script:CompactPercent   = $DEFAULT_COMPACT
+$script:AutoCompactLimit = 0    # floor(CtxWindow * CompactPercent / 100)
+$KEEP_MODEL = '__keep__'   # manifest marker: install writes no model pin and no catalog
 
 # ---------------------------------------------------------------- output helpers
 
@@ -92,6 +94,36 @@ function Test-SameBytes {
     return $true
 }
 
+# The context window and the compact percentage are shared by all three setup
+# scripts; the console validates them too, but the script is published
+# standalone, so it re-checks and falls back to the documented defaults.
+function Resolve-WindowSettings {
+    $script:CtxWindow = $DEFAULT_CTX
+    $script:CompactPercent = $DEFAULT_COMPACT
+    if ($BAKED_CONTEXT_WINDOW -ne '') {
+        if ($BAKED_CONTEXT_WINDOW -notmatch '^[0-9]{1,7}$') {
+            Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+        }
+        $n = [long]$BAKED_CONTEXT_WINDOW
+        if ($n -lt 4096 -or $n -gt 2000000) {
+            Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+        }
+        $script:CtxWindow = $n
+    }
+    if ($BAKED_COMPACT_PERCENT -ne '') {
+        if ($BAKED_COMPACT_PERCENT -notmatch '^[0-9]{1,2}$') {
+            Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+        }
+        $n = [long]$BAKED_COMPACT_PERCENT
+        if ($n -lt 1 -or $n -gt 99) {
+            Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+        }
+        $script:CompactPercent = $n
+    }
+    $script:AutoCompactLimit = [long][math]::Floor([double]$script:CtxWindow * [double]$script:CompactPercent / 100.0)
+    Write-Dim "Context window $($script:CtxWindow), compact at $($script:CompactPercent)% -> model_auto_compact_token_limit=$($script:AutoCompactLimit)"
+}
+
 # ---------------------------------------------------------------- paths
 
 $CodexHomeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
@@ -101,103 +133,10 @@ $BackupDir    = Join-Path $CodexHomeDir $BACKUP_DIRNAME
 $BackupConfig = Join-Path $BackupDir 'config.toml'
 $Manifest     = Join-Path $BackupDir 'manifest.txt'
 
-# On Windows we cannot rely on Codex expanding ~; unexpanded, it silently falls
-# back to metadata. Always write the resolved absolute path with forward slashes
-# (backslashes are escape characters in TOML).
-$CatalogValue = $ModelsPath -replace '\\', '/'
-
-# ---------------------------------------------------------------- model catalog (models.json)
-
-# Entry fields follow cc-switch's native responses catalog template (the minimal
-# set that actually works), plus apply_patch_tool_type=freeform and
-# minimal_client_version (same as DeepSeek's official catalog; freeform
-# apply_patch needs Codex 0.144.0+; this proxy supports freeform custom tools).
-function New-CatalogEntry {
-    param([string]$Slug, [int]$Priority)
-    [ordered]@{
-        slug                          = $Slug
-        display_name                  = $Slug
-        description                   = "Served via Proxy429 local proxy."
-        base_instructions             = 'You are Codex, a coding agent. You and the user share the same workspace and collaborate to achieve the user''s goals.'
-        default_reasoning_level       = 'high'
-        supported_reasoning_levels    = @(
-            [ordered]@{ effort = 'none';   description = 'Disable thinking' },
-            [ordered]@{ effort = 'low';    description = 'Light reasoning' },
-            [ordered]@{ effort = 'medium'; description = 'Medium reasoning' },
-            [ordered]@{ effort = 'high';   description = 'Deep reasoning for complex problems' },
-            [ordered]@{ effort = 'max';    description = 'Maximum reasoning depth' }
-        )
-        shell_type                    = 'shell_command'
-        apply_patch_tool_type         = 'freeform'
-        minimal_client_version        = '0.144.0'
-        visibility                    = 'list'
-        supported_in_api              = $true
-        priority                      = $Priority
-        supports_reasoning_summaries  = $true
-        default_reasoning_summary     = 'none'
-        support_verbosity             = $false
-        truncation_policy             = [ordered]@{ mode = 'tokens'; limit = 10000 }
-        supports_parallel_tool_calls  = $false
-        supports_image_detail_original = $false
-        context_window                = $ContextWindow
-        max_context_window            = $ContextWindow
-        effective_context_window_percent = $CompactPercent
-        experimental_supported_tools  = @()
-        input_modalities              = @('text', 'image')
-        supports_search_tool          = $true   # this proxy maps web_search to web_search_20250305 (cc-switch drops it)
-    }
-}
-
-# Catalog content = the list baked into the web-console variant (BAKED_CATALOG,
-# one representative name per routes pattern, i.e. everything visible in the
-# Codex /model menu) or the two built-in demo models of the interactive variant
-#           + the currently selected model + other slugs from an existing
-#             catalog (custom entries survive a model switch)
-function Build-CatalogObject {
-    $slugs = New-Object System.Collections.Generic.List[string]
-    if ($BAKED_CATALOG -ne '') {
-        foreach ($s in ($BAKED_CATALOG -split ',')) {
-            $s = $s.Trim()
-            if ($s -and -not $slugs.Contains($s)) { $slugs.Add($s) }
-        }
-    } else {
-        foreach ($s in @('gpt-5-codex', 'claude-fable-5')) { $slugs.Add($s) }
-    }
-    if ($script:ModelSlug -and $script:ModelSlug -ne $KEEP_MODEL -and -not $slugs.Contains($script:ModelSlug)) { $slugs.Add($script:ModelSlug) }
-    if (Test-Path -LiteralPath $ModelsPath) {
-        try {
-            $old = (Get-Content -LiteralPath $ModelsPath -Raw -Encoding UTF8) | ConvertFrom-Json
-            foreach ($m in @($old.models)) {
-                if ($m.slug -and -not $slugs.Contains($m.slug)) { $slugs.Add($m.slug) }
-            }
-        } catch { }   # an unparseable old catalog is treated as absent and rebuilt
-    }
-    $entries = @()
-    for ($i = 0; $i -lt $slugs.Count; $i++) { $entries += New-CatalogEntry $slugs[$i] ($i + 1) }
-    return [ordered]@{ models = $entries }
-}
-
-function Write-ModelsJson {
-    param([string]$Path)
-    $json = Build-CatalogObject | ConvertTo-Json -Depth 10
-    # Codex reads UTF-8; UTF8Encoding($false) keeps PS 5.1 from writing a BOM
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($Path, $json.TrimEnd("`r", "`n") + "`n", $utf8NoBom)
-}
-
-# Validate the freshly written models.json: valid JSON containing the selected model (throws otherwise)
-function Assert-ModelsJson {
-    param([string]$Path)
-    $parsed = (Get-Content -LiteralPath $Path -Raw -Encoding UTF8) | ConvertFrom-Json
-    $slugs = @($parsed.models | ForEach-Object { $_.slug })
-    if ($slugs -notcontains $script:ModelSlug) { throw "models.json is missing model $script:ModelSlug" }
-    if ($slugs.Count -lt 1) { throw 'models.json contains no model entries' }
-}
-
-# Rewrite (or append) one key=value line in the install manifest. Fast-path
-# switches use it to keep model_slug/catalog_value in sync with the files on
-# disk: restore only deletes the catalog when catalog_value says the script
-# wrote one.
+# Rewrite (or append) one key=value line in the install manifest. A rerun uses
+# it to keep base_url / model_slug / catalog_value in sync with the files on
+# disk: restore only deletes the legacy catalog when catalog_value says the
+# script wrote one.
 function Update-ManifestValue {
     param([string]$Key, [string]$Value)
     if (-not (Test-Path -LiteralPath $Manifest)) { return }
@@ -209,13 +148,19 @@ function Update-ManifestValue {
     [System.IO.File]::WriteAllText($Manifest, (($lines -join "`n") + "`n"), $utf8NoBom)
 }
 
-# ---------------------------------------------------------------- keep mode: fresh-install rebuild
+# ---------------------------------------------------------------- rebuild: fresh Codex install + proxy wiring
 
-# Keep mode rebuilds config.toml from scratch: a fresh Codex install plus this
-# script's [model_providers.proxy429] wiring. Only permission/trust settings
-# survive ($KEEP_TOP_KEYS and Test-KeepSection below).
+# The install rebuilds config.toml from scratch: a fresh Codex install plus
+# this script's [model_providers.proxy429] wiring and the shared window
+# settings. Only permission/trust settings survive ($KEEP_TOP_KEYS and
+# Test-KeepSection below).
 $KEEP_TOP_KEYS = @('approval_policy','approvals_reviewer','sandbox_mode',
                    'permission_profile')
+
+# Top-level keys this rebuild owns and re-emits in its own fixed order; they
+# are never reported as dropped.
+$REBUILT_TOP_KEYS = @('model_provider','forced_login_method',
+                      'model_context_window','model_auto_compact_token_limit')
 
 function Test-KeepSection {
     param([string]$Name)
@@ -325,7 +270,7 @@ function Build-KeepConfig {
         }
         $k = Get-TomlKey $line
         if ($k -eq '') { $capture = $false; Update-ScanState $line; $i++; continue }
-        if ($k -eq 'model_provider' -or $k -eq 'forced_login_method') { $nrewritten++; $capture = $false; Update-ScanState $line; $i++; continue }
+        if ($REBUILT_TOP_KEYS -contains $k) { $nrewritten++; $capture = $false; Update-ScanState $line; $i++; continue }
         if ($KEEP_TOP_KEYS -contains $k) {
             $keptTop.Add($line); $capture = $true
             Update-ScanState $line
@@ -341,6 +286,8 @@ function Build-KeepConfig {
     foreach ($l in $keptTop) { $script:KeepOut.Add($l) }
     $script:KeepOut.Add("model_provider = `"$PROVIDER_ID`"")
     $script:KeepOut.Add('forced_login_method = "api"')
+    $script:KeepOut.Add("model_context_window = $($script:CtxWindow)")
+    $script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")
     $script:KeepOut.Add('')
     $script:KeepOut.Add("[model_providers.$PROVIDER_ID]")
     $script:KeepOut.Add('name = "Proxy429 Local Proxy"')
@@ -366,16 +313,17 @@ function Build-KeepConfig {
     $script:KeepReport.Add($keptLine)
     $script:KeepReport.Add($dropLine)
     $script:KeepReport.Add($dropSecLine)
+    $script:KeepReport.Add("Context window: $($script:CtxWindow) tokens; auto-compact at $($script:CompactPercent)% (model_auto_compact_token_limit = $($script:AutoCompactLimit))")
     if ($nrewritten -gt 0) {
-        $script:KeepReport.Add("Rewrote model_provider and [model_providers.$PROVIDER_ID]")
+        $script:KeepReport.Add("Rewrote model_provider, the context-window keys and [model_providers.$PROVIDER_ID]")
     }
 }
 
-# Invoke-Proxy429KeepRebuild install|switch: rebuild config.toml as a fresh
-# Codex install plus the proxy wiring, and quarantine the stale model catalogs.
-# The install path has already taken the pre-install backup; the switch path
+# Invoke-Proxy429Rebuild install|rerun: write the rebuilt config.toml and
+# quarantine model catalogs. Mode install is the first install (the caller has
+# already taken the pre-install backup and set $script:OrigExisted); mode rerun
 # snapshots the current file to config.toml.prev first.
-function Invoke-Proxy429KeepRebuild {
+function Invoke-Proxy429Rebuild {
     param([string]$Mode)
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
@@ -396,15 +344,15 @@ function Invoke-Proxy429KeepRebuild {
     if ($base -match '"') { Die 'base_url must not contain double quotes.' }
     $script:BaseUrl = $base
 
-    if ($Mode -eq 'switch') {
-        Write-Head 'Rebuilding config.toml as a fresh Codex install (permissions kept, keep mode)'
+    if ($Mode -eq 'rerun') {
+        Write-Head 'Rebuilding config.toml (permissions kept; proxy wiring and window settings refreshed)'
         Write-Dim  'Only permission/trust settings and the proxy wiring survive; every model pin, catalog,'
         Write-Dim  'other provider and client-state section is dropped. Codex chooses its own model.'
     }
 
     Build-KeepConfig $ConfigPath $base
 
-    if ($Mode -eq 'switch') {
+    if ($Mode -eq 'rerun') {
         $prevCopy = Join-Path $BackupDir 'config.toml.prev'
         Copy-Item -LiteralPath $ConfigPath -Destination "$prevCopy.tmp" -Force
         Move-Item -LiteralPath "$prevCopy.tmp" -Destination $prevCopy -Force
@@ -439,16 +387,15 @@ function Invoke-Proxy429KeepRebuild {
     }
     Move-Item -LiteralPath $TmpConfig -Destination $ConfigPath -Force
 
-    # quarantine the stale catalogs: a script-owned one is deleted; a
-    # third-party/user models.json is moved to the backup dir so restore can
-    # put it back. Only a switch run consults the manifest: an empty
-    # catalog_value line means the previous install wrote no catalog, so an
-    # existing file is not ours to delete; legacy manifests (no line) keep the
-    # historical delete.
+    # quarantine the stale catalogs. A script-written proxy429-models.json is
+    # deleted only on a rerun of a legacy pin install: that install recorded a
+    # non-empty catalog_value, while a keep install records an empty one (and
+    # never writes a catalog); manifests from the oldest script version carry
+    # no catalog_value line at all and keep the historical delete behavior.
     $removed = $false
     $movedUser = $false
     $owned = $false
-    if ($Mode -eq 'switch') {
+    if ($Mode -eq 'rerun') {
         $owned = $true
         if ((Test-Path -LiteralPath $Manifest) -and ((Get-Content -LiteralPath $Manifest -Raw) -match '(?m)^catalog_value=\s*$')) {
             $owned = $false
@@ -482,7 +429,7 @@ function Invoke-Proxy429KeepRebuild {
         }
         $movedUser = $true
     }
-    if ($removed) { $script:KeepReport.Add("Removed the script-written model catalog ($CATALOG_FILENAME)") }
+    if ($removed) { $script:KeepReport.Add("Removed the legacy script-written model catalog ($CATALOG_FILENAME)") }
     if ($movedUser) { $script:KeepReport.Add("Moved the old model catalog (models.json) to $movedTo") }
 
     if ($Mode -eq 'install') {
@@ -517,7 +464,9 @@ function Invoke-Proxy429KeepRebuild {
     Write-Host @"
   model_provider = "$PROVIDER_ID"
   forced_login_method = "api"
-  (no model pin and no model_catalog_json: Codex chooses its own model)
+  model_context_window = $($script:CtxWindow)
+  model_auto_compact_token_limit = $($script:AutoCompactLimit)
+  (no model pin and no model_catalog_json: Codex keeps its own built-in model names)
 
   [model_providers.$PROVIDER_ID]
   base_url  = "$($script:BaseUrl)"
@@ -529,20 +478,24 @@ function Invoke-Proxy429KeepRebuild {
     Write-Host ''
     Write-Warn2 'Restart Codex for this to take effect - including the app-server daemon:'
     Write-Host '  codex app-server daemon restart'
-    Write-Host '(a running Codex daemon keeps the old config and model catalog in memory)'
+    Write-Host '(a running Codex daemon keeps the old config in memory)'
+    Write-Host ''
+    Write-Host 'How to verify:'
+    Write-Host '  - the Codex CLI starts normally and /model lists Codex''s own built-in models'
+    Write-Host '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
     Write-Host ''
     Write-Dim 'Chat history and sessions are untouched. The previous config is kept in'
     Write-Dim "  $BackupConfig (before the first install) and $(Join-Path $BackupDir 'config.toml.prev') (before each later re-run)."
-    Write-Dim 'Run this script again to switch models (1/2/3/4) or restore the default config (9).'
+    Write-Dim 'Run this script again and choose 1 to refresh this config, or 2 to restore the pre-install config.'
 }
 
-# ---------------------------------------------------------------- restore (menu 9)
+# ---------------------------------------------------------------- restore (action 2)
 
 function Invoke-Proxy429Restore {
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
 
-    Write-Head 'Restore default Codex config (remove proxy429 settings)'
+    Write-Head 'Restore the pre-install Codex config (remove proxy429 settings)'
     if (-not (Test-Path -LiteralPath $BackupDir)) {
         Die "Backup directory not found:`n  $BackupDir`nNothing to restore - this script was probably never installed, or was already restored."
     }
@@ -583,14 +536,14 @@ function Invoke-Proxy429Restore {
         Write-Host "  $n. Delete $ModelsPath"; $n++
     } else {
         Write-Host "  $n. Leave $ModelsPath untouched"; $n++
-        Write-Dim  '     (no script-written catalog to remove: a keep install never writes one, and a keep rerun already deleted the one an earlier pin wrote)'
+        Write-Dim  '     (no script-written catalog to remove: this install never writes one)'
     }
     $restoreUserModels = $false
     $userModels = Join-Path $CodexHomeDir 'models.json'
     if (Test-Path -LiteralPath (Join-Path $BackupDir 'models.json')) {
         $restoreUserModels = $true
         Write-Host "  $n. Restore models.json"; $n++
-        Write-Dim  "     (moved aside by the keep-mode rebuild: $BackupDir\models.json -> $userModels)"
+        Write-Dim  "     (moved aside by the install/rerun: $BackupDir\models.json -> $userModels)"
     }
     Write-Host "  $n. Delete backup directory $BackupDir"
     Write-Host ''
@@ -631,7 +584,7 @@ function Invoke-Proxy429Restore {
     }
     if ($restoreUserModels) {
         Move-Item -LiteralPath (Join-Path $BackupDir 'models.json') -Destination $userModels -Force
-        Write-Ok 'models.json restored (the keep-mode rebuild had moved it aside)'
+        Write-Ok 'models.json restored (the install had moved it aside)'
     }
 
     Remove-Item -LiteralPath $BackupDir -Recurse -Force
@@ -731,243 +684,6 @@ function Strip-TomlComment {
     return $out.ToString().Trim()
 }
 
-$TARGET_KEYS = @('model','model_provider','forced_login_method',
-                 'model_reasoning_effort','model_catalog_json')
-
-$DEL_A = @{
-    'oss_provider'    = 'another provider selector that would route requests elsewhere'
-    'openai_base_url' = 'global base_url override that would hijack requests'
-    'preferred_auth_method' = 'removed by newer Codex (unrecognized-key startup warning); it also forces OpenAI API-key auth on the desktop app, while custom providers need no OpenAI login'
-}
-
-# These top-level keys fight the model catalog (same cleanup as the DeepSeek
-# script): context-window / compact-threshold overrides defeat the catalog
-# declarations; stale values like service_tier get sent to the API and cause 400.
-$DEL_B = [ordered]@{
-    'model_context_window'               = 'overrides the context window declared by models.json; when too large, auto-compact never triggers and the API errors mid-run'
-    'model_auto_compact_token_limit'      = 'overrides the auto-compact timing'
-    'model_auto_compact_token_limit_scope'= 'overrides the auto-compact timing'
-    'base_instructions'                  = 'overrides the base_instructions of models.json'
-    'model_instructions_file'            = 'overrides the base_instructions of models.json'
-    'compact_prompt'                     = 'overrides the context-compaction prompt'
-    'experimental_compact_prompt_file'   = 'overrides the context-compaction prompt'
-    'service_tier'                       = 'stale value gets sent as an API parameter, possibly causing 400'
-    'model_verbosity'                    = 'stale value may exceed what the model supports'
-    'model_reasoning_summary'            = 'models.json declares default_reasoning_summary=none; a stale value would emit reasoning.summary'
-    'plan_mode_reasoning_effort'         = 'may be a level the catalog does not declare'
-    'experimental_use_unified_exec_tool' = 'conflicts with shell_type=shell_command in models.json'
-}
-
-$WARN_KEYS = @('review_model','experimental_thread_config_endpoint',
-               'experimental_thread_store_endpoint','experimental_thread_store')
-
-function Get-TargetValue {
-    param([string]$Key)
-    switch ($Key) {
-        'model'                  { return "`"$($script:ModelSlug)`"" }
-        'model_provider'         { return "`"$PROVIDER_ID`"" }
-        'forced_login_method'    { return '"api"' }
-        'model_reasoning_effort' { return '"high"' }
-        'model_catalog_json'     { return "`"$CatalogValue`"" }
-    }
-    return '""'
-}
-
-function Format-Val {
-    param([string]$v)
-    if ($v.Length -gt 58) { return $v.Substring(0, 58) + '...' }
-    return $v
-}
-
-# ---------------------------------------------------------------- fast path: switch model only
-
-# When the backup looks as expected, the model and model_catalog_json keys in
-# the top-level area of config.toml are rebuilt: the pin path writes the
-# selected slug and catalog. Keep mode never reaches that surgery - it rebuilds
-# config.toml from scratch (fresh Codex install + proxy wiring, see
-# Invoke-Proxy429KeepRebuild), which undoes every earlier pin. The file before
-# the rewrite is snapshotted to backup-proxy429/config.toml.prev.
-function Invoke-Proxy429SwitchModel {
-    $ErrorActionPreference = 'Stop'
-    Set-StrictMode -Version Latest
-
-    # keep mode undoes every earlier pin by rebuilding config.toml as a fresh
-    # install plus the proxy wiring, not by editing the model area
-    if ($script:ModelSlug -eq $KEEP_MODEL) {
-        Invoke-Proxy429KeepRebuild 'switch'
-        return
-    }
-
-    Write-Head "Switching default model -> $($script:ModelSlug)"
-    Write-Dim  'Backup from this script detected; refreshing the model catalog, switching the model field,'
-    Write-Dim  'and syncing the script-owned provider block (name/wire_api; base_url only when baked in).'
-
-    $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8
-    if ($null -eq $raw) { $raw = '' }
-    $raw = $raw -replace "`r`n", "`n"
-    $raw = $raw.TrimEnd("`n")
-    if ($raw -eq '') { $Lines = @() } else { $Lines = $raw -split "`n" }
-
-    $Out = New-Object System.Collections.Generic.List[string]
-    $provSynced = New-Object System.Collections.Generic.List[string]
-    $script:Depth = 0
-    $script:MlState = ''
-    $i = 0
-    $replaced = $false
-    $catalogReplaced = $false
-    $inLeading = $true
-    $curSec = ''
-    # only the web-console variant carries a base URL; interactive re-runs keep the existing line
-    $syncBaseUrl = $BAKED_BASE_URL.TrimEnd('/')
-
-    while ($i -lt $Lines.Count) {
-        $line = $Lines[$i]
-        if (-not $inLeading) {
-            # inside sections: keep the scan state accurate so real headers are recognized
-            if ($script:MlState -or $script:Depth -ne 0) {
-                Update-ScanState $line
-                $Out.Add($line); $i++; continue
-            }
-            $trimmed = $line.Trim()
-            if ($trimmed.StartsWith('[')) {
-                $h = $trimmed
-                $c2 = $h.IndexOf(']')
-                if ($c2 -gt 0) { $h = $h.Substring(0, $c2 + 1) }
-                $curSec = $h.TrimStart('[').TrimEnd(']').Trim().Replace('"','').Replace("'",'')
-                Update-ScanState $line
-                $Out.Add($line); $i++; continue
-            }
-            # the provider block is script-owned (same rule as the catalog file): refresh
-            # name/wire_api constants, and base_url when this run has one baked in - this
-            # is what upgrades a block written by an older script version (e.g. Chinese name)
-            if ($curSec -eq "model_providers.$PROVIDER_ID") {
-                $k2 = Get-TomlKey $line
-                $nv = $null
-                switch ($k2) {
-                    'name'     { $nv = '"Proxy429 Local Proxy"' }
-                    'base_url' { if ($syncBaseUrl -ne '') { $nv = "`"$syncBaseUrl`"" } }
-                    'wire_api' { $nv = '"responses"' }
-                }
-                if ($null -ne $nv) {
-                    # swallow a theoretical multi-line value before writing the replacement
-                    Update-ScanState $line
-                    $i++
-                    while (($script:MlState -or $script:Depth -ne 0) -and $i -lt $Lines.Count) {
-                        Update-ScanState $Lines[$i]
-                        $i++
-                    }
-                    if ($trimmed -ne "$k2 = $nv") { $provSynced.Add("$k2 = $nv") }
-                    $Out.Add("$k2 = $nv")
-                    continue
-                }
-            }
-            Update-ScanState $line
-            $Out.Add($line); $i++; continue
-        }
-        # continuation lines of multi-line strings/arrays pass through without key parsing
-        if ($script:MlState -or $script:Depth -ne 0) {
-            Update-ScanState $line
-            $Out.Add($line); $i++; continue
-        }
-        $trimmed = $line.Trim()
-        $isHeader = $trimmed.StartsWith('[')
-        if ($isHeader) {
-            # top-level area ended without seeing the managed keys -> insert them before
-            # the first header
-            if (-not $replaced -or -not $catalogReplaced) {
-                if (-not $replaced) {
-                    $Out.Add("model = `"$($script:ModelSlug)`"")
-                    $replaced = $true
-                }
-                if (-not $catalogReplaced) {
-                    $Out.Add("model_catalog_json = `"$CatalogValue`"")
-                    $catalogReplaced = $true
-                }
-                $Out.Add('')
-            }
-            $inLeading = $false
-            $Out.Add($line); $i++; continue
-        }
-        $k = Get-TomlKey $line
-        if ($k -eq 'model') {
-            # swallow the complete assignment (could theoretically be a multi-line
-            # string), then write the pin value
-            Update-ScanState $line
-            $i++
-            while (($script:MlState -or $script:Depth -ne 0) -and $i -lt $Lines.Count) {
-                Update-ScanState $Lines[$i]
-                $i++
-            }
-            $Out.Add("model = `"$($script:ModelSlug)`"")
-            $replaced = $true
-            continue
-        }
-        if ($k -eq 'model_catalog_json') {
-            # script-owned (same rule as the catalog file): normalize to the current
-            # catalog path
-            Update-ScanState $line
-            $i++
-            while (($script:MlState -or $script:Depth -ne 0) -and $i -lt $Lines.Count) {
-                Update-ScanState $Lines[$i]
-                $i++
-            }
-            $Out.Add("model_catalog_json = `"$CatalogValue`"")
-            $catalogReplaced = $true
-            continue
-        }
-        Update-ScanState $line
-        $Out.Add($line); $i++
-    }
-    if (-not $replaced) { $Out.Add("model = `"$($script:ModelSlug)`"") }
-    if (-not $catalogReplaced) { $Out.Add("model_catalog_json = `"$CatalogValue`"") }
-
-    # snapshot the current file before this rewrite; the pre-install backup itself
-    # is never updated, so this copy is the undo point for the latest rebuild
-    $prevCopy = Join-Path $BackupDir 'config.toml.prev'
-    Copy-Item -LiteralPath $ConfigPath -Destination "$prevCopy.tmp" -Force
-    Move-Item -LiteralPath "$prevCopy.tmp" -Destination $prevCopy -Force
-
-    $TmpConfig = "$ConfigPath.proxy429-tmp"
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($TmpConfig, (($Out -join "`n") + "`n"), $utf8NoBom)
-
-    $TmpModels = "$ModelsPath.proxy429-tmp"
-    Write-ModelsJson $TmpModels
-    try {
-        Assert-ModelsJson $TmpModels
-    } catch {
-        Remove-Item -LiteralPath $TmpModels, $TmpConfig -Force -ErrorAction SilentlyContinue
-        Die "The generated models.json failed validation; aborted (original files untouched).`n$($_.Exception.Message)"
-    }
-    # the new catalog is a superset of the current one, so write it first: if the
-    # config.toml write then fails, previously chosen models still resolve
-    Move-Item -LiteralPath $TmpModels -Destination $ModelsPath -Force
-    Move-Item -LiteralPath $TmpConfig -Destination $ConfigPath -Force
-
-    # record the new state; a fast-path run over a missing manifest still records
-    # it (sh does the same through manifest_set), so the next run's preflight can
-    # tell a keep install - which owns no catalog file - from a pin install
-    if (-not (Test-Path -LiteralPath $Manifest)) {
-        [System.IO.File]::WriteAllText($Manifest, "model_slug=$($script:ModelSlug)`n", (New-Object System.Text.UTF8Encoding($false)))
-    }
-    Update-ManifestValue 'model_slug' $script:ModelSlug
-    Update-ManifestValue 'catalog_value' $CatalogValue
-
-    Write-Ok "Refreshed $CATALOG_FILENAME (this file is rewritten by the script; manual edits are overwritten)"
-    Write-Ok "config.toml updated: model = `"$($script:ModelSlug)`" + model_catalog_json"
-    if ($provSynced.Count -gt 0) {
-        Write-Ok "Synced [model_providers.$PROVIDER_ID]: $($provSynced -join '; ')"
-    }
-    Write-Host ''
-    Write-Warn2 'Restart Codex for this to take effect (config.toml is only read at startup)'
-    Write-Host ''
-    Write-Host 'How to verify:'
-    Write-Host "  - the Codex CLI startup banner shows model: $($script:ModelSlug)"
-    Write-Host '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
-    Write-Host ''
-    Write-Dim 'Run this script again to switch models (1/2/3/4) or restore the default config (9).'
-}
-
 # ---------------------------------------------------------------- system proxy check
 
 # Codex's HTTP stack honors the Windows "Internet Options" system proxy but
@@ -1030,7 +746,7 @@ function Invoke-Proxy429Install {
     $ErrorActionPreference = 'Stop'
     Set-StrictMode -Version Latest
 
-    Write-Head "First-time installation (target model: $($script:ModelSlug))"
+    Write-Head 'First-time installation (fresh Codex config + Proxy429 wiring)'
 
     # ---- interactive input: proxy address (the real upstream key lives in the proxy config; not needed here)
 
@@ -1095,265 +811,7 @@ function Invoke-Proxy429Install {
         Write-Warn2 'config.toml does not exist; a new one will be created'
     }
 
-    # keep mode: rebuild the file as a fresh Codex install plus the proxy wiring
-    # (never a model pin or a catalog entry point), everything else dropped
-    if ($script:ModelSlug -eq $KEEP_MODEL) {
-        Invoke-Proxy429KeepRebuild 'install'
-        return
-    }
-
-    # ---- process
-
-    $Lines = @()
-    if ($OrigExisted) {
-        $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8
-        if ($null -eq $raw) { $raw = '' }
-        # -split on an empty string yields one empty element, so check for '' first
-        $raw = $raw -replace "`r`n", "`n"
-        $raw = $raw.TrimEnd("`n")
-        if ($raw -eq '') { $Lines = @() } else { $Lines = $raw -split "`n" }
-    }
-
-    $Out    = New-Object System.Collections.Generic.List[string]
-    $Report = New-Object System.Collections.Generic.List[string]
-    $Seen   = New-Object System.Collections.Generic.HashSet[string]
-    $InsAt  = 0
-    $targetKeys = $TARGET_KEYS
-
-    $script:Depth = 0
-    $script:MlState = ''
-    $script:idx = 0
-    $curSection = ''
-    $skipSection = $false
-
-    # swallow one complete assignment (including multi-line arrays/strings); $Lines is visible through the caller scope
-    function Consume-Block {
-        while ($script:idx -lt $Lines.Count) {
-            Update-ScanState $Lines[$script:idx]
-            $script:idx++
-            if (-not $script:MlState -and $script:Depth -eq 0) { break }
-        }
-    }
-
-    while ($script:idx -lt $Lines.Count) {
-        $line = $Lines[$script:idx]
-        $trimmed = $line.Trim()
-
-        $isHeader = (-not $script:MlState) -and ($script:Depth -eq 0) -and $trimmed.StartsWith('[')
-
-        if ($isHeader) {
-            $hdr = $trimmed
-            $close = $hdr.IndexOf(']')
-            if ($close -gt 0) { $hdr = $hdr.Substring(0, $close + 1) }
-            $hdr = $hdr.TrimStart('[').TrimEnd(']').Trim().Replace('"','').Replace("'",'')
-            $curSection = $hdr
-            $skipSection = $false
-
-            if ($hdr -eq "model_providers.$PROVIDER_ID" -or $hdr -like "model_providers.$PROVIDER_ID.*") {
-                $skipSection = $true
-                $Report.Add("Removed old [$hdr] (will be rewritten with the new settings)")
-            }
-            elseif ($hdr -eq 'profiles' -or $hdr -like 'profiles.*') {
-                $Report.Add("Kept [$hdr] (note: when activated via --profile it overrides the top-level model/model_provider)")
-            }
-
-            Update-ScanState $line
-            $script:idx++
-            if (-not $skipSection) { $Out.Add($line) }
-            continue
-        }
-
-        if ($curSection) {
-            if ($skipSection) { Update-ScanState $line; $script:idx++; continue }
-
-            if ((Get-TomlKey $line) -eq 'wire_api') {
-                $v = Get-TomlValue $trimmed
-                if ($v -match '^["'']chat["'']') {
-                    $indent = $line.Substring(0, $line.Length - $line.TrimStart().Length)
-                    $Out.Add("${indent}wire_api = `"responses`"")
-                    $Report.Add("Fixed wire_api of [$curSection]: `"chat`" -> `"responses`" (chat would prevent Codex from starting)")
-                    Update-ScanState $line
-                    $script:idx++
-                    continue
-                }
-            }
-            $Out.Add($line)
-            Update-ScanState $line
-            $script:idx++
-            continue
-        }
-
-        # ---- top-level area
-
-        $k = Get-TomlKey $line
-
-        if ($k -and $targetKeys -contains $k) {
-            $oldv = Get-TomlValue $trimmed
-            $newv = Get-TargetValue $k
-            Consume-Block
-            $Out.Add("$k = $newv")
-            $InsAt = $Out.Count
-            [void]$Seen.Add($k)
-            if ($oldv -ne $newv) {
-                $Report.Add("Rewrote $k`: $(Format-Val $oldv) -> $newv")
-            }
-            continue
-        }
-
-        if ($k -and $DEL_A.Contains($k)) {
-            $oldv = Get-TomlValue $trimmed
-            Consume-Block
-            $Report.Add("Removed $k = $(Format-Val $oldv)  <- $($DEL_A[$k])")
-            continue
-        }
-
-        if ($k -and $DEL_B.Contains($k)) {
-            $oldv = Get-TomlValue $trimmed
-            Consume-Block
-            $Report.Add("Removed $k = $(Format-Val $oldv)  <- $($DEL_B[$k])")
-            continue
-        }
-
-        if ($k -and $WARN_KEYS -contains $k) {
-            $Report.Add("Kept $k (note: may cause fallback metadata or be overridden by remote config)")
-        }
-
-        $Out.Add($line)
-        Update-ScanState $line
-        # do not record the insertion point on a line that opens a multi-line
-        # string/array: inserting in the middle of a half-written assignment
-        # produces invalid TOML
-        if ($k -and -not $script:MlState -and $script:Depth -eq 0) { $InsAt = $Out.Count }
-        $script:idx++
-    }
-
-    $missing = @($targetKeys | Where-Object { -not $Seen.Contains($_) })
-
-    # ---- assemble
-
-    $final = New-Object System.Collections.Generic.List[string]
-    for ($i = 0; $i -lt $Out.Count; $i++) {
-        if ($i -eq $InsAt -and $missing.Count -gt 0) {
-            foreach ($k in $missing) { $final.Add("$k = $(Get-TargetValue $k)") }
-            $missing = @()
-            # add a blank line when a section header follows, so these keys do not look like they belong to that section
-            if ($Out[$i].Trim().StartsWith('[')) { $final.Add('') }
-        }
-        $final.Add($Out[$i])
-    }
-    foreach ($k in $missing) { $final.Add("$k = $(Get-TargetValue $k)") }
-
-    $final.Add('')
-    $final.Add("[model_providers.$PROVIDER_ID]")
-    $final.Add('name = "Proxy429 Local Proxy"')
-    $final.Add("base_url = `"$($script:BaseUrl)`"")
-    $final.Add('wire_api = "responses"')
-    $final.Add("experimental_bearer_token = `"$BEARER_TOKEN`"")
-
-    $TmpConfig = "$ConfigPath.proxy429-tmp"
-    $TmpModels = ''
-
-    # Codex reads UTF-8; UTF8Encoding($false) keeps PS 5.1 from writing a BOM
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($TmpConfig, (($final -join "`n") + "`n"), $utf8NoBom)
-
-    # ---- validate
-
-    $TmpModels = "$ModelsPath.proxy429-tmp"
-    Write-ModelsJson $TmpModels
-    try {
-        Assert-ModelsJson $TmpModels
-    } catch {
-        Remove-Item -LiteralPath $TmpModels, $TmpConfig -Force -ErrorAction SilentlyContinue
-        Die "The generated models.json failed JSON validation; aborted (original files untouched).`n$($_.Exception.Message)"
-    }
-
-    # duplicate-key self-check: duplicate top-level TOML keys would prevent Codex from starting at all
-    $dupCheck = @{}
-    $depth2 = 0; $ml2 = ''
-    $inLeading = $true
-    foreach ($l in $final) {
-        $t = $l.Trim()
-        if (-not $ml2 -and $depth2 -eq 0 -and $t.StartsWith('[')) { $inLeading = $false }
-        if ($inLeading) {
-            $kk = Get-TomlKey $l
-            if ($kk) {
-                if ($dupCheck.Contains($kk)) {
-                    if ($TmpModels) { Remove-Item -LiteralPath $TmpModels -Force -ErrorAction SilentlyContinue }
-                    Remove-Item -LiteralPath $TmpConfig -Force -ErrorAction SilentlyContinue
-                    Die "The generated config.toml contains a duplicate top-level key: $kk`nAborted; the original file is untouched. Backup is at: $BackupDir"
-                }
-                $dupCheck[$kk] = $true
-            }
-        }
-        $script:MlState = $ml2; $script:Depth = $depth2
-        Update-ScanState $l
-        $ml2 = $script:MlState; $depth2 = $script:Depth
-    }
-
-    # ---- write to disk
-
-    Move-Item -LiteralPath $TmpModels -Destination $ModelsPath -Force
-    Move-Item -LiteralPath $TmpConfig -Destination $ConfigPath -Force
-
-    $manifestLines = @(
-        "script_version=$SCRIPT_VERSION"
-        "installed_at=$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-        "original_config_existed=$(if ($OrigExisted) { 1 } else { 0 })"
-        "model_slug=$($script:ModelSlug)"
-        "base_url=$($script:BaseUrl)"
-        "catalog_value=$CatalogValue"
-        "codex_home=$CodexHomeDir"
-        '--- config.toml changes ---'
-    ) + $Report
-    [System.IO.File]::WriteAllText($Manifest, (($manifestLines -join "`n") + "`n"), $utf8NoBom)
-
-    # ---- report
-
-    Write-Ok "Wrote $ModelsPath (model catalog for the /model menu)"
-    Write-Ok "Updated $ConfigPath"
-
-    if ($Report.Count -gt 0) {
-        Write-Head "Changes to the existing config ($($Report.Count) total)"
-        foreach ($r in $Report) { Write-Host "  - $r" }
-    }
-
-    Write-Head 'Configuration written'
-    Write-Host @"
-  model                  = "$($script:ModelSlug)"
-  model_provider         = "$PROVIDER_ID"
-  forced_login_method    = "api"
-  model_reasoning_effort = "high"
-  model_catalog_json     = "$CatalogValue"
-
-  [model_providers.$PROVIDER_ID]
-  base_url  = "$($script:BaseUrl)"
-  wire_api  = "responses"
-"@
-
-    Write-Head 'Validation'
-    Write-Ok 'models.json is valid JSON'
-    Write-Ok 'config.toml has no duplicate top-level keys'
-
-    # ---- system proxy check (the invisible 503 trap: with base_url at 127.0.0.1, requests can be hijacked by the system proxy)
-    Ensure-NoProxyForLoopback $script:BaseUrl
-
-    Write-Host ''
-    Write-Ok 'Installation complete.'
-    Write-Host ''
-    Write-Warn2 'Restart Codex for this to take effect (config.toml and the model catalog are only read at startup)'
-    Write-Host ''
-    Write-Host 'How to verify:'
-    Write-Host "  - the Codex CLI startup banner shows model: $($script:ModelSlug)"
-    Write-Host '  - the proxy web console Status tab shows an in-flight stream whose API column reads [translate]'
-    Write-Host ''
-    Write-Dim 'If the Codex log shows "fallback model metadata" or "Unknown model",'
-    Write-Dim 'the model catalog was not loaded - please re-run this script.'
-    Write-Dim 'If Codex reports 503 and the proxy console shows no request at all, the system proxy hijacked 127.0.0.1:'
-    Write-Dim 'make sure the user environment variable NO_PROXY contains 127.0.0.1 (this script writes it at install), then restart Codex.'
-    Write-Host ''
-    Write-Dim "The real upstream key lives in the proxy config routes.api; nothing to fill in on the Codex side. Use /model to switch reasoning effort."
-    Write-Dim 'Run this script again to switch models (1/2/3/4) or restore the default config (9).'
+    Invoke-Proxy429Rebuild 'install'
 }
 
 # ---------------------------------------------------------------- menu + preflight
@@ -1379,79 +837,46 @@ environment variable and retry:
 "@
     }
 
-    if ($BAKED_MODEL -eq '__restore__') {
+    if ($BAKED_ACTION -eq 'restore') {
         # web-console variant (restore): skip the menu and go straight to restore
         Invoke-Proxy429Restore
         return
     }
-    if ($BAKED_MODEL -ne '') {
-        # web-console variant: the model was chosen on the page and baked in; skip the menu
-        $script:ModelSlug = $BAKED_MODEL
-        if ($script:ModelSlug -eq $KEEP_MODEL) {
-            Write-Ok 'Action (set by the web-console variant): rebuild as a fresh Codex config (permissions kept, no model pin)'
-        } else {
-            Write-Ok "Target model (set by the web-console variant): $($script:ModelSlug)"
-        }
-    } else {
+
+    Resolve-WindowSettings
+
+    $hasBackup = Test-Path -LiteralPath $BackupDir
+    if ($BAKED_BASE_URL -eq '' -and $hasBackup) {
         Write-Host ''
         Write-Host 'Choose an action:'
-        Write-Host '  1. Use gpt-5-codex (matches the gpt-5* route in the proxy config template)'
-        Write-Host '  2. Use claude-fable-5 (adaptive thinking on by default)'
-        Write-Host '  3. Custom model name (takes part in proxy route matching and the thinking lookup)'
-        Write-Host '  4. Rebuild config.toml as a fresh Codex install (back up the current file; keep only approval/sandbox/permission settings and [projects.*] trust; drop model pins, catalogs, other providers and client-state sections; write the Proxy429 wiring; Codex chooses its own model)'
-        Write-Host '  9. Restore the default Codex config (remove everything this script wrote)'
+        Write-Host '  1. Write the proxy config (Codex keeps its built-in model names)'
+        Write-Host '  2. Restore the pre-install state'
         Write-Host ''
 
         $choice = ''
         $attempt = 0
         while ($true) {
             try {
-                $choice = Read-Host 'Enter 1 / 2 / 3 / 4 / 9'
+                $choice = "$(Read-Host 'Enter 1 / 2 [1]')".Trim()
             } catch {
                 Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
             }
-            if ($choice -in @('1','2','3','4','9')) { break }
+            if ($choice -eq '') { $choice = '1' }
+            if ($choice -eq '1' -or $choice -eq '2') { break }
             $attempt++
             if ($attempt -ge 3) { Die 'Invalid choice; exiting (no files were modified).' }
-            Write-Warn2 'Invalid input; please enter 1, 2, 3, 4 or 9.'
+            Write-Warn2 'Invalid input; please enter 1 or 2.'
         }
-
-        switch ($choice) {
-            '1' { $script:ModelSlug = 'gpt-5-codex' }
-            '2' { $script:ModelSlug = 'claude-fable-5' }
-            '3' {
-                try {
-                    $script:ModelSlug = (Read-Host 'Enter a model name (matched against the proxy routes patterns)').Trim()
-                } catch {
-                    Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
-                }
-                if ($script:ModelSlug -eq '' -or $script:ModelSlug -match '[\"''\\]') {
-                    Die 'Model name must not be empty or contain quotes or backslashes.'
-                }
-            }
-            '4' { $script:ModelSlug = $KEEP_MODEL }
-            '9' { Invoke-Proxy429Restore; return }
+        if ($choice -eq '2') {
+            Invoke-Proxy429Restore
+            return
         }
     }
 
-    if ($script:ModelSlug -eq '' -or $script:ModelSlug -match '[\"''\\]') {
-        Die 'Invalid model name (empty, or contains quotes/backslashes).'
-    }
-
-    if (Test-Path -LiteralPath $BackupDir) {
-        # backup exists -> this script installed before. Verify the files look as
-        # expected first, then take the fast path; on any mismatch, abort and touch nothing.
-        # a missing catalog is normal when the previous install kept the model
-        # or this run rebuilds in keep mode (neither writes a catalog file); a
-        # pin run needs the existing catalog as its starting point
-        $prevKeep = $false
-        if (Test-Path -LiteralPath $Manifest) {
-            $prevKeep = (Get-Content -LiteralPath $Manifest -Raw) -match '(?m)^model_slug=__keep__\s*$'
-        }
+    if ($hasBackup) {
+        # backup exists -> this script installed before. Verify the files look
+        # as expected first, then refresh; on any mismatch, abort and touch nothing.
         $problems = @()
-        if (-not (Test-Path -LiteralPath $ModelsPath) -and -not $prevKeep -and $script:ModelSlug -ne $KEEP_MODEL) {
-            $problems += "  - missing $ModelsPath"
-        }
         if (-not (Test-Path -LiteralPath $ConfigPath)) {
             $problems += "  - missing $ConfigPath"
         } else {
@@ -1470,27 +895,14 @@ $($problems -join "`n")
 To avoid damaging your files and the backup, this run was aborted; nothing was modified.
 
 Suggested fixes (either one):
-  a) re-run this script and choose 9 to restore the default config, then re-run and choose 1/2/3/4 to install;
+  a) re-run this script and choose 2 to restore the pre-install config, then re-run and choose 1 to install;
   b) inspect and delete the abnormal files listed above yourself (and delete
      $BackupDir as well if you are sure the backup is useless), then re-run this script.
 "@
         }
 
-        Invoke-Proxy429SwitchModel
+        Invoke-Proxy429Rebuild 'rerun'
         return
-    }
-
-    # without this script's backup dir an existing catalog file is not ours to
-    # delete; a keep install never writes a catalog, so it is allowed to proceed
-    if ($script:ModelSlug -ne $KEEP_MODEL -and (Test-Path -LiteralPath $ModelsPath)) {
-        Die @"
-Found an existing file:
-  $ModelsPath
-
-It was not written by this script (this script's backup directory $BackupDir was not found).
-This script needs to create that file. Please delete (or move) it yourself and re-run:
-  Remove-Item '$ModelsPath'
-"@
     }
 
     Invoke-Proxy429Install

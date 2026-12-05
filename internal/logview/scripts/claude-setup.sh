@@ -5,30 +5,41 @@
 #   bash ./claude-setup.sh
 #   (usually without saving to disk: the web console Claude Code panel gives you
 #     bash <(curl -fsSL <proxy-address>/__claudesetup.sh?...)
-#   with the address/model baked in for the current config - the install runs
-#   without prompts; the restore variant asks for confirmation)
+#   with the address and the context-window settings baked in for the current
+#   config - the install runs without prompts; the restore variant asks for
+#   confirmation)
 #
-# The script appends a marked block to the user's shell rc file
+# The script has exactly two actions:
+#   1. Write the proxy config (Claude Code keeps its own built-in model names)
+#   2. Restore the pre-install state
+#
+# Install appends a marked block to the user's shell rc file
 # (~/.zshrc for zsh, ~/.bashrc for bash, ~/.profile otherwise):
 #
 #   # >>> proxy429 claude code setup >>>
 #   export ANTHROPIC_BASE_URL='<proxy address>'
 #   export ANTHROPIC_AUTH_TOKEN='proxy429'
-#   export ANTHROPIC_MODEL='<model>'          # omitted for __keep__
+#   export CLAUDE_CODE_AUTO_COMPACT_WINDOW='<floor(ctx * percent / 100)>'
 #   # <<< proxy429 claude code setup <<<
 #
 # The proxy does not verify the client token (each route's api field injects
 # the real upstream key), so the token is a placeholder and there is no key
-# prompt. ANTHROPIC_MODEL is optional: __keep__ leaves Claude Code's own model
-# choice untouched, a route representative name pins the default model.
+# prompt. ANTHROPIC_MODEL is never written: the console has no default-model
+# choice any more, Claude Code keeps choosing its own built-in model names.
+# If ANTHROPIC_MODEL is already set, the script prints a warning and leaves it
+# alone (a value exported by an older version of this script disappears with
+# its block when the block is rewritten or removed).
+#
+# The context window (default 262144) and the compact threshold (default 95%)
+# come baked from the console or from the script's defaults; the window
+# environment variable is their floor(product / 100).
 #
 # The first install records the rc file path in
 # ~/.claude/backup-proxy429/manifest.txt; the restore variant removes the
 # block again (other lines in the rc file are preserved) and deletes the
 # backup directory. If the recorded file no longer holds the block, restore
 # also checks the usual startup files (~/.zshrc, ~/.bashrc, ~/.bash_profile,
-# ~/.profile). Rerunning the install replaces the block in place; picking
-# __keep__ (or an empty model) keeps the model an earlier run pinned.
+# ~/.profile). Rerunning the install replaces the block in place.
 # A symlinked rc file (dotfiles managers) is written through to its target,
 # so the link itself survives.
 #
@@ -48,8 +59,10 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='1.0.0'
+SCRIPT_VERSION='2.0.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8080'
+DEFAULT_CTX='262144'
+DEFAULT_COMPACT='95'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
 
@@ -58,11 +71,13 @@ BLOCK_CLOSE='# <<< proxy429 claude code setup <<<'
 
 # The web-console generated variant replaces these empty strings with real
 # values (replacement anchors, do not change the format); non-empty values
-# skip the corresponding prompts, so paste-and-run works. BAKED_MODEL =
-# __restore__ goes straight to restore; __keep__ leaves ANTHROPIC_MODEL
-# untouched; any other value pins that default model name.
+# skip the corresponding prompts, so paste-and-run works. BAKED_ACTION =
+# restore goes straight to restore; otherwise the install runs
+# non-interactively when the address is baked.
 BAKED_BASE_URL=''
-BAKED_MODEL=''
+BAKED_CONTEXT_WINDOW=''
+BAKED_COMPACT_PERCENT=''
+BAKED_ACTION=''
 
 ABORT_SENTINEL='__PROXY429_SETUP_ABORT__'
 
@@ -70,8 +85,10 @@ CLAUDE_HOME_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 BACKUP_DIR="$CLAUDE_HOME_DIR/$BACKUP_DIRNAME"
 MANIFEST="$BACKUP_DIR/manifest.txt"
 
-MODEL=''     # chosen default model; '' and __keep__ both mean "do not set"
-BASE_URL=''  # asked at install time or baked in
+BASE_URL=''                # asked at install time or baked in
+CTX_WINDOW=''              # context window from the console or the default
+COMPACT_PERCENT=''         # compact threshold from the console or the default
+AUTO_COMPACT_WINDOW=''     # floor(CTX_WINDOW * COMPACT_PERCENT / 100)
 
 # ---------------------------------------------------------------- output helpers
 
@@ -126,14 +143,32 @@ _valid_base() {
   return 0
 }
 
-_valid_model() {
+_valid_int_range() {
   case "$1" in
-    ''|__keep__|__restore__) return 0 ;;
+    ''|*[!0-9]*) return 1 ;;
   esac
-  case "$1" in
-    *[!A-Za-z0-9._*/:+-]*) return 1 ;;
-  esac
-  [ ${#1} -le 100 ]
+  [ ${#1} -le 7 ] || return 1
+  [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+# The context window and the compact percentage are shared by all three setup
+# scripts; the console validates them too, but the script is published
+# standalone, so it re-checks and falls back to the documented defaults.
+resolve_window() {
+  CTX_WINDOW="$DEFAULT_CTX"
+  COMPACT_PERCENT="$DEFAULT_COMPACT"
+  if [ -n "$BAKED_CONTEXT_WINDOW" ]; then
+    _valid_int_range "$BAKED_CONTEXT_WINDOW" 4096 2000000 \
+      || die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+    CTX_WINDOW="$BAKED_CONTEXT_WINDOW"
+  fi
+  if [ -n "$BAKED_COMPACT_PERCENT" ]; then
+    _valid_int_range "$BAKED_COMPACT_PERCENT" 1 99 \
+      || die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+    COMPACT_PERCENT="$BAKED_COMPACT_PERCENT"
+  fi
+  AUTO_COMPACT_WINDOW=$(( CTX_WINDOW * COMPACT_PERCENT / 100 ))
+  dim "Context window $CTX_WINDOW, compact at $COMPACT_PERCENT% -> CLAUDE_CODE_AUTO_COMPACT_WINDOW=$AUTO_COMPACT_WINDOW"
 }
 
 _rc_file() {
@@ -167,20 +202,6 @@ _resolve_path() {
     n=$((n + 1))
   done
   printf '%s' "$p"
-}
-
-# The model name the installed block pins ('' when none). __keep__ on a rerun
-# must not drop an earlier pin: Windows leaves the persistent variable
-# untouched, so both platforms keep it.
-_installed_model() {
-  local p=''
-  [ -f "$MANIFEST" ] && p=$(sed -n 's/^rc_file=//p' "$MANIFEST" | head -n 1)
-  if [ -n "$p" ] && ! _has_block "$p"; then p=''; fi
-  if [ -z "$p" ] && _has_block "$(_rc_file)"; then p=$(_rc_file); fi
-  [ -n "$p" ] || return 0
-  sed -n "/^${BLOCK_OPEN}\$/,/^${BLOCK_CLOSE}\$/p" "$p" \
-    | sed -n "s/^export ANTHROPIC_MODEL='\([^']*\)'$/\1/p" \
-    | head -n 1
 }
 
 # Prints $1 without the marked block. A truncated file (opening marker with no
@@ -315,9 +336,7 @@ do_install() {
     printf '%s\n' "$BLOCK_OPEN"
     printf "export ANTHROPIC_BASE_URL='%s'\n" "$BASE_URL"
     printf "export ANTHROPIC_AUTH_TOKEN='%s'\n" "$BEARER_TOKEN"
-    if [ -n "$MODEL" ]; then
-      printf "export ANTHROPIC_MODEL='%s'\n" "$MODEL"
-    fi
+    printf "export CLAUDE_CODE_AUTO_COMPACT_WINDOW='%s'\n" "$AUTO_COMPACT_WINDOW"
     printf '%s\n' "$BLOCK_CLOSE"
   } >> "$tmp" || die "Failed to write $tmp"
   mv -f "$tmp" "$rw" || die "Failed to replace $rc"
@@ -328,12 +347,11 @@ do_install() {
   ok "Wrote the proxy429 block to $rc"
   info "  ANTHROPIC_BASE_URL=$BASE_URL"
   info "  ANTHROPIC_AUTH_TOKEN=$BEARER_TOKEN (placeholder; the proxy injects the real key)"
-  if [ -n "$MODEL" ]; then
-    info "  ANTHROPIC_MODEL=$MODEL"
-  else
-    dim  '  ANTHROPIC_MODEL left untouched (Claude Code keeps its own model choice)'
-  fi
+  info "  CLAUDE_CODE_AUTO_COMPACT_WINDOW=$AUTO_COMPACT_WINDOW"
 
+  if [ -n "${ANTHROPIC_MODEL:-}" ]; then
+    warn "ANTHROPIC_MODEL is set ('$ANTHROPIC_MODEL'): Claude Code will use that model name instead of its built-in default; this script leaves it untouched."
+  fi
   if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
     warn 'ANTHROPIC_API_KEY is set: Claude Code may authenticate with x-api-key, which some upstreams reject (401).'
     dim  'Unset it in your shell profile if you do not need it.'
@@ -352,23 +370,25 @@ do_install() {
 main() {
   head2 "Claude Code <-> Proxy429 one-click setup  v$SCRIPT_VERSION"
 
-  if [ "$BAKED_MODEL" = '__restore__' ]; then
+  if [ "$BAKED_ACTION" = 'restore' ]; then
     do_restore
     return 0
   fi
 
-  if [ -z "$BAKED_MODEL" ] && [ -d "$BACKUP_DIR" ]; then
+  if [ -z "$BAKED_BASE_URL" ] && [ -d "$BACKUP_DIR" ]; then
     info ''
     info 'Choose an action:'
-    info '  1. Install/update (point Claude Code at this proxy)'
-    info '  9. Restore the pre-install state (remove the block)'
+    info '  1. Write the proxy config (Claude Code keeps its built-in model names)'
+    info '  2. Restore the pre-install state (remove the block)'
     info ''
     local choice=''
-    read_tty choice 'Enter 1 / 9 [1]: '
+    read_tty choice 'Enter 1 / 2 [1]: '
     case "$(_trim "$choice")" in
-      9) do_restore; return 0 ;;
+      2) do_restore; return 0 ;;
     esac
   fi
+
+  resolve_window
 
   if [ -n "$BAKED_BASE_URL" ]; then
     BASE_URL="$BAKED_BASE_URL"
@@ -380,26 +400,6 @@ main() {
     [ -n "$BASE_URL" ] || BASE_URL="$DEFAULT_BASE_URL"
   fi
   _valid_base "$BASE_URL" || die "Invalid address '$BASE_URL' (expected http(s)://host[:port][/path], no quotes or spaces)."
-
-  if [ -n "$BAKED_MODEL" ]; then
-    MODEL="$BAKED_MODEL"
-    [ "$MODEL" = '__keep__' ] && MODEL=''
-  else
-    local mans=''
-    read_tty mans 'Default model name (empty = leave ANTHROPIC_MODEL untouched): '
-    mans=$(_trim "$mans")
-    [ "$mans" = '__keep__' ] && mans=''
-    MODEL="$mans"
-  fi
-  if [ -z "$MODEL" ]; then
-    local prev_pin=''
-    prev_pin=$(_installed_model)
-    if [ -n "$prev_pin" ] && _valid_model "$prev_pin"; then
-      MODEL="$prev_pin"
-      dim "ANTHROPIC_MODEL stays at '$MODEL' (kept from the previous setup)."
-    fi
-  fi
-  _valid_model "$MODEL" || die "Invalid model name '$MODEL' (allowed: letters, digits, . _ * / : + -, at most 100)."
 
   do_install
 }

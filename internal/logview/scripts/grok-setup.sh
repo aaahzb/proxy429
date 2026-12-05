@@ -9,15 +9,16 @@
 #   without prompts; the restore variant asks for confirmation)
 #
 # Menu (interactive variant without baked parameters):
-#   1 = configure Grok Build for this proxy (asks for the address)
-#   9 = restore the pre-install backup (discards edits made after installation)
+#   1 = write the proxy config (asks for the address)
+#   2 = restore the pre-install backup (discards edits made after installation)
 #
 # Same logic as grok-setup.ps1 (Windows): backup/restore + surgical config.toml
 # rewrite (section-aware line scanner) + atomic write. The proxy does not
 # verify the client token (each route's api field injects the real upstream
 # key), so no key prompt exists here.
 #
-# The script writes addresses only - it never writes a model name:
+# The install writes addresses and context-window settings, never a default
+# model name:
 #
 #   [endpoints] xai_api_base_url      public-API base: both the chat lane and Grok's
 #                                     built-in web-search sub-client follow it, so
@@ -30,6 +31,19 @@
 #                                     grow with client upgrades), and the proxy
 #                                     routes those native names via the routes
 #                                     patterns
+#   [session]   auto_compact_threshold_percent
+#                                     compact at this percentage of a model's
+#                                     context window (default 95)
+#   [model."<id>"] context_window     the window size declared for every model id
+#                                     `grok models` currently lists (default
+#                                     500000). Grok only compacts inside the
+#                                     window it believes a model has; the ids are
+#                                     read from a throwaway GROK_HOME so the call
+#                                     stays offline. Re-run this install after
+#                                     upgrading Grok so new built-in models also
+#                                     get the window. When the enumeration fails
+#                                     the script warns and skips only these
+#                                     per-model writes.
 #
 # Any [endpoints] models_base_url (including one left behind by earlier versions
 # of this script, or one written by hand) is removed: its mere presence makes
@@ -62,22 +76,30 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='2.0.0'
+SCRIPT_VERSION='2.1.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
+DEFAULT_CTX='500000'
+DEFAULT_COMPACT='95'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
 
 # The command shown on the web console fetches a baked variant from this proxy:
 # these empty strings get replaced with real values (replacement anchors, do not
-# change the format). A non-empty base skips the menu, so paste-and-run works.
-# BAKED_MODEL only ever carries the __restore__ sentinel: the handler drops every
-# other model value (old console URLs may still carry one) and the script writes
-# no model names.
+# change the format). A non-empty base or action skips the menu, so paste-and-run
+# works. The console sends the same shared context-window / compact-threshold
+# values to every client script; standalone runs fall back to Grok's larger
+# default window (500000) and 95%.
 BAKED_BASE_URL=''
-BAKED_MODEL=''
+BAKED_CONTEXT_WINDOW=''
+BAKED_COMPACT_PERCENT=''
 BAKED_CACHE_FRIENDLY=''
+BAKED_ACTION=''
 
-BASE_URL=''     # asked at install time or baked in
+BASE_URL=''         # asked at install time or baked in
+CTX_WINDOW=''       # resolved from BAKED_CONTEXT_WINDOW or DEFAULT_CTX
+COMPACT_PERCENT=''  # resolved from BAKED_COMPACT_PERCENT or DEFAULT_COMPACT
+MODEL_IDS=' '       # " id1 id2 " set of enumerated built-in model ids
+MODEL_COUNT=0
 
 CACHE_FRIENDLY=0
 [ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1
@@ -251,7 +273,81 @@ _has_id() {
   return 1
 }
 
-# ---------------------------------------------------------------- restore (menu 9)
+# The context window and the compact percentage are shared by all three setup
+# scripts; the console validates them too, but the script is published
+# standalone, so it re-checks and falls back to the documented defaults.
+_valid_int_range() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "${#1}" -le 7 ] || return 1
+  [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+resolve_window() {
+  CTX_WINDOW="$DEFAULT_CTX"
+  COMPACT_PERCENT="$DEFAULT_COMPACT"
+  if [ -n "$BAKED_CONTEXT_WINDOW" ]; then
+    _valid_int_range "$BAKED_CONTEXT_WINDOW" 4096 2000000 \
+      || die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+    CTX_WINDOW="$BAKED_CONTEXT_WINDOW"
+  fi
+  if [ -n "$BAKED_COMPACT_PERCENT" ]; then
+    _valid_int_range "$BAKED_COMPACT_PERCENT" 1 99 \
+      || die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+    COMPACT_PERCENT="$BAKED_COMPACT_PERCENT"
+  fi
+  dim "Context window $CTX_WINDOW, compact at $COMPACT_PERCENT%"
+}
+
+# Enumerate the model ids Grok Build's built-in catalog currently lists. A
+# throwaway GROK_HOME with remote_fetch off and a dummy key keeps the call
+# offline and independent of the user's config; the ids come from the
+# human-readable "grok models" output ("  * grok-4.6 (default)", "  - grok-4.5").
+# Returns non-zero when grok is missing, exits non-zero, or lists nothing; the
+# caller warns and skips only the per-model context_window writes.
+_enumerate_models() {
+  MODEL_IDS=' '
+  MODEL_COUNT=0
+  command -v grok >/dev/null 2>&1 || return 1
+  local tmp_home out ids esc id
+  tmp_home=$(mktemp -d "${TMPDIR:-/tmp}/proxy429-grok-home.XXXXXX" 2>/dev/null) || return 1
+  if ! printf '[features]\nremote_fetch = false\n' > "$tmp_home/config.toml"; then
+    rm -rf "$tmp_home"
+    return 1
+  fi
+  if ! out=$(GROK_HOME="$tmp_home" XAI_API_KEY=proxy429 grok models 2>/dev/null); then
+    rm -rf "$tmp_home"
+    return 1
+  fi
+  rm -rf "$tmp_home"
+  esc=$(printf '\033')
+  ids=$(printf '%s\n' "$out" | awk -v esc="$esc" '
+    {
+      line = $0
+      gsub(esc "\\[[0-9;]*m", "", line)
+      sub(/^[ \t]+/, "", line)
+      if (line ~ /^[*-][ \t]+[A-Za-z0-9._-]+([ \t]|$)/) {
+        sub(/^[*-][ \t]+/, "", line)
+        sub(/[ \t].*$/, "", line)
+        if (!(line in seen)) { seen[line] = 1; print line }
+      }
+    }')
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    case "$id" in
+      *[!A-Za-z0-9._-]*) continue ;;
+    esac
+    _has_id "$id" "$MODEL_IDS" && continue
+    MODEL_IDS="$MODEL_IDS$id "
+    MODEL_COUNT=$((MODEL_COUNT+1))
+  done <<EOF
+$ids
+EOF
+  [ "$MODEL_COUNT" -gt 0 ]
+}
+
+# ---------------------------------------------------------------- restore (menu 2)
 
 do_restore() {
   head1 'Restore the pre-install Grok config (the backup taken at first install)'
@@ -316,11 +412,13 @@ Nothing to restore - this script was probably never run, or was already restored
 # script) is removed (its presence would empty Grok's built-in model catalog),
 # [features] remote_fetch is set to false, model entries and [models] default/web_search left behind by
 # earlier versions of this script are removed (values the pre-install backup had
-# are restored), and with the cache-friendly option baked in [compaction.pruning]
+# are restored), [session] auto_compact_threshold_percent and a
+# [model."<id>"] context_window for every enumerated built-in model are written,
+# and with the cache-friendly option baked in [compaction.pruning]
 # retained = "after_request" is set. All other content is preserved (the whole
 # file is rewritten: UTF-8 without BOM, LF line endings).
 do_install() {
-  head1 'Configuring Grok for the proxy (addresses only; the model picker keeps Grok'\''s native catalog)'
+  head1 'Configuring Grok for the proxy (addresses and context-window settings; the model picker keeps Grok'\''s native catalog)'
 
   # ---- proxy address (the real upstream key lives in the proxy config; no API key needed here)
 
@@ -339,6 +437,15 @@ do_install() {
     *'"'*) die 'base_url must not contain double quotes.' ;;
     *\\*) die 'base_url must not contain backslashes.' ;;
   esac
+
+  resolve_window
+
+  # ---- built-in model ids (per-model context windows)
+  # Enumeration failure must not abort the install: the address, the feature
+  # switch and the session-wide compact threshold are still worth writing.
+  if ! _enumerate_models; then
+    warn 'Could not list Grok'\''s built-in models (grok models is missing, failed, or listed nothing); per-model context_window writes are skipped. The session-wide compact threshold is still written.'
+  fi
 
   # ---- backup (first run only; later runs keep the original pre-install backup)
 
@@ -436,8 +543,9 @@ do_install() {
     done < "$CONFIG_PATH"
   fi
 
-  # ---- managed id set from the previous manifest. This version writes no model
-  # entries; the ids recorded by an earlier run are used once to remove what it
+  # ---- managed id set from the previous manifest. This version never records the
+  # window tables it writes (keyed by the client's own ids, rewritten in place);
+  # only ids an earlier script version recorded are used once to remove what it
   # wrote ([model.<id>] sections and [models] default/web_search values), and an
   # interrupted earlier run leaves them in place for the re-run.
 
@@ -482,6 +590,20 @@ do_install() {
   SEEN_RETAINED=0
   PRUNING_CONFLICT=''   # non-empty: the config defines compaction.pruning implicitly; appending would be invalid TOML
   PRUNING_WARN=''       # printed with the report when the cache-friendly edit had to be skipped
+  # session-wide compact threshold: [session] auto_compact_threshold_percent
+  IN_SESSION=0
+  SESSION_FOUND=0
+  SEEN_AUTOCOMPACT=0
+  SESSION_CONFLICT=''   # non-empty: the config defines session implicitly; appending would be invalid TOML
+  SESSION_WARN=''
+  # per-model context windows: [model."<id>"] context_window for each enumerated id
+  IN_MODEL_TABLE=0
+  IN_MODEL_WINDOW=''    # enumerated id of the [model."<id>"] table being scanned
+  SEEN_CONTEXT_WINDOW=0
+  MODEL_SEEN=' '
+  MODEL_CONFLICT=' '
+  APPLIED_MODELS=' '
+  APPLIED_COUNT=0
 
   consume_block() {
     # swallow one complete assignment (including multi-line arrays/strings) starting at IDX, advancing IDX
@@ -504,6 +626,16 @@ do_install() {
       SEEN_RETAINED=1
       rep_add 'Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)'
     fi
+    if [ "$IN_SESSION" -eq 1 ] && [ "$SEEN_AUTOCOMPACT" -eq 0 ]; then
+      out_add "auto_compact_threshold_percent = $COMPACT_PERCENT"
+      SEEN_AUTOCOMPACT=1
+      rep_add "Added session.auto_compact_threshold_percent = $COMPACT_PERCENT"
+    fi
+    if [ -n "$IN_MODEL_WINDOW" ] && [ "$SEEN_CONTEXT_WINDOW" -eq 0 ]; then
+      out_add "context_window = $CTX_WINDOW"
+      SEEN_CONTEXT_WINDOW=1
+      rep_add "Added model.\"$IN_MODEL_WINDOW\" context_window = $CTX_WINDOW"
+    fi
   }
 
   while [ "$IDX" -lt "$NLINES" ]; do
@@ -524,6 +656,9 @@ do_install() {
       IN_FEATURES=0
       IN_COMPACTION=0
       IN_PRUNING=0
+      IN_SESSION=0
+      IN_MODEL_TABLE=0
+      IN_MODEL_WINDOW=''
       raw_hdr="$trimmed"
       raw_hdr="${raw_hdr%%]*}"
       while [ "${raw_hdr#[}" != "$raw_hdr" ]; do raw_hdr="${raw_hdr#[}"; done   # also handles [[array-table]] headers
@@ -573,6 +708,26 @@ do_install() {
         SEEN_RETAINED=0
       elif [ "$hdr" = 'compaction' ]; then
         IN_COMPACTION=1
+      elif [ "$hdr" = 'session' ]; then
+        IN_SESSION=1
+        SESSION_FOUND=1
+        SEEN_AUTOCOMPACT=0
+      elif [ "$hdr" = 'model' ]; then
+        IN_MODEL_TABLE=1
+      fi
+      # Existing [model."<id>"] tables for the enumerated built-in models: only
+      # the literal quoted header denotes that key (a bare model.grok-4.6 is a
+      # nested table, not the literal id).
+      if [ "$managed_hit" -eq 0 ] && [ -n "$entry_id" ] && _has_id "$entry_id" "$MODEL_IDS"; then
+        case "$raw_hdr" in
+          "model.\"$entry_id\"") IN_MODEL_WINDOW="$entry_id" ;;
+          "model.$entry_id")
+            case "$entry_id" in *.*) ;; *) IN_MODEL_WINDOW="$entry_id" ;; esac ;;
+        esac
+        if [ -n "$IN_MODEL_WINDOW" ]; then
+          SEEN_CONTEXT_WINDOW=0
+          _has_id "$entry_id" "$MODEL_SEEN" || MODEL_SEEN="$MODEL_SEEN$entry_id "
+        fi
       fi
       _scan_line "$line"
       IDX=$((IDX+1))
@@ -594,6 +749,39 @@ do_install() {
         models|models.*|endpoints|endpoints.*|features|features.*)
           die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints/features table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit table and re-run (no files were modified)." ;;
       esac
+    fi
+
+    # Same implicit-definition danger for the window edits: a top-level
+    # 'session'/'model' assignment or dotted key defines that table, so a later
+    # explicit header would be invalid TOML. Skip only that edit and warn
+    # instead of refusing the whole install.
+    if [ "$SEEN_HEADER" -eq 0 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      _tp=$(_key_path "$trimmed")
+      case "$_tp" in
+        session|session.*)
+          SESSION_CONFLICT="config.toml defines '$trimmed' before any table header, which makes an explicit [session] table invalid TOML" ;;
+      esac
+      if [ "$_tp" = 'model' ]; then
+        for id in $MODEL_IDS; do
+          _has_id "$id" "$MODEL_CONFLICT" || MODEL_CONFLICT="$MODEL_CONFLICT$id "
+        done
+      else
+        for id in $MODEL_IDS; do
+          case "$_tp" in
+            "model.$id"|"model.$id".*)
+              _has_id "$id" "$MODEL_CONFLICT" || MODEL_CONFLICT="$MODEL_CONFLICT$id " ;;
+          esac
+        done
+      fi
+    fi
+    if [ "$IN_MODEL_TABLE" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      _rp=$(_key_path "$trimmed")
+      for id in $MODEL_IDS; do
+        case "$_rp" in
+          "$id"|"$id".*)
+            _has_id "$id" "$MODEL_CONFLICT" || MODEL_CONFLICT="$MODEL_CONFLICT$id " ;;
+        esac
+      done
     fi
 
     # Same implicit-definition danger for the cache-friendly append: a top-level
@@ -710,6 +898,44 @@ do_install() {
       esac
     fi
 
+    if [ "$IN_SESSION" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        auto_compact_threshold_percent)
+          oldv=$(_val_of "$trimmed")
+          newv="$COMPACT_PERCENT"
+          consume_block
+          out_add "auto_compact_threshold_percent = $newv"
+          SEEN_AUTOCOMPACT=1
+          if [ "$oldv" != "$newv" ]; then
+            rep_add "Rewrote session.auto_compact_threshold_percent: $(truncate_val "$oldv") -> $newv"
+          else
+            rep_add "Kept session.auto_compact_threshold_percent = $newv"
+          fi
+          continue
+          ;;
+      esac
+    fi
+
+    if [ -n "$IN_MODEL_WINDOW" ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        context_window)
+          oldv=$(_val_of "$trimmed")
+          newv="$CTX_WINDOW"
+          consume_block
+          out_add "context_window = $newv"
+          SEEN_CONTEXT_WINDOW=1
+          if [ "$oldv" != "$newv" ]; then
+            rep_add "Rewrote model.\"$IN_MODEL_WINDOW\" context_window: $(truncate_val "$oldv") -> $newv"
+          else
+            rep_add "Kept model.\"$IN_MODEL_WINDOW\" context_window = $newv"
+          fi
+          continue
+          ;;
+      esac
+    fi
+
     out_add "$line"
     _scan_line "$line"
     IDX=$((IDX+1))
@@ -753,6 +979,42 @@ do_install() {
     fi
   fi
 
+  # Session-wide compact threshold: [session] auto_compact_threshold_percent.
+  # An existing [session] table was handled in the scan; without one, append -
+  # unless the config defines session implicitly (then skip + warn).
+  if [ "$SESSION_FOUND" -eq 0 ]; then
+    if [ -n "$SESSION_CONFLICT" ]; then
+      SESSION_WARN="Compact-threshold edit skipped: $SESSION_CONFLICT. Fix the config and re-run if you want it."
+    else
+      out_add ''
+      out_add '[session]'
+      out_add "auto_compact_threshold_percent = $COMPACT_PERCENT"
+      rep_add "Added [session] auto_compact_threshold_percent = $COMPACT_PERCENT"
+    fi
+  fi
+
+  # Per-model context windows for every enumerated built-in id: existing
+  # [model."<id>"] tables were rewritten in the scan; missing ones are appended
+  # as explicit quoted headers (a bare model.grok-4.6 would be a nested table,
+  # not the literal model id). [models] is never written.
+  for id in $MODEL_IDS; do
+    if _has_id "$id" "$MODEL_SEEN"; then
+      APPLIED_MODELS="$APPLIED_MODELS$id "
+      APPLIED_COUNT=$((APPLIED_COUNT+1))
+      continue
+    fi
+    if _has_id "$id" "$MODEL_CONFLICT"; then
+      warn "Context-window edit skipped for model '$id': config.toml already defines that table implicitly; fix the config and re-run if you want it."
+      continue
+    fi
+    out_add ''
+    out_add "[model.\"$id\"]"
+    out_add "context_window = $CTX_WINDOW"
+    rep_add "Added [model.\"$id\"] context_window = $CTX_WINDOW"
+    APPLIED_MODELS="$APPLIED_MODELS$id "
+    APPLIED_COUNT=$((APPLIED_COUNT+1))
+  done
+
   # ---- atomic write (tmp first, then mv)
 
   TMP_CONFIG="$CONFIG_PATH.proxy429-tmp.$$"
@@ -766,9 +1028,10 @@ do_install() {
 
   # ---- manifest for the next run's cleanup.
   #
-  # The managed id set is emptied on purpose: this version writes no model
-  # entries, and a stale id set would delete a [model.<id>] section the user
-  # creates afterwards by hand. Written atomically (tmp + mv) like the config:
+  # The managed id set is emptied on purpose: the window tables this version
+  # writes are keyed by the client's own model ids and rewritten in place, and a
+  # stale id set would delete a [model.<id>] section the user creates afterwards
+  # by hand. Written atomically (tmp + mv) like the config:
   # under a sync-client filter driver (e.g. Synology Drive), an in-place
   # truncate + write can be seen and replayed half-done, which strips the
   # managed_models line and strands every section it was supposed to clean up.
@@ -786,12 +1049,26 @@ do_install() {
   i=0
   while [ "$i" -lt "$NREPORT" ]; do dim "  - ${REPORT[$i]}"; i=$((i+1)); done
   if [ -n "$PRUNING_WARN" ]; then warn "$PRUNING_WARN"; fi
+  if [ -n "$SESSION_WARN" ]; then warn "$SESSION_WARN"; fi
   ok "config.toml written: $CONFIG_PATH"
   dim "  base_url = $BASE_URL"
   dim '  [endpoints] xai_api_base_url -> the proxy (chat lane and built-in web search; Grok keeps its built-in model catalog)'
   dim '  [features] remote_fetch = false (Grok keeps its own model catalog; the /model picker shows native grok ids)'
   if [ "$CACHE_FRIENDLY" -eq 1 ] && { [ "$PRUNING_FOUND" -eq 1 ] || [ -z "$PRUNING_CONFLICT" ]; }; then
     dim '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
+  fi
+  if [ "$SESSION_FOUND" -eq 1 ] || [ -z "$SESSION_CONFLICT" ]; then
+    dim "  [session] auto_compact_threshold_percent = $COMPACT_PERCENT (compact at this percentage of a model's context window)"
+  fi
+  if [ "$MODEL_COUNT" -gt 0 ]; then
+    if [ "$APPLIED_COUNT" -gt 0 ]; then
+      _lst=''
+      for id in $APPLIED_MODELS; do
+        if [ -z "$_lst" ]; then _lst="$id"; else _lst="$_lst, $id"; fi
+      done
+      dim "  [model.*] context_window = $CTX_WINDOW on $APPLIED_COUNT built-in models: $_lst"
+    fi
+    dim '  Re-run this install after upgrading Grok so newly added built-in models also get the context window.'
   fi
   info ''
   ok 'Configuration complete.'
@@ -817,15 +1094,15 @@ main() {
 Please install and run Grok Build once (the first run creates this directory), or set
 the GROK_HOME environment variable and retry."
 
-  if [ "$BAKED_MODEL" = '__restore__' ]; then
+  if [ "$BAKED_ACTION" = 'restore' ]; then
     # web-console variant (restore): skip the menu and go straight to restore
     do_restore
   fi
 
   if [ -n "$BAKED_BASE_URL" ]; then
-    # web-console variant (install/update): the address is baked in, run without prompts
-    # (old console URLs may also carry model/catalog/search/ctx parameters; they are
-    # ignored - this version writes no model names)
+    # web-console variant (install/update): the address is baked in, run without
+    # prompts (old console URLs may also carry model/catalog/search/native
+    # parameters; they are ignored - this version sets no default model)
     ok 'Installing from the web-console command (the address is baked in)'
     do_install
     exit 0
@@ -833,25 +1110,25 @@ the GROK_HOME environment variable and retry."
 
   info ''
   info 'Choose an action:'
-  info '  1. Configure Grok Build for this proxy (writes addresses only; model names stay native)'
-  info '  9. Restore the pre-install backup (discards edits made after installation)'
+  info '  1. Write the proxy config (Grok keeps its built-in model names)'
+  info '  2. Restore the pre-install backup (discards edits made after installation)'
   info ''
 
   CHOICE=''
   ATTEMPT=0
   while :; do
-    read_tty CHOICE 'Enter 1 / 9: '
+    read_tty CHOICE 'Enter 1 / 2: '
     case "$CHOICE" in
-      1|9) break ;;
+      1|2) break ;;
     esac
     ATTEMPT=$((ATTEMPT+1))
     [ "$ATTEMPT" -ge 3 ] && die 'Invalid choice; exiting (no files were modified).'
-    warn 'Invalid input; please enter 1 or 9.'
+    warn 'Invalid input; please enter 1 or 2.'
   done
 
   case "$CHOICE" in
     1) _ask_base_url ;;
-    9) do_restore ;;
+    2) do_restore ;;
   esac
 
   do_install

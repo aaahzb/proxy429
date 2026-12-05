@@ -5,12 +5,13 @@ Usage:
   powershell -ExecutionPolicy Bypass -File .\claude-setup.ps1
   (usually you run the command shown on the web console Claude Code section:
      irm '<proxy-address>/__claudesetup.ps1?...' | iex
-   with the address/model baked in for the current config - the install runs
-   without prompts; the restore variant asks for confirmation)
+   with the address and the context-window settings baked in for the current
+   config - the install runs without prompts; the restore variant asks for
+   confirmation)
 
-Menu (interactive variant without baked parameters, when a backup exists):
-  1 = install/update (point Claude Code at this proxy)
-  9 = restore the pre-install values
+The script has exactly two actions:
+  1. Write the proxy config (Claude Code keeps its own built-in model names)
+  2. Restore the pre-install state
 
 The script persists User-scope environment variables (they apply to new
 terminals regardless of shell - cmd, PowerShell, Git Bash):
@@ -18,14 +19,22 @@ terminals regardless of shell - cmd, PowerShell, Git Bash):
   ANTHROPIC_AUTH_TOKEN placeholder "proxy429" (the proxy does not verify the
                        client token; each route's api field injects the real
                        upstream key)
-  ANTHROPIC_MODEL      optional default model (a route representative name);
-                       left untouched unless a model is chosen
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW
+                       floor(context window * compact percent / 100); the
+                       console sends the context window (default 262144) and
+                       the compact threshold (default 95%)
+
+ANTHROPIC_MODEL is never written or modified: the console has no default-model
+choice any more, Claude Code keeps choosing its own built-in model names. If
+ANTHROPIC_MODEL is already set, the script prints a warning and leaves it alone.
 
 The first install records the pre-install values in
-~/.claude/backup-proxy429/manifest.txt; the restore variant puts them back
-becoming effective again and removes the backup directory. A value changed by
-the user after installation is left untouched during restore (same rule as the
-Grok setup script's XAI_API_KEY handling).
+~/.claude/backup-proxy429/manifest.txt (format env-v2); the restore variant
+puts them back and removes the backup directory. A value changed by the user
+after installation is left untouched during restore (same rule as the Grok
+setup script's XAI_API_KEY handling). Manifests written by the previous
+env-v1 script are still restored; installing over one reverts the model pin
+that old script may have written.
 
 Note: if ANTHROPIC_API_KEY is set, Claude Code may authenticate with the
 x-api-key header instead; upstreams that only accept Authorization: Bearer
@@ -38,23 +47,27 @@ alone (remove it yourself if you do not need it).
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '1.0.0'
+$SCRIPT_VERSION   = '2.0.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8080'
 $BACKUP_DIRNAME   = 'backup-proxy429'
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
+$DEFAULT_CTX      = 262144
+$DEFAULT_COMPACT  = 95
 
 # The web-console generated variant replaces these empty strings with real
 # values (replacement anchors, do not change the format); non-empty values skip
-# the corresponding prompts, so paste-and-run works. BAKED_MODEL = __restore__
-# goes straight to restore; __keep__ leaves ANTHROPIC_MODEL untouched; any
-# other value pins that default model name.
+# the corresponding prompts, so paste-and-run works. BAKED_ACTION = restore
+# goes straight to restore; otherwise the install runs non-interactively when
+# the address is baked.
 $BAKED_BASE_URL = ''
-$BAKED_MODEL    = ''
+$BAKED_CONTEXT_WINDOW = ''
+$BAKED_COMPACT_PERCENT = ''
+$BAKED_ACTION = ''
 
 $ABORT_SENTINEL = '__PROXY429_SETUP_ABORT__'
 
-$script:Model   = ''   # chosen default model; '' and __keep__ both mean "do not set"
-$script:BaseUrl = ''   # asked at install time or baked in
+$script:BaseUrl          = ''   # asked at install time or baked in
+$script:AutoCompactWindow = 0   # floor(ctx * compact / 100), written to the env
 
 # ---------------------------------------------------------------- output helpers
 
@@ -89,17 +102,26 @@ function Read-Manifest {
     }
     # The manifest is the only record of the pre-install values; acting on a
     # truncated/foreign one would restore $null over a live variable.
-    foreach ($k in @('format', 'prev_base_url', 'prev_auth_token', 'prev_model', 'wrote_base_url', 'wrote_auth_token', 'wrote_model')) {
+    if (-not $map.ContainsKey('format')) {
+        Die "Backup manifest is incomplete (missing 'format'):
+  $Manifest
+Refusing to continue. To start over, delete that directory and rerun the setup (the current values then count as the pre-install state)."
+    }
+    if ($map['format'] -eq 'env-v2') {
+        $required = @('prev_base_url', 'wrote_base_url', 'prev_auth_token', 'wrote_auth_token', 'prev_auto_compact_window', 'wrote_auto_compact_window')
+    } elseif ($map['format'] -eq 'env-v1') {
+        $required = @('prev_base_url', 'wrote_base_url', 'prev_auth_token', 'wrote_auth_token', 'prev_model', 'wrote_model')
+    } else {
+        Die "Backup manifest has an unknown format '$($map['format'])':
+  $Manifest
+Refusing to continue; delete that directory and rerun the setup to start over."
+    }
+    foreach ($k in $required) {
         if (-not $map.ContainsKey($k)) {
             Die "Backup manifest is incomplete (missing '$k'):
   $Manifest
 Refusing to continue. To start over, delete that directory and rerun the setup (the current values then count as the pre-install state)."
         }
-    }
-    if ($map['format'] -ne 'env-v1') {
-        Die "Backup manifest has an unknown format '$($map['format'])':
-  $Manifest
-Refusing to continue; delete that directory and rerun the setup to start over."
     }
     return $map
 }
@@ -107,7 +129,7 @@ Refusing to continue; delete that directory and rerun the setup to start over."
 function Write-Manifest {
     param([hashtable]$Map)
     New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
-    $order = @('format', 'prev_base_url', 'wrote_base_url', 'prev_auth_token', 'wrote_auth_token', 'prev_model', 'wrote_model')
+    $order = @('format', 'prev_base_url', 'wrote_base_url', 'prev_auth_token', 'wrote_auth_token', 'prev_auto_compact_window', 'wrote_auto_compact_window')
     $lines = foreach ($k in $order) { "$k=$($Map[$k])" }
     $content = ($lines -join "`n") + "`n"
     $tmp = "$Manifest.tmp.$PID"
@@ -152,12 +174,34 @@ function Test-BaseUrl {
     return $true
 }
 
-function Test-ModelName {
-    param([string]$Value)
-    if ($Value -eq '' -or $Value -eq '__keep__' -or $Value -eq '__restore__') { return $true }
-    if ($Value.Length -gt 100) { return $false }
-    if ($Value -notmatch '^[A-Za-z0-9._*/:+-]+$') { return $false }
+# The context window and the compact percentage are shared by all three setup
+# scripts; the console validates them too, but the script is published
+# standalone, so it re-checks and falls back to the documented defaults.
+function Test-IntRange {
+    param([string]$Value, [long]$Min, [long]$Max)
+    if ($Value -notmatch '^[0-9]{1,7}$') { return $false }
+    $n = [long]$Value
+    if ($n -lt $Min) { return $false }
+    if ($n -gt $Max) { return $false }
     return $true
+}
+
+function Resolve-WindowSettings {
+    $ctx = [long]$DEFAULT_CTX
+    $compact = [long]$DEFAULT_COMPACT
+    if ($BAKED_CONTEXT_WINDOW -ne '') {
+        if (-not (Test-IntRange $BAKED_CONTEXT_WINDOW 4096 2000000)) {
+            Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+        }
+        $ctx = [long]$BAKED_CONTEXT_WINDOW
+    }
+    if ($BAKED_COMPACT_PERCENT -ne '') {
+        if (-not (Test-IntRange $BAKED_COMPACT_PERCENT 1 99)) {
+            Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+        }
+        $compact = [long]$BAKED_COMPACT_PERCENT
+    }
+    return @{ Ctx = $ctx; Compact = $compact; Window = [long][math]::Floor([double]$ctx * [double]$compact / 100.0) }
 }
 
 # ---------------------------------------------------------------- restore
@@ -178,9 +222,14 @@ Nothing to restore - this script was probably never run, or was already restored
         @{ Name = 'ANTHROPIC_BASE_URL';   Prev = $m['prev_base_url'];   Wrote = $m['wrote_base_url'] },
         @{ Name = 'ANTHROPIC_AUTH_TOKEN'; Prev = $m['prev_auth_token']; Wrote = $m['wrote_auth_token'] }
     )
-    $modelWrote = $m['wrote_model']
-    if ($modelWrote -ne $SKIP_MARK) {
-        $pairs += @{ Name = 'ANTHROPIC_MODEL'; Prev = $m['prev_model']; Wrote = $modelWrote }
+    if ($m['format'] -eq 'env-v2') {
+        $pairs += @{ Name = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'; Prev = $m['prev_auto_compact_window']; Wrote = $m['wrote_auto_compact_window'] }
+    } else {
+        # Legacy env-v1 manifest: the old script could pin ANTHROPIC_MODEL.
+        $modelWrote = $m['wrote_model']
+        if ($modelWrote -ne $SKIP_MARK) {
+            $pairs += @{ Name = 'ANTHROPIC_MODEL'; Prev = $m['prev_model']; Wrote = $modelWrote }
+        }
     }
 
     Write-Host ''
@@ -232,31 +281,57 @@ function Invoke-Proxy429Install {
 
     $firstInstall = -not (Test-Path -LiteralPath $Manifest)
     if ($firstInstall) {
-        $m = @{}
-        $m['prev_base_url']   = Get-UserEnv 'ANTHROPIC_BASE_URL'
-        $m['prev_auth_token'] = Get-UserEnv 'ANTHROPIC_AUTH_TOKEN'
-        $m['prev_model']      = Get-UserEnv 'ANTHROPIC_MODEL'
+        $m = $null
     } else {
-        # Keep the pre-install values recorded by the first install; only the
-        # "wrote" side reflects this run.
         $m = Read-Manifest
     }
-    $m['format'] = 'env-v1'
-    $m['wrote_base_url'] = $script:BaseUrl
-    $m['wrote_auth_token'] = $BEARER_TOKEN
-    $keptModel = ''
-    if ($script:Model -ne '') {
-        $m['wrote_model'] = $script:Model
-    } else {
-        # When an earlier install pinned a model, that value is still what we
-        # wrote; keep the write record so restore can still undo it.
-        if ($firstInstall) { $m['wrote_model'] = $SKIP_MARK }
-        elseif ($m['wrote_model'] -ne $SKIP_MARK) { $keptModel = $m['wrote_model'] }
+
+    # Installing over an env-v1 manifest: that script may have pinned
+    # ANTHROPIC_MODEL. This version never manages the model, so put the model
+    # back exactly when it still holds the value the old script wrote.
+    if ($null -ne $m -and $m['format'] -eq 'env-v1') {
+        $oldModel = $m['wrote_model']
+        if ($oldModel -ne $SKIP_MARK -and $oldModel -ne '') {
+            if ((Get-UserEnv 'ANTHROPIC_MODEL') -eq $oldModel) {
+                if ($m['prev_model'] -eq $UNSET_MARK) {
+                    [Environment]::SetEnvironmentVariable('ANTHROPIC_MODEL', $null, 'User')
+                    Remove-Item -LiteralPath 'Env:ANTHROPIC_MODEL' -ErrorAction SilentlyContinue
+                    Write-Ok 'reverted ANTHROPIC_MODEL pinned by the previous setup (removed)'
+                } else {
+                    Set-UserEnv 'ANTHROPIC_MODEL' $m['prev_model']
+                    Set-Item -LiteralPath 'Env:ANTHROPIC_MODEL' -Value $m['prev_model']
+                    Write-Ok "reverted ANTHROPIC_MODEL pinned by the previous setup to '$($m['prev_model'])'"
+                }
+            } else {
+                Write-Dim 'ANTHROPIC_MODEL is no longer the value the previous setup wrote; left untouched.'
+            }
+        }
     }
+
+    # Build the env-v2 manifest. The "prev" side always comes from the first
+    # install (or the legacy manifest); it never records our own wrote values.
+    $nm = @{}
+    $nm['format'] = 'env-v2'
+    if ($null -eq $m) {
+        $nm['prev_base_url']            = Get-UserEnv 'ANTHROPIC_BASE_URL'
+        $nm['prev_auth_token']          = Get-UserEnv 'ANTHROPIC_AUTH_TOKEN'
+        $nm['prev_auto_compact_window'] = Get-UserEnv 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+    } else {
+        $nm['prev_base_url']   = $m['prev_base_url']
+        $nm['prev_auth_token'] = $m['prev_auth_token']
+        if ($m['format'] -eq 'env-v2') {
+            $nm['prev_auto_compact_window'] = $m['prev_auto_compact_window']
+        } else {
+            $nm['prev_auto_compact_window'] = Get-UserEnv 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+        }
+    }
+    $nm['wrote_base_url']            = $script:BaseUrl
+    $nm['wrote_auth_token']          = $BEARER_TOKEN
+    $nm['wrote_auto_compact_window'] = "$($script:AutoCompactWindow)"
 
     # Manifest first, environment second: the manifest is the only copy of the
     # pre-install values, so a failure before it lands must not touch the env.
-    Write-Manifest $m
+    Write-Manifest $nm
     Write-Ok "backup manifest written to $Manifest"
 
     Set-UserEnv 'ANTHROPIC_BASE_URL' $script:BaseUrl
@@ -265,15 +340,13 @@ function Invoke-Proxy429Install {
     Set-UserEnv 'ANTHROPIC_AUTH_TOKEN' $BEARER_TOKEN
     Set-Item -LiteralPath 'Env:ANTHROPIC_AUTH_TOKEN' -Value $BEARER_TOKEN
     Write-Ok "ANTHROPIC_AUTH_TOKEN=$BEARER_TOKEN (placeholder; the proxy injects the real key)"
+    Set-UserEnv 'CLAUDE_CODE_AUTO_COMPACT_WINDOW' "$($script:AutoCompactWindow)"
+    Set-Item -LiteralPath 'Env:CLAUDE_CODE_AUTO_COMPACT_WINDOW' -Value "$($script:AutoCompactWindow)"
+    Write-Ok "CLAUDE_CODE_AUTO_COMPACT_WINDOW=$($script:AutoCompactWindow)"
 
-    if ($script:Model -ne '') {
-        Set-UserEnv 'ANTHROPIC_MODEL' $script:Model
-        Set-Item -LiteralPath 'Env:ANTHROPIC_MODEL' -Value $script:Model
-        Write-Ok "ANTHROPIC_MODEL=$($script:Model)"
-    } elseif ($keptModel -ne '') {
-        Write-Dim "ANTHROPIC_MODEL left at the previously written value '$keptModel'"
-    } else {
-        Write-Dim 'ANTHROPIC_MODEL left untouched (Claude Code keeps its own model choice)'
+    $userModel = [Environment]::GetEnvironmentVariable('ANTHROPIC_MODEL', 'User')
+    if ($null -ne $userModel -and $userModel -ne '') {
+        Write-Warn2 "ANTHROPIC_MODEL is set ('$userModel'): Claude Code will use that model name instead of its built-in default; this script leaves it untouched."
     }
 
     foreach ($scope in @('User', 'Machine', 'Process')) {
@@ -298,25 +371,28 @@ function Invoke-Proxy429Main {
 
     Write-Head "Claude Code <-> Proxy429 one-click setup  v$SCRIPT_VERSION"
 
-    if ($BAKED_MODEL -eq '__restore__') {
+    if ($BAKED_ACTION -eq 'restore') {
         Invoke-Proxy429Restore
         return
     }
 
-    if ($BAKED_MODEL -eq '' -and (Test-Path -LiteralPath $Manifest)) {
+    if ($BAKED_BASE_URL -eq '' -and (Test-Path -LiteralPath $Manifest)) {
         Write-Host ''
         Write-Host 'Choose an action:'
-        Write-Host '  1. Install/update (point Claude Code at this proxy)'
-        Write-Host '  9. Restore the pre-install state (remove the variables)'
+        Write-Host '  1. Write the proxy config (Claude Code keeps its built-in model names)'
+        Write-Host '  2. Restore the pre-install state (remove the variables)'
         Write-Host ''
-        $choice = Read-Host 'Enter 1 / 9 [1]'
-        if ($choice -eq '9') {
+        $choice = Read-Host 'Enter 1 / 2 [1]'
+        if ($choice -eq '2') {
             Invoke-Proxy429Restore
             return
         }
     }
 
-    $ans = ''
+    $window = Resolve-WindowSettings
+    $script:AutoCompactWindow = $window.Window
+    Write-Dim ("Context window {0}, compact at {1}% -> CLAUDE_CODE_AUTO_COMPACT_WINDOW={2}" -f $window.Ctx, $window.Compact, $window.Window)
+
     if ($BAKED_BASE_URL -ne '') {
         $script:BaseUrl = $BAKED_BASE_URL
     } else {
@@ -325,18 +401,6 @@ function Invoke-Proxy429Main {
     }
     if (-not (Test-BaseUrl $script:BaseUrl)) {
         Die "Invalid address '$($script:BaseUrl)' (expected http(s)://host[:port][/path], no quotes or spaces)."
-    }
-
-    if ($BAKED_MODEL -ne '') {
-        $script:Model = $BAKED_MODEL
-        if ($script:Model -eq '__keep__') { $script:Model = '' }
-    } else {
-        $ans = Read-Host 'Default model name (empty = leave ANTHROPIC_MODEL untouched)'
-        $script:Model = $ans.Trim()
-        if ($script:Model -eq '__keep__') { $script:Model = '' }
-    }
-    if (-not (Test-ModelName $script:Model)) {
-        Die "Invalid model name '$($script:Model)' (allowed: letters, digits, . _ * / : + -, at most 100)."
     }
 
     Invoke-Proxy429Install

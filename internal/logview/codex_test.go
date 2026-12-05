@@ -1,10 +1,12 @@
 package logview
 
 // codex-setup.ps1 / codex-setup.sh are published both as standalone scripts and embedded (codexSetupPS1/codexSetupSH),
-// served via /__codexsetup.ps1 and /__codexsetup.sh: the server bakes BAKED anchors per the query parameters (model/base/catalog)
-// and hands the result down; the config page gives the user only a one-line irm|iex / curl|bash pull command
-// (same format as DeepSeek's docs). If the anchor format is ever changed, the server-side baking silently breaks —
-// this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
+// served via /__codexsetup.ps1 and /__codexsetup.sh: the server bakes BAKED anchors per the query parameters
+// (base/ctx/compact/action) and hands the result down; the config page gives the user only a one-line irm|iex /
+// curl|bash pull command. The script has exactly two actions - write the proxy config (Codex keeps its own built-in
+// model names; the script writes the provider wiring plus the shared context-window / compaction keys) and restore -
+// and never writes a model name or a model catalog. If the anchor format is ever changed, the server-side baking
+// silently breaks - this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
 
 import (
 	"bytes"
@@ -23,15 +25,13 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 			t.Errorf("锚点 %q 出现 %d 次（应为 1，服务端烤制依赖它做单行替换）", anchor, n)
 		}
 	}
-	// Restore-instruction sentinel: the web's 「还原默认配置」 option is baked into BAKED_MODEL.
-	if !bytes.Contains(codexSetupPS1, []byte("'__restore__'")) {
-		t.Error("脚本缺少 __restore__ 还原哨兵")
+	// Restore is an action, not a model sentinel: the old __restore__ model value must be gone.
+	if bytes.Contains(codexSetupPS1, []byte("'__restore__'")) {
+		t.Error("脚本不应再含 __restore__ 模型哨兵（还原已是 action=restore）")
 	}
-	// Keep sentinel: the web's "(Rebuild as a fresh Codex config, keep only permission settings)"
-	// option is baked into BAKED_MODEL = __keep__, which rebuilds config.toml as a fresh Codex
-	// install plus this script's provider wiring.
+	// Manifest marker: an install writes no model pin and no catalog.
 	if !bytes.Contains(codexSetupPS1, []byte("$KEEP_MODEL = '__keep__'")) {
-		t.Error("脚本缺少 __keep__ 哨兵定义")
+		t.Error("脚本缺少 __keep__ manifest 标记定义")
 	}
 	// Scripts must be pure ASCII (user requirement: Chinese garbles/misbehaves on some systems) — no BOM, no byte >= 0x80.
 	assertPureASCII(t, "codex-setup.ps1", codexSetupPS1)
@@ -39,18 +39,45 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 	if !bytes.Contains(codexSetupPS1, []byte("$DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'")) {
 		t.Error("脚本默认 base_url 不是 http://127.0.0.1:8081/v1")
 	}
-	// System-proxy health-check block: defined once, invoked once on the install path and once on
-	// the keep rebuild path (auto-repair of the invisible-503 pitfall; do not delete).
-	if n := bytes.Count(codexSetupPS1, []byte("Ensure-NoProxyForLoopback")); n != 3 {
-		t.Errorf("Ensure-NoProxyForLoopback 出现 %d 次（应为 3：定义+安装调用+keep 重建调用）", n)
+	// Shared window defaults (the console bakes the user's values in): 262144 tokens and 95%.
+	for _, want := range []string{"$DEFAULT_CTX     = 262144", "$DEFAULT_COMPACT = 95"} {
+		if !bytes.Contains(codexSetupPS1, []byte(want)) {
+			t.Errorf("脚本缺少共享窗口默认值 %q", want)
+		}
 	}
-	// The English name must appear three times: the fresh-install provider block append, the quick
-	// model-switch path sync (upgrades configs written by old script versions), and the keep rebuild.
-	if n := bytes.Count(codexSetupPS1, []byte("Proxy429 Local Proxy")); n != 3 {
-		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 3：install + switch 路径同步 + keep 重建）", n)
+	// System-proxy health-check block: defined once, invoked once on the rebuild path (auto-repair of the
+	// invisible-503 pitfall; do not delete).
+	if n := bytes.Count(codexSetupPS1, []byte("Ensure-NoProxyForLoopback")); n != 2 {
+		t.Errorf("Ensure-NoProxyForLoopback 出现 %d 次（应为 2：定义+重建调用）", n)
+	}
+	// The provider block is written once, by the rebuild itself.
+	if n := bytes.Count(codexSetupPS1, []byte("Proxy429 Local Proxy")); n != 1 {
+		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 1：重建时的 provider 块）", n)
 	}
 	if !bytes.Contains(codexSetupPS1, []byte("PROXY429_SKIP_PROXY_FIX")) {
 		t.Error("脚本缺少 PROXY429_SKIP_PROXY_FIX 测试逃生门")
+	}
+	// The rebuild writes the shared window keys after forced_login_method and before the provider table.
+	for _, want := range []string{
+		`$script:KeepOut.Add("model_context_window = $($script:CtxWindow)")`,
+		`$script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")`,
+		`$script:KeepOut.Add('forced_login_method = "api"')`,
+	} {
+		if !bytes.Contains(codexSetupPS1, []byte(want)) {
+			t.Errorf("codex-setup.ps1 缺少窗口/接线写入 %q", want)
+		}
+	}
+	// No model-name writes: the old fast-path pin, catalog and TARGET_KEYS machinery must be gone.
+	for _, banned := range []string{
+		`$BAKED_MODEL`,
+		`$BAKED_CATALOG`,
+		`preferred_auth_method`,
+		`$KEEP_MODEL    =`,
+		`You are Codex, a coding agent.`,
+	} {
+		if bytes.Contains(codexSetupPS1, []byte(banned)) {
+			t.Errorf("codex-setup.ps1 不应再含旧模型写入标记 %q", banned)
+		}
 	}
 }
 
@@ -63,24 +90,30 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 	}
 	// Scripts must be pure ASCII (user requirement: Chinese garbles/misbehaves on some systems) — no BOM, no byte >= 0x80.
 	assertPureASCII(t, "codex-setup.sh", codexSetupSH)
-	// The English name must appear three times: the fresh-install provider block append, the quick
-	// model-switch path sync (upgrades configs written by old script versions), and the keep rebuild.
-	if n := bytes.Count(codexSetupSH, []byte("Proxy429 Local Proxy")); n != 3 {
-		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 3：install + switch 路径同步 + keep 重建）", n)
-	}
 	if !bytes.HasPrefix(codexSetupSH, []byte("#!")) {
 		t.Error("codex-setup.sh 缺 shebang")
 	}
+	// The provider block is written once, by the rebuild itself.
+	if n := bytes.Count(codexSetupSH, []byte("Proxy429 Local Proxy")); n != 1 {
+		t.Errorf("Proxy429 Local Proxy 出现 %d 次（应为 1：重建时的 provider 块）", n)
+	}
 	for _, marker := range []string{
-		"backup-proxy429",                // Backup directory name (same as ps1; both restore and health-check recognize it)
-		"proxy429-models.json",           // Model-catalog file name (written into model_catalog_json)
-		"'__restore__'",                  // Restore sentinel
-		"'__keep__'",                     // Keep sentinel (fresh-install rebuild + proxy wiring)
-		"PROXY429_SKIP_PROXY_FIX",        // Proxy health-check escape hatch
-		"You are Codex, a coding agent.", // Catalog entry base_instructions (same as cc-switch)
+		"backup-proxy429",                    // Backup directory name (same as ps1; restore recognizes it)
+		"'__keep__'",                         // Manifest marker: install writes no model pin and no catalog
+		"PROXY429_SKIP_PROXY_FIX",            // Proxy health-check escape hatch
+		"model_context_window = $CTX_WINDOW", // Shared context-window key, written by the rebuild
+		"model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT",
+		"DEFAULT_CTX='262144'",
+		"DEFAULT_COMPACT='95'",
+		"app-server daemon",
 	} {
 		if !bytes.Contains(codexSetupSH, []byte(marker)) {
 			t.Errorf("codex-setup.sh 缺少关键标记 %q", marker)
+		}
+	}
+	for _, banned := range []string{"'__restore__'", "BAKED_MODEL", "BAKED_CATALOG", "preferred_auth_method", "You are Codex, a coding agent."} {
+		if bytes.Contains(codexSetupSH, []byte(banned)) {
+			t.Errorf("codex-setup.sh 不应再含旧模型写入标记 %q", banned)
 		}
 	}
 }
@@ -116,9 +149,10 @@ func serveCodexScript(t *testing.T, h http.HandlerFunc, target string) (int, []b
 	return res.StatusCode, body
 }
 
-// TestCodexScriptHandlerBake verifies the five-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
+// TestCodexScriptHandlerBake verifies the four-parameter bake result and the byte-level delivery contract (ps1 without BOM, sh without CR).
 func TestCodexScriptHandlerBake(t *testing.T) {
-	qs := "?base=http://127.0.0.1:8081/v1&model=claude-fable-5&catalog=gpt-5-codex,claude-fable-5&ctx=131072&compact=90"
+	// model/catalog are legacy console parameters: they must be ignored, never baked.
+	qs := "?base=http://127.0.0.1:8081/v1&ctx=131072&compact=90&action=restore&model=zzlegacy&catalog=zzlegacy2"
 
 	code, body := serveCodexScript(t, codexScriptHandler(codexSetupPS1, codexPS1Anchors, false), "/__codexsetup.ps1"+qs)
 	if code != http.StatusOK {
@@ -126,13 +160,17 @@ func TestCodexScriptHandlerBake(t *testing.T) {
 	}
 	for _, want := range []string{
 		"$BAKED_BASE_URL = 'http://127.0.0.1:8081/v1'",
-		"$BAKED_MODEL    = 'claude-fable-5'",
-		"$BAKED_CATALOG  = 'gpt-5-codex,claude-fable-5'",
-		"$BAKED_CONTEXT_WINDOW  = '131072'",
+		"$BAKED_CONTEXT_WINDOW = '131072'",
 		"$BAKED_COMPACT_PERCENT = '90'",
+		"$BAKED_ACTION = 'restore'",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("ps1 烤制结果缺少 %q", want)
+		}
+	}
+	for _, banned := range []string{"zzlegacy", "zzlegacy2"} {
+		if bytes.Contains(body, []byte(banned)) {
+			t.Errorf("旧参数不应再被烤进脚本（发现 %s）", banned)
 		}
 	}
 	if bytes.HasPrefix(body, []byte{0xEF, 0xBB, 0xBF}) {
@@ -145,10 +183,9 @@ func TestCodexScriptHandlerBake(t *testing.T) {
 	}
 	for _, want := range []string{
 		"BAKED_BASE_URL='http://127.0.0.1:8081/v1'",
-		"BAKED_MODEL='claude-fable-5'",
-		"BAKED_CATALOG='gpt-5-codex,claude-fable-5'",
 		"BAKED_CONTEXT_WINDOW='131072'",
 		"BAKED_COMPACT_PERCENT='90'",
+		"BAKED_ACTION='restore'",
 	} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 烤制结果缺少 %q", want)
@@ -158,60 +195,71 @@ func TestCodexScriptHandlerBake(t *testing.T) {
 		t.Error("sh 响应体含 CR（服务端应归一为 LF，防 autocrlf 签出烤进 CRLF）")
 	}
 
-	// Without ctx/compact the anchors stay empty strings and the script's built-in defaults (262144/95) apply.
-	code, body = serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=fable")
+	// Without ctx/compact/action the anchors stay empty strings and the script's built-in defaults (262144/95) apply;
+	// an empty action means install.
+	code, body = serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?base=http://127.0.0.1:8081/v1")
 	if code != http.StatusOK {
 		t.Fatalf("sh 无 ctx/compact 状态码 = %d（应为 200）", code)
 	}
-	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "CONTEXT_WINDOW=262144", "COMPACT_PERCENT=95"} {
+	for _, want := range []string{"BAKED_CONTEXT_WINDOW=''", "BAKED_COMPACT_PERCENT=''", "BAKED_ACTION=''", "DEFAULT_CTX='262144'", "DEFAULT_COMPACT='95'"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("sh 缺省下发缺少 %q（缺省时锚点应留空、默认值兜底）", want)
 		}
 	}
 }
 
-// TestCodexScriptHandlerValidation verifies the query whitelist validation and the __restore__ sentinel pass-through.
+// TestCodexScriptHandlerValidation verifies the query whitelist validation and the action parameter.
 func TestCodexScriptHandlerValidation(t *testing.T) {
 	ps1 := codexScriptHandler(codexSetupPS1, codexPS1Anchors, false)
 	bad := map[string]string{
-		"model 含单引号":     "/__codexsetup.ps1?model=x'y",
 		"base 非 http(s)": "/__codexsetup.ps1?base=javascript:x",
-		"catalog 空段":     "/__codexsetup.ps1?catalog=a,,b",
-		"catalog 含空格":    "/__codexsetup.ps1?catalog=a%20b",
-		"catalog 超 64 段": "/__codexsetup.ps1?catalog=" + string(bytes.Repeat([]byte("a,"), 65)) + "a",
+		"base 含单引号":      "/__codexsetup.ps1?base=http://x%27y",
+		"base 超长":        "/__codexsetup.ps1?base=http://" + strings.Repeat("a", 200),
 		"ctx 非数字":        "/__codexsetup.ps1?ctx=abc",
-		"ctx 越界":         "/__codexsetup.ps1?ctx=100",
-		"compact 越界":     "/__codexsetup.ps1?compact=100",
-		"compact 带引号":    "/__codexsetup.ps1?compact=9'0",
+		"ctx 低于 4096":    "/__codexsetup.ps1?ctx=4095",
+		"ctx 高于 2000000": "/__codexsetup.ps1?ctx=2000001",
+		"ctx 超 7 位":      "/__codexsetup.ps1?ctx=12345678",
+		"compact 低于 1":   "/__codexsetup.ps1?compact=0",
+		"compact 高于 99":  "/__codexsetup.ps1?compact=100",
+		"compact 带引号":    "/__codexsetup.ps1?compact=9%270",
+		"action 非法":      "/__codexsetup.ps1?action=keep",
+		"action 大小写非法":   "/__codexsetup.ps1?action=RESTORE",
 	}
 	for name, target := range bad {
 		if code, _ := serveCodexScript(t, ps1, target); code != http.StatusBadRequest {
 			t.Errorf("%s：状态码 = %d（应为 400）", name, code)
 		}
 	}
-	// The restore sentinel is a legal model value and is baked into BAKED_MODEL verbatim.
-	want := "BAKED_MODEL='__restore__'"
-	code, body := serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=__restore__")
+	// action=restore is the only legal action and bakes verbatim on both platforms.
+	for _, c := range []struct {
+		name string
+		h    http.HandlerFunc
+		path string
+		want string
+	}{
+		{"ps1", codexScriptHandler(codexSetupPS1, codexPS1Anchors, false), "/__codexsetup.ps1?action=restore", "$BAKED_ACTION = 'restore'"},
+		{"sh", codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?action=restore", "BAKED_ACTION='restore'"},
+		{"ps1 legacy restore", codexScriptHandler(codexSetupPS1, codexPS1Anchors, false), "/__codexsetup.ps1?model=__restore__", "$BAKED_ACTION = 'restore'"},
+		{"sh legacy restore", codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=__restore__", "BAKED_ACTION='restore'"},
+	} {
+		code, body := serveCodexScript(t, c.h, c.path)
+		if code != http.StatusOK {
+			t.Fatalf("%s action=restore 状态码 = %d（应为 200）", c.name, code)
+		}
+		if !bytes.Contains(body, []byte(c.want)) {
+			t.Errorf("%s action=restore 烤制结果缺少 %q", c.name, c.want)
+		}
+	}
+	// Legacy model/catalog parameters from older consoles stay accepted (no 400) and are not baked.
+	code, body := serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=zzlegacy&catalog=zzlegacy2")
 	if code != http.StatusOK {
-		t.Fatalf("model=__restore__ 状态码 = %d（应为 200）", code)
+		t.Fatalf("旧参数状态码 = %d（应为 200，旧链接仍能安装）", code)
 	}
-	if !bytes.Contains(body, []byte(want)) {
-		t.Errorf("model=__restore__ 烤制结果缺少 %q", want)
+	if bytes.Contains(body, []byte("zzlegacy")) {
+		t.Error("旧 model/catalog 参数不应被烤进脚本")
 	}
-	// The keep sentinel is a legal model value too (fresh-install rebuild) on both platforms.
-	code, body = serveCodexScript(t, codexScriptHandler(codexSetupSH, codexSHAnchors, true), "/__codexsetup.sh?model=__keep__")
-	if code != http.StatusOK {
-		t.Fatalf("sh model=__keep__ 状态码 = %d（应为 200）", code)
-	}
-	if !bytes.Contains(body, []byte("BAKED_MODEL='__keep__'")) {
-		t.Error("sh model=__keep__ 烤制结果缺少 BAKED_MODEL='__keep__'")
-	}
-	code, body = serveCodexScript(t, codexScriptHandler(codexSetupPS1, codexPS1Anchors, false), "/__codexsetup.ps1?model=__keep__")
-	if code != http.StatusOK {
-		t.Fatalf("ps1 model=__keep__ 状态码 = %d（应为 200）", code)
-	}
-	if !bytes.Contains(body, []byte("$BAKED_MODEL    = '__keep__'")) {
-		t.Error("ps1 model=__keep__ 烤制结果缺少 $BAKED_MODEL    = '__keep__'")
+	if !bytes.Contains(body, []byte("BAKED_ACTION=''")) {
+		t.Error("未传 action 时应保持空锚点（安装）")
 	}
 }
 
@@ -226,41 +274,59 @@ func TestCodexScriptHandlerLocalOnly(t *testing.T) {
 	}
 }
 
-// TestCodexSetupDropsPreferredAuthMethod: newer Codex removed preferred_auth_method (unrecognized-key startup
-// warning), and the desktop app still honors it by forcing OpenAI API-key auth — users without any OpenAI account
-// get a false not-logged-in wall. So the setup scripts must STOP writing it (no TARGET_KEYS entry, no value arm, no
-// summary line) and instead actively DELETE it from an existing config (DEL_A), while forced_login_method stays.
-func TestCodexSetupDropsPreferredAuthMethod(t *testing.T) {
+// TestCodexSetupWritesNoModelName locks the two-action contract: the scripts write the proxy wiring and the shared
+// window keys, but never a model pin, a model catalog, or the removed preferred_auth_method key; the manifest still
+// records model_slug=__keep__ so restore/rerun can tell "no script-written catalog" apart from a legacy pin install.
+func TestCodexSetupWritesNoModelName(t *testing.T) {
 	ps1, sh := string(codexSetupPS1), string(codexSetupSH)
-	if strings.Contains(ps1, `'preferred_auth_method'`) && strings.Contains(ps1, `@('model','model_provider','preferred_auth_method'`) {
-		t.Error("ps1: TARGET_KEYS still manages preferred_auth_method")
+	if !strings.Contains(ps1, `$script:KeepOut.Add("model_context_window = $($script:CtxWindow)")`) ||
+		!strings.Contains(ps1, `$script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")`) {
+		t.Error("ps1: rebuild must write model_context_window and model_auto_compact_token_limit")
 	}
-	if !strings.Contains(ps1, `@('model','model_provider','forced_login_method',`) {
-		t.Error("ps1: TARGET_KEYS should start model, model_provider, forced_login_method")
-	}
-	if !strings.Contains(sh, `TARGET_KEYS='model model_provider forced_login_method model_reasoning_effort model_catalog_json'`) {
-		t.Error("sh: TARGET_KEYS should drop preferred_auth_method and keep forced_login_method")
-	}
-	for name, src := range map[string]string{"ps1": ps1, "sh": sh} {
-		if strings.Contains(src, `preferred_auth_method  = "apikey"`) {
-			t.Errorf("%s: summary block still prints preferred_auth_method", name)
-		}
-		if strings.Contains(src, `'preferred_auth_method'  { return`) || strings.Contains(src, `preferred_auth_method)   printf`) {
-			t.Errorf("%s: value arm still writes preferred_auth_method", name)
-		}
-	}
-	if !strings.Contains(ps1, `'preferred_auth_method' = '`) {
-		t.Error("ps1: DEL_A should carry preferred_auth_method with a deletion reason")
-	}
-	if !strings.Contains(sh, `DEL_A='oss_provider openai_base_url preferred_auth_method'`) {
-		t.Error("sh: DEL_A should carry preferred_auth_method")
-	}
-	if !strings.Contains(sh, `preferred_auth_method)             printf`) {
-		t.Error("sh: del_why should carry a preferred_auth_method reason")
+	if !strings.Contains(sh, `KR_OUT[$n]="model_context_window = $CTX_WINDOW"`) ||
+		!strings.Contains(sh, `KR_OUT[$n]="model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT"`) {
+		t.Error("sh: rebuild must write model_context_window and model_auto_compact_token_limit")
 	}
 	for name, src := range map[string]string{"ps1": ps1, "sh": sh} {
-		if !strings.Contains(src, `forced_login_method`) {
-			t.Errorf("%s: forced_login_method must stay", name)
+		if strings.Contains(src, "preferred_auth_method") {
+			t.Errorf("%s: preferred_auth_method must stay gone", name)
+		}
+		if !strings.Contains(src, "__keep__") {
+			t.Errorf("%s: manifest marker __keep__ must stay (restore/rerun catalog-ownership check)", name)
+		}
+	}
+}
+
+// TestLogViewerSharedWindowRow pins the console row shared by all three tools: one context-window input and one
+// compact-threshold input next to the tool dropdown, per-tool defaults, and no default-model dropdown anywhere.
+func TestLogViewerSharedWindowRow(t *testing.T) {
+	for _, want := range []string{
+		`id="setupClient"`,
+		`id="setupCtx" type="number" value="262144" min="4096" max="2000000"`,
+		`id="setupCompact" type="number" value="95" min="1" max="99"`,
+		`const toolWindowDefaults = {codex:{ctx:262144,compact:95}, grok:{ctx:500000,compact:95}, claude:{ctx:262144,compact:95}};`,
+		`function windowQueryParts(){`,
+		`function regenerateAllSetupCmds(){ genCodexCmds(); genGrokCmds(); genClaudeCmds(); }`,
+		`function syncWindowDefaultsForTool(tool){`,
+		`document.getElementById('setupCtx').addEventListener('input', regenerateAllSetupCmds);`,
+		`document.getElementById('setupCompact').addEventListener('input', regenerateAllSetupCmds);`,
+		`syncWindowDefaultsForTool(v);`,
+		`>写入代理配置（使用编程工具内置的模型名）</option>`,
+		`>还原配置</option>`,
+	} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("共享窗口行缺少 %q", want)
+		}
+	}
+	// The default-model pickers and their derivation code are gone.
+	for _, banned := range []string{
+		`id="codexModel"`, `id="grokModel"`, `id="claudeModel"`,
+		`id="claudeModelCustom"`, `id="codexModelCustom"`,
+		`deriveCodexModels`, `matchPat`, `syncModelLists`, `refreshCodexModels`, `refreshClaudeModels`,
+		`codexModelChoice`, `claudeModelChoice`,
+	} {
+		if strings.Contains(logViewerHTML, banned) {
+			t.Errorf("页面不应再含默认模型选择 %q", banned)
 		}
 	}
 }

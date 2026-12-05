@@ -9,15 +9,16 @@ Usage:
    without prompts; the restore variant asks for confirmation)
 
 Menu (interactive variant without baked parameters):
-  1 = configure Grok Build for this proxy (asks for the address)
-  9 = restore the pre-install backup (discards edits made after installation)
+  1 = write the proxy config (asks for the address)
+  2 = restore the pre-install backup (discards edits made after installation)
 
 Structure follows the Codex one-click script: backup/restore + surgical
 config.toml rewrite (section-aware line scanner) + atomic write. The proxy does
 not verify the client token (each route's api field injects the real upstream
 key), so no key prompt exists here.
 
-The script writes addresses only - it never writes a model name:
+The install writes addresses and context-window settings, never a default
+model name:
 
   [endpoints] xai_api_base_url      public-API base: both the chat lane and Grok's
                                     built-in web-search sub-client follow it, so
@@ -30,6 +31,19 @@ The script writes addresses only - it never writes a model name:
                                     grow with client upgrades), and the proxy
                                     routes those native names via the routes
                                     patterns
+  [session]   auto_compact_threshold_percent
+                                    compact at this percentage of a model's
+                                    context window (default 95)
+  [model."<id>"] context_window     the window size declared for every model id
+                                    `grok models` currently lists (default
+                                    500000). Grok only compacts inside the
+                                    window it believes a model has; the ids are
+                                    read from a throwaway GROK_HOME so the call
+                                    stays offline. Re-run this install after
+                                    upgrading Grok so new built-in models also
+                                    get the window. When the enumeration fails
+                                    the script warns and skips only these
+                                    per-model writes.
 
 Any [endpoints] models_base_url (including one left behind by earlier versions
 of this script, or one written by hand) is removed: its mere presence makes
@@ -60,25 +74,31 @@ of writing invalid TOML.
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '2.0.0'
+$SCRIPT_VERSION   = '2.1.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
+$DEFAULT_CTX      = 500000
+$DEFAULT_COMPACT  = 95
 $BACKUP_DIRNAME   = 'backup-proxy429'
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
 
 # The web-console generated variant replaces these empty strings with real
-# values (replacement anchors, do not change the format); a non-empty base
-# skips the menu, so paste-and-run works. BAKED_MODEL only ever carries the
-# __restore__ sentinel: the handler drops every other model value (old console
-# URLs may still carry one) and the script writes no model names.
+# values (replacement anchors, do not change the format); a non-empty base or
+# action skips the menu, so paste-and-run works. The console sends the same
+# shared context-window / compact-threshold values to every client script;
+# standalone runs fall back to Grok's larger default window (500000) and 95%.
 $BAKED_BASE_URL = ''
-$BAKED_MODEL    = ''
+$BAKED_CONTEXT_WINDOW = ''
+$BAKED_COMPACT_PERCENT = ''
 $BAKED_CACHE_FRIENDLY = ''
+$BAKED_ACTION = ''
 
 $CacheFriendly = ($BAKED_CACHE_FRIENDLY -eq '1')
 
 $ABORT_SENTINEL = '__PROXY429_SETUP_ABORT__'
 
 $script:BaseUrl = ''   # asked at install time or baked in
+$script:CtxWindow = 0  # resolved from BAKED_CONTEXT_WINDOW or DEFAULT_CTX
+$script:CompactPercent = 0
 
 # ---------------------------------------------------------------- output helpers
 
@@ -100,6 +120,75 @@ function Test-SameBytes {
     if ($ba.Length -ne $bb.Length) { return $false }
     for ($i = 0; $i -lt $ba.Length; $i++) { if ($ba[$i] -ne $bb[$i]) { return $false } }
     return $true
+}
+
+# The context window and the compact percentage are shared by all three setup
+# scripts; the console validates them too, but the script is published
+# standalone, so it re-checks and falls back to the documented defaults.
+function Resolve-WindowSettings {
+    $ctx = [long]$DEFAULT_CTX
+    $pct = [long]$DEFAULT_COMPACT
+    if ($BAKED_CONTEXT_WINDOW -ne '') {
+        if ($BAKED_CONTEXT_WINDOW -notmatch '^[0-9]{1,7}$') {
+            Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+        }
+        $ctx = [long]$BAKED_CONTEXT_WINDOW
+        if ($ctx -lt 4096 -or $ctx -gt 2000000) {
+            Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
+        }
+    }
+    if ($BAKED_COMPACT_PERCENT -ne '') {
+        if ($BAKED_COMPACT_PERCENT -notmatch '^[0-9]{1,2}$') {
+            Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+        }
+        $pct = [long]$BAKED_COMPACT_PERCENT
+        if ($pct -lt 1 -or $pct -gt 99) {
+            Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
+        }
+    }
+    $script:CtxWindow = $ctx
+    $script:CompactPercent = $pct
+}
+
+# Enumerate the model ids Grok Build's built-in catalog currently lists. A
+# throwaway GROK_HOME with remote_fetch off and a dummy key keeps the call
+# offline and independent of the user's config; the ids come from the
+# human-readable "grok models" output ("  * grok-4.6 (default)", "  - grok-4.5").
+# Returns $null when grok is missing, exits non-zero, or lists nothing - the
+# caller warns and skips only the per-model context_window writes.
+function Get-BuiltinModelIds {
+    $exe = Get-Command grok -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $exe) { return $null }
+    $tmpHome = Join-Path ([System.IO.Path]::GetTempPath()) ("proxy429-grok-home-" + $PID)
+    $oldHome = $env:GROK_HOME
+    $oldKey = $env:XAI_API_KEY
+    $ids = $null
+    try {
+        New-Item -ItemType Directory -Force -Path $tmpHome | Out-Null
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText((Join-Path $tmpHome 'config.toml'), "[features]`nremote_fetch = false`n", $utf8NoBom)
+        $env:GROK_HOME = $tmpHome
+        $env:XAI_API_KEY = 'proxy429'
+        $out = & $exe.Source models 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $text = (($out | Out-String) -replace "`e\[[0-9;]*m", '')
+            $list = New-Object System.Collections.Generic.List[string]
+            foreach ($raw in ($text -split "`n")) {
+                $line = $raw.Trim()
+                if ($line -match '^[*-]\s+([A-Za-z0-9._-]+)(\s|$)') {
+                    if (-not $list.Contains($Matches[1])) { $list.Add($Matches[1]) }
+                }
+            }
+            if ($list.Count -gt 0) { $ids = $list.ToArray() }
+        }
+    } catch {
+        $ids = $null
+    } finally {
+        if ($null -eq $oldHome) { Remove-Item Env:GROK_HOME -ErrorAction SilentlyContinue } else { $env:GROK_HOME = $oldHome }
+        if ($null -eq $oldKey) { Remove-Item Env:XAI_API_KEY -ErrorAction SilentlyContinue } else { $env:XAI_API_KEY = $oldKey }
+        Remove-Item -LiteralPath $tmpHome -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $ids
 }
 
 # ---------------------------------------------------------------- paths
@@ -270,7 +359,7 @@ function Read-BackupModelsKeys {
     return $vals
 }
 
-# ---------------------------------------------------------------- restore (menu 9)
+# ---------------------------------------------------------------- restore (menu 2)
 
 function Invoke-Proxy429Restore {
     $ErrorActionPreference = 'Stop'
@@ -355,7 +444,9 @@ function Invoke-Proxy429Restore {
 # script) is removed (its presence would empty Grok's built-in model catalog),
 # [features] remote_fetch is set to false, model entries and [models] default/web_search left behind by
 # earlier versions of this script are removed (values the pre-install backup had
-# are restored), and with the cache-friendly option baked in [compaction.pruning]
+# are restored), [session] auto_compact_threshold_percent and a
+# [model."<id>"] context_window for every enumerated built-in model are written,
+# and with the cache-friendly option baked in [compaction.pruning]
 # retained = "after_request" is set. All other content is preserved (the whole file is rewritten: UTF-8
 # without BOM, LF line endings). Asked in Invoke-Proxy429Main and again here when
 # BaseUrl is still empty; keeping this one prompt in order preserves piped-input
@@ -390,6 +481,20 @@ function Invoke-Proxy429Install {
     }
     if ($script:BaseUrl -match '"') { Die 'base_url must not contain double quotes.' }
     if ($script:BaseUrl -match '\\') { Die 'base_url must not contain backslashes.' }
+
+    Resolve-WindowSettings
+
+    # ---- built-in model ids (per-model context windows)
+    # Enumeration failure must not abort the install: the address, the feature
+    # switch and the session-wide compact threshold are still worth writing.
+    # The null filter matters: the function signals failure by returning $null,
+    # and @($null) is a one-element array holding $null (which would crash the
+    # per-model loops on ContainsKey($null) instead of taking the warning path).
+    $ModelIds = @(Get-BuiltinModelIds | Where-Object { $null -ne $_ -and "$_" -ne '' })
+    if ($ModelIds.Count -eq 0) {
+        $ModelIds = @()
+        Write-Warn2 'Could not list Grok''s built-in models (grok models is missing, failed, or listed nothing); per-model context_window writes are skipped. The session-wide compact threshold is still written.'
+    }
 
     # ---- backup (first run only; later runs keep the original pre-install backup)
 
@@ -470,6 +575,17 @@ function Invoke-Proxy429Install {
     $pruningFound = $false
     $seenRetained = $false
     $pruningConflict = ''   # non-empty: the config defines compaction.pruning implicitly; appending would be invalid TOML
+    # session-wide compact threshold: [session] auto_compact_threshold_percent
+    $inSession = $false
+    $sessionFound = $false
+    $seenAutoCompact = $false
+    $sessionConflict = ''   # non-empty: the config defines session implicitly; appending would be invalid TOML
+    # per-model context windows: [model."<id>"] context_window for each enumerated id
+    $inModelTable = $false
+    $inModelWindow = ''     # enumerated id of the [model."<id>"] table being scanned
+    $seenContextWindow = $false
+    $ModelSeen = @{}
+    $ModelConflict = @{}
 
     function Consume-Block {
         while ($script:idx -lt $Lines.Count) {
@@ -493,6 +609,20 @@ function Invoke-Proxy429Install {
                 $Report.Add('Added retained = "after_request" to existing [compaction.pruning] (cache-friendly)')
             }
         }
+        if ($inSession) {
+            if (-not $seenAutoCompact) {
+                $Out.Add("auto_compact_threshold_percent = $($script:CompactPercent)")
+                $seenAutoCompact = $true
+                $Report.Add("Added session.auto_compact_threshold_percent = $($script:CompactPercent)")
+            }
+        }
+        if ($inModelWindow -ne '') {
+            if (-not $seenContextWindow) {
+                $Out.Add("context_window = $($script:CtxWindow)")
+                $seenContextWindow = $true
+                $Report.Add("Added model.`"$inModelWindow`" context_window = $($script:CtxWindow)")
+            }
+        }
     }
 
     while ($script:idx -lt $Lines.Count) {
@@ -509,6 +639,9 @@ function Invoke-Proxy429Install {
             $inFeatures = $false
             $inCompaction = $false
             $inPruning = $false
+            $inSession = $false
+            $inModelTable = $false
+            $inModelWindow = ''
             $rawHdr = $trimmed
             $close = $rawHdr.IndexOf(']')
             if ($close -gt 0) { $rawHdr = $rawHdr.Substring(0, $close + 1) }
@@ -551,6 +684,23 @@ function Invoke-Proxy429Install {
                 $seenRetained = $false
             } elseif ($hdr -ceq 'compaction') {
                 $inCompaction = $true
+            } elseif ($hdr -ceq 'session') {
+                $inSession = $true
+                $sessionFound = $true
+                $seenAutoCompact = $false
+            } elseif ($hdr -ceq 'model') {
+                $inModelTable = $true
+            }
+            # Existing [model."<id>"] tables for the enumerated built-in models:
+            # only the literal quoted header denotes that key (a bare
+            # model.grok-4.6 is a nested table, not the literal id).
+            if (-not $managedHit -and $entryID -ne '' -and ($ModelIds -ccontains $entryID)) {
+                if ($rawHdr -ceq "model.`"$entryID`"") { $inModelWindow = $entryID }
+                elseif ($entryID -notmatch '\.' -and $rawHdr -ceq "model.$entryID") { $inModelWindow = $entryID }
+                if ($inModelWindow -ne '') {
+                    $seenContextWindow = $false
+                    $ModelSeen[$entryID] = $true
+                }
             }
             Update-ScanState $line
             $script:idx++
@@ -568,6 +718,36 @@ function Invoke-Proxy429Install {
         if (-not $seenHeader -and -not $script:MlState -and $script:Depth -eq 0) {
             if ((Get-TomlKeyPath $trimmed) -cmatch '^(models|endpoints|features)(\.|$)') {
                 Die "config.toml defines '$trimmed' before any table header, which creates the models/endpoints/features table implicitly; appending an explicit table would be invalid TOML. Rewrite it as an explicit table and re-run (no files were modified)."
+            }
+        }
+
+        # Same implicit-definition danger for the window edits: a top-level
+        # 'session'/'model' assignment or dotted key defines that table, so a
+        # later explicit header would be invalid TOML. Skip only that edit and
+        # warn instead of refusing the whole install.
+        if (-not $seenHeader -and -not $script:MlState -and $script:Depth -eq 0) {
+            $topPath = Get-TomlKeyPath $trimmed
+            if ($topPath -cmatch '^session(\.|$)') {
+                $sessionConflict = "config.toml defines '$trimmed' before any table header, which makes an explicit [session] table invalid TOML"
+            }
+            if ($topPath -ceq 'model') {
+                foreach ($id in $ModelIds) {
+                    $ModelConflict[$id] = "config.toml defines '$trimmed' before any table header, which makes an explicit [model.`"$id`"] table invalid TOML"
+                }
+            } else {
+                foreach ($id in $ModelIds) {
+                    if ($topPath -ceq "model.$id" -or $topPath.StartsWith("model.$id.")) {
+                        $ModelConflict[$id] = "config.toml defines '$trimmed' before any table header, which makes an explicit [model.`"$id`"] table invalid TOML"
+                    }
+                }
+            }
+        }
+        if ($inModelTable -and -not $script:MlState -and $script:Depth -eq 0) {
+            $relPath = Get-TomlKeyPath $trimmed
+            foreach ($id in $ModelIds) {
+                if ($relPath -ceq $id -or $relPath.StartsWith($id + '.')) {
+                    $ModelConflict[$id] = "config.toml defines '$trimmed' inside [model], which makes an explicit [model.`"$id`"] table invalid TOML"
+                }
             }
         }
 
@@ -665,12 +845,40 @@ function Invoke-Proxy429Install {
             }
         }
 
+        if ($inSession -and -not $script:MlState -and $script:Depth -eq 0) {
+            $k = Get-TomlKey $line
+            if ($k -ceq 'auto_compact_threshold_percent') {
+                $oldv = Get-TomlValue $trimmed
+                $newv = "$($script:CompactPercent)"
+                Consume-Block
+                $Out.Add("auto_compact_threshold_percent = $newv")
+                $seenAutoCompact = $true
+                if ($oldv -ne $newv) { $Report.Add("Rewrote session.auto_compact_threshold_percent: $(Format-Val $oldv) -> $newv") }
+                else { $Report.Add("Kept session.auto_compact_threshold_percent = $newv") }
+                continue
+            }
+        }
+
+        if ($inModelWindow -ne '' -and -not $script:MlState -and $script:Depth -eq 0) {
+            $k = Get-TomlKey $line
+            if ($k -ceq 'context_window') {
+                $oldv = Get-TomlValue $trimmed
+                $newv = "$($script:CtxWindow)"
+                Consume-Block
+                $Out.Add("context_window = $newv")
+                $seenContextWindow = $true
+                if ($oldv -ne $newv) { $Report.Add("Rewrote model.`"$inModelWindow`" context_window: $(Format-Val $oldv) -> $newv") }
+                else { $Report.Add("Kept model.`"$inModelWindow`" context_window = $newv") }
+                continue
+            }
+        }
+
         $Out.Add($line)
         Update-ScanState $line
         $script:idx++
     }
 
-    if ($inEndpoints -or $inFeatures -or $inPruning) { Flush-SectionKeys }
+    if ($inEndpoints -or $inFeatures -or $inPruning -or $inSession -or $inModelWindow -ne '') { Flush-SectionKeys }
 
     # No [endpoints] table at all: append one. xai_api_base_url alone redirects both the
     # chat lane and the built-in web-search sub-client (measured with Grok Build 1.0.100:
@@ -710,6 +918,38 @@ function Invoke-Proxy429Install {
         }
     }
 
+    # Session-wide compact threshold: [session] auto_compact_threshold_percent.
+    # An existing [session] table was handled in the scan; without one, append -
+    # unless the config defines session implicitly (then skip + warn).
+    if (-not $sessionFound) {
+        if ($sessionConflict -ne '') {
+            Write-Warn2 "Compact-threshold edit skipped: $sessionConflict. Fix the config and re-run if you want it."
+        } else {
+            $Out.Add('')
+            $Out.Add('[session]')
+            $Out.Add("auto_compact_threshold_percent = $($script:CompactPercent)")
+            $Report.Add("Added [session] auto_compact_threshold_percent = $($script:CompactPercent)")
+        }
+    }
+
+    # Per-model context windows for every enumerated built-in id: existing
+    # [model."<id>"] tables were rewritten in the scan; missing ones are appended
+    # as explicit quoted headers (a bare model.grok-4.6 would be a nested table,
+    # not the literal model id). [models] is never written.
+    $windowsSkipped = @()
+    foreach ($id in $ModelIds) {
+        if ($ModelSeen.ContainsKey($id)) { continue }
+        if ($ModelConflict.ContainsKey($id)) {
+            $windowsSkipped += $id
+            Write-Warn2 "Context-window edit skipped for model '$id': $($ModelConflict[$id])."
+            continue
+        }
+        $Out.Add('')
+        $Out.Add("[model.`"$id`"]")
+        $Out.Add("context_window = $($script:CtxWindow)")
+        $Report.Add("Added [model.`"$id`"] context_window = $($script:CtxWindow)")
+    }
+
     # ---- atomic write
 
     $Tmp = Join-Path $GrokHomeDir ("config.toml.proxy429-tmp." + $PID)
@@ -718,9 +958,10 @@ function Invoke-Proxy429Install {
     Move-Item -LiteralPath $Tmp -Destination $ConfigPath -Force
 
     # ---- manifest for the next run's cleanup. The managed id set is emptied on
-    # purpose: this version writes no model entries, and a stale id set would
-    # delete a [model.<id>] section the user creates afterwards by hand. (An
-    # interrupted earlier run leaves the old ids in place, so a re-run cleans up.)
+    # purpose: the window tables this version writes are keyed by the client's own
+    # model ids and rewritten in place, and a stale id set would delete a
+    # [model.<id>] section the user creates afterwards by hand. (An interrupted
+    # earlier run leaves the old ids in place, so a re-run cleans up.)
     # Atomic (tmp + move) and LF, like the config: an in-place write can be seen
     # and replayed half-done by a sync-client filter driver, and CRLF would make
     # the sh script read the last id with a trailing CR.
@@ -744,6 +985,19 @@ function Invoke-Proxy429Install {
     Write-Dim  '  [features] remote_fetch = false (Grok keeps its own model catalog; the /model picker shows native grok ids)'
     if ($CacheFriendly -and ($pruningFound -or $pruningConflict -eq '')) {
         Write-Dim  '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
+    }
+    if ($sessionFound -or $sessionConflict -eq '') {
+        Write-Dim  "  [session] auto_compact_threshold_percent = $($script:CompactPercent) (compact at this percentage of a model's context window)"
+    }
+    if ($ModelIds.Count -gt 0) {
+        $AppliedIds = @()
+        foreach ($id in $ModelIds) {
+            if (-not ($windowsSkipped -contains $id)) { $AppliedIds += $id }
+        }
+        if ($AppliedIds.Count -gt 0) {
+            Write-Dim  ("  [model.*] context_window = {0} on {1} built-in models: {2}" -f $script:CtxWindow, $AppliedIds.Count, ($AppliedIds -join ', '))
+        }
+        Write-Dim  '  Re-run this install after upgrading Grok so newly added built-in models also get the context window.'
     }
     Write-Host ''
     Write-Ok 'Configuration complete.'
@@ -780,14 +1034,14 @@ function Invoke-Proxy429Main {
     Write-Head "Grok Build <-> Proxy429 one-click setup  v$SCRIPT_VERSION"
     Write-Dim  "Grok config directory: $GrokHomeDir"
 
-    if ($BAKED_MODEL -eq '__restore__') {
+    if ($BAKED_ACTION -eq 'restore') {
         Invoke-Proxy429Restore
         return
     }
 
-    # web-console variant (install/update): the address is baked in, run without prompts
-    # (old console URLs may also carry model/catalog/search/ctx parameters; they are
-    # ignored - this version writes no model names)
+    # web-console variant (install/update): the address is baked in, run without
+    # prompts (old console URLs may also carry model/catalog/search/native
+    # parameters; they are ignored - this version sets no default model)
     if ($BAKED_BASE_URL -ne '') {
         Invoke-Proxy429Install
         return
@@ -795,23 +1049,23 @@ function Invoke-Proxy429Main {
 
     Write-Host ''
     Write-Host 'Choose an action:'
-    Write-Host '  1. Configure Grok Build for this proxy (writes addresses only; model names stay native)'
-    Write-Host '  9. Restore the pre-install backup (discards edits made after installation)'
+    Write-Host '  1. Write the proxy config (Grok keeps its built-in model names)'
+    Write-Host '  2. Restore the pre-install backup (discards edits made after installation)'
     Write-Host ''
     $choice = ''
     $attempt = 0
     while ($true) {
-        try { $choice = Read-Host 'Enter 1 / 9' } catch {
+        try { $choice = Read-Host 'Enter 1 / 2' } catch {
             Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
         }
-        if ($choice -in @('1','9')) { break }
+        if ($choice -in @('1','2')) { break }
         $attempt++
         if ($attempt -ge 3) { Die 'Invalid choice; exiting (no files were modified).' }
-        Write-Warn2 'Invalid input; please enter 1 or 9.'
+        Write-Warn2 'Invalid input; please enter 1 or 2.'
     }
     switch ($choice) {
         '1' { Read-BaseUrl }
-        '9' { Invoke-Proxy429Restore; return }
+        '2' { Invoke-Proxy429Restore; return }
     }
 
     Invoke-Proxy429Install
