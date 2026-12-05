@@ -53,6 +53,16 @@
 
 set -uo pipefail
 
+# ============================================================================
+# FORBIDDEN - HARD USER RULE / 硬性规则
+# 严禁把模型名字显式写到编程工具的配置里
+# NEVER write any model name explicitly into a coding tool's configuration.
+# The coding tool must keep its OWN built-in model names. This script may only
+# configure connectivity (base_url / token / context window). Writing a model
+# name, a default model, a model pin or a model list here is a regression - do
+# not do it, ever.
+# ============================================================================
+
 # The whole script is wrapped in { }: bash reads the entire block before
 # executing, so Ctrl+C under bash <(curl ...) does not make curl report (23).
 {

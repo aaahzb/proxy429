@@ -16,17 +16,16 @@
 # script's provider wiring:
 #   - only permission settings (approval_policy, sandbox_mode, ...), project
 #     trust sections ([projects.*]) and the Windows sandbox mode survive;
-#   - model pins, catalogs, other model providers (deepseek, ...) and
+#   - model pins, model catalogs, other model providers (deepseek, ...) and
 #     client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
 #     [marketplaces.*], [features], ...) are dropped;
-#   - no model is written: Codex chooses its own built-in model names;
-#   - the bundled model catalog is read from the installed Codex
-#     (`codex debug models --bundled`), copied to proxy429-models.json and
-#     pointed at by model_catalog_json. Every entry gets
-#     use_responses_lite = false and supports_search_tool = true, so Codex
-#     declares its native Responses web_search tool instead of the
-#     standalone /alpha/search path. Model names, personalities, tool mode
-#     and context windows stay exactly as this Codex release ships them;
+#   - NO model name is ever written: Codex keeps its own built-in model names
+#     (standing user requirement; see the FORBIDDEN block below);
+#   - internet access is configuration-only: the provider declares
+#     supports_standalone_web_search = true and this file sets
+#     web_search = "live". Codex then exposes its own web search tool and calls
+#     this proxy's /alpha/search endpoint. No catalog, no model list, no model
+#     name is written anywhere;
 #   - model_context_window and model_auto_compact_token_limit come from the
 #     console's shared context-window / compact-threshold row (defaults 262144
 #     tokens and 95% -> floor(262144 * 95 / 100) = 249036).
@@ -35,8 +34,8 @@
 #
 # The first install records a manifest in backup-proxy429/manifest.txt; the
 # restore action puts config.toml back exactly as it was before the first
-# install (or deletes it if it did not exist), deletes the catalog this script
-# wrote, puts a quarantined models.json or user catalog back and deletes the
+# install (or deletes it if it did not exist), deletes a catalog left by an
+# older script version, puts a quarantined models.json back and deletes the
 # backup directory.
 #
 # Same logic as codex-setup.ps1 (Windows). Structure follows DeepSeek's official
@@ -49,23 +48,32 @@
 
 set -uo pipefail
 
+# ============================================================================
+# FORBIDDEN - HARD USER RULE / 硬性规则
+# 严禁把模型名字显式写到编程工具的配置里
+# NEVER write any model name explicitly into a coding tool's configuration.
+# The coding tool must keep its OWN built-in model names. This script may only
+# configure connectivity (provider / base_url / wire_api / context window /
+# web_search). Writing a model slug, a model pin or a model catalog here is a
+# regression - do not do it, ever.
+# ============================================================================
+
 # The whole script is wrapped in { }: bash reads the entire block before
 # executing, so Ctrl+C under bash <(curl ...) does not make curl report (23).
 {
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='2.1.0'
+SCRIPT_VERSION='2.2.0'
 PROVIDER_ID='proxy429'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 BACKUP_DIRNAME='backup-proxy429'
-CATALOG_FILENAME='proxy429-models.json'   # script-owned catalog
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
 
-# Fallback model names, used only when the installed Codex cannot dump its own
-# bundled catalog. The normal path copies that catalog, so model names,
-# personalities, tool modes and windows always match the installed release.
-BUILTIN_MODELS='gpt-6.2-sol gpt-6.2-astra gpt-6-astra gpt-6.1-sol gpt-6.1-terra gpt-6-sol gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna gpt-5.5'
+# Name of the model catalog that script versions <= 2.1.0 wrote. This version
+# never writes a catalog (严禁把模型名字显式写到编程工具的配置里); the name is
+# kept only so rerun/restore can delete a leftover file owned by the old script.
+LEGACY_CATALOG_FILENAME='proxy429-models.json'
 
 # Shared context-window defaults (the console bakes the user's values in).
 DEFAULT_CTX='262144'
@@ -151,9 +159,7 @@ resolve_window() {
 
 CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
 CONFIG_PATH="$CODEX_HOME_DIR/config.toml"
-MODELS_PATH="$CODEX_HOME_DIR/$CATALOG_FILENAME"
-CATALOG_VALUE="${MODELS_PATH//\\//}"   # TOML strings treat backslash as an escape
-CATALOG_SOURCE=''
+LEGACY_MODELS_PATH="$CODEX_HOME_DIR/$LEGACY_CATALOG_FILENAME"   # cleanup only; never written
 BACKUP_DIR="$CODEX_HOME_DIR/$BACKUP_DIRNAME"
 BACKUP_CONFIG="$BACKUP_DIR/config.toml"
 MANIFEST="$BACKUP_DIR/manifest.txt"
@@ -168,72 +174,13 @@ find_python() {
 
 # Rewrite (or append) one key=value line in the install manifest. A rerun uses
 # it to keep model_slug/catalog_value/base_url in sync with the files on disk:
-# restore only deletes the legacy catalog when catalog_value says the script
-# wrote one.
+# restore only deletes a legacy catalog when catalog_value says an older
+# script version wrote one.
 manifest_set() {
   local kv="$1" k tmpm
   k="${kv%%=*}"
   tmpm="$MANIFEST.tmp.$$"
   { grep -v "^$k=" "$MANIFEST" 2>/dev/null; printf '%s\n' "$kv"; } > "$tmpm" && mv "$tmpm" "$MANIFEST"
-}
-
-# ---------------------------------------------------------------- model catalog
-
-# Fallback entry used only when `codex debug models --bundled` is unavailable.
-# tool_mode / multi_agent_version keep the desktop app's code-mode surface;
-# use_responses_lite = false lets Codex emit the hosted Responses web_search
-# tool that this proxy translates to the upstream's native search.
-_catalog_entry() {
-  local slug="$1" prio="$2"
-  printf '{"slug":"%s","display_name":"%s","description":"Served via Proxy429 local proxy.","base_instructions":"You are Codex, a coding agent.","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"none","description":"Disable thinking"},{"effort":"low","description":"Light reasoning"},{"effort":"medium","description":"Medium reasoning"},{"effort":"high","description":"Deep reasoning for complex problems"},{"effort":"max","description":"Maximum reasoning depth"}],"shell_type":"shell_command","apply_patch_tool_type":"freeform","minimal_client_version":"0.144.0","visibility":"list","supported_in_api":true,"priority":%d,"supports_reasoning_summaries":true,"default_reasoning_summary":"none","support_verbosity":false,"truncation_policy":{"mode":"tokens","limit":10000},"supports_parallel_tool_calls":false,"supports_image_detail_original":false,"context_window":%d,"max_context_window":%d,"effective_context_window_percent":%d,"experimental_supported_tools":[],"input_modalities":["text","image"],"tool_mode":"code_mode_only","multi_agent_version":"v2","use_responses_lite":false,"supports_search_tool":true}' \
-    "$slug" "$slug" "$prio" "$CTX_WINDOW" "$CTX_WINDOW" "$COMPACT_PERCENT"
-}
-
-# Copy the catalog shipped with the installed Codex and flip the two fields
-# this proxy needs. Responses Lite accepts client-executed tool schemas only
-# (core/src/tools/spec_plan.rs returns no hosted specs when it is on), so
-# use_responses_lite must be false for Codex to declare web_search.
-write_catalog() {
-  local dump="$MODELS_PATH.codex-dump" tmp="$MODELS_PATH.tmp.$$"
-  local codex_bin='' py='' first=1 slug prio=1
-  CATALOG_SOURCE=''
-  if command -v codex >/dev/null 2>&1; then
-    codex_bin=$(command -v codex)
-    if "$codex_bin" debug models --bundled > "$dump" 2>/dev/null && [ -s "$dump" ] \
-       && grep -q '"models"' "$dump" && grep -q '"slug"' "$dump" \
-       && grep -q '"supports_search_tool"' "$dump"; then
-      sed -e 's/"use_responses_lite":true/"use_responses_lite":false/g' \
-          -e 's/"use_responses_lite": true/"use_responses_lite": false/g' \
-          -e 's/"supports_search_tool":false/"supports_search_tool":true/g' \
-          -e 's/"supports_search_tool": false/"supports_search_tool": true/g' \
-          "$dump" > "$tmp"
-      if [ -s "$tmp" ]; then
-        py=$(find_python)
-        if [ -z "$py" ] || "$py" -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp" 2>/dev/null; then
-          mv -f "$tmp" "$MODELS_PATH" || { rm -f "$tmp" "$dump"; return 1; }
-          rm -f "$dump"
-          CATALOG_SOURCE='the installed Codex bundled catalog (use_responses_lite=false)'
-          return 0
-        fi
-      fi
-      rm -f "$tmp"
-    fi
-    rm -f "$dump"
-  fi
-
-  {
-    printf '{"models":['
-    for slug in $BUILTIN_MODELS; do
-      [ "$first" -eq 1 ] || printf ','
-      first=0
-      _catalog_entry "$slug" "$prio"
-      prio=$((prio+1))
-    done
-    printf ']}\n'
-  } > "$tmp" || { rm -f "$tmp"; return 1; }
-  mv -f "$tmp" "$MODELS_PATH" || { rm -f "$tmp"; return 1; }
-  CATALOG_SOURCE='the built-in fallback model list'
-  return 0
 }
 
 # ---------------------------------------------------------------- restore (action 2)
@@ -249,10 +196,12 @@ Nothing to restore - this script was probably never installed, or was already re
     had_config=0
   fi
 
-  # Delete the catalog this script wrote. An older keep version recorded an
-  # empty catalog_value and wrote none; its catalog (if any) belongs to the
-  # user and must survive. Manifests without the line predate the field and
-  # keep the historical delete behavior.
+  # Delete the catalog only when a legacy install (script version <= 2.1.0)
+  # recorded it as script-owned (catalog_value=<path>). This version and the
+  # keep version before it write none and record an empty catalog_value, so
+  # a file at that path belongs to the user and must survive. Manifests
+  # without the line predate the field and keep the historical delete
+  # behavior.
   local drop_catalog=1
   if [ -f "$MANIFEST" ] && grep -q '^catalog_value=$' "$MANIFEST" 2>/dev/null; then
     drop_catalog=0
@@ -271,16 +220,16 @@ Nothing to restore - this script was probably never installed, or was already re
     info "     ${C_DIM}(this file did not exist before installation)${C_RST}"
   fi
   if [ "$drop_catalog" -eq 1 ]; then
-    info "  $n. Delete $MODELS_PATH"; n=$((n+1))
+    info "  $n. Delete $LEGACY_MODELS_PATH"; n=$((n+1))
   else
-    info "  $n. Leave $MODELS_PATH untouched"; n=$((n+1))
-    info "     ${C_DIM}(an older keep install wrote no catalog, so this file belongs to the user)${C_RST}"
+    info "  $n. Leave $LEGACY_MODELS_PATH untouched"; n=$((n+1))
+    info "     ${C_DIM}(this version wrote no catalog, so this file belongs to the user)${C_RST}"
   fi
   local restore_parked_catalog=0
-  if [ -f "$BACKUP_DIR/$CATALOG_FILENAME.user" ]; then
+  if [ -f "$BACKUP_DIR/$LEGACY_CATALOG_FILENAME.user" ]; then
     restore_parked_catalog=1
-    info "  $n. Restore $CATALOG_FILENAME"; n=$((n+1))
-    info "     ${C_DIM}(the install parked the user's file in $BACKUP_DIR/$CATALOG_FILENAME.user)${C_RST}"
+    info "  $n. Restore $LEGACY_CATALOG_FILENAME"; n=$((n+1))
+    info "     ${C_DIM}(the install parked the user's file in $BACKUP_DIR/$LEGACY_CATALOG_FILENAME.user)${C_RST}"
   fi
   local restore_user_models=0
   if [ -f "$BACKUP_DIR/models.json" ]; then
@@ -308,7 +257,7 @@ Nothing to restore - this script was probably never installed, or was already re
   esac
 
   if [ "$drop_catalog" -eq 1 ]; then
-    rm -f "$MODELS_PATH"
+    rm -f "$LEGACY_MODELS_PATH"
   fi
   if [ "$had_config" -eq 1 ]; then
     # Write beside the target and rename over it: a workspace folder synced by a client (Synology
@@ -322,13 +271,13 @@ Nothing to restore - this script was probably never installed, or was already re
     ok 'config.toml deleted (it did not exist before installation)'
   fi
   if [ "$drop_catalog" -eq 1 ]; then
-    ok "$CATALOG_FILENAME deleted"
+    ok "$LEGACY_CATALOG_FILENAME deleted"
   else
-    ok "$CATALOG_FILENAME left untouched (an older keep install wrote no catalog; this file belongs to the user)"
+    ok "$LEGACY_CATALOG_FILENAME left untouched (this version wrote no catalog; this file belongs to the user)"
   fi
   if [ "$restore_parked_catalog" -eq 1 ]; then
-    mv "$BACKUP_DIR/$CATALOG_FILENAME.user" "$MODELS_PATH" || die "Failed to restore $CATALOG_FILENAME"
-    ok "$CATALOG_FILENAME restored (the install had parked the user's file)"
+    mv "$BACKUP_DIR/$LEGACY_CATALOG_FILENAME.user" "$LEGACY_MODELS_PATH" || die "Failed to restore $LEGACY_CATALOG_FILENAME"
+    ok "$LEGACY_CATALOG_FILENAME restored (the install had parked the user's file)"
   fi
   if [ "$restore_user_models" -eq 1 ]; then
     mv "$BACKUP_DIR/models.json" "$CODEX_HOME_DIR/models.json" || die 'Failed to restore models.json'
@@ -474,7 +423,7 @@ KEEP_TOP_KEYS=' approval_policy approvals_reviewer sandbox_mode permission_profi
 
 # Top-level keys this rebuild owns and re-emits in its own fixed order; they
 # are never reported as dropped.
-REBUILT_TOP_KEYS=' model_provider forced_login_method model_context_window model_auto_compact_token_limit model_catalog_json '
+REBUILT_TOP_KEYS=' model_provider forced_login_method model_context_window model_auto_compact_token_limit web_search model_catalog_json '
 
 # Sections carried over verbatim: project trust plus sandbox/permission config.
 keep_section_wanted() {
@@ -615,12 +564,18 @@ build_keep_config() {
   KR_OUT[$n]='forced_login_method = "api"'; n=$((n+1))
   KR_OUT[$n]="model_context_window = $CTX_WINDOW"; n=$((n+1))
   KR_OUT[$n]="model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT"; n=$((n+1))
-  KR_OUT[$n]="model_catalog_json = \"$CATALOG_VALUE\""; n=$((n+1))
+  # 严禁把模型名字显式写到编程工具的配置里！
+  # Forbidden: no model name / pin / catalog is written below. web_search is
+  # a mode only; Codex keeps its own built-in model names and (because the
+  # provider declares supports_standalone_web_search) exposes its own search
+  # tool, which calls this proxy's /alpha/search endpoint.
+  KR_OUT[$n]='web_search = "live"'; n=$((n+1))
   KR_OUT[$n]=''; n=$((n+1))
   KR_OUT[$n]="[model_providers.$PROVIDER_ID]"; n=$((n+1))
   KR_OUT[$n]='name = "Proxy429 Local Proxy"'; n=$((n+1))
   KR_OUT[$n]="base_url = \"$base\""; n=$((n+1))
   KR_OUT[$n]='wire_api = "responses"'; n=$((n+1))
+  KR_OUT[$n]='supports_standalone_web_search = true'; n=$((n+1))
   KR_OUT[$n]="experimental_bearer_token = \"$BEARER_TOKEN\""; n=$((n+1))
   if [ "$nsec" -gt 0 ]; then KR_OUT[$n]=''; n=$((n+1)); fi
   i=0; while [ "$i" -lt "$nsec" ]; do KR_OUT[$n]="${kept_sec[$i]}"; n=$((n+1)); i=$((i+1)); done
@@ -712,7 +667,9 @@ assert 'proxy429' in c.get('model_providers',{}), 'model_providers.proxy429 miss
 assert c.get('model_context_window')==int(sys.argv[2]), 'model_context_window was not written correctly'
 assert c.get('model_auto_compact_token_limit')==int(sys.argv[3]), 'model_auto_compact_token_limit was not written correctly'
 assert not c.get('model'), 'a model pin must not survive a rebuild'
-assert c.get('model_catalog_json'), 'model_catalog_json missing'
+assert not c.get('model_catalog_json'), 'model_catalog_json must never be written'
+assert c.get('web_search')=='live', 'web_search must be live'
+assert c.get('model_providers',{}).get('proxy429',{}).get('supports_standalone_web_search') is True, 'supports_standalone_web_search missing'
 PYTOML
     then
       :
@@ -726,49 +683,21 @@ PYTOML
   fi
   mv "$tmp" "$CONFIG_PATH" || die 'Failed to write config.toml'
 
-  # The catalog is script-owned. A file at this path left by a legacy keep
-  # install (manifest catalog_value empty) or present on a first install
-  # belongs to the user, so park it before writing ours; restore puts it back.
-  local moved_user=0 moved_to='' owned_catalog=0 parked_catalog=''
-  if [ -f "$MANIFEST" ] && grep -q '^catalog_value=.' "$MANIFEST" 2>/dev/null; then
-    owned_catalog=1
-  fi
-  if [ "$owned_catalog" -eq 0 ] && [ -f "$MODELS_PATH" ]; then
-    mkdir -p "$BACKUP_DIR" || die "Cannot create backup directory: $BACKUP_DIR"
-    parked_catalog="$BACKUP_DIR/$CATALOG_FILENAME.user"
-    if [ -e "$parked_catalog" ]; then
-      local later=2
-      while [ -e "$parked_catalog.later$later" ]; do later=$((later+1)); done
-      parked_catalog="$parked_catalog.later$later"
+  # Model catalogs: this script NEVER writes one.
+  # 严禁把模型名字显式写到编程工具的配置里 - Codex must keep its own built-in
+  # model names. The only catalog touched here is the one a legacy install
+  # (script version <= 2.1.0) wrote; the manifest records it as script-owned
+  # (catalog_value=<path>), and rerun deletes that exact file. A catalog that
+  # belongs to the user - models.json or a proxy429-models.json no manifest
+  # claims - is never read, moved or rewritten.
+  if [ -f "$MANIFEST" ]; then
+    local owned_catalog
+    owned_catalog=$(sed -n 's/^catalog_value=//p' "$MANIFEST" 2>/dev/null | head -n 1)
+    if [ -n "$owned_catalog" ] && [ "$owned_catalog" = "$LEGACY_MODELS_PATH" ] && [ -f "$LEGACY_MODELS_PATH" ]; then
+      rm -f "$LEGACY_MODELS_PATH" || die "Cannot delete the leftover catalog $LEGACY_MODELS_PATH"
+      KR_REPORT[KR_REPN]="Deleted the leftover model catalog of an older script version ($LEGACY_CATALOG_FILENAME)"; KR_REPN=$((KR_REPN+1))
     fi
-    mv "$MODELS_PATH" "$parked_catalog" || die "Cannot quarantine $MODELS_PATH"
-    KR_REPORT[KR_REPN]="Moved the old catalog ($CATALOG_FILENAME) to $parked_catalog"; KR_REPN=$((KR_REPN+1))
   fi
-  write_catalog || die "Cannot write $MODELS_PATH"
-  KR_REPORT[KR_REPN]="Wrote $CATALOG_FILENAME from $CATALOG_SOURCE (hosted web_search enabled)"; KR_REPN=$((KR_REPN+1))
-
-  local user_models="$CODEX_HOME_DIR/models.json" moved_to=''
-  if [ "$user_models" != "$MODELS_PATH" ] && [ -f "$user_models" ]; then
-    mkdir -p "$BACKUP_DIR" || die "Cannot create backup directory: $BACKUP_DIR"
-    # never overwrite the quarantined original: backup-proxy429/models.json is
-    # the restore point, so a catalog that reappeared after an earlier install
-    # is parked beside it instead of replacing it
-    moved_to="$BACKUP_DIR/models.json"
-    if [ -e "$moved_to" ]; then
-      if cmp -s "$user_models" "$moved_to"; then
-        rm -f "$user_models"
-      else
-        local later=2
-        while [ -e "$moved_to.later$later" ]; do later=$((later+1)); done
-        moved_to="$moved_to.later$later"
-        mv "$user_models" "$moved_to" || die "Cannot quarantine $user_models"
-      fi
-    else
-      mv "$user_models" "$moved_to" || die "Cannot quarantine $user_models"
-    fi
-    moved_user=1
-  fi
-  [ "$moved_user" -eq 1 ] && { KR_REPORT[KR_REPN]="Moved the old model catalog (models.json) to $moved_to"; KR_REPN=$((KR_REPN+1)); }
 
   if [ "$how" = 'install' ]; then
     {
@@ -777,7 +706,7 @@ PYTOML
       printf 'original_config_existed=%s\n' "$ORIG_EXISTED"
       printf 'model_slug=%s\n' '__keep__'
       printf 'base_url=%s\n' "$BASE_URL"
-      printf 'catalog_value=%s\n' "$CATALOG_VALUE"
+      printf 'catalog_value=\n'
       printf 'codex_home=%s\n' "$CODEX_HOME_DIR"
       printf -- '--- config.toml changes ---\n'
       i=0; while [ "$i" -lt "$KR_REPN" ]; do printf '%s\n' "${KR_REPORT[$i]}"; i=$((i+1)); done
@@ -785,7 +714,7 @@ PYTOML
   else
     [ -f "$MANIFEST" ] || printf 'model_slug=__keep__\n' > "$MANIFEST"
     manifest_set 'model_slug=__keep__'
-    manifest_set "catalog_value=$CATALOG_VALUE"
+    manifest_set 'catalog_value='
     manifest_set "base_url=$BASE_URL"
   fi
 
@@ -802,14 +731,16 @@ PYTOML
   forced_login_method = "api"
   model_context_window = $CTX_WINDOW
   model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT
-  model_catalog_json = "$CATALOG_VALUE"
-  (no model pin: Codex chooses its own built-in model names; the catalog is a
-   copy of Codex's own bundled catalog with use_responses_lite = false, which
-   makes the native web_search tool available to the model)
+  web_search = "live"
+  # No model name, model pin or model catalog is written anywhere: Codex keeps
+  # its own built-in model names, and web_search above is only a mode.
 
   [model_providers.$PROVIDER_ID]
   base_url  = "$BASE_URL"
   wire_api  = "responses"
+  supports_standalone_web_search = true
+  (the provider capability above lets Codex expose its own native web search
+   tool; that tool calls this proxy's /alpha/search endpoint)
 EOF
   check_proxy_for_loopback
 

@@ -69,6 +69,20 @@ take an explicit table header; the script warns and skips that one edit instead
 of writing invalid TOML.
 #>
 
+# ============================================================================
+# FORBIDDEN - HARD USER RULE / 硬性规则
+# 严禁把模型名字显式写到编程工具的配置里
+# NEVER write any model name explicitly into a coding tool's configuration.
+# The coding tool must keep its OWN built-in model names. This script may only
+# configure connectivity (base_url / context window). No model name literal
+# lives in this script, no default model is chosen, no model is renamed or
+# pinned.
+# Grok exception, and the only one: [model."<id>"] tables keyed by the model
+# ids the installed Grok itself lists are written ONLY to attach a context
+# window. The ids are read from the client at install time; the client's own
+# catalog stays authoritative.
+# ============================================================================
+
 # This script often runs via irm | iex in the user's current session, where exit
 # would close their terminal window. All aborts go through Die -> throw sentinel,
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode

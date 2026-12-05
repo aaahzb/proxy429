@@ -3,11 +3,11 @@ package logview
 // codex-setup.ps1 / codex-setup.sh are published both as standalone scripts and embedded (codexSetupPS1/codexSetupSH),
 // served via /__codexsetup.ps1 and /__codexsetup.sh: the server bakes BAKED anchors per the query parameters
 // (base/ctx/compact/action) and hands the result down; the config page gives the user only a one-line irm|iex /
-// curl|bash pull command. The script has exactly two actions - write the proxy config (no model pin; the proxy
-// wiring plus the shared context-window / compaction keys, and a script-owned capability catalog copied from the
-// installed Codex with use_responses_lite=false so the hosted web_search tool stays available) and restore. If the
-// anchor format is ever changed, the server-side baking silently breaks - this test locks anchor uniqueness, key
-// script markers, and the bake/validation behavior.
+// curl|bash pull command. The script has exactly two actions - write the proxy config (no model pin, no model
+// catalog: the proxy wiring plus the shared context-window / compaction keys and web_search = "live"; the
+// provider declares supports_standalone_web_search = true so Codex exposes its own native search tool, which calls
+// this proxy's /alpha/search endpoint) and restore. If the anchor format is ever changed, the server-side baking
+// silently breaks - this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
 
 import (
 	"bytes"
@@ -30,11 +30,11 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 	if bytes.Contains(codexSetupPS1, []byte("'__restore__'")) {
 		t.Error("脚本不应再含 __restore__ 模型哨兵（还原已是 action=restore）")
 	}
-	// Manifest marker: an install writes no model pin (the catalog is a separate script-owned file).
+	// Manifest marker: an install writes no model pin (and this version writes no catalog at all).
 	if !bytes.Contains(codexSetupPS1, []byte("$KEEP_MODEL = '__keep__'")) {
 		t.Error("脚本缺少 __keep__ manifest 标记定义")
 	}
-	// Scripts must be pure ASCII (user requirement: Chinese garbles/misbehaves on some systems) — no BOM, no byte >= 0x80.
+	// ASCII outside the mandatory prohibition comment; the sentence itself must be visible.
 	assertPureASCII(t, "codex-setup.ps1", codexSetupPS1)
 	// The script requires the proxy Responses listener's default value to match the config template's demo value, guarding against drift between the two.
 	if !bytes.Contains(codexSetupPS1, []byte("$DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'")) {
@@ -68,26 +68,32 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 			t.Errorf("codex-setup.ps1 缺少窗口/接线写入 %q", want)
 		}
 	}
-	// No model-name writes: the old fast-path pin and TARGET_KEYS machinery must be gone. The
-	// catalog is script-owned now, so its bundled dump + capability flip must be present instead.
+	// No model-name writes anywhere: pin, catalog and bundled-dump machinery must all be gone.
 	for _, banned := range []string{
 		`$BAKED_MODEL`,
 		`$BAKED_CATALOG`,
 		`preferred_auth_method`,
 		`$KEEP_MODEL    =`,
-	} {
-		if bytes.Contains(codexSetupPS1, []byte(banned)) {
-			t.Errorf("codex-setup.ps1 不应再含旧模型写入标记 %q", banned)
-		}
-	}
-	for _, want := range []string{
 		`Get-BundledCatalogJson`,
 		`debug models --bundled`,
 		`use_responses_lite`,
 		`model_catalog_json = `,
+		`proxy429-models.json"`,
+		`BUILTIN_MODELS`,
+		`gpt-`,
+	} {
+		if bytes.Contains(codexSetupPS1, []byte(banned)) {
+			t.Errorf("codex-setup.ps1 不应再含模型名/目录写入标记 %q", banned)
+		}
+	}
+	// Internet access is configuration-only: the provider capability plus the mode, nothing else.
+	for _, want := range []string{
+		`web_search = "live"`,
+		`supports_standalone_web_search = true`,
+		`$LEGACY_CATALOG_FILENAME = 'proxy429-models.json'`,
 	} {
 		if !bytes.Contains(codexSetupPS1, []byte(want)) {
-			t.Errorf("codex-setup.ps1 缺少能力目录标记 %q", want)
+			t.Errorf("codex-setup.ps1 缺少联网配置标记 %q", want)
 		}
 	}
 }
@@ -99,7 +105,7 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 			t.Errorf("锚点 %q 出现 %d 次（应为 1，服务端烤制依赖它做单行替换）", anchor, n)
 		}
 	}
-	// Scripts must be pure ASCII (user requirement: Chinese garbles/misbehaves on some systems) — no BOM, no byte >= 0x80.
+	// ASCII outside the mandatory prohibition comment; the sentence itself must be visible.
 	assertPureASCII(t, "codex-setup.sh", codexSetupSH)
 	if !bytes.HasPrefix(codexSetupSH, []byte("#!")) {
 		t.Error("codex-setup.sh 缺 shebang")
@@ -110,39 +116,59 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 	}
 	for _, marker := range []string{
 		"backup-proxy429",                    // Backup directory name (same as ps1; restore recognizes it)
-		"'__keep__'",                         // Manifest marker: install writes no model pin (the catalog is separate)
+		"'__keep__'",                         // Manifest marker: install writes no model pin (and no catalog)
 		"PROXY429_SKIP_PROXY_FIX",            // Proxy health-check escape hatch
 		"model_context_window = $CTX_WINDOW", // Shared context-window key, written by the rebuild
 		"model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT",
 		"DEFAULT_CTX='262144'",
 		"DEFAULT_COMPACT='95'",
 		"app-server daemon",
-		"write_catalog",              // Script-owned capability catalog (bundled dump + fallback list)
-		"debug models --bundled",     // ... copied from the installed Codex
-		`"use_responses_lite":false`, // ... with Responses Lite off so hosted web_search stays declared
-		`model_catalog_json = `,      // ... and pointed at by the rebuilt config
+		`web_search = "live"`,                            // Internet mode only; no model name
+		"supports_standalone_web_search = true",          // Provider capability: native Codex search -> /alpha/search
+		"LEGACY_CATALOG_FILENAME='proxy429-models.json'", // Cleanup of old installs only
 	} {
 		if !bytes.Contains(codexSetupSH, []byte(marker)) {
 			t.Errorf("codex-setup.sh 缺少关键标记 %q", marker)
 		}
 	}
-	for _, banned := range []string{"'__restore__'", "BAKED_MODEL", "BAKED_CATALOG", "preferred_auth_method"} {
+	for _, banned := range []string{
+		"'__restore__'", "BAKED_MODEL", "BAKED_CATALOG", "preferred_auth_method",
+		"write_catalog", "debug models --bundled", "use_responses_lite",
+		`model_catalog_json = `, "BUILTIN_MODELS", "gpt-",
+	} {
 		if bytes.Contains(codexSetupSH, []byte(banned)) {
-			t.Errorf("codex-setup.sh 不应再含旧模型写入标记 %q", banned)
+			t.Errorf("codex-setup.sh 不应再含模型名/目录写入标记 %q", banned)
 		}
 	}
 }
 
-// assertPureASCII asserts the script has no BOM and all bytes < 0x80 (Chinese garbles/misbehaves on some systems).
-// name is used to locate failures in error messages; b is the script content.
+// assertPureASCII locks the delivery rule for all setup scripts:
+//   - no BOM (iex/bash would glue U+FEFF onto the first command name);
+//   - every byte outside a comment is ASCII. The only non-ASCII text allowed is
+//     the mandatory hard-rule comment, so Chinese can never leak into executable
+//     code (some shells/consoles garble it), even though the standing user rule
+//     must be visible verbatim in every script that may write a tool config.
+//
+// The prohibition sentence itself is required here, which keeps the rule alive
+// across Codex, Claude Code and Grok setup scripts.
 func assertPureASCII(t *testing.T, name string, b []byte) {
 	t.Helper()
 	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) {
 		t.Errorf("%s 不应带 BOM（iex/bash 都会把 U+FEFF 粘进首条命令名）", name)
 	}
-	for i, c := range b {
-		if c >= 0x80 {
-			t.Fatalf("%s 含非 ASCII 字节 0x%02x（偏移 %d）——脚本必须纯英文", name, c, i)
+	if !bytes.Contains(b, []byte("严禁把模型名字显式写到编程工具的配置里")) {
+		t.Errorf("%s 缺少硬性规则原句：严禁把模型名字显式写到编程工具的配置里", name)
+	}
+	for i, line := range bytes.Split(b, []byte("\n")) {
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 && trimmed[0] == '#' {
+			continue // comments (including the mandatory rule) may hold the sentence
+		}
+		for _, c := range line {
+			if c >= 0x80 {
+				t.Errorf("%s 第 %d 行的可执行内容含非 ASCII 字节 0x%02x——中文只允许出现在注释里", name, i+1, c)
+				break
+			}
 		}
 	}
 }
@@ -289,11 +315,12 @@ func TestCodexScriptHandlerLocalOnly(t *testing.T) {
 	}
 }
 
-// TestCodexSetupWritesCatalogWithoutModelPin locks the two-action contract: the scripts write the proxy wiring, the
-// shared window keys and the script-owned capability catalog, but never a model pin or the removed
-// preferred_auth_method key; the manifest still records model_slug=__keep__ so restore/rerun can tell an owned
-// catalog apart from a user file parked at the same path.
-func TestCodexSetupWritesCatalogWithoutModelPin(t *testing.T) {
+// TestCodexSetupWritesNoModelName locks the two-action contract under the standing hard rule:
+// 严禁把模型名字显式写到编程工具的配置里. The scripts write the proxy wiring, the shared window keys,
+// web_search = "live" and the provider capability supports_standalone_web_search - never a model pin,
+// a model catalog, a model list or any model-name literal. The manifest still records model_slug=__keep__
+// so restore/rerun can tell an install that owns nothing apart from legacy files.
+func TestCodexSetupWritesNoModelName(t *testing.T) {
 	ps1, sh := string(codexSetupPS1), string(codexSetupSH)
 	if !strings.Contains(ps1, `$script:KeepOut.Add("model_context_window = $($script:CtxWindow)")`) ||
 		!strings.Contains(ps1, `$script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")`) {
@@ -308,10 +335,19 @@ func TestCodexSetupWritesCatalogWithoutModelPin(t *testing.T) {
 			t.Errorf("%s: preferred_auth_method must stay gone", name)
 		}
 		if !strings.Contains(src, "__keep__") {
-			t.Errorf("%s: manifest marker __keep__ must stay (restore/rerun catalog-ownership check)", name)
+			t.Errorf("%s: manifest marker __keep__ must stay", name)
 		}
-		if !strings.Contains(src, "model_catalog_json") {
-			t.Errorf("%s: the rebuild must point model_catalog_json at the script-owned catalog", name)
+		if !strings.Contains(src, "严禁把模型名字显式写到编程工具的配置里") {
+			t.Errorf("%s: the hard-rule sentence must be visible in the code", name)
+		}
+		if strings.Contains(src, "model_catalog_json = ") {
+			t.Errorf("%s: model_catalog_json must never be written", name)
+		}
+		if !strings.Contains(src, `web_search = "live"`) {
+			t.Errorf("%s: internet mode web_search = \"live\" must be written", name)
+		}
+		if !strings.Contains(src, "supports_standalone_web_search = true") {
+			t.Errorf("%s: the provider capability supports_standalone_web_search must be written", name)
 		}
 	}
 }

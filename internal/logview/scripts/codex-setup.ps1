@@ -16,17 +16,16 @@ Install rebuilds config.toml from scratch as a fresh Codex install plus this
 script's provider wiring:
   - only permission settings (approval_policy, sandbox_mode, ...), project
     trust sections ([projects.*]) and the Windows sandbox mode survive;
-  - model pins, other model providers (deepseek, ...) and client-state
-    sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
+  - model pins, model catalogs, other model providers (deepseek, ...) and
+    client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
     [marketplaces.*], [features], ...) are dropped;
-  - no model is written: Codex chooses its own built-in model names;
-  - the bundled model catalog is read from the installed Codex
-    (`codex debug models --bundled`), copied to proxy429-models.json and
-    pointed at by model_catalog_json. Every entry gets
-    use_responses_lite = false and supports_search_tool = true, so Codex
-    declares its native Responses web_search tool instead of the
-    standalone /alpha/search path. Model names, personalities, tool mode
-    and context windows stay exactly as this Codex release ships them;
+  - NO model name is ever written: Codex keeps its own built-in model names
+    (standing user requirement; see the FORBIDDEN block below);
+  - internet access is configuration-only: the provider declares
+    supports_standalone_web_search = true and this file sets
+    web_search = "live". Codex then exposes its own web search tool and calls
+    this proxy's /alpha/search endpoint. No catalog, no model list, no model
+    name is written anywhere;
   - model_context_window and model_auto_compact_token_limit come from the
     console's shared context-window / compact-threshold row (defaults 262144
     tokens and 95% -> floor(262144 * 95 / 100) = 249036).
@@ -35,9 +34,9 @@ rerun's rewrite is snapshotted to backup-proxy429/config.toml.prev.
 
 The first install records a manifest in backup-proxy429/manifest.txt; the
 restore action puts config.toml back exactly as it was before the first
-install (or deletes it if it did not exist), deletes the capability catalog
-this script wrote, puts a quarantined models.json back and deletes the backup
-directory.
+install (or deletes it if it did not exist), deletes a catalog left by an
+older script version, puts a quarantined models.json back and deletes the
+backup directory.
 
 Structure follows DeepSeek's official codex-deepseek-setup script: backup/restore +
 surgical config.toml rewrite + atomic writes.
@@ -45,34 +44,31 @@ Difference: this proxy does not verify the token (the real upstream key is injec
 by the matching route's api field), so there is no API-key prompt, only a placeholder.
 #>
 
+# ============================================================================
+# FORBIDDEN - HARD USER RULE / 硬性规则
+# 严禁把模型名字显式写到编程工具的配置里
+# NEVER write any model name explicitly into a coding tool's configuration.
+# The coding tool must keep its OWN built-in model names. This script may only
+# configure connectivity (provider / base_url / wire_api / context window /
+# web_search). Writing a model slug, a model pin or a model catalog here is a
+# regression - do not do it, ever.
+# ============================================================================
+
 # This script often runs via irm | iex in the user's current session, where exit
 # would close their terminal window. All aborts go through Die -> throw sentinel,
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '2.1.0'
+$SCRIPT_VERSION   = '2.2.0'
 $PROVIDER_ID      = 'proxy429'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $BACKUP_DIRNAME   = 'backup-proxy429'
-$CATALOG_FILENAME = 'proxy429-models.json'   # script-owned capability catalog
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
 
-# Fallback model names, used only when the installed Codex cannot dump its own
-# bundled catalog. The normal path copies that catalog, so model names,
-# personalities, tool modes and windows always match the installed release.
-$BUILTIN_MODELS = @(
-    'gpt-6.2-sol',
-    'gpt-6.2-astra',
-    'gpt-6-astra',
-    'gpt-6.1-sol',
-    'gpt-6.1-terra',
-    'gpt-6-sol',
-    'gpt-6-luna',
-    'gpt-5.6-sol',
-    'gpt-5.6-terra',
-    'gpt-5.6-luna',
-    'gpt-5.5'
-)
+# Name of the model catalog that script versions <= 2.1.0 wrote. This version
+# never writes a catalog (严禁把模型名字显式写到编程工具的配置里); the name is
+# kept only so rerun/restore can delete a leftover file owned by the old script.
+$LEGACY_CATALOG_FILENAME = 'proxy429-models.json'
 
 # Shared context-window defaults (the console bakes the user's values in).
 $DEFAULT_CTX     = 262144
@@ -152,16 +148,15 @@ function Resolve-WindowSettings {
 
 $CodexHomeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
 $ConfigPath   = Join-Path $CodexHomeDir 'config.toml'
-$ModelsPath   = Join-Path $CodexHomeDir $CATALOG_FILENAME
-$CatalogValue = $ModelsPath -replace '\\', '/'   # TOML strings treat backslash as an escape
+$LegacyModelsPath = Join-Path $CodexHomeDir $LEGACY_CATALOG_FILENAME   # cleanup only; never written
 $BackupDir    = Join-Path $CodexHomeDir $BACKUP_DIRNAME
 $BackupConfig = Join-Path $BackupDir 'config.toml'
 $Manifest     = Join-Path $BackupDir 'manifest.txt'
 
 # Rewrite (or append) one key=value line in the install manifest. A rerun uses
 # it to keep base_url / model_slug / catalog_value in sync with the files on
-# disk: restore only deletes the legacy catalog when catalog_value says the
-# script wrote one.
+# disk: restore only deletes the legacy catalog when catalog_value says an
+# older script version wrote one.
 function Update-ManifestValue {
     param([string]$Key, [string]$Value)
     if (-not (Test-Path -LiteralPath $Manifest)) { return }
@@ -172,114 +167,6 @@ function Update-ManifestValue {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($Manifest, (($lines -join "`n") + "`n"), $utf8NoBom)
 }
-
-# ---------------------------------------------------------------- model catalog
-
-# Fallback entry used only when `codex debug models --bundled` is unavailable.
-# tool_mode / multi_agent_version keep the desktop app's code-mode surface;
-# use_responses_lite = false lets Codex emit the hosted Responses web_search
-# tool that this proxy translates to the upstream's native search.
-function New-MinimalCatalogEntry {
-    param([string]$Slug, [int]$Priority)
-    [ordered]@{
-        slug                          = $Slug
-        display_name                  = $Slug
-        description                   = 'Served via Proxy429 local proxy.'
-        base_instructions             = 'You are Codex, a coding agent. You and the user share the same workspace and collaborate to achieve the user''s goals.'
-        default_reasoning_level       = 'high'
-        supported_reasoning_levels    = @(
-            [ordered]@{ effort = 'none';   description = 'Disable thinking' },
-            [ordered]@{ effort = 'low';    description = 'Light reasoning' },
-            [ordered]@{ effort = 'medium'; description = 'Medium reasoning' },
-            [ordered]@{ effort = 'high';   description = 'Deep reasoning for complex problems' },
-            [ordered]@{ effort = 'max';    description = 'Maximum reasoning depth' }
-        )
-        shell_type                    = 'shell_command'
-        apply_patch_tool_type         = 'freeform'
-        minimal_client_version        = '0.144.0'
-        visibility                    = 'list'
-        supported_in_api              = $true
-        priority                      = $Priority
-        supports_reasoning_summaries  = $true
-        default_reasoning_summary     = 'none'
-        support_verbosity             = $false
-        truncation_policy             = [ordered]@{ mode = 'tokens'; limit = 10000 }
-        supports_parallel_tool_calls  = $false
-        supports_image_detail_original = $false
-        context_window                = $script:CtxWindow
-        max_context_window            = $script:CtxWindow
-        effective_context_window_percent = $script:CompactPercent
-        experimental_supported_tools  = @()
-        input_modalities              = @('text', 'image')
-        tool_mode                     = 'code_mode_only'
-        multi_agent_version           = 'v2'
-        use_responses_lite            = $false
-        supports_search_tool          = $true
-    }
-}
-
-# Copy the catalog shipped with the installed Codex and flip the two fields
-# this proxy needs. Responses Lite accepts client-executed tool schemas only
-# (core/src/tools/spec_plan.rs returns no hosted specs when it is on), so
-# use_responses_lite must be false for Codex to declare web_search. The dump is
-# compact JSON; textual replacement avoids PowerShell 5.1's slow JSON parser on
-# the ~900 KB document.
-function Get-BundledCatalogJson {
-    $codex = Get-Command codex.cmd -ErrorAction SilentlyContinue
-    if (-not $codex) { $codex = Get-Command codex.exe -ErrorAction SilentlyContinue }
-    if (-not $codex) { $codex = Get-Command codex -ErrorAction SilentlyContinue }
-    if (-not $codex) { return '' }
-
-    $dump = "$ModelsPath.codex-dump"
-    try {
-        if (Test-Path -LiteralPath $dump) { Remove-Item -LiteralPath $dump -Force -ErrorAction SilentlyContinue }
-        # cmd's redirection writes the child's UTF-8 bytes straight to disk.
-        # Piping through PowerShell decodes the child output with the console
-        # code page (GBK here) and mangles non-ASCII characters such as U+2026.
-        $dumpLine = '"' + $codex.Source + '" debug models --bundled > "' + $dump + '" 2>nul'
-        cmd.exe /c $dumpLine | Out-Null
-        if (-not (Test-Path -LiteralPath $dump)) { return '' }
-        $raw = Get-Content -LiteralPath $dump -Raw -Encoding UTF8
-        if (-not $raw -or $raw.Length -lt 1000) { return '' }
-        if ($raw -notmatch '"models"' -or $raw -notmatch '"slug"') { return '' }
-        if ($raw -notmatch '"supports_search_tool"') { return '' }
-        $raw = $raw -replace '"use_responses_lite":true', '"use_responses_lite":false'
-        $raw = $raw -replace '"use_responses_lite": true', '"use_responses_lite": false'
-        $raw = $raw -replace '"supports_search_tool":false', '"supports_search_tool":true'
-        $raw = $raw -replace '"supports_search_tool": false', '"supports_search_tool": true'
-        return $raw.Trim()
-    } catch {
-        return ''
-    } finally {
-        if (Test-Path -LiteralPath $dump) { Remove-Item -LiteralPath $dump -Force -ErrorAction SilentlyContinue }
-    }
-}
-
-# Atomically write proxy429-models.json. Returns a short description of the
-# source for the install report.
-function Write-Proxy429Catalog {
-    $json = Get-BundledCatalogJson
-    if ($json) {
-        $source = 'the installed Codex bundled catalog (use_responses_lite=false)'
-    } else {
-        $slugs = New-Object System.Collections.Generic.List[string]
-        foreach ($s in $BUILTIN_MODELS) { if (-not $slugs.Contains($s)) { $slugs.Add($s) } }
-        $entries = @()
-        for ($i = 0; $i -lt $slugs.Count; $i++) { $entries += New-MinimalCatalogEntry $slugs[$i] ($i + 1) }
-        # -Compress keeps the fallback byte-format close to the real Codex
-        # dump (compact JSON); Windows PowerShell 5.1 otherwise pretty-prints
-        # with two spaces after each colon.
-        $json = [ordered]@{ models = $entries } | ConvertTo-Json -Depth 10 -Compress
-        $source = 'the built-in fallback model list'
-    }
-    $tmp = "$ModelsPath.proxy429-tmp"
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($tmp, $json.TrimEnd("`r", "`n") + "`n", $utf8NoBom)
-    Move-Item -LiteralPath $tmp -Destination $ModelsPath -Force
-    return $source
-}
-
-
 
 # The install rebuilds config.toml from scratch: a fresh Codex install plus
 # this script's [model_providers.proxy429] wiring and the shared window
@@ -292,7 +179,7 @@ $KEEP_TOP_KEYS = @('approval_policy','approvals_reviewer','sandbox_mode',
 # are never reported as dropped.
 $REBUILT_TOP_KEYS = @('model_provider','forced_login_method',
                       'model_context_window','model_auto_compact_token_limit',
-                      'model_catalog_json')
+                      'web_search','model_catalog_json')
 
 function Test-KeepSection {
     param([string]$Name)
@@ -420,12 +307,18 @@ function Build-KeepConfig {
     $script:KeepOut.Add('forced_login_method = "api"')
     $script:KeepOut.Add("model_context_window = $($script:CtxWindow)")
     $script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")
-    $script:KeepOut.Add("model_catalog_json = `"$CatalogValue`"")
+    # 严禁把模型名字显式写到编程工具的配置里！
+    # Forbidden: no model name / pin / catalog is written below. web_search is
+    # a mode only; Codex keeps its own built-in model names and (because the
+    # provider declares supports_standalone_web_search) exposes its own search
+    # tool, which calls this proxy's /alpha/search endpoint.
+    $script:KeepOut.Add('web_search = "live"')
     $script:KeepOut.Add('')
     $script:KeepOut.Add("[model_providers.$PROVIDER_ID]")
     $script:KeepOut.Add('name = "Proxy429 Local Proxy"')
     $script:KeepOut.Add("base_url = `"$BaseUrl`"")
     $script:KeepOut.Add('wire_api = "responses"')
+    $script:KeepOut.Add('supports_standalone_web_search = true')
     $script:KeepOut.Add("experimental_bearer_token = `"$BEARER_TOKEN`"")
     if ($keptSec.Count -gt 0) { $script:KeepOut.Add('') }
     foreach ($l in $keptSec) { $script:KeepOut.Add($l) }
@@ -520,54 +413,29 @@ function Invoke-Proxy429Rebuild {
     }
     Move-Item -LiteralPath $TmpConfig -Destination $ConfigPath -Force
 
-    # The catalog is script-owned: every install/rerun rewrites it.
-    # A file at this path left by a legacy keep install (manifest
-    # catalog_value empty) or present on a first install belongs to the user,
-    # so park it before writing ours; restore puts it back.
-    $legacyOwned = $false
+    # Model catalogs: this script NEVER writes one.
+    # 严禁把模型名字显式写到编程工具的配置里 - Codex must keep its own built-in
+    # model names. The only catalog touched here is the one a legacy install
+    # (script version <= 2.1.0) wrote; the manifest records it as script-owned
+    # (catalog_value=<path>), and rerun deletes that exact file. A catalog that
+    # belongs to the user - models.json or a proxy429-models.json no manifest
+    # claims - is never read, moved or rewritten.
     if (Test-Path -LiteralPath $Manifest) {
         $mraw = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8
-        if ($mraw -match '(?m)^catalog_value=.+$') { $legacyOwned = $true }
-    }
-    if (-not $legacyOwned -and (Test-Path -LiteralPath $ModelsPath)) {
-        New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
-        $parked = Join-Path $BackupDir "$CATALOG_FILENAME.user"
-        if (Test-Path -LiteralPath $parked) {
-            $later = 2
-            while (Test-Path -LiteralPath "$parked.later$later") { $later++ }
-            $parked = "$parked.later$later"
-        }
-        Move-Item -LiteralPath $ModelsPath -Destination $parked
-        $script:KeepReport.Add("Moved the old catalog ($CATALOG_FILENAME) to $parked")
-    }
-    $catalogSource = Write-Proxy429Catalog
-    $script:KeepReport.Add("Wrote $CATALOG_FILENAME from $catalogSource (hosted web_search enabled)")
-    $movedUser = $false
-    $userModels = Join-Path $CodexHomeDir 'models.json'
-    $movedTo = ''
-    if ($userModels -ne $ModelsPath -and (Test-Path -LiteralPath $userModels)) {
-        New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
-        # never overwrite the quarantined original: backup-proxy429\models.json is
-        # the restore point, so a catalog that reappeared after an earlier install
-        # is parked beside it instead of replacing it
-        $movedTo = Join-Path $BackupDir 'models.json'
-        if (Test-Path -LiteralPath $movedTo) {
-            $srcHash = (Get-FileHash -LiteralPath $userModels -Algorithm SHA256).Hash
-            $dstHash = (Get-FileHash -LiteralPath $movedTo -Algorithm SHA256).Hash
-            if ($srcHash -eq $dstHash) {
-                Remove-Item -LiteralPath $userModels -Force
-            } else {
-                $later = 2
-                while (Test-Path -LiteralPath "$movedTo.later$later") { $later++ }
-                $movedTo = "$movedTo.later$later"
-                Move-Item -LiteralPath $userModels -Destination $movedTo
+        if ($null -eq $mraw) { $mraw = '' }
+        if ($mraw -match '(?m)^catalog_value=(.+)$') {
+            $ownedCatalog = $Matches[1].Trim()
+            # Older manifests may have recorded the path with forward slashes;
+            # compare normalized full paths so ownership is still recognized.
+            $ownedFull = $ownedCatalog
+            try { $ownedFull = [System.IO.Path]::GetFullPath($ownedCatalog) } catch {}
+            $legacyFull = [System.IO.Path]::GetFullPath($LegacyModelsPath)
+            if ($ownedFull -ieq $legacyFull -and (Test-Path -LiteralPath $LegacyModelsPath)) {
+                Remove-Item -LiteralPath $LegacyModelsPath -Force
+                $script:KeepReport.Add("Deleted the leftover model catalog of an older script version ($LEGACY_CATALOG_FILENAME)")
             }
-        } else {
-            Move-Item -LiteralPath $userModels -Destination $movedTo
         }
-        $movedUser = $true
     }
-    if ($movedUser) { $script:KeepReport.Add("Moved the old model catalog (models.json) to $movedTo") }
 
     if ($Mode -eq 'install') {
         $manifestLines = @(
@@ -576,7 +444,7 @@ function Invoke-Proxy429Rebuild {
             "original_config_existed=$(if ($script:OrigExisted) { 1 } else { 0 })"
             "model_slug=$KEEP_MODEL"
             "base_url=$($script:BaseUrl)"
-            "catalog_value=$CatalogValue"
+            "catalog_value="
             "codex_home=$CodexHomeDir"
             '--- config.toml changes ---'
         ) + $script:KeepReport
@@ -586,7 +454,7 @@ function Invoke-Proxy429Rebuild {
             [System.IO.File]::WriteAllText($Manifest, "model_slug=$KEEP_MODEL`n", $utf8NoBom)
         }
         Update-ManifestValue 'model_slug' $KEEP_MODEL
-        Update-ManifestValue 'catalog_value' $CatalogValue
+        Update-ManifestValue 'catalog_value' ''
         Update-ManifestValue 'base_url' $script:BaseUrl
     }
 
@@ -603,14 +471,16 @@ function Invoke-Proxy429Rebuild {
   forced_login_method = "api"
   model_context_window = $($script:CtxWindow)
   model_auto_compact_token_limit = $($script:AutoCompactLimit)
-  model_catalog_json = "$CatalogValue"
-  (no model pin: Codex chooses its own built-in model names; the catalog is a
-   copy of Codex's own bundled catalog with use_responses_lite = false, which
-   makes the native web_search tool available to the model)
+  web_search = "live"
+  # No model name, model pin or model catalog is written anywhere: Codex keeps
+  # its own built-in model names, and web_search above is only a mode.
 
   [model_providers.$PROVIDER_ID]
   base_url  = "$($script:BaseUrl)"
   wire_api  = "responses"
+  supports_standalone_web_search = true
+  (the provider capability above lets Codex expose its own native web search
+   tool; that tool calls this proxy's /alpha/search endpoint)
 "@
     Ensure-NoProxyForLoopback $script:BaseUrl
     Write-Host ''
@@ -647,10 +517,12 @@ function Invoke-Proxy429Restore {
         }
     }
 
-    # Delete the catalog this script wrote. An older keep version recorded an
-    # empty catalog_value and wrote none; its catalog (if any) belongs to the
-    # user and must survive. Manifests without the line predate the field and
-    # keep the historical delete behavior.
+    # Delete the catalog only when a legacy install (script version <= 2.1.0)
+    # recorded it as script-owned (catalog_value=<path>). This version and the
+    # keep version before it write none and record an empty catalog_value, so
+    # a file at that path belongs to the user and must survive. Manifests
+    # without the line predate the field and keep the historical delete
+    # behavior.
     $dropCatalog = $true
     if (Test-Path -LiteralPath $Manifest) {
         if ((Get-Content -LiteralPath $Manifest -Raw) -match '(?m)^catalog_value=\s*$') {
@@ -673,16 +545,16 @@ function Invoke-Proxy429Restore {
         Write-Dim  '     (this file did not exist before installation)'
     }
     if ($dropCatalog) {
-        Write-Host "  $n. Delete $ModelsPath"; $n++
+        Write-Host "  $n. Delete $LegacyModelsPath"; $n++
     } else {
-        Write-Host "  $n. Leave $ModelsPath untouched"; $n++
-        Write-Dim  '     (an older keep install wrote no catalog, so this file belongs to the user)'
+        Write-Host "  $n. Leave $LegacyModelsPath untouched"; $n++
+        Write-Dim  '     (this version wrote no catalog, so this file belongs to the user)'
     }
     $restoreParkedCatalog = $false
-    $parkedCatalog = Join-Path $BackupDir "$CATALOG_FILENAME.user"
+    $parkedCatalog = Join-Path $BackupDir "$LEGACY_CATALOG_FILENAME.user"
     if (Test-Path -LiteralPath $parkedCatalog) { $restoreParkedCatalog = $true }
     if ($restoreParkedCatalog) {
-        Write-Host "  $n. Restore $CATALOG_FILENAME"; $n++
+        Write-Host "  $n. Restore $LEGACY_CATALOG_FILENAME"; $n++
         Write-Dim  "     (the install parked the user's file in $parkedCatalog)"
     }
     $restoreUserModels = $false
@@ -702,7 +574,7 @@ function Invoke-Proxy429Restore {
     }
 
     if ($dropCatalog) {
-        if (Test-Path -LiteralPath $ModelsPath) { Remove-Item -LiteralPath $ModelsPath -Force }
+        if (Test-Path -LiteralPath $LegacyModelsPath) { Remove-Item -LiteralPath $LegacyModelsPath -Force }
     }
 
     if ($hadConfig) {
@@ -725,13 +597,13 @@ function Invoke-Proxy429Restore {
         Write-Ok 'config.toml deleted (it did not exist before installation)'
     }
     if ($dropCatalog) {
-        Write-Ok "$CATALOG_FILENAME deleted"
+        Write-Ok "$LEGACY_CATALOG_FILENAME deleted"
     } else {
-        Write-Ok "$CATALOG_FILENAME left untouched (an older keep install wrote no catalog; this file belongs to the user)"
+        Write-Ok "$LEGACY_CATALOG_FILENAME left untouched (this version wrote no catalog; this file belongs to the user)"
     }
     if ($restoreParkedCatalog) {
-        Move-Item -LiteralPath $parkedCatalog -Destination $ModelsPath -Force
-        Write-Ok "$CATALOG_FILENAME restored (the install had parked the user's file)"
+        Move-Item -LiteralPath $parkedCatalog -Destination $LegacyModelsPath -Force
+        Write-Ok "$LEGACY_CATALOG_FILENAME restored (the install had parked the user's file)"
     }
     if ($restoreUserModels) {
         Move-Item -LiteralPath (Join-Path $BackupDir 'models.json') -Destination $userModels -Force

@@ -11,6 +11,11 @@ import (
 	"proxy429/internal/platform"
 )
 
+// 严禁把模型名字显式写到编程工具的配置里！
+// NEVER write any model name explicitly into a coding tool's configuration. The served scripts only
+// configure connectivity (provider/base_url/wire_api/context window/web_search); Codex keeps its own
+// built-in model names. No model pin, no catalog, no model list may ever be baked into a script here.
+//
 // codexSetupPS1 / codexSetupSH are the embedded Codex one-click setup script templates (Windows / macOS·Linux),
 // served via /__codexsetup.ps1 and /__codexsetup.sh: the server bakes their BAKED anchors per query params
 // (base/ctx/compact/action) before sending; the web console only hands the user a one-line fetch command.

@@ -42,6 +42,16 @@ x-api-key header instead; upstreams that only accept Authorization: Bearer
 alone (remove it yourself if you do not need it).
 #>
 
+# ============================================================================
+# FORBIDDEN - HARD USER RULE / 硬性规则
+# 严禁把模型名字显式写到编程工具的配置里
+# NEVER write any model name explicitly into a coding tool's configuration.
+# The coding tool must keep its OWN built-in model names. This script may only
+# configure connectivity (base_url / token / context window). Writing a model
+# name, a default model, a model pin or a model list here is a regression - do
+# not do it, ever.
+# ============================================================================
+
 # This script often runs via irm | iex in the user's current session, where exit
 # would close their terminal window. All aborts go through Die -> throw sentinel,
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode

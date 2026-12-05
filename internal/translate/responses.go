@@ -123,6 +123,11 @@ func ReconcileResponsesServer(listen string, next http.HandlerFunc) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/responses", ResponsesHandler(next))
 	mux.HandleFunc("/responses", ResponsesHandler(next))
+	// Codex's native standalone web search (provider capability supports_standalone_web_search = true)
+	// POSTs SearchRequests to <base_url>/alpha/search. Serving it here is what makes internet access a
+	// pure configuration switch: the client keeps its own built-in model names and its own web.run tool.
+	mux.HandleFunc("/v1/alpha/search", AlphaSearchHandler(next))
+	mux.HandleFunc("/alpha/search", AlphaSearchHandler(next))
 	// Grok Build's built-in models speak Chat Completions against a custom endpoint.
 	// No model list is served: clients keep their own built-in catalog (the Grok
 	// setup disables remote_fetch), and routes match the native model names.

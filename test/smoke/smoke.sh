@@ -46,11 +46,12 @@
 # isolated HOME (marked rc block + window export + manifest, idempotent rerun, restore); and a functional
 # Codex sh run in an isolated CODEX_HOME (config.toml rebuilt as a fresh Codex install: permission/trust
 # settings only plus the provider wiring, the model_context_window / model_auto_compact_token_limit pair and
-# model_catalog_json pointing at the script-owned catalog; no model pin, and the catalog carries
-# use_responses_lite=false so the hosted web_search tool stays declared), window refresh reruns via
-# config.toml.prev, the user models.json quarantine/restore, a user catalog parked in the backup and put back
-# on restore, a legacy script-written catalog overwritten by the capability catalog, UTF-8 BOM /
-# inline-comment parsing on the two-action menu's install option, and restore back to the original bytes.
+# configuration-only web access - web_search = "live" with supports_standalone_web_search = true; no model
+# pin, no model catalog and no model name, so Codex keeps its own built-in model names), window refresh
+# reruns via config.toml.prev, the user models.json and proxy429-models.json left byte-exact through
+# install/rerun/restore, deletion of the leftover catalog an older script version wrote (only when its
+# manifest claims it), UTF-8 BOM / inline-comment parsing on the two-action menu's install option, and
+# restore back to the original bytes.
 set -u
 cd "$(dirname "$0")/../.."
 CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
@@ -1031,12 +1032,12 @@ fi
 # dropdown (no default-model chooser, no keep/pin sentinels); both endpoints bake base/ctx/compact, ignore
 # legacy model/catalog parameters and bake only the literal restore action. A functional sh run in an isolated
 # CODEX_HOME covers the fresh-rebuild install (permission/trust settings survive; the provider wiring,
-# model_context_window, model_auto_compact_token_limit and model_catalog_json are written; no model pin, and
-# the script-owned catalog carries use_responses_lite=false so hosted web_search stays available), the
-# window refresh on rerun (config.toml.prev snapshot), the user models.json quarantine/restore, a user
-# catalog parked in the backup and restored byte-exactly, a legacy script-written catalog overwritten by the
-# capability catalog, the interactive menu's option 1 (BOM and inline-comment parsing included), and restore
-# back to the original bytes.
+# model_context_window, model_auto_compact_token_limit, web_search = "live" and the provider capability
+# supports_standalone_web_search = true are written; NO model name, model pin or model catalog is ever
+# written - 严禁把模型名字显式写到编程工具的配置里), the window refresh on rerun (config.toml.prev
+# snapshot), user catalogs (models.json, proxy429-models.json) left byte-exact through install/rerun/restore,
+# a legacy script-owned catalog deleted on rerun, the interactive menu's option 1 (BOM and inline-comment
+# parsing included), and restore back to the original bytes.
 codexset=1
 grep -qF 'id="codexAction"' "$OUT/page.html" || { echo "CODEX ACTION DROPDOWN MISSING in served page"; codexset=0; }
 grep -qF 'id="codexBox"' "$OUT/page.html" || { echo "CODEX BOX LOST from served page"; codexset=0; }
@@ -1051,6 +1052,11 @@ grep -qF "BAKED_CONTEXT_WINDOW='131072'" "$OUT/codexsetup-install.sh" || { echo 
 grep -qF "BAKED_COMPACT_PERCENT='90'" "$OUT/codexsetup-install.sh" || { echo "CODEXSETUP SH COMPACT NOT BAKED"; codexset=0; }
 grep -qF "BAKED_ACTION=''" "$OUT/codexsetup-install.sh" || { echo "CODEXSETUP SH INSTALL ACTION NOT EMPTY"; codexset=0; }
 grep -qF 'fable' "$OUT/codexsetup-install.sh" && { echo "CODEXSETUP SH OLD MODEL PARAMETER WAS BAKED"; codexset=0; }
+grep -qF '严禁把模型名字显式写到编程工具的配置里' "$OUT/codexsetup-install.sh" || { echo "CODEXSETUP SH HARD-RULE SENTENCE MISSING"; codexset=0; }
+grep -qF 'web_search = "live"' "$OUT/codexsetup-install.sh" || { echo "CODEXSETUP SH WEB SEARCH MODE MISSING"; codexset=0; }
+grep -qF 'supports_standalone_web_search = true' "$OUT/codexsetup-install.sh" || { echo "CODEXSETUP SH PROVIDER CAPABILITY MISSING"; codexset=0; }
+grep -qF 'model_catalog_json = ' "$OUT/codexsetup-install.sh" && { echo "CODEXSETUP SH STILL WRITES A CATALOG POINTER"; codexset=0; }
+grep -qF 'debug models --bundled' "$OUT/codexsetup-install.sh" && { echo "CODEXSETUP SH STILL DUMPS A MODEL CATALOG"; codexset=0; }
 grep -q $'\r' "$OUT/codexsetup-install.sh" && { echo "CODEXSETUP SH CARRIES CR"; codexset=0; }
 code=$(curl -s -o "$OUT/codexsetup-install.ps1" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.ps1?base=http://127.0.0.1:18083/v1&ctx=131072&compact=90")
 [ "$code" = "200" ] || { echo "CODEXSETUP INSTALL PS1 HTTP $code"; codexset=0; }
@@ -1058,6 +1064,10 @@ grep -qF "\$BAKED_BASE_URL = 'http://127.0.0.1:18083/v1'" "$OUT/codexsetup-insta
 grep -qF "\$BAKED_CONTEXT_WINDOW = '131072'" "$OUT/codexsetup-install.ps1" || { echo "CODEXSETUP PS1 CTX NOT BAKED"; codexset=0; }
 grep -qF "\$BAKED_COMPACT_PERCENT = '90'" "$OUT/codexsetup-install.ps1" || { echo "CODEXSETUP PS1 COMPACT NOT BAKED"; codexset=0; }
 grep -qF "\$BAKED_ACTION = ''" "$OUT/codexsetup-install.ps1" || { echo "CODEXSETUP PS1 INSTALL ACTION NOT EMPTY"; codexset=0; }
+grep -qF '严禁把模型名字显式写到编程工具的配置里' "$OUT/codexsetup-install.ps1" || { echo "CODEXSETUP PS1 HARD-RULE SENTENCE MISSING"; codexset=0; }
+grep -qF 'web_search = "live"' "$OUT/codexsetup-install.ps1" || { echo "CODEXSETUP PS1 WEB SEARCH MODE MISSING"; codexset=0; }
+grep -qF 'supports_standalone_web_search = true' "$OUT/codexsetup-install.ps1" || { echo "CODEXSETUP PS1 PROVIDER CAPABILITY MISSING"; codexset=0; }
+grep -qF 'model_catalog_json = ' "$OUT/codexsetup-install.ps1" && { echo "CODEXSETUP PS1 STILL WRITES A CATALOG POINTER"; codexset=0; }
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?ctx=abc")
 [ "$code" = "400" ] || { echo "CODEXSETUP BAD-CTX NOT 400 (got $code)"; codexset=0; }
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?action=keep")
@@ -1070,10 +1080,10 @@ code=$(curl -s -o "$OUT/codexsetup-restore.ps1" -w "%{http_code}" --max-time 10 
 grep -qF "\$BAKED_ACTION = 'restore'" "$OUT/codexsetup-restore.ps1" || { echo "CODEXSETUP RESTORE PS1 ACTION NOT BAKED"; codexset=0; }
 
 # Functional sh install: isolated CODEX_HOME shaped like a real machine (a user permission key, a model pin,
-# an unrelated reasoning key and a profiles section). The install rebuilds config.toml as a fresh Codex
-# install plus the Proxy429 wiring, the shared window settings and its own model_catalog_json: permission
-# settings survive, every other key/section is dropped, there is NO model pin, and the capability catalog
-# disables Responses Lite so Codex keeps declaring the hosted web_search tool.
+# an unrelated reasoning key and a profiles section, plus a user-owned models.json). The install rebuilds
+# config.toml as a fresh Codex install plus the Proxy429 wiring, the shared window settings and
+# configuration-only web access: permission settings survive, every other key/section is dropped, there is NO
+# model pin, NO model catalog and NO model name - Codex keeps its own built-in model names.
 GX="$OUT/codexhome"
 rm -rf "$GX"; mkdir -p "$GX"
 cat > "$GX/config.toml" <<'EOF'
@@ -1086,6 +1096,8 @@ model_reasoning_effort = "low"
   model = "o3"
 EOF
 cp "$GX/config.toml" "$OUT/codex-orig.toml"
+printf '{"models":[{"slug":"user-owned"}]}\n' > "$GX/models.json"
+cp "$GX/models.json" "$OUT/codex-user-models.json"
 CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-install.sh" >"$OUT/codex-install.log" 2>&1 || { echo "CODEX SCRIPT INSTALL FAILED"; tail -5 "$OUT/codex-install.log"; codexset=0; }
 cfg="$GX/config.toml"
 grep -qF '[model_providers.proxy429]' "$cfg" || { echo "CODEX SCRIPT: provider block missing"; codexset=0; }
@@ -1095,32 +1107,34 @@ grep -qF 'base_url = "http://127.0.0.1:18083/v1"' "$cfg" || { echo "CODEX SCRIPT
 grep -qF 'experimental_bearer_token = "proxy429"' "$cfg" || { echo "CODEX SCRIPT: bearer placeholder missing"; codexset=0; }
 grep -qF 'model_context_window = 131072' "$cfg" || { echo "CODEX SCRIPT: model_context_window not written"; codexset=0; }
 grep -qF 'model_auto_compact_token_limit = 117964' "$cfg" || { echo "CODEX SCRIPT: model_auto_compact_token_limit not written (floor(131072*90/100))"; codexset=0; }
+grep -qF 'web_search = "live"' "$cfg" || { echo "CODEX SCRIPT: web_search mode not written"; codexset=0; }
+grep -qF 'supports_standalone_web_search = true' "$cfg" || { echo "CODEX SCRIPT: provider search capability not written"; codexset=0; }
 grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: user permission key lost"; codexset=0; }
 grep -q '^model = ' "$cfg" && { echo "CODEX SCRIPT: install left a model pin"; codexset=0; }
 grep -qF 'model_reasoning_effort' "$cfg" && { echo "CODEX SCRIPT: install kept a non-permission top-level key"; codexset=0; }
 grep -qF '[profiles' "$cfg" && { echo "CODEX SCRIPT: install kept a profiles section"; codexset=0; }
-grep -qF "model_catalog_json = \"$GX/proxy429-models.json\"" "$cfg" || { echo "CODEX SCRIPT: install did not write model_catalog_json"; codexset=0; }
-[ -f "$GX/proxy429-models.json" ] || { echo "CODEX SCRIPT: install did not write the capability catalog"; codexset=0; }
-grep -qF '"models"' "$GX/proxy429-models.json" || { echo "CODEX SCRIPT: catalog has no models array"; codexset=0; }
-grep -qF '"slug"' "$GX/proxy429-models.json" || { echo "CODEX SCRIPT: catalog has no slug entries"; codexset=0; }
-grep -qF '"use_responses_lite":false' "$GX/proxy429-models.json" || { echo "CODEX SCRIPT: catalog did not disable Responses Lite"; codexset=0; }
-grep -qF '"use_responses_lite":true' "$GX/proxy429-models.json" && { echo "CODEX SCRIPT: catalog still enables Responses Lite"; codexset=0; }
-grep -qF 'Wrote proxy429-models.json from' "$OUT/codex-install.log" || { echo "CODEX SCRIPT: install log missing the catalog write line"; codexset=0; }
+grep -qF 'model_catalog_json' "$cfg" && { echo "CODEX SCRIPT: install wrote a model catalog pointer"; codexset=0; }
+grep -qF 'proxy429-models.json' "$cfg" && { echo "CODEX SCRIPT: config references a model catalog file"; codexset=0; }
+[ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: install wrote a model catalog file"; codexset=0; }
+grep -qF 'Wrote proxy429-models.json' "$OUT/codex-install.log" && { echo "CODEX SCRIPT: install log reports a catalog write"; codexset=0; }
+cmp -s "$OUT/codex-user-models.json" "$GX/models.json" || { echo "CODEX SCRIPT: install touched the user models.json"; codexset=0; }
+[ -f "$GX/backup-proxy429/models.json" ] && { echo "CODEX SCRIPT: install quarantined the user models.json"; codexset=0; }
 grep -q $'\r' "$cfg" && { echo "CODEX SCRIPT: output carries CR"; codexset=0; }
 # The rebuilt file is exactly the fresh-install shape: the single kept permission key, the wiring, the two
-# window keys and the catalog pointer, nothing else (byte-level lock).
+# window keys, the web-search mode and the provider capability - nothing else (byte-level lock).
 cat > "$OUT/codex-state.toml" <<EOF
 approval_policy = "never"
 model_provider = "proxy429"
 forced_login_method = "api"
 model_context_window = 131072
 model_auto_compact_token_limit = 117964
-model_catalog_json = "$GX/proxy429-models.json"
+web_search = "live"
 
 [model_providers.proxy429]
 name = "Proxy429 Local Proxy"
 base_url = "http://127.0.0.1:18083/v1"
 wire_api = "responses"
+supports_standalone_web_search = true
 experimental_bearer_token = "proxy429"
 EOF
 cmp -s "$OUT/codex-state.toml" "$cfg" || { echo "CODEX SCRIPT: install is not the expected fresh-install shape"; codexset=0; }
@@ -1130,16 +1144,16 @@ grep -qF 'Dropped sections: profiles.work' "$OUT/codex-install.log" || { echo "C
 grep -qF 'Context window: 131072 tokens; auto-compact at 90% (model_auto_compact_token_limit = 117964)' "$OUT/codex-install.log" || { echo "CODEX SCRIPT: install did not report the window values"; codexset=0; }
 grep -qF '(permissions kept, Proxy429 wiring written)' "$OUT/codex-install.log" || { echo "CODEX SCRIPT: install completion line missing"; codexset=0; }
 grep -qF 'codex app-server daemon restart' "$OUT/codex-install.log" || { echo "CODEX SCRIPT: daemon-restart hint missing"; codexset=0; }
-grep -qx 'script_version=2.1.0' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest script_version missing"; codexset=0; }
+grep -qx 'script_version=2.2.0' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest script_version missing"; codexset=0; }
 grep -qx 'model_slug=__keep__' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest keep slug missing"; codexset=0; }
-grep -qx "catalog_value=$GX/proxy429-models.json" "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest catalog_value missing or wrong"; codexset=0; }
+grep -qx 'catalog_value=' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest catalog_value should be empty"; codexset=0; }
 grep -qx 'original_config_existed=1' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest original_config_existed wrong"; codexset=0; }
 grep -qx 'base_url=http://127.0.0.1:18083/v1' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest base_url missing"; codexset=0; }
 grep -qx -- '--- config.toml changes ---' "$GX/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: manifest change report missing"; codexset=0; }
 cmp -s "$OUT/codex-orig.toml" "$GX/backup-proxy429/config.toml" || { echo "CODEX SCRIPT: pre-install backup is not byte-exact"; codexset=0; }
 [ -f "$GX/backup-proxy429/config.toml.prev" ] && { echo "CODEX SCRIPT: install wrote a config.toml.prev (only a rerun snapshots)"; codexset=0; }
 # Rerun with a new window: the wiring and window keys are refreshed, the pre-rewrite file snapshotted, and the
-# result is again byte-exactly the fresh-install shape.
+# result is again byte-exactly the fresh-install shape. The user models.json is still untouched.
 code=$(curl -s -o "$OUT/codexsetup-rerun.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?base=http://127.0.0.1:18083/v1&ctx=200000&compact=85")
 [ "$code" = "200" ] || { echo "CODEXSETUP RERUN HTTP $code"; codexset=0; }
 cp "$cfg" "$OUT/codex-first.toml"
@@ -1149,46 +1163,36 @@ grep -qF 'model_auto_compact_token_limit = 170000' "$cfg" || { echo "CODEX SCRIP
 grep -qF 'model_context_window = 131072' "$cfg" && { echo "CODEX SCRIPT: rerun left the old window value"; codexset=0; }
 cmp -s "$OUT/codex-first.toml" "$GX/backup-proxy429/config.toml.prev" || { echo "CODEX SCRIPT: rerun did not snapshot the pre-rewrite config"; codexset=0; }
 grep -qF '(permissions kept, Proxy429 wiring refreshed)' "$OUT/codex-install2.log" || { echo "CODEX SCRIPT: rerun completion line missing"; codexset=0; }
-grep -qF 'Wrote proxy429-models.json from' "$OUT/codex-install2.log" || { echo "CODEX SCRIPT: rerun did not rewrite the catalog"; codexset=0; }
+grep -qF 'Wrote proxy429-models.json' "$OUT/codex-install2.log" && { echo "CODEX SCRIPT: rerun wrote a catalog"; codexset=0; }
+cmp -s "$OUT/codex-user-models.json" "$GX/models.json" || { echo "CODEX SCRIPT: rerun touched the user models.json"; codexset=0; }
 cat > "$OUT/codex-state2.toml" <<EOF
 approval_policy = "never"
 model_provider = "proxy429"
 forced_login_method = "api"
 model_context_window = 200000
 model_auto_compact_token_limit = 170000
-model_catalog_json = "$GX/proxy429-models.json"
+web_search = "live"
 
 [model_providers.proxy429]
 name = "Proxy429 Local Proxy"
 base_url = "http://127.0.0.1:18083/v1"
 wire_api = "responses"
+supports_standalone_web_search = true
 experimental_bearer_token = "proxy429"
 EOF
 cmp -s "$OUT/codex-state2.toml" "$cfg" || { echo "CODEX SCRIPT: rerun is not the expected fresh-install shape"; codexset=0; }
-# Restore: piped stdin answers the confirmation; config bytes return to the pre-install fixture and the backup
-# directory is removed. The script's own catalog is deleted (no user file was parked at that path here).
+# Restore: piped stdin answers the confirmation; config bytes return to the pre-install fixture, the backup
+# directory is removed and the user models.json stays exactly where it was (this version owns no catalog).
 printf 'y\n' | CODEX_HOME="$GX" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-restore.log" 2>&1 || { echo "CODEX SCRIPT RESTORE FAILED"; tail -5 "$OUT/codex-restore.log"; codexset=0; }
 cmp -s "$OUT/codex-orig.toml" "$cfg" || { echo "CODEX SCRIPT: restore did not bring back the original config bytes"; codexset=0; }
 [ -d "$GX/backup-proxy429" ] && { echo "CODEX SCRIPT: restore left the backup directory"; codexset=0; }
-[ -f "$GX/proxy429-models.json" ] && { echo "CODEX SCRIPT: restore left the script catalog"; codexset=0; }
-grep -qF 'proxy429-models.json deleted' "$OUT/codex-restore.log" || { echo "CODEX SCRIPT: restore did not report the deleted catalog"; codexset=0; }
+[ -f "$GX/backup-proxy429/models.json" ] && { echo "CODEX SCRIPT: restore left a models.json backup"; codexset=0; }
+cmp -s "$OUT/codex-user-models.json" "$GX/models.json" || { echo "CODEX SCRIPT: restore touched the user models.json"; codexset=0; }
+grep -qF 'proxy429-models.json deleted' "$OUT/codex-restore.log" && { echo "CODEX SCRIPT: restore deleted a catalog this install never wrote"; codexset=0; }
+grep -qF 'this version wrote no catalog' "$OUT/codex-restore.log" || { echo "CODEX SCRIPT: restore did not explain the untouched catalog path"; codexset=0; }
 
-# A third-party/user models.json is moved into the backup on install (never overwritten) and moved back on
-# restore.
-GK="$OUT/codexhome-usermodels"
-rm -rf "$GK"; mkdir -p "$GK"
-printf 'approval_policy = "never"\n' > "$GK/config.toml"
-printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GK/models.json"
-cp "$GK/models.json" "$OUT/usermodels-orig.json"
-CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-install.sh" >"$OUT/codex-usermodels-install.log" 2>&1 || { echo "CODEX SCRIPT USER-MODELS INSTALL FAILED"; tail -5 "$OUT/codex-usermodels-install.log"; codexset=0; }
-[ -f "$GK/models.json" ] && { echo "CODEX SCRIPT: install left the user models.json in place"; codexset=0; }
-cmp -s "$OUT/usermodels-orig.json" "$GK/backup-proxy429/models.json" || { echo "CODEX SCRIPT: install did not move models.json byte-identically into the backup"; codexset=0; }
-grep -qF 'Moved the old model catalog (models.json)' "$OUT/codex-usermodels-install.log" || { echo "CODEX SCRIPT: install did not report the models.json quarantine"; codexset=0; }
-printf 'y\n' | CODEX_HOME="$GK" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-usermodels-restore.log" 2>&1 || { echo "CODEX SCRIPT USER-MODELS RESTORE FAILED"; tail -5 "$OUT/codex-usermodels-restore.log"; codexset=0; }
-cmp -s "$OUT/usermodels-orig.json" "$GK/models.json" || { echo "CODEX SCRIPT: restore did not put models.json back byte-identically"; codexset=0; }
-
-# A user-owned file at the script's catalog path is parked in the backup dir on install/rerun and put back
-# byte-exactly on restore, while the script writes its own capability catalog at that path meanwhile.
+# A user-owned proxy429-models.json is never claimed: install/rerun/restore leave it byte-exact, the written
+# config points at no catalog, and the manifest records an empty catalog_value.
 GF="$OUT/codexhome-foreigncat"
 rm -rf "$GF"; mkdir -p "$GF"
 printf 'approval_policy = "never"\n' > "$GF/config.toml"
@@ -1196,21 +1200,19 @@ printf '{"models":[{"slug":"my-own-model"}]}\n' > "$GF/proxy429-models.json"
 cp "$GF/proxy429-models.json" "$OUT/foreigncat-orig.json"
 CODEX_HOME="$GF" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-install.sh" >"$OUT/codex-foreigncat-install.log" 2>&1 || { echo "CODEX SCRIPT FOREIGN-CAT INSTALL FAILED"; tail -5 "$OUT/codex-foreigncat-install.log"; codexset=0; }
 grep -qF 'model_provider = "proxy429"' "$GF/config.toml" || { echo "CODEX SCRIPT: foreign-cat install did not write the provider"; codexset=0; }
-cmp -s "$OUT/foreigncat-orig.json" "$GF/backup-proxy429/proxy429-models.json.user" || { echo "CODEX SCRIPT: install did not park the user catalog byte-identically"; codexset=0; }
-cmp -s "$OUT/foreigncat-orig.json" "$GF/proxy429-models.json" && { echo "CODEX SCRIPT: install left the user catalog in place"; codexset=0; }
-grep -qF '"use_responses_lite":false' "$GF/proxy429-models.json" || { echo "CODEX SCRIPT: install did not write its own catalog"; codexset=0; }
-grep -qF 'Moved the old catalog (proxy429-models.json)' "$OUT/codex-foreigncat-install.log" || { echo "CODEX SCRIPT: install did not report parking the user catalog"; codexset=0; }
+cmp -s "$OUT/foreigncat-orig.json" "$GF/proxy429-models.json" || { echo "CODEX SCRIPT: install touched the user catalog"; codexset=0; }
+[ -f "$GF/backup-proxy429/proxy429-models.json.user" ] && { echo "CODEX SCRIPT: install parked the user catalog"; codexset=0; }
+grep -qF 'model_catalog_json' "$GF/config.toml" && { echo "CODEX SCRIPT: foreign-cat install referenced the user catalog"; codexset=0; }
+grep -qx 'catalog_value=' "$GF/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: foreign-cat manifest should not claim a catalog"; codexset=0; }
 CODEX_HOME="$GF" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-install.sh" >"$OUT/codex-foreigncat-rerun.log" 2>&1 || { echo "CODEX SCRIPT FOREIGN-CAT RERUN FAILED"; tail -5 "$OUT/codex-foreigncat-rerun.log"; codexset=0; }
-cmp -s "$OUT/foreigncat-orig.json" "$GF/backup-proxy429/proxy429-models.json.user" || { echo "CODEX SCRIPT: rerun touched the parked user catalog"; codexset=0; }
-grep -qF 'Wrote proxy429-models.json from' "$OUT/codex-foreigncat-rerun.log" || { echo "CODEX SCRIPT: rerun did not rewrite the capability catalog"; codexset=0; }
+cmp -s "$OUT/foreigncat-orig.json" "$GF/proxy429-models.json" || { echo "CODEX SCRIPT: rerun touched the user catalog"; codexset=0; }
 printf 'y\n' | CODEX_HOME="$GF" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-restore.sh" >"$OUT/codex-foreigncat-restore.log" 2>&1 || { echo "CODEX SCRIPT FOREIGN-CAT RESTORE FAILED"; tail -5 "$OUT/codex-foreigncat-restore.log"; codexset=0; }
-cmp -s "$OUT/foreigncat-orig.json" "$GF/proxy429-models.json" || { echo "CODEX SCRIPT: restore did not put the user catalog back"; codexset=0; }
-grep -qF 'proxy429-models.json restored' "$OUT/codex-foreigncat-restore.log" || { echo "CODEX SCRIPT: restore did not report the restored user catalog"; codexset=0; }
+cmp -s "$OUT/foreigncat-orig.json" "$GF/proxy429-models.json" || { echo "CODEX SCRIPT: restore touched the user catalog"; codexset=0; }
 
-# A pinned install from an older version: its manifest records a non-empty catalog_value (the script wrote the
-# catalog). A rerun under the current contract rebuilds the config (dropping the old model pin but writing its
-# own model_catalog_json) and overwrites that script-owned catalog with the capability catalog, then normalizes
-# the manifest to the current keep state.
+# A pinned install from an older version: its manifest records a non-empty catalog_value because that
+# version wrote the catalog itself. A rerun under the current contract deletes exactly that script-owned
+# file, rebuilds the config without any model pin or catalog pointer (Codex keeps its own built-in model
+# names), writes the configuration-only web access and normalizes the manifest to an empty catalog_value.
 GL="$OUT/codexhome-legacycat"
 rm -rf "$GL"; mkdir -p "$GL/backup-proxy429"
 cat > "$GL/config.toml" <<EOF
@@ -1236,18 +1238,20 @@ original_models_json_existed=1
 catalog_value=$GL/proxy429-models.json
 model_slug=fable
 EOF
-printf '{"models":[{"slug":"fable"}]}\n' > "$GL/proxy429-models.json"
+printf '{"models":[{"slug":"old-script-model"}]}\n' > "$GL/proxy429-models.json"
 CODEX_HOME="$GL" PROXY429_SKIP_PROXY_FIX=1 "$SHBIN" "$OUT/codexsetup-install.sh" >"$OUT/codex-legacycat.log" 2>&1 || { echo "CODEX SCRIPT LEGACY-CAT RERUN FAILED"; tail -5 "$OUT/codex-legacycat.log"; codexset=0; }
 grep -q '^model = ' "$GL/config.toml" && { echo "CODEX SCRIPT: legacy-cat rerun left a model line"; codexset=0; }
 grep -qx 'model = "o3"' "$GL/config.toml" && { echo "CODEX SCRIPT: legacy-cat rerun resurrected the backup model line"; codexset=0; }
-grep -qF "model_catalog_json = \"$GL/proxy429-models.json\"" "$GL/config.toml" || { echo "CODEX SCRIPT: legacy-cat rerun did not write model_catalog_json"; codexset=0; }
-grep -qF '"fable"' "$GL/proxy429-models.json" && { echo "CODEX SCRIPT: legacy-cat rerun kept the old catalog content"; codexset=0; }
-grep -qF '"use_responses_lite":false' "$GL/proxy429-models.json" || { echo "CODEX SCRIPT: legacy-cat rerun did not write the capability catalog"; codexset=0; }
-grep -qF 'Wrote proxy429-models.json from' "$OUT/codex-legacycat.log" || { echo "CODEX SCRIPT: legacy-cat rerun did not report the catalog write"; codexset=0; }
+grep -qF 'model_catalog_json' "$GL/config.toml" && { echo "CODEX SCRIPT: legacy-cat rerun wrote a catalog pointer"; codexset=0; }
+[ -f "$GL/proxy429-models.json" ] && { echo "CODEX SCRIPT: legacy-cat rerun left the script-owned catalog"; codexset=0; }
+grep -qF 'Deleted the leftover model catalog of an older script version (proxy429-models.json)' "$OUT/codex-legacycat.log" || { echo "CODEX SCRIPT: legacy-cat rerun did not report the catalog deletion"; codexset=0; }
+grep -qF 'Wrote proxy429-models.json' "$OUT/codex-legacycat.log" && { echo "CODEX SCRIPT: legacy-cat rerun wrote a catalog"; codexset=0; }
 grep -qx 'model_slug=__keep__' "$GL/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: legacy-cat manifest keep slug missing"; codexset=0; }
-grep -qx "catalog_value=$GL/proxy429-models.json" "$GL/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: legacy-cat manifest catalog_value not normalized"; codexset=0; }
+grep -qx 'catalog_value=' "$GL/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: legacy-cat manifest catalog_value not normalized"; codexset=0; }
 grep -qF 'approval_policy = "never"' "$GL/config.toml" || { echo "CODEX SCRIPT: legacy-cat rerun lost the permission key"; codexset=0; }
 grep -qF 'model_context_window = 131072' "$GL/config.toml" || { echo "CODEX SCRIPT: legacy-cat rerun lost the window keys"; codexset=0; }
+grep -qF 'web_search = "live"' "$GL/config.toml" || { echo "CODEX SCRIPT: legacy-cat rerun lost the web-search mode"; codexset=0; }
+grep -qF 'supports_standalone_web_search = true' "$GL/config.toml" || { echo "CODEX SCRIPT: legacy-cat rerun lost the provider search capability"; codexset=0; }
 
 # Menu option 1 on an unbaked script (interactive variant): the menu appears when a backup exists, answer 1,
 # then the rerun recovers the base URL from the existing provider block (BOM-hidden first key, inline comment
@@ -1279,9 +1283,11 @@ grep -qF 'laptop' "$GM/config.toml" && { echo "CODEX SCRIPT: inline comment leak
 grep -qF 'model_context_window = 131072' "$GM/config.toml" || { echo "CODEX SCRIPT: menu 1 lost the console window"; codexset=0; }
 grep -qF 'model_auto_compact_token_limit = 117964' "$GM/config.toml" || { echo "CODEX SCRIPT: menu 1 lost the compact limit (floor(131072*90/100))"; codexset=0; }
 grep -q '^model = ' "$GM/config.toml" && { echo "CODEX SCRIPT: menu 1 pinned a model"; codexset=0; }
-[ -f "$GM/proxy429-models.json" ] || { echo "CODEX SCRIPT: menu 1 did not write the capability catalog"; codexset=0; }
-grep -qF '"use_responses_lite":false' "$GM/proxy429-models.json" || { echo "CODEX SCRIPT: menu 1 catalog did not disable Responses Lite"; codexset=0; }
-grep -qx "catalog_value=$GM/proxy429-models.json" "$GM/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: menu 1 manifest catalog_value not recorded"; codexset=0; }
+[ -f "$GM/proxy429-models.json" ] && { echo "CODEX SCRIPT: menu 1 wrote a model catalog"; codexset=0; }
+grep -qF 'model_catalog_json' "$GM/config.toml" && { echo "CODEX SCRIPT: menu 1 wrote a catalog pointer"; codexset=0; }
+grep -qF 'web_search = "live"' "$GM/config.toml" || { echo "CODEX SCRIPT: menu 1 lost the web-search mode"; codexset=0; }
+grep -qF 'supports_standalone_web_search = true' "$GM/config.toml" || { echo "CODEX SCRIPT: menu 1 lost the provider search capability"; codexset=0; }
+grep -qx 'catalog_value=' "$GM/backup-proxy429/manifest.txt" || { echo "CODEX SCRIPT: menu 1 manifest catalog_value should stay empty"; codexset=0; }
 printf '\357\273\277' > "$OUT/bom-prefix.bin"
 head -c 3 "$GM/config.toml" > "$OUT/bom-head.bin"
 cmp -s "$OUT/bom-prefix.bin" "$OUT/bom-head.bin" && { echo "CODEX SCRIPT: rebuilt config still carries a BOM"; codexset=0; }

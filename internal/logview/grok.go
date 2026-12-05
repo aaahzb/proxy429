@@ -8,6 +8,12 @@ import (
 	"proxy429/internal/platform"
 )
 
+// 严禁把模型名字显式写到编程工具的配置里！
+// NEVER write any model name explicitly into a coding tool's configuration. The served scripts only
+// configure connectivity (endpoint, context window, compaction); Grok Build keeps its own built-in
+// catalog and model names. The only model-id literals a script may handle are the ones it reads from
+// the installed Grok at install time, as table keys for window settings (see CLAUDE.md).
+//
 // grokSetupPS1 / grokSetupSH are the embedded Grok Build one-click setup script templates (Windows / macOS·Linux),
 // served via /__groksetup.ps1 and /__groksetup.sh: the server bakes their BAKED anchors per query params
 // (base/ctx/compact/cache/action) before sending; the web console only hands the user a one-line fetch command.

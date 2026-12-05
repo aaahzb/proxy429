@@ -8,6 +8,11 @@ import (
 	"proxy429/internal/platform"
 )
 
+// 严禁把模型名字显式写到编程工具的配置里！
+// NEVER write any model name explicitly into a coding tool's configuration. The served scripts only
+// configure connectivity (base URL, placeholder token, context window); Claude Code keeps its own
+// built-in model names. No model pin, no catalog, no model list may ever be baked into a script here.
+//
 // claudeSetupPS1 / claudeSetupSH are the embedded Claude Code one-click setup script templates (Windows / macOS·Linux),
 // served via /__claudesetup.ps1 and /__claudesetup.sh: the server bakes their BAKED anchors per query params
 // (base/ctx/compact/action) before sending; the web console only hands the user a one-line fetch command.
