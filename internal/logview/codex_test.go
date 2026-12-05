@@ -3,10 +3,11 @@ package logview
 // codex-setup.ps1 / codex-setup.sh are published both as standalone scripts and embedded (codexSetupPS1/codexSetupSH),
 // served via /__codexsetup.ps1 and /__codexsetup.sh: the server bakes BAKED anchors per the query parameters
 // (base/ctx/compact/action) and hands the result down; the config page gives the user only a one-line irm|iex /
-// curl|bash pull command. The script has exactly two actions - write the proxy config (Codex keeps its own built-in
-// model names; the script writes the provider wiring plus the shared context-window / compaction keys) and restore -
-// and never writes a model name or a model catalog. If the anchor format is ever changed, the server-side baking
-// silently breaks - this test locks anchor uniqueness, key script markers, and the bake/validation behavior.
+// curl|bash pull command. The script has exactly two actions - write the proxy config (no model pin; the proxy
+// wiring plus the shared context-window / compaction keys, and a script-owned capability catalog copied from the
+// installed Codex with use_responses_lite=false so the hosted web_search tool stays available) and restore. If the
+// anchor format is ever changed, the server-side baking silently breaks - this test locks anchor uniqueness, key
+// script markers, and the bake/validation behavior.
 
 import (
 	"bytes"
@@ -29,7 +30,7 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 	if bytes.Contains(codexSetupPS1, []byte("'__restore__'")) {
 		t.Error("脚本不应再含 __restore__ 模型哨兵（还原已是 action=restore）")
 	}
-	// Manifest marker: an install writes no model pin and no catalog.
+	// Manifest marker: an install writes no model pin (the catalog is a separate script-owned file).
 	if !bytes.Contains(codexSetupPS1, []byte("$KEEP_MODEL = '__keep__'")) {
 		t.Error("脚本缺少 __keep__ manifest 标记定义")
 	}
@@ -67,16 +68,26 @@ func TestCodexSetupPS1Markers(t *testing.T) {
 			t.Errorf("codex-setup.ps1 缺少窗口/接线写入 %q", want)
 		}
 	}
-	// No model-name writes: the old fast-path pin, catalog and TARGET_KEYS machinery must be gone.
+	// No model-name writes: the old fast-path pin and TARGET_KEYS machinery must be gone. The
+	// catalog is script-owned now, so its bundled dump + capability flip must be present instead.
 	for _, banned := range []string{
 		`$BAKED_MODEL`,
 		`$BAKED_CATALOG`,
 		`preferred_auth_method`,
 		`$KEEP_MODEL    =`,
-		`You are Codex, a coding agent.`,
 	} {
 		if bytes.Contains(codexSetupPS1, []byte(banned)) {
 			t.Errorf("codex-setup.ps1 不应再含旧模型写入标记 %q", banned)
+		}
+	}
+	for _, want := range []string{
+		`Get-BundledCatalogJson`,
+		`debug models --bundled`,
+		`use_responses_lite`,
+		`model_catalog_json = `,
+	} {
+		if !bytes.Contains(codexSetupPS1, []byte(want)) {
+			t.Errorf("codex-setup.ps1 缺少能力目录标记 %q", want)
 		}
 	}
 }
@@ -99,19 +110,23 @@ func TestCodexSetupSHMarkers(t *testing.T) {
 	}
 	for _, marker := range []string{
 		"backup-proxy429",                    // Backup directory name (same as ps1; restore recognizes it)
-		"'__keep__'",                         // Manifest marker: install writes no model pin and no catalog
+		"'__keep__'",                         // Manifest marker: install writes no model pin (the catalog is separate)
 		"PROXY429_SKIP_PROXY_FIX",            // Proxy health-check escape hatch
 		"model_context_window = $CTX_WINDOW", // Shared context-window key, written by the rebuild
 		"model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT",
 		"DEFAULT_CTX='262144'",
 		"DEFAULT_COMPACT='95'",
 		"app-server daemon",
+		"write_catalog",              // Script-owned capability catalog (bundled dump + fallback list)
+		"debug models --bundled",     // ... copied from the installed Codex
+		`"use_responses_lite":false`, // ... with Responses Lite off so hosted web_search stays declared
+		`model_catalog_json = `,      // ... and pointed at by the rebuilt config
 	} {
 		if !bytes.Contains(codexSetupSH, []byte(marker)) {
 			t.Errorf("codex-setup.sh 缺少关键标记 %q", marker)
 		}
 	}
-	for _, banned := range []string{"'__restore__'", "BAKED_MODEL", "BAKED_CATALOG", "preferred_auth_method", "You are Codex, a coding agent."} {
+	for _, banned := range []string{"'__restore__'", "BAKED_MODEL", "BAKED_CATALOG", "preferred_auth_method"} {
 		if bytes.Contains(codexSetupSH, []byte(banned)) {
 			t.Errorf("codex-setup.sh 不应再含旧模型写入标记 %q", banned)
 		}
@@ -274,10 +289,11 @@ func TestCodexScriptHandlerLocalOnly(t *testing.T) {
 	}
 }
 
-// TestCodexSetupWritesNoModelName locks the two-action contract: the scripts write the proxy wiring and the shared
-// window keys, but never a model pin, a model catalog, or the removed preferred_auth_method key; the manifest still
-// records model_slug=__keep__ so restore/rerun can tell "no script-written catalog" apart from a legacy pin install.
-func TestCodexSetupWritesNoModelName(t *testing.T) {
+// TestCodexSetupWritesCatalogWithoutModelPin locks the two-action contract: the scripts write the proxy wiring, the
+// shared window keys and the script-owned capability catalog, but never a model pin or the removed
+// preferred_auth_method key; the manifest still records model_slug=__keep__ so restore/rerun can tell an owned
+// catalog apart from a user file parked at the same path.
+func TestCodexSetupWritesCatalogWithoutModelPin(t *testing.T) {
 	ps1, sh := string(codexSetupPS1), string(codexSetupSH)
 	if !strings.Contains(ps1, `$script:KeepOut.Add("model_context_window = $($script:CtxWindow)")`) ||
 		!strings.Contains(ps1, `$script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")`) {
@@ -293,6 +309,9 @@ func TestCodexSetupWritesNoModelName(t *testing.T) {
 		}
 		if !strings.Contains(src, "__keep__") {
 			t.Errorf("%s: manifest marker __keep__ must stay (restore/rerun catalog-ownership check)", name)
+		}
+		if !strings.Contains(src, "model_catalog_json") {
+			t.Errorf("%s: the rebuild must point model_catalog_json at the script-owned catalog", name)
 		}
 	}
 }

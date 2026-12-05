@@ -5,16 +5,18 @@ package logview
 // its own built-in model names) and restore. An install rebuilds config.toml from scratch with
 // only the permission/trust settings carried over (approval_policy & co., [projects.*], [windows],
 // [sandbox_workspace_write], [permissions.*], [permission_profiles.*]) plus this script's
-// [model_providers.proxy429] wiring and the shared window keys (model_context_window and
-// model_auto_compact_token_limit = floor(ctx * pct / 100)); no model pin and no model catalog is
-// ever written. A rerun refreshes the window values, snapshots the file to
-// backup-proxy429/config.toml.prev and deletes a model catalog only when a legacy pin install
-// recorded one in the manifest (catalog_value non-empty); a user catalog file survives every
-// install/rerun/restore path, and restore returns the original config byte-exact and puts a
-// quarantined models.json back. The tests pin: the install/rerun/restore lifecycle, the
-// catalog-ownership rules, an inline-commented base_url and a UTF-8 BOM parsing like the sh side,
-// a reappearing models.json never overwriting the quarantine, and a readable abort on duplicate
-// top-level keys. The sh side of the same semantics is covered by test/smoke/smoke.sh.
+// [model_providers.proxy429] wiring, the shared window keys (model_context_window and
+// model_auto_compact_token_limit = floor(ctx * pct / 100)) and model_catalog_json pointing at the
+// script-owned catalog. The catalog is copied from `codex debug models --bundled` with
+// use_responses_lite=false (or a built-in fallback list when Codex is not installed), so the
+// installed release keeps its models and tool surface plus the hosted web_search tool. A rerun
+// refreshes the window values, snapshots the file to backup-proxy429/config.toml.prev and
+// rewrites the catalog; a user catalog at the same path is parked in the backup dir and restored
+// byte-exact. A user models.json is quarantined on install and put back on restore. The tests pin:
+// the install/rerun/restore lifecycle, the catalog-ownership rules, an inline-commented base_url
+// and a UTF-8 BOM parsing like the sh side, a reappearing models.json never overwriting the
+// quarantine, and a readable abort on duplicate top-level keys. The sh side of the same semantics
+// is covered by test/smoke/smoke.sh.
 
 import (
 	"context"
@@ -133,7 +135,7 @@ args = ["demo"]
 
 // assertKeepRebuilt checks the core contract of a rebuild result: only permission/trust material
 // plus the proxy wiring and the shared window keys survives.
-func assertKeepRebuilt(t *testing.T, cfg string, ctxWin, limit int) {
+func assertKeepRebuilt(t *testing.T, cfg string, ctxWin, limit int, modelsPath string) {
 	t.Helper()
 	for _, want := range []string{
 		"approval_policy = \"never\"",
@@ -144,6 +146,7 @@ func assertKeepRebuilt(t *testing.T, cfg string, ctxWin, limit int) {
 		"forced_login_method = \"api\"",
 		fmt.Sprintf("model_context_window = %d", ctxWin),
 		fmt.Sprintf("model_auto_compact_token_limit = %d", limit),
+		fmt.Sprintf("model_catalog_json = %q", filepath.ToSlash(modelsPath)),
 		"[model_providers.proxy429]",
 		"base_url = \"http://127.0.0.1:8081/v1\"",
 		"wire_api = \"responses\"",
@@ -154,7 +157,7 @@ func assertKeepRebuilt(t *testing.T, cfg string, ctxWin, limit int) {
 		}
 	}
 	for _, unwanted := range []string{
-		"deepseek", "Model_Studio", "model_reasoning_effort", "notify", "model_catalog_json",
+		"deepseek", "Model_Studio", "model_reasoning_effort", "notify", "~/.codex/models.json",
 		"[tui]", "[mcp_servers", "model = \"",
 	} {
 		if strings.Contains(cfg, unwanted) {
@@ -191,15 +194,19 @@ func TestCodexScriptWindowLifecyclePS1(t *testing.T) {
 	// quarantined in the backup dir and the pre-install config is backed up byte-exact.
 	out1 := mustRunCodexPS1(t, shell, installScript, home, "")
 	cfg := readFile(t, cfgPath)
-	assertKeepRebuilt(t, cfg, 131072, 117964)
+	assertKeepRebuilt(t, cfg, 131072, 117964, modelsPath)
 	if !strings.Contains(out1, "Rebuilt config.toml from scratch") || !strings.Contains(out1, "codex app-server daemon restart") {
 		t.Errorf("安装输出缺少重建/重启提示:\n%s", out1)
 	}
 	if !strings.Contains(out1, "Context window: 131072 tokens; auto-compact at 90% (model_auto_compact_token_limit = 117964)") {
 		t.Errorf("安装输出缺少窗口取值说明:\n%s", out1)
 	}
-	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("安装不应写模型目录文件")
+	if _, err := os.Stat(modelsPath); err != nil {
+		t.Errorf("安装应写模型目录文件: %v", err)
+	}
+	if catalog := readFile(t, modelsPath); !strings.Contains(catalog, "\"models\"") ||
+		!strings.Contains(catalog, "\"slug\"") || !strings.Contains(catalog, "\"use_responses_lite\":false") {
+		t.Errorf("模型目录缺少 models/slug/use_responses_lite=false:\n%.400s", catalog)
 	}
 	if _, err := os.Stat(userModels); !os.IsNotExist(err) {
 		t.Errorf("安装应把旧 models.json 移到备份目录")
@@ -214,7 +221,7 @@ func TestCodexScriptWindowLifecyclePS1(t *testing.T) {
 		t.Errorf("首次安装不写 config.toml.prev（安装前备份在 config.toml）")
 	}
 	for _, line := range []string{
-		"script_version=2.0.0", "model_slug=__keep__", "catalog_value=",
+		"script_version=2.1.0", "model_slug=__keep__", "catalog_value=" + filepath.ToSlash(modelsPath),
 		"original_config_existed=1", "base_url=http://127.0.0.1:8081/v1",
 		"--- config.toml changes ---",
 	} {
@@ -228,7 +235,7 @@ func TestCodexScriptWindowLifecyclePS1(t *testing.T) {
 	// snapshotted for the user; the manifest keeps the version and the keep marker.
 	out2 := mustRunCodexPS1(t, shell, rerunScript, home, "")
 	refreshed := readFile(t, cfgPath)
-	assertKeepRebuilt(t, refreshed, 200000, 170000)
+	assertKeepRebuilt(t, refreshed, 200000, 170000, modelsPath)
 	if strings.Contains(refreshed, "model_context_window = 131072") || strings.Contains(refreshed, "model_auto_compact_token_limit = 117964") {
 		t.Errorf("重跑后旧窗口值仍在\nconfig:\n%s", refreshed)
 	}
@@ -238,7 +245,7 @@ func TestCodexScriptWindowLifecyclePS1(t *testing.T) {
 	if got := readFile(t, prevConfig); got != cfg {
 		t.Errorf("重跑应把上一次的 config 存入 config.toml.prev\n之前:\n%s\nprev:\n%s", cfg, got)
 	}
-	for _, line := range []string{"script_version=2.0.0", "model_slug=__keep__", "catalog_value="} {
+	for _, line := range []string{"script_version=2.1.0", "model_slug=__keep__", "catalog_value=" + filepath.ToSlash(modelsPath)} {
 		if !manifestHasLine(t, manifestPath, line) {
 			t.Errorf("重跑后 manifest 缺少 %q:\n%s", line, readFile(t, manifestPath))
 		}
@@ -257,17 +264,20 @@ func TestCodexScriptWindowLifecyclePS1(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(manifestPath)); !os.IsNotExist(err) {
 		t.Errorf("restore 应删除备份目录")
 	}
+	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+		t.Errorf("restore 应删除脚本写的模型目录")
+	}
+	if !strings.Contains(out, "proxy429-models.json deleted") {
+		t.Errorf("restore 应报告目录已删除:\n%s", out)
+	}
 	if !strings.Contains(out, "models.json restored") {
 		t.Errorf("restore 输出缺少 models.json 还原提示:\n%s", out)
 	}
-	if !strings.Contains(out, "left untouched") {
-		t.Errorf("restore 应说明脚本从未写过 catalog:\n%s", out)
-	}
 }
 
-// TestCodexScriptCatalogOwnershipPS1 locks the catalog-ownership rule: a file at the legacy
-// catalog path that this script never wrote survives install, rerun and restore byte-identical
-// (the manifest's empty catalog_value says the script owns no catalog), and restore says so.
+// TestCodexScriptCatalogOwnershipPS1 locks the catalog-ownership rule: a file at the script's
+// catalog path that predates the install is parked in the backup dir, the script writes its own
+// user catalog, and restore deletes the script catalog and puts the user's file back byte-exact.
 func TestCodexScriptCatalogOwnershipPS1(t *testing.T) {
 	shell := requirePowershell(t)
 	home := t.TempDir()
@@ -275,6 +285,7 @@ func TestCodexScriptCatalogOwnershipPS1(t *testing.T) {
 	userCatalog := "{\"models\":[{\"slug\":\"my-own-model\"}]}\n"
 	cfgPath := filepath.Join(home, "config.toml")
 	legacyPath := filepath.Join(home, "proxy429-models.json")
+	parkedPath := filepath.Join(home, "backup-proxy429", "proxy429-models.json.user")
 	if err := os.WriteFile(cfgPath, []byte(orig), 0o644); err != nil {
 		t.Fatalf("写入种子 config 失败: %v", err)
 	}
@@ -290,32 +301,37 @@ func TestCodexScriptCatalogOwnershipPS1(t *testing.T) {
 	if !strings.Contains(cfg, "model_provider = \"proxy429\"") {
 		t.Errorf("安装未写 provider\nconfig:\n%s", cfg)
 	}
-	if strings.Contains(cfg, "model_catalog_json") {
-		t.Errorf("安装不应写 model_catalog_json\nconfig:\n%s", cfg)
+	if !strings.Contains(cfg, fmt.Sprintf("model_catalog_json = %q", filepath.ToSlash(legacyPath))) {
+		t.Errorf("安装未写 model_catalog_json\nconfig:\n%s", cfg)
 	}
-	if b := readFile(t, legacyPath); b != userCatalog {
-		t.Errorf("安装改动了用户目录:\n%s", b)
+	if b := readFile(t, parkedPath); b != userCatalog {
+		t.Errorf("安装未把用户目录原样移入备份:\n%s", b)
+	}
+	if b := readFile(t, legacyPath); !strings.Contains(b, "\"use_responses_lite\":false") {
+		t.Errorf("安装未写脚本目录:\n%.400s", b)
 	}
 
-	// a rerun must not delete the user file either: the manifest records an empty
-	// catalog_value, so the script owns no catalog and says so.
+	// a rerun keeps the parked user file and rewrites the script catalog
 	out3 := mustRunCodexPS1(t, shell, installScript, home, "")
-	if strings.Contains(out3, "Removed the legacy script-written model catalog") {
-		t.Errorf("重跑不应删除用户目录:\n%s", out3)
+	if b := readFile(t, parkedPath); b != userCatalog {
+		t.Errorf("重跑改动了已隔离的用户目录:\n%s", b)
 	}
-	if b := readFile(t, legacyPath); b != userCatalog {
-		t.Errorf("重跑改动了用户目录:\n%s", b)
+	if b := readFile(t, legacyPath); !strings.Contains(b, "\"models\"") {
+		t.Errorf("重跑未重写脚本目录:\n%.400s", b)
+	}
+	if !strings.Contains(out3, "Wrote proxy429-models.json") {
+		t.Errorf("重跑未报告写入目录:\n%s", out3)
 	}
 
 	out := mustRunCodexPS1(t, shell, restoreScript, home, "y\n")
 	if b := readFile(t, legacyPath); b != userCatalog {
-		t.Errorf("restore 删改了一份安装从未写过的用户目录:\n%s", b)
+		t.Errorf("restore 未把用户目录放回:\n%s", b)
 	}
 	if cfg := readFile(t, cfgPath); cfg != orig {
 		t.Errorf("restore 未恢复原始 config 字节\n得到:\n%s", cfg)
 	}
-	if !strings.Contains(out, "left untouched") {
-		t.Errorf("restore 应说明目录未被改动:\n%s", out)
+	if !strings.Contains(out, "proxy429-models.json restored") {
+		t.Errorf("restore 应说明目录已还原:\n%s", out)
 	}
 }
 
@@ -374,17 +390,20 @@ func TestCodexScriptLegacyPinCleanupPS1(t *testing.T) {
 	if !strings.Contains(got, "approval_policy = \"never\"") {
 		t.Errorf("重建应保留 approval_policy\nconfig:\n%s", got)
 	}
-	if strings.Contains(got, "model = \"") || strings.Contains(got, "model_catalog_json") ||
+	if strings.Contains(got, "model = \"") || strings.Contains(got, "\"fable\"") ||
 		strings.Contains(got, "[tui]") || strings.Contains(got, "o3") {
-		t.Errorf("重建不应恢复任何旧状态（pin/catalog/tui/备份里的 model）\nconfig:\n%s", got)
+		t.Errorf("重建不应恢复任何旧状态（pin/tui/备份里的 model）\nconfig:\n%s", got)
 	}
-	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("重跑应删除遗留脚本写过的模型目录文件")
+	if !strings.Contains(got, fmt.Sprintf("model_catalog_json = %q", filepath.ToSlash(modelsPath))) {
+		t.Errorf("重建应指向脚本目录\nconfig:\n%s", got)
 	}
-	if !strings.Contains(out, "Removed the legacy script-written model catalog (proxy429-models.json)") {
-		t.Errorf("重跑应报告删除遗留 catalog:\n%s", out)
+	if catalog := readFile(t, modelsPath); strings.Contains(catalog, "\"fable\"") {
+		t.Errorf("重跑未替换遗留目录:\n%.400s", catalog)
 	}
-	for _, line := range []string{"script_version=1.3.2", "model_slug=__keep__", "catalog_value="} {
+	if !strings.Contains(out, "Wrote proxy429-models.json") {
+		t.Errorf("重跑应报告写入目录:\n%s", out)
+	}
+	for _, line := range []string{"script_version=1.3.2", "model_slug=__keep__", "catalog_value=" + filepath.ToSlash(modelsPath)} {
 		if !manifestHasLine(t, manifestPath, line) {
 			t.Errorf("清理后 manifest 缺少 %q:\n%s", line, readFile(t, manifestPath))
 		}
@@ -442,8 +461,8 @@ func TestCodexScriptFreshMachinePS1(t *testing.T) {
 	if !strings.Contains(cfg, "model_provider = \"proxy429\"") || !strings.Contains(cfg, "model_context_window = 131072") {
 		t.Errorf("新机器安装应写 provider 接线和窗口值\nconfig:\n%s", cfg)
 	}
-	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
-		t.Errorf("安装不应写模型目录文件")
+	if _, err := os.Stat(modelsPath); err != nil {
+		t.Errorf("安装应写模型目录文件: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, "backup-proxy429", "config.toml")); !os.IsNotExist(err) {
 		t.Fatalf("安装自己创建的 config 不应被当作安装前备份")
@@ -469,8 +488,8 @@ func TestCodexScriptFreshMachinePS1(t *testing.T) {
 	if strings.Contains(out, "Cannot find path") || strings.Contains(out, "cannot be retrieved") {
 		t.Errorf("缺失的备份 config 泄漏了原始 PowerShell 异常:\n%s", out)
 	}
-	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value=") {
-		t.Errorf("重跑后 manifest 应记录 keep 且清空 catalog_value:\n%s", readFile(t, manifestPath))
+	if !manifestHasLine(t, manifestPath, "model_slug=__keep__") || !manifestHasLine(t, manifestPath, "catalog_value="+filepath.ToSlash(modelsPath)) {
+		t.Errorf("重跑后 manifest 应记录 keep 和目录路径:\n%s", readFile(t, manifestPath))
 	}
 	assertValidTOML(t, cfgPath, cfg)
 
@@ -478,6 +497,9 @@ func TestCodexScriptFreshMachinePS1(t *testing.T) {
 	mustRunCodexPS1(t, shell, bakeCodexPS1(t, codexRestoreQ), home, "y\n")
 	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
 		t.Errorf("安装前无 config 的机器，restore 应删除脚本创建的 config.toml")
+	}
+	if _, err := os.Stat(modelsPath); !os.IsNotExist(err) {
+		t.Errorf("安装前无 config 的机器，restore 应删除脚本写入的模型目录")
 	}
 }
 
@@ -535,6 +557,9 @@ func TestCodexScriptMenuBomAndCommentPS1(t *testing.T) {
 			}
 			if !manifestHasLine(t, manifestPath, "base_url=http://127.0.0.1:9999/v1") {
 				t.Errorf("manifest 的 base_url 未同步为 provider 块里的值:\n%s", readFile(t, manifestPath))
+			}
+			if _, err := os.Stat(filepath.Join(home, "proxy429-models.json")); err != nil {
+				t.Errorf("菜单重跑也应写模型目录: %v", err)
 			}
 			if strings.HasPrefix(cfg, "\xef\xbb\xbf") {
 				t.Errorf("重建输出仍带 BOM")
