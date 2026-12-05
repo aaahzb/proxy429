@@ -4,7 +4,8 @@ package logview
 // CLAUDE_CONFIG_DIR and a shimmed User environment: the environment is stored as files under
 // PROXY429_TEST_ENV_DIR instead of the registry, so a test run can never touch the real account.
 // The ps1 variant is textually rewritten ([Environment]:: -> [Proxy429Test.Env]::) and prefixed
-// with a small Add-Type shim; the shell variant writes a marked block into a temp HOME's .bashrc.
+// with a small Add-Type shim; the shell variant writes a marked block into a temp HOME's bash rc
+// file (.bashrc on Linux, .bash_profile on macOS where login shells read it).
 // Pinned here: the env-v2 manifest (exact key order, pre-install side captured once and kept
 // across refreshes), the shared window value = floor(ctx * pct / 100), ANTHROPIC_MODEL never
 // written (warned about only), restore reverting only values that still equal what the setup
@@ -18,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -267,10 +269,16 @@ func TestClaudeScriptSHLifecycle(t *testing.T) {
 		t.Skip(skip)
 	}
 	home := t.TempDir()
-	rcPath := filepath.Join(home, ".bashrc")
+	// The script picks the rc file by uname -s + SHELL; the test pins SHELL=/bin/bash, so the
+	// only branch that varies with the host is macOS writing .bash_profile (login shells).
+	rcName := ".bashrc"
+	if runtime.GOOS == "darwin" {
+		rcName = ".bash_profile"
+	}
+	rcPath := filepath.Join(home, rcName)
 	seed := "# user line\nexport FOO=1\n"
 	if err := os.WriteFile(rcPath, []byte(seed), 0o644); err != nil {
-		t.Fatalf("写入种子 .bashrc 失败: %v", err)
+		t.Fatalf("写入种子 %s 失败: %v", rcName, err)
 	}
 	homeMSYS := msysPath(home)
 
@@ -314,7 +322,7 @@ func TestClaudeScriptSHLifecycle(t *testing.T) {
 	out1 := run(bakeSH("?base=http://127.0.0.1:8080&ctx=131072&compact=90"), "")
 	rc := readFile(t, rcPath)
 	if strings.Count(rc, blockOpen) != 1 {
-		t.Errorf("安装后 .bashrc 应恰有一个 proxy429 块（%q 出现 %d 次）:\n%s", blockOpen, strings.Count(rc, blockOpen), rc)
+		t.Errorf("安装后 %s 应恰有一个 proxy429 块（%q 出现 %d 次）:\n%s", rcName, blockOpen, strings.Count(rc, blockOpen), rc)
 	}
 	for _, want := range []string{
 		"export FOO=1",
@@ -323,17 +331,17 @@ func TestClaudeScriptSHLifecycle(t *testing.T) {
 		"export CLAUDE_CODE_AUTO_COMPACT_WINDOW='117964'",
 	} {
 		if !strings.Contains(rc, want) {
-			t.Errorf(".bashrc 缺少 %q\n%s", want, rc)
+			t.Errorf("%s 缺少 %q\n%s", rcName, want, rc)
 		}
 	}
 	if strings.Contains(rc, "ANTHROPIC_MODEL") {
-		t.Errorf(".bashrc 不应写入模型名:\n%s", rc)
+		t.Errorf("%s 不应写入模型名:\n%s", rcName, rc)
 	}
 	if !strings.Contains(out1, "CLAUDE_CODE_AUTO_COMPACT_WINDOW=117964") {
 		t.Errorf("安装输出缺少窗口值:\n%s", out1)
 	}
 	manifestPath := filepath.Join(home, ".claude", "backup-proxy429", "manifest.txt")
-	wantManifest := fmt.Sprintf("format=rc-v1\nrc_file=%s/.bashrc\n", homeMSYS)
+	wantManifest := fmt.Sprintf("format=rc-v1\nrc_file=%s/%s\n", homeMSYS, rcName)
 	if got := readFile(t, manifestPath); got != wantManifest {
 		t.Errorf("rc-v1 manifest 内容 = %q（应为 %q）", got, wantManifest)
 	}
@@ -342,11 +350,11 @@ func TestClaudeScriptSHLifecycle(t *testing.T) {
 	run(bakeSH("?base=http://127.0.0.1:8080&ctx=200000&compact=85"), "")
 	rc = readFile(t, rcPath)
 	if strings.Count(rc, blockOpen) != 1 {
-		t.Errorf("刷新后 .bashrc 仍应恰有一个 proxy429 块:\n%s", rc)
+		t.Errorf("刷新后 %s 仍应恰有一个 proxy429 块:\n%s", rcName, rc)
 	}
 	for _, want := range []string{"export FOO=1", "export CLAUDE_CODE_AUTO_COMPACT_WINDOW='170000'"} {
 		if !strings.Contains(rc, want) {
-			t.Errorf("刷新后 .bashrc 缺少 %q\n%s", want, rc)
+			t.Errorf("刷新后 %s 缺少 %q\n%s", rcName, want, rc)
 		}
 	}
 	if strings.Contains(rc, "117964") {
@@ -357,10 +365,10 @@ func TestClaudeScriptSHLifecycle(t *testing.T) {
 	run(bakeSH("?action=restore"), "y\n")
 	rc = readFile(t, rcPath)
 	if strings.Contains(rc, blockOpen) || strings.Contains(rc, "ANTHROPIC_BASE_URL") {
-		t.Errorf("restore 后 .bashrc 仍含 proxy429 块:\n%s", rc)
+		t.Errorf("restore 后 %s 仍含 proxy429 块:\n%s", rcName, rc)
 	}
 	if !strings.Contains(rc, "export FOO=1") || !strings.Contains(rc, "# user line") {
-		t.Errorf("restore 丢弃了用户的 .bashrc 内容:\n%s", rc)
+		t.Errorf("restore 丢弃了用户的 %s 内容:\n%s", rcName, rc)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude", "backup-proxy429")); !os.IsNotExist(err) {
 		t.Errorf("restore 应删除备份目录")
