@@ -604,7 +604,8 @@ func execGrokScript(t *testing.T, shell, scriptPath, home string, ps1 bool, stub
 		pathVal = stubMSYS + ":/usr/local/bin:/usr/bin:/bin"
 		cmd = exec.CommandContext(ctx, shell, arg)
 	}
-	// XAI_API_KEY stops the ps1 variant from persisting the placeholder into the real User environment.
+	// XAI_API_KEY stops both variants from persisting the placeholder into the real user
+	// environment / shell profile; the dedicated persistence tests unset it against a temp HOME.
 	cmd.Env = envWithOverrides("GROK_HOME="+homeEnv, "XAI_API_KEY=proxy429", "PATH="+pathVal)
 	cmd.Stdin = strings.NewReader("")
 	out, err := cmd.CombinedOutput()
@@ -612,6 +613,162 @@ func execGrokScript(t *testing.T, shell, scriptPath, home string, ps1 bool, stub
 		t.Fatalf("脚本执行失败（%s）: %v\n%s", filepath.Base(scriptPath), err, out)
 	}
 	return string(out)
+}
+
+// TestGrokScriptSHXaiApiKeyLifecycle drives the shell variant install -> rerun -> restore against
+// a temp HOME with XAI_API_KEY unset: the install writes the marked placeholder block into the
+// shell rc file it records in backup-proxy429/xai-api-key-created (through a dotfiles-style
+// symlinked rc, so the link survives and the target gets the block), the rerun keeps exactly one
+// block, and restore removes it again while unrelated rc lines survive. A key a startup file
+// already exports is never overridden, and a block the user edited is left in place by both the
+// rerun and the restore (same rule as the ps1 variant's User-scope placeholder).
+func TestGrokScriptSHXaiApiKeyLifecycle(t *testing.T) {
+	shell, skip := grokShell(t, false)
+	if skip != "" {
+		t.Skip(skip)
+	}
+	_, stubMSYS := writeGrokStub(t, t.TempDir(), false)
+
+	rcName := ".bashrc"
+	if runtime.GOOS == "darwin" {
+		rcName = ".bash_profile"
+	}
+	blockOpen := "# >>> proxy429 grok build setup >>>"
+	const q = "?base=http://127.0.0.1:8081/v1"
+
+	// run executes one baked script against an isolated HOME/GROK_HOME with no XAI_API_KEY.
+	run := func(home, grokHome, query, stdin string) string {
+		t.Helper()
+		code, body := serveCodexScript(t, grokScriptHandler(grokSetupSH, grokSHAnchors, true), "/__groksetup.sh"+query)
+		if code != http.StatusOK {
+			t.Fatalf("烤制 grok-setup.sh 状态码 = %d（应为 200）", code)
+		}
+		dir := t.TempDir()
+		scriptPath := filepath.Join(dir, "grok-setup-baked.sh")
+		if err := os.WriteFile(scriptPath, body, 0o755); err != nil {
+			t.Fatalf("写入脚本失败: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, shell, msysPath(scriptPath))
+		cmd.Env = envWithOverrides(
+			"HOME="+msysPath(home),
+			"GROK_HOME="+msysPath(grokHome),
+			"SHELL=/bin/bash",
+			"XAI_API_KEY=",
+			"PATH="+stubMSYS+":/usr/local/bin:/usr/bin:/bin",
+		)
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("脚本执行失败: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+	newHome := func(t *testing.T) (string, string) {
+		t.Helper()
+		home := t.TempDir()
+		grokHome := filepath.Join(home, "grokhome")
+		if err := os.MkdirAll(grokHome, 0o755); err != nil {
+			t.Fatalf("创建 GROK_HOME 失败: %v", err)
+		}
+		return home, grokHome
+	}
+
+	// install (through a symlinked rc outside Windows: the block lands in the target, the link survives)
+	home, grokHome := newHome(t)
+	rcPath := filepath.Join(home, rcName)
+	if runtime.GOOS == "windows" {
+		// Creating symlinks needs a privilege the CI account does not have; a regular rc is enough here.
+		if err := os.WriteFile(rcPath, []byte("# user line\nexport FOO=1\n"), 0o644); err != nil {
+			t.Fatalf("写入 seed rc 失败: %v", err)
+		}
+	} else {
+		target := filepath.Join(home, "dotfiles", "shellrc")
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatalf("创建 dotfiles 目录失败: %v", err)
+		}
+		if err := os.WriteFile(target, []byte("# user line\nexport FOO=1\n"), 0o644); err != nil {
+			t.Fatalf("写入 rc 目标失败: %v", err)
+		}
+		if err := os.Symlink(target, rcPath); err != nil {
+			t.Fatalf("创建 rc 符号链接失败: %v", err)
+		}
+	}
+
+	out1 := run(home, grokHome, q, "")
+	rc := readFile(t, rcPath)
+	if strings.Count(rc, blockOpen) != 1 {
+		t.Errorf("安装后 rc 应恰有一个 proxy429 XAI_API_KEY 块（%q 出现 %d 次）:\n%s", blockOpen, strings.Count(rc, blockOpen), rc)
+	}
+	for _, want := range []string{"# user line", "export FOO=1", "export XAI_API_KEY='proxy429'"} {
+		if !strings.Contains(rc, want) {
+			t.Errorf("rc 缺少 %q\n%s", want, rc)
+		}
+	}
+	if !strings.Contains(out1, "XAI_API_KEY placeholder written to") {
+		t.Errorf("安装输出缺少持久化提示:\n%s", out1)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Lstat(rcPath); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("安装后 rc 的符号链接应保留（err=%v）", err)
+		}
+	}
+	marker := filepath.Join(grokHome, "backup-proxy429", "xai-api-key-created")
+	if got, want := readFile(t, marker), "rc_file="+msysPath(home)+"/"+rcName+"\n"; got != want {
+		t.Errorf("xai-api-key-created = %q（应为 %q）", got, want)
+	}
+
+	// rerun: still exactly one block
+	run(home, grokHome, q, "")
+	if rc = readFile(t, rcPath); strings.Count(rc, blockOpen) != 1 {
+		t.Errorf("重跑后 rc 仍应恰有一个块:\n%s", rc)
+	}
+
+	// restore: the block disappears, the user's own lines stay, the marker/backup dir go away
+	run(home, grokHome, "?action=restore", "y\n")
+	rc = readFile(t, rcPath)
+	if strings.Contains(rc, blockOpen) || strings.Contains(rc, "XAI_API_KEY") {
+		t.Errorf("restore 后 rc 仍含 proxy429 块:\n%s", rc)
+	}
+	if !strings.Contains(rc, "# user line") || !strings.Contains(rc, "export FOO=1") {
+		t.Errorf("restore 丢弃了用户的 rc 内容:\n%s", rc)
+	}
+	if _, err := os.Stat(filepath.Join(grokHome, "backup-proxy429")); !os.IsNotExist(err) {
+		t.Errorf("restore 应删除备份目录")
+	}
+
+	// a key a startup file already exports is never overridden
+	home2, grokHome2 := newHome(t)
+	rc2 := filepath.Join(home2, rcName)
+	if err := os.WriteFile(rc2, []byte("export XAI_API_KEY='sk-real'\n"), 0o644); err != nil {
+		t.Fatalf("写入 seed rc 失败: %v", err)
+	}
+	out2 := run(home2, grokHome2, q, "")
+	if strings.Contains(readFile(t, rc2), blockOpen) {
+		t.Errorf("rc 已导出 XAI_API_KEY 时不应再追加代理块:\n%s", readFile(t, rc2))
+	}
+	if !strings.Contains(out2, "already exported by") {
+		t.Errorf("安装输出应说明沿用已有的 XAI_API_KEY:\n%s", out2)
+	}
+
+	// a block the user edited is left in place by the rerun and by restore
+	home3, grokHome3 := newHome(t)
+	rc3Path := filepath.Join(home3, rcName)
+	run(home3, grokHome3, q, "")
+	edited := strings.Replace(readFile(t, rc3Path), "export XAI_API_KEY='proxy429'", "export XAI_API_KEY='sk-user'", 1)
+	if err := os.WriteFile(rc3Path, []byte(edited), 0o644); err != nil {
+		t.Fatalf("改写 rc 失败: %v", err)
+	}
+	out3 := run(home3, grokHome3, q, "")
+	if !strings.Contains(out3, "edited since installation") {
+		t.Errorf("重跑应提示块已被编辑:\n%s", out3)
+	}
+	run(home3, grokHome3, "?action=restore", "y\n")
+	rc3 := readFile(t, rc3Path)
+	if !strings.Contains(rc3, blockOpen) || !strings.Contains(rc3, "sk-user") {
+		t.Errorf("restore 不应删除用户编辑过的块:\n%s", rc3)
+	}
 }
 
 // msysPath converts a native Windows path into the /c/... form MSYS bash handles without

@@ -45,6 +45,22 @@
 #                                     the script warns and skips only these
 #                                     per-model writes.
 #
+# When XAI_API_KEY is unset (not in this shell and not in the usual startup
+# files), the install also writes a marked block exporting the placeholder key
+# into the user's shell rc file (~/.zshrc for zsh, ~/.bash_profile on macOS /
+# ~/.bashrc on Linux for bash, ~/.profile otherwise):
+#
+#   # >>> proxy429 grok build setup >>>
+#   export XAI_API_KEY='proxy429'
+#   # <<< proxy429 grok build setup <<<
+#
+# Grok attaches the key to its requests (the proxy does not verify it) and
+# skips its grok.com browser sign-in; without any key it opens the sign-in on
+# first launch. The block takes effect in new terminals (the invoking terminal
+# needs `source <rc>` or a restart). The backup directory records the rc file
+# in xai-api-key-created; restore removes the block again, but only while it
+# still carries the placeholder line - a block the user edited stays.
+#
 # Any [endpoints] models_base_url (including one left behind by earlier versions
 # of this script, or one written by hand) is removed: its mere presence makes
 # Grok skip its built-in model catalog (field test with Grok Build 1.0.100 - with
@@ -90,7 +106,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='2.1.0'
+SCRIPT_VERSION='2.2.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 DEFAULT_CTX='500000'
 DEFAULT_COMPACT='95'
@@ -167,6 +183,211 @@ CONFIG_PATH="$GROK_HOME_DIR/config.toml"
 BACKUP_DIR="$GROK_HOME_DIR/$BACKUP_DIRNAME"
 BACKUP_CONFIG="$BACKUP_DIR/config.toml"
 MANIFEST="$BACKUP_DIR/manifest.txt"
+
+# ---------------------------------------------------------------- shell rc block (XAI_API_KEY placeholder)
+
+KEY_BLOCK_OPEN='# >>> proxy429 grok build setup >>>'
+KEY_BLOCK_CLOSE='# <<< proxy429 grok build setup <<<'
+KEY_EXPORT_LINE="export XAI_API_KEY='$BEARER_TOKEN'"
+KEY_MARKER="$BACKUP_DIR/xai-api-key-created"
+
+# Shell startup file the current shell reads (same rule as claude-setup.sh).
+_rc_file() {
+  case "${SHELL:-}" in
+    zsh|*/zsh) printf '%s' "${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash|*/bash)
+      # macOS Terminal runs login shells, which read .bash_profile, not .bashrc.
+      if [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+        printf '%s' "$HOME/.bash_profile"
+      else
+        printf '%s' "$HOME/.bashrc"
+      fi ;;
+    *) printf '%s' "$HOME/.profile" ;;
+  esac
+}
+
+# Resolve a symlinked rc file (dotfiles managers keep ~/.zshrc as a link) so
+# the atomic rename replaces the target file, not the link.
+_resolve_path() {
+  local p="$1" n=0 t=''
+  while [ -L "$p" ] && [ "$n" -lt 16 ]; do
+    t=$(readlink "$p" 2>/dev/null) || break
+    case "$t" in
+      /*) p="$t" ;;
+      *)  p="$(dirname "$p")/$t" ;;
+    esac
+    n=$((n + 1))
+  done
+  printf '%s' "$p"
+}
+
+_has_key_block() {
+  [ -f "$1" ] && grep -qF "$KEY_BLOCK_OPEN" "$1"
+}
+
+# True when the file defines a non-empty XAI_API_KEY outside the marked block
+# (a commented-out or empty assignment does not count).
+_key_def_outside_block() {
+  [ -f "$1" ] || return 1
+  _strip_key_block "$1" 2>/dev/null \
+    | grep -Eq '^[[:space:]]*(export[[:space:]]+)?XAI_API_KEY[[:space:]]*=[[:space:]]*[^[:space:]]'
+}
+
+# True when the file holds our block and the block still carries exactly the
+# placeholder line (an edited block is left alone by rewrite and restore).
+_key_block_pristine() {
+  [ -f "$1" ] || return 1
+  awk -v bo="$KEY_BLOCK_OPEN" -v bc="$KEY_BLOCK_CLOSE" -v want="$KEY_EXPORT_LINE" '
+    $0 == bo { skip = 1; lines = 0; ok = 1; next }
+    $0 == bc { if (skip) { skip = 0; if (ok && lines == 1) found = 1 } ; next }
+    skip     { lines++; if ($0 != want) ok = 0; next }
+    END      { exit(found ? 0 : 1) }
+  ' "$1"
+}
+
+# Prints $1 without the marked block. A truncated file (opening marker with no
+# closing one) must not swallow the rest of the file: the buffered content is
+# printed at EOF with only the unmatched marker dropped.
+_strip_key_block() {
+  awk -v bo="$KEY_BLOCK_OPEN" -v bc="$KEY_BLOCK_CLOSE" '
+    $0 == bo { skip = 1; buf = ""; next }
+    $0 == bc { if (skip) { skip = 0; buf = ""; next } }
+    skip     { buf = buf $0 "\n"; next }
+             { print }
+    END      { if (skip && buf != "") printf "%s", buf }
+  ' "$1"
+}
+
+# Rewrites the rc file: strips any previous block, appends a fresh one (tmp +
+# rename; a symlinked rc is replaced through to its target). Returns non-zero
+# when the rc file could not be written or the read-back sees no single block.
+_write_key_block() {
+  local rc="$1" rw tmp
+  rw=$(_resolve_path "$rc")
+  tmp="$rw.proxy429-tmp.$$"
+  if [ -f "$rc" ]; then
+    _strip_key_block "$rc" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  else
+    : > "$tmp" || return 1
+  fi
+  {
+    printf '%s\n' "$KEY_BLOCK_OPEN"
+    printf '%s\n' "$KEY_EXPORT_LINE"
+    printf '%s\n' "$KEY_BLOCK_CLOSE"
+  } >> "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$rw" || { rm -f "$tmp"; return 1; }
+  [ "$(grep -cF "$KEY_BLOCK_OPEN" "$rc" 2>/dev/null)" = '1' ]
+}
+
+# Writes the placeholder block when no key is set anywhere we can see. A value
+# in the environment or in a startup file is never overridden; an edited block
+# is left alone. The rc path goes into the backup directory for restore.
+persist_api_key() {
+  local rc='' old_rc='' cand='' existing=''
+  if [ -z "${HOME:-}" ]; then
+    warn 'HOME is not set; cannot write the XAI_API_KEY placeholder to a shell startup file.'
+    dim "  export XAI_API_KEY=$BEARER_TOKEN"
+    return 0
+  fi
+
+  if [ -n "${XAI_API_KEY:-}" ]; then
+    dim 'XAI_API_KEY is already set in this shell; left unchanged.'
+    dim '  Make sure it is also exported by your shell profile, or new terminals will ask Grok to sign in.'
+    return 0
+  fi
+
+  rc=$(_rc_file)
+  mkdir -p "$(dirname "$rc")" 2>/dev/null
+
+  # A previous install recorded its rc file; when the shell changed since,
+  # remove the stale block from the old file before writing the new one.
+  if [ -f "$KEY_MARKER" ]; then
+    old_rc=$(sed -n 's/^rc_file=//p' "$KEY_MARKER" | head -n 1)
+    if [ -n "$old_rc" ] && [ "$old_rc" != "$rc" ] && _has_key_block "$old_rc" && _key_block_pristine "$old_rc"; then
+      local orw='' otmp=''
+      orw=$(_resolve_path "$old_rc")
+      otmp="$orw.proxy429-tmp.$$"
+      if _strip_key_block "$old_rc" > "$otmp" 2>/dev/null && mv -f "$otmp" "$orw"; then
+        ok "Removed the previous XAI_API_KEY block from $old_rc (shell changed)"
+      else
+        rm -f "$otmp"
+        warn "Could not remove the previous XAI_API_KEY block from $old_rc; leaving it alone."
+      fi
+    fi
+  fi
+
+  # Never add a second definition: a key a startup file already exports wins.
+  for cand in "$rc" "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+    [ -f "$cand" ] || continue
+    if _key_def_outside_block "$cand"; then
+      existing="$cand"
+      break
+    fi
+  done
+  if [ -n "$existing" ]; then
+    dim "XAI_API_KEY is already exported by $existing; left unchanged."
+    return 0
+  fi
+
+  if _has_key_block "$rc" && ! _key_block_pristine "$rc"; then
+    warn "The proxy429 XAI_API_KEY block in $rc has been edited since installation; left in place."
+    dim "  Export XAI_API_KEY=$BEARER_TOKEN there yourself, or remove the block and re-run this install."
+    return 0
+  fi
+
+  if ! _write_key_block "$rc"; then
+    warn "Could not write the XAI_API_KEY placeholder to $rc; set it before starting Grok:"
+    dim "  export XAI_API_KEY=$BEARER_TOKEN"
+    return 0
+  fi
+
+  local marker_tmp="$KEY_MARKER.tmp.$$"
+  if printf 'rc_file=%s\n' "$rc" > "$marker_tmp" && mv -f "$marker_tmp" "$KEY_MARKER"; then
+    ok "XAI_API_KEY placeholder written to $rc (the proxy does not verify it)"
+  else
+    rm -f "$marker_tmp"
+    warn "XAI_API_KEY was written to $rc but the restore marker could not be saved; remove the marked block by hand if you restore."
+  fi
+  dim "  New terminals pick it up automatically; in this terminal run: export XAI_API_KEY=$BEARER_TOKEN"
+  dim "  (or run: source $rc)"
+}
+
+# Removes the block the install wrote, but only while it still carries the
+# placeholder line; a recorded rc that no longer has it is searched among the
+# usual startup files.
+restore_api_key_block() {
+  local rc="$1" cand='' found='' rw='' tmp=''
+  if _has_key_block "$rc"; then
+    found="$rc"
+  else
+    for cand in "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+      [ "$cand" = "$rc" ] && continue
+      if _has_key_block "$cand"; then
+        if [ -n "$found" ] && [ "$found" != "$cand" ]; then
+          warn "The proxy429 XAI_API_KEY block appears in more than one startup file ($found, $cand); left in place."
+          return 0
+        fi
+        found="$cand"
+      fi
+    done
+  fi
+  if [ -z "$found" ]; then
+    dim "XAI_API_KEY block no longer present in $rc; nothing to remove."
+    return 0
+  fi
+  if ! _key_block_pristine "$found"; then
+    warn "The proxy429 XAI_API_KEY block in $found has been edited since installation; left in place."
+    return 0
+  fi
+  rw=$(_resolve_path "$found")
+  tmp="$rw.proxy429-tmp.$$"
+  if _strip_key_block "$found" > "$tmp" 2>/dev/null && mv -f "$tmp" "$rw"; then
+    ok "Removed the XAI_API_KEY placeholder block from $found"
+  else
+    rm -f "$tmp"
+    die "Failed to remove the XAI_API_KEY block from $found; remove the marked block by hand and re-run restore."
+  fi
+}
 
 # ---------------------------------------------------------------- TOML scanner
 
@@ -372,6 +593,11 @@ Nothing to restore - this script was probably never run, or was already restored
   local had_config=0
   [ -f "$BACKUP_CONFIG" ] && had_config=1
 
+  local key_rc=''
+  if [ -f "$KEY_MARKER" ]; then
+    key_rc=$(sed -n 's/^rc_file=//p' "$KEY_MARKER" | head -n 1)
+  fi
+
   local n=1
   info ''
   info 'The following will be performed:'
@@ -383,6 +609,9 @@ Nothing to restore - this script was probably never run, or was already restored
   else
     info "  $n. Delete $CONFIG_PATH"; n=$((n+1))
     info "     ${C_DIM}(this file did not exist before installation)${C_RST}"
+  fi
+  if [ -n "$key_rc" ]; then
+    info "  $n. Remove the XAI_API_KEY placeholder block from $key_rc (only while it still carries the placeholder)"; n=$((n+1))
   fi
   info "  $n. Delete backup directory $BACKUP_DIR"
   info ''
@@ -406,14 +635,22 @@ Nothing to restore - this script was probably never run, or was already restored
     ok 'config.toml deleted (it did not exist before installation)'
   fi
 
-  # The Windows script persists a placeholder XAI_API_KEY at User scope and
-  # records it with a marker inside the backup directory; the backup directory
-  # goes away here, and the environment variable is left to the user.
+  # The install writes the placeholder XAI_API_KEY block into the shell rc
+  # file and records the path with a marker inside the backup directory;
+  # remove it again (only while it still carries the placeholder line), then
+  # drop the backup directory.
+  if [ -n "$key_rc" ]; then
+    restore_api_key_block "$key_rc"
+  fi
+
   rm -rf "$BACKUP_DIR"
   ok 'backup directory cleaned up'
 
   info ''
   ok 'Restore complete; Grok config is back to its pre-install state.'
+  if [ -n "$key_rc" ]; then
+    dim 'Open a new terminal (or source the rc file) for the XAI_API_KEY change to take effect.'
+  fi
   info ''
   warn 'Restart Grok for this to take effect (config.toml is only read at session start)'
   exit 0
@@ -1086,12 +1323,13 @@ do_install() {
   fi
   info ''
   ok 'Configuration complete.'
-  if [ -z "${XAI_API_KEY:-}" ]; then
-    info ''
-    warn 'XAI_API_KEY is not set in this shell. Grok attaches it to its requests, and the proxy accepts any value (it does not verify it):'
-    dim '  export XAI_API_KEY=proxy429'
-    dim '  (add that line to your shell profile so every session sees it)'
-  fi
+
+  # Grok needs a credential even though the proxy is the one that holds the
+  # real upstream key: without any XAI_API_KEY it opens its grok.com browser
+  # sign-in on first launch. The proxy accepts any non-empty value.
+  info ''
+  persist_api_key
+
   info ''
   warn 'Restart Grok / start a new session for this to take effect (config.toml is only read at session start)'
 }
