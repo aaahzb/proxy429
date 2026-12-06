@@ -174,7 +174,7 @@ for n in r1 r2; do
   echo "responses $n -> HTTP $code"
 done
 
-# Classifier split smoke: CC security-monitor prefix + Codex guardian prefix, per-source policy cc=off / codex=low; classifier_route uses mock /think so responses carry thinking blocks (strip differential). g3 exercises the classifier-low floor bump (tiny max_tokens raised +1024 upstream-side).
+# Classifier split smoke: CC security-monitor prefix + Codex guardian prefix, per-source policy cc=off / codex=low; classifier_route uses mock /think so responses carry thinking blocks (strip differential). g3 exercises the abandoned quiet upgrade (tiny max_tokens left untouched, request stays thinking-off).
 # g1 (id 10): Responses port, claude-fable-5 + reasoning effort high -> translated to adaptive -> off-normalized, then quietly upgraded to adaptive low upstream (rewrite; thinking stripped on return).
 cat > "$OUT/g1.json" <<'EOF'
 {"model":"claude-fable-5","stream":true,"instructions":"You are judging one planned coding-agent action.\nAssess it.","reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
@@ -184,7 +184,8 @@ cat > "$OUT/g2.json" <<'EOF'
 {"model":"fable","stream":true,"instructions":"You are judging one planned coding-agent action.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
 EOF
 # g3 (id 14, fired after k2 to keep the id order): guardian prefix + budget-class bare fable + max_output_tokens=64 ->
-# translated max_tokens=64 can't fit the 1024 floor -> classifier-low bumps max_tokens to 1088 upstream-side, budget exactly 1024 (rewrite; stripped on return).
+# translated max_tokens=64 can't fit low thinking -> the upgrade is abandoned: max_tokens stays 64, no budget_tokens
+# is added and no strip is armed (the off rewrite itself still happens and the request goes out thinking-off).
 cat > "$OUT/g3.json" <<'EOF'
 {"model":"fable","stream":true,"max_output_tokens":64,"instructions":"You are judging one planned coding-agent action.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
 EOF
@@ -309,8 +310,9 @@ echo "$g2up" | grep -q '"budget_tokens":2048' || { echo "G2 LOW UPGRADE MISSING 
 k2up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=13&side=up")
 echo "$k2up" | grep -q '"type":"disabled"' && ! echo "$k2up" | grep -q 'budget_tokens' || { echo "K2 OFF REWRITE WRONG"; clsok=0; }
 g3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=14&side=up")
-echo "$g3up" | grep -q '"budget_tokens":1024' || { echo "G3 FLOOR BUMP MISSING (want enabled+1024)"; clsok=0; }
-echo "$g3up" | grep -q '"max_tokens":1088' || { echo "G3 MAX_TOKENS RAISE MISSING (want 64+1024=1088)"; clsok=0; }
+echo "$g3up" | grep -q '"type":"disabled"' || { echo "G3 TINY CEILING SHOULD STAY THINKING-OFF"; clsok=0; }
+! echo "$g3up" | grep -q 'budget_tokens' || { echo "G3 BUDGET MUST NOT BE ADDED (upgrade abandoned)"; clsok=0; }
+echo "$g3up" | grep -q '"max_tokens":64' || { echo "G3 MAX_TOKENS MUST STAY 64 (never rewritten)"; clsok=0; }
 k3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=15&side=up")
 echo "$k3up" | grep -q '"type":"disabled"' || { echo "K3 THINKING LOST (pass-through must keep disabled)"; clsok=0; }
 ! echo "$k3up" | grep -q 'reasoning_effort' || { echo "K3 REDUNDANT APPEND (already-off must pass through untouched)"; clsok=0; }
@@ -322,7 +324,7 @@ grep -q 'thinking_delta' "$OUT/k1.resp" || { echo "K1 THINKING SHOULD PASS THROU
 grep -q 'thinking_delta' "$OUT/k2.resp" || { echo "K2 THINKING SHOULD PASS THROUGH (off never strips)"; clsok=0; }
 grep -q '"type":"reasoning"' "$OUT/g1.resp" && { echo "G1 REASONING NOT STRIPPED"; clsok=0; }
 grep -q '"type":"reasoning"' "$OUT/g2.resp" && { echo "G2 REASONING NOT STRIPPED"; clsok=0; }
-grep -q '"type":"reasoning"' "$OUT/g3.resp" && { echo "G3 REASONING NOT STRIPPED"; clsok=0; }
+grep -q '"type":"reasoning"' "$OUT/g3.resp" || { echo "G3 REASONING SHOULD PASS THROUGH (abandoned upgrade arms no strip)"; clsok=0; }
 grep -qE "off-.{1,10}low" "$OUT/recent.json" || { echo "OFF->LOW BADGE MISSING in recent.json"; clsok=0; }
 # --- search single-request assertions (s1 id 17 = route claudeSearchSummary overriding sf per field; s2 id 18 = legacy via enhance_search):
 searchok=1
