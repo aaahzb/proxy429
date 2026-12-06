@@ -41,19 +41,26 @@ func lowThinkingBudget(maxTokens int64) (budget int64, ok bool) {
 // MaybeUpgradeOffToLow rewrites an explicit downstream thinking-off into low thinking (native port, convertOff2Low:"all").
 // Detection: the thinking value contains "disabled", or thinking is absent and reasoning_effort carries an explicit off
 // word (none/off/disabled). A request carrying no explicit off signal passes through untouched.
-// Shape: adaptive models (usesAdaptiveThinking) get thinking:{"type":"adaptive"}+output_config:{"effort":"low"};
-// budget models get thinking:{"type":"enabled","budget_tokens":N} from lowThinkingBudget — when the 1024 floor doesn't
-// fit, the upgrade is abandoned (abandoned=true, body untouched, the caller logs and stays off), UNLESS floorBump is
-// on (the classifier-low path; convertOff2Low passes false): then max_tokens is raised by exactly lowBudgetFloor
-// upstream-side and the budget is the floor itself (the half-max cap would clamp below it, so it does not apply to a
-// bumped request; the client's answer room rides on top untouched and never sees the raised cap). Adaptive models get
-// the same raise under the same <2*floor size threshold so low thinking can't starve the answer. bumped reports the raise.
+// Shape: adaptive-class targets get thinking:{"type":"adaptive"}+output_config:{"effort":"low"}; budget-class targets get
+// thinking:{"type":"enabled","budget_tokens":N} from lowThinkingBudget — when the 1024 floor doesn't fit, the upgrade is
+// abandoned (abandoned=true, body untouched, the caller logs and stays off), UNLESS floorBump is on (the classifier-lane
+// paths; plain convertOff2Low passes false): then max_tokens is raised by exactly lowBudgetFloor upstream-side and the
+// budget is the floor itself (the half-max cap would clamp below it, so it does not apply to a bumped request; the
+// client's answer room rides on top untouched and never sees the raised cap). Adaptive-class targets get the same raise
+// under the same <2*floor size threshold so low thinking can't starve the answer.
+// thinkStyle is the route-declared thinking shape (routes[].thinking after lazyApply: "adaptive" / "budget" / "auto" /
+// ""), mirroring the translation port's parameter of the same name so both ports pick the same shape for the same target:
+// "adaptive"/"budget" override the model-name lookup; ""/"auto" keep it. The classifier lane passes it so a route that
+// declared adaptive (the usual way to describe an adaptive-class target) is served adaptive here too, instead of the
+// budget shape a lookup against a non-antthropic target model would otherwise pick — budget spends answer space, and an
+// upstream that ignores budget_tokens spends all of it on thinking, leaving an empty verdict.
+// bumped reports the raise.
 // On upgrade: reasoning deleted, reasoning_effort set to "low" (set or appended — belt-and-braces for
 // OpenAI-vocabulary upstreams, mirroring the classifier rewrite's "none"), temperature/top_p deleted
 // (thinking-on forbids sampling knobs, same rule as the translation port). All edits go through
 // jsonutil.SetTopLevelJSONValue: positional, every other field's bytes and order preserved.
 // Returns (newBody, upgraded, abandoned, bumped); newBody is the original body when upgraded=false.
-func MaybeUpgradeOffToLow(body []byte, effModel string, floorBump bool) (newBody []byte, upgraded, abandoned, bumped bool) {
+func MaybeUpgradeOffToLow(body []byte, effModel, thinkStyle string, floorBump bool) (newBody []byte, upgraded, abandoned, bumped bool) {
 	spans, ok := jsonutil.LocateTopFields(body)
 	if !ok {
 		return body, false, false, false
@@ -83,7 +90,14 @@ func MaybeUpgradeOffToLow(body []byte, effModel string, floorBump bool) (newBody
 	}
 	var thinkingJSON, outputConfigJSON []byte
 	var raisedMaxTokens int64
-	if usesAdaptiveThinking(effModel) {
+	adaptiveShape := usesAdaptiveThinking(effModel)
+	switch thinkStyle {
+	case "adaptive":
+		adaptiveShape = true
+	case "budget":
+		adaptiveShape = false
+	}
+	if adaptiveShape {
 		thinkingJSON = []byte(`{"type":"adaptive"}`)
 		outputConfigJSON = []byte(`{"effort":"low"}`)
 		// No budget floor on this shape, but a tiny max_tokens would let even low thinking starve the answer:

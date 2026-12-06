@@ -214,8 +214,9 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	authToken := ""
 	var targetModel string
 	fastRouteHit := false
-	convFlag := ""    // The effective route's convertOff2Low value, captured where routing settles ("" = feature off)
-	routeEffort := "" // The effective route's effort pin, captured where routing settles ("" = never touch output_config)
+	convFlag := ""        // The effective route's convertOff2Low value, captured where routing settles ("" = feature off)
+	routeThinkStyle := "" // The classifier lane's route-declared thinking shape ("" / auto / adaptive / budget), captured with convFlag
+	routeEffort := ""     // The effective route's effort pin, captured where routing settles ("" = never touch output_config)
 	// Standalone search sub-agent handling (single-request search+summary): the effective levels are resolved
 	// where routing settles; the request body is transformed after the routing block.
 	searchInjectLevel := ""     // ""/low/mid/high/max: inject the summary instruction into the search request itself
@@ -235,10 +236,13 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[route] #%d classifier%s %s -> %s (model %s -> %s)", f.ID, classifierTag(clsKind), origModel, cr.URL, origModel, cr.Model)
 		f.RouteReason.Store(recorder.RouteClassifier)
 		f.ConvAnchor = "classifier"
-		// The route's convertOff2Low, resolved with the same client-model match the translation ports used at translate time,
-		// so every lane agrees. Only a classifier policy of "inherit" acts on it below (off/low own the thinking themselves).
+		// The route's convertOff2Low and thinking shape, resolved with the same client-model match the translation ports
+		// used at translate time, so every lane agrees. Only a classifier policy of "inherit" acts on them below (off/low
+		// own the thinking themselves): the shape lets the quiet upgrade pick adaptive+effort, matching what the
+		// translation port would have sent for this route, instead of a budget shape that spends answer space.
 		if rr := config.MatchRouteRule(c, origModel); rr != nil {
 			convFlag = config.EffectiveConvertOff2Low(c, rr.ConvertOff2Low, rr.Presence.Written("convertOff2Low", rr.ConvertOff2Low != ""), rr.NoLazyApply)
+			routeThinkStyle = config.EffectiveRouteThinking(c, rr)
 		}
 	} else if c.FastRoute != nil && c.FastRoute.URL != "" && isFastRequest(body, r) {
 		// Fast route: non-classifier requests detected with "speed":"fast" are shunted to the designated upstream.
@@ -339,8 +343,9 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				log.Printf("[route] #%d %s -> %s (model %s -> %s)", f.ID, origModel, upstream, origModel, rr.Model)
 				f.RouteReason.Store(recorder.RoutePattern)
 				convFlag = config.EffectiveConvertOff2Low(c, rr.ConvertOff2Low, rr.Presence.Written("convertOff2Low", rr.ConvertOff2Low != ""), rr.NoLazyApply)
-				routeEffort = rr.Effort          // Captured only here: fallback/classifier/fast/Responses-raw lanes are served otherwise and never inherit it (the pin site itself exempts the quiet off->low upgrade)
-				f.Effort = wireEffort(rr.Effort) // Display-only: the model column shows the configured pin when the body-side rewrite doesn't apply; ModelDisplay prefers a compactEffort pin on compaction requests
+				routeThinkStyle = config.EffectiveRouteThinking(c, rr) // Same declaration the translation port reads; only the native quiet upgrade consumes it here
+				routeEffort = rr.Effort                                // Captured only here: fallback/classifier/fast/Responses-raw lanes are served otherwise and never inherit it (the pin site itself exempts the quiet off->low upgrade)
+				f.Effort = wireEffort(rr.Effort)                       // Display-only: the model column shows the configured pin when the body-side rewrite doesn't apply; ModelDisplay prefers a compactEffort pin on compaction requests
 				searchGuardEnabled = config.EffectiveSearchGuard(c, rr, nil)
 				// Enhance search / route-level claudeSearch*: when the route effectively supports search (no_search:false),
 				// a standalone search sub-agent request gets the summary instruction injected into the request itself
@@ -548,7 +553,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		if effModel == "" {
 			effModel = origModel
 		}
-		if nb, upgraded, abandoned, bumped := translate.MaybeUpgradeOffToLow(body, effModel, floorBump); upgraded {
+		if nb, upgraded, abandoned, bumped := translate.MaybeUpgradeOffToLow(body, effModel, routeThinkStyle, floorBump); upgraded {
 			if clsLow && !clsRewrote {
 				// The off phase passed this already-off request through untouched: the upgrade here is the one real rewrite, so it counts here.
 				recorder.Stats.ClassifierRewrites.Add(1)

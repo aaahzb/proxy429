@@ -332,3 +332,64 @@ func TestClassifierInheritResponsesOffKeepsClientUnaware(t *testing.T) {
 		t.Errorf("codex counters hits=%d rewrites=%d, want 1/0", h, rw)
 	}
 }
+
+// TestClassifierInheritDeclaredAdaptiveShape reproduces the live configuration that exposed the empty-verdict
+// failure: lazyApply declares "thinking":"adaptive", the route has convertOff2Low "all", the classifier policy is
+// "inherit", the client asks for thinking-off with a tiny max_tokens, and the classifier target is budget-class by
+// model-name lookup. The route's declaration must win, so the upstream gets adaptive+effort low (which does not
+// spend the answer pool) instead of enabled+budget_tokens — the shape that let an upstream ignoring budget_tokens
+// burn max_tokens on thinking and return no verdict at all.
+func TestClassifierInheritDeclaredAdaptiveShape(t *testing.T) {
+	cfg := &config.Config{
+		MaxRetries: 0, TotalBudgetSec: 10,
+		LazyApply:       &config.LazyApplyConfig{Thinking: "adaptive", ConvertOff2Low: "all"},
+		Routes:          []config.RouteRule{{Pattern: "*"}},
+		ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit"},
+	}
+	up, clientOut := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBody)
+
+	var p map[string]interface{}
+	if err := json.Unmarshal([]byte(up), &p); err != nil {
+		t.Fatalf("upstream body is not JSON: %v", err)
+	}
+	th, _ := p["thinking"].(map[string]interface{})
+	if got, _ := th["type"].(string); got != "adaptive" {
+		t.Fatalf("upstream thinking type=%q want adaptive (route declaration wins over the budget-class lookup); body=%s", got, up)
+	}
+	if _, has := th["budget_tokens"]; has {
+		t.Errorf("adaptive shape must not carry budget_tokens: %v", th)
+	}
+	oc, _ := p["output_config"].(map[string]interface{})
+	if got, _ := oc["effort"].(string); got != "low" {
+		t.Errorf("output_config.effort=%q want low; body=%s", got, up)
+	}
+	if strings.Contains(clientOut, `"type":"thinking"`) {
+		t.Errorf("thinking blocks must still be stripped before the client; got %s", clientOut)
+	}
+	if h, rw := recorder.Stats.ClassifierHitsCC.Load(), recorder.Stats.ClassifierRewritesCC.Load(); h != 1 || rw != 0 {
+		t.Errorf("cc counters hits=%d rewrites=%d, want 1/0", h, rw)
+	}
+}
+
+// TestClassifierInheritDeclaredBudgetShape guards the other direction: a route that explicitly declares "budget"
+// still gets the budget shape, so the override cannot silently change an intentional configuration.
+func TestClassifierInheritDeclaredBudgetShape(t *testing.T) {
+	cfg := &config.Config{
+		MaxRetries: 0, TotalBudgetSec: 10,
+		LazyApply:       &config.LazyApplyConfig{Thinking: "budget", ConvertOff2Low: "all"},
+		Routes:          []config.RouteRule{{Pattern: "*"}},
+		ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit"},
+	}
+	up, _ := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBody)
+	var p map[string]interface{}
+	if err := json.Unmarshal([]byte(up), &p); err != nil {
+		t.Fatalf("upstream body is not JSON: %v", err)
+	}
+	th, _ := p["thinking"].(map[string]interface{})
+	if got, _ := th["type"].(string); got != "enabled" {
+		t.Fatalf("upstream thinking type=%q want enabled (declared budget); body=%s", got, up)
+	}
+	if budget, _ := th["budget_tokens"].(float64); budget != 1024 {
+		t.Errorf("budget=%v want 1024; body=%s", th["budget_tokens"], up)
+	}
+}
