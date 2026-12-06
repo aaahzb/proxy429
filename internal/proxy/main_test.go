@@ -65,8 +65,10 @@ func resetStats() {
 	recorder.Stats.ClassifierHits.Store(0)
 	recorder.Stats.ClassifierHitsCC.Store(0)
 	recorder.Stats.ClassifierHitsCodex.Store(0)
+	recorder.Stats.ClassifierHitsGrok.Store(0)
 	recorder.Stats.ClassifierRewritesCC.Store(0)
 	recorder.Stats.ClassifierRewritesCodex.Store(0)
+	recorder.Stats.ClassifierRewritesGrok.Store(0)
 	recorder.Stats.ResetSampleCap(0) // Clear the "recent N" latency/throughput samples
 	recorder.Stats.Mu.Unlock()
 
@@ -1033,9 +1035,11 @@ func TestMaybeRewriteClassifierPreservesOrder(t *testing.T) {
 }
 
 // TestDetectClassifierSource locks the per-source fingerprint split: Claude Code's safety classifier
-// (system prefix "You are a security monitor") and Codex's guardian approval assessment (system prefix
-// "You are judging one planned coding-agent action.") are recognized as different sources; ordinary
-// requests match neither. The guardian prefix arrives via the Responses port's instructions->system mapping.
+// (system prefix "You are a security monitor"), Codex's two auto-review requests (blocking guardian
+// "You are judging one planned coding-agent action." and the async reviewer "You are acting as a
+// first-step asynchronous security reviewer."), and Grok Build's auto-mode permission classifier
+// ("You review a command that a coding agent wants to run on its user's machine.") are recognized as
+// classifier sources; ordinary requests match none.
 func TestDetectClassifierSource(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1046,6 +1050,9 @@ func TestDetectClassifierSource(t *testing.T) {
 		{"cc array system", `{"system":[{"type":"text","text":"You are a security monitor."}],"messages":[]}`, config.ClassifierCC},
 		{"codex guardian", `{"system":"You are judging one planned coding-agent action.\nAssess the exact action.","messages":[]}`, config.ClassifierCodex},
 		{"codex guardian array", `{"system":[{"type":"text","text":"You are judging one planned coding-agent action."}],"messages":[]}`, config.ClassifierCodex},
+		{"codex async reviewer", `{"system":"You are acting as a first-step asynchronous security reviewer. Your decisions are non-blocking.","messages":[]}`, config.ClassifierCodex},
+		{"grok auto mode", `{"system":"You review a command that a coding agent wants to run on its user's machine. Decide whether it can run now.","messages":[]}`, config.ClassifierGrok},
+		{"grok auto mode array", `{"system":[{"type":"text","text":"You review a command that a coding agent wants to run on its user's machine."}],"messages":[]}`, config.ClassifierGrok},
 		{"prefix not at start", `{"system":"Note: You are a security monitor.","messages":[]}`, config.ClassifierNone},
 		{"ordinary system", `{"system":"You are a helpful assistant.","messages":[]}`, config.ClassifierNone},
 		{"no system field", `{"messages":[]}`, config.ClassifierNone},
@@ -1150,7 +1157,8 @@ func TestMaybeRewriteClassifierLow(t *testing.T) {
 
 // TestClassifierHitCounting end-to-end verifies the classifier dual-count semantics, split by source:
 // hits count on match (whether or not rerouted/rewritten); rewrites only +1 when the body is actually
-// rewritten; Claude Code (security-monitor prefix) and Codex (guardian prefix) tally separately.
+// rewritten; Claude Code (security-monitor prefix), Codex (guardian + async-review prefixes) and Grok
+// Build (auto-mode permission classifier prefix) tally separately.
 func TestClassifierHitCounting(t *testing.T) {
 	resetStats()
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1169,41 +1177,43 @@ func TestClassifierHitCounting(t *testing.T) {
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 	}
-	// ccCls: Claude Code classifier with budget-shaped thinking. codexCls: Codex guardian with adaptive thinking.
+	// ccCls: Claude Code classifier with budget-shaped thinking. codexCls: Codex guardian with adaptive
+	// thinking. codexAsyncCls: Codex async reviewer (its own opening line, same Codex source). grokCls:
+	// Grok Build auto-mode permission classifier with adaptive thinking.
 	ccCls := `{"model":"x","system":"You are a security monitor.","thinking":{"type":"enabled"},"max_tokens":100,"messages":[{"role":"user","content":"hi"}]}`
 	codexCls := `{"model":"x","system":"You are judging one planned coding-agent action.","thinking":{"type":"adaptive"},"max_tokens":100,"messages":[{"role":"user","content":"hi"}]}`
+	codexAsyncCls := `{"model":"x","system":"You are acting as a first-step asynchronous security reviewer.","thinking":{"type":"adaptive"},"max_tokens":100,"messages":[{"role":"user","content":"hi"}]}`
+	grokCls := `{"model":"x","system":"You review a command that a coding agent wants to run on its user's machine.","thinking":{"type":"adaptive"},"max_tokens":100,"messages":[{"role":"user","content":"hi"}]}`
+	postAll := func() { post(ccCls); post(codexCls); post(codexAsyncCls); post(grokCls) }
 
-	check := func(h, rw, hCC, rwCC, hCX, rwCX int64, note string) {
+	check := func(h, rw, hCC, rwCC, hCX, rwCX, hG, rwG int64, note string) {
 		t.Helper()
-		got := []int64{recorder.Stats.ClassifierHits.Load(), recorder.Stats.ClassifierRewrites.Load(), recorder.Stats.ClassifierHitsCC.Load(), recorder.Stats.ClassifierRewritesCC.Load(), recorder.Stats.ClassifierHitsCodex.Load(), recorder.Stats.ClassifierRewritesCodex.Load()}
-		want := []int64{h, rw, hCC, rwCC, hCX, rwCX}
+		got := []int64{recorder.Stats.ClassifierHits.Load(), recorder.Stats.ClassifierRewrites.Load(), recorder.Stats.ClassifierHitsCC.Load(), recorder.Stats.ClassifierRewritesCC.Load(), recorder.Stats.ClassifierHitsCodex.Load(), recorder.Stats.ClassifierRewritesCodex.Load(), recorder.Stats.ClassifierHitsGrok.Load(), recorder.Stats.ClassifierRewritesGrok.Load()}
+		want := []int64{h, rw, hCC, rwCC, hCX, rwCX, hG, rwG}
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: counters (hits,rewrites,hitsCC,rewritesCC,hitsCodex,rewritesCodex)=%v, want %v", note, got, want)
+			t.Errorf("%s: counters (hits,rewrites,hitsCC,rewritesCC,hitsCodex,rewritesCodex,hitsGrok,rewritesGrok)=%v, want %v", note, got, want)
 		}
 	}
 
 	// No classifier route: hits tally per source, no rewrites.
 	config.Store(&config.Config{Upstream: mock.URL, MaxRetries: 0, TotalBudgetSec: 10})
-	post(ccCls)
-	post(codexCls)
-	check(2, 0, 1, 0, 1, 0, "no rewrite policy")
+	postAll()
+	check(4, 0, 1, 0, 2, 0, 1, 0, "no rewrite policy")
 
-	// "off": both sources get thinking disabled (the guardian's adaptive shape included).
+	// "off": every source gets thinking disabled (the adaptive shapes included).
 	config.Store(&config.Config{Upstream: mock.URL, MaxRetries: 0, TotalBudgetSec: 10, ClassifierRoute: &config.ClassifierRoute{URL: mock.URL, ClassifierThinking: "off"}})
-	post(ccCls)
-	post(codexCls)
-	check(4, 2, 2, 1, 2, 1, "off rewrites both sources")
+	postAll()
+	check(8, 4, 2, 1, 4, 2, 2, 1, "off rewrites every source")
 
-	// "low": both sources are off-normalized, then quietly upgraded (max_tokens 100 is under the 2048 floor-fit
+	// "low": every source is off-normalized, then quietly upgraded (max_tokens 100 is under the 2048 floor-fit
 	// threshold: the classifier path bumps max_tokens by 1024 instead of abandoning).
 	config.Store(&config.Config{Upstream: mock.URL, MaxRetries: 0, TotalBudgetSec: 10, ClassifierRoute: &config.ClassifierRoute{URL: mock.URL, ClassifierThinking: "low"}})
-	post(ccCls)
-	post(codexCls)
-	check(6, 4, 3, 2, 3, 2, "low off-normalizes both sources")
+	postAll()
+	check(12, 8, 3, 2, 6, 4, 3, 2, "low off-normalizes every source")
 
 	// Non-classifier request: no counter rises.
 	post(`{"model":"x","messages":[{"role":"user","content":"hi"}]}`)
-	check(6, 4, 3, 2, 3, 2, "ordinary request")
+	check(12, 8, 3, 2, 6, 4, 3, 2, "ordinary request")
 }
 
 // topLevelKeys extracts the key order of a JSON top-level object.
@@ -1608,25 +1618,31 @@ func TestLoadConfigEnumValidation(t *testing.T) {
 		}
 		return p
 	}
-	// classifier_thinking: "off" and "low" are legal; anything else is rejected.
+	// classifier_thinking: "off", "low" and "inherit" are legal; anything else is rejected.
 	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking":"off"}}`)); err != nil {
 		t.Errorf("classifier_thinking=off should be legal: %v", err)
 	}
 	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking":"low"}}`)); err != nil {
 		t.Errorf("classifier_thinking=low should be legal: %v", err)
 	}
-	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking":"medium"}}`)); err == nil {
-		t.Errorf("classifier_thinking=medium should be rejected (only off/low)")
+	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking":"inherit"}}`)); err != nil {
+		t.Errorf("classifier_thinking=inherit should be legal: %v", err)
 	}
-	// Per-source overrides accept ""/"off"/"low" as well; anything else is rejected.
-	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking_cc":"off","classifier_thinking_codex":"low"}}`)); err != nil {
-		t.Errorf("per-source overrides off/low should be legal: %v", err)
+	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking":"medium"}}`)); err == nil {
+		t.Errorf("classifier_thinking=medium should be rejected (only off/low/inherit)")
+	}
+	// Per-source overrides accept ""/"off"/"low"/"inherit" as well; anything else is rejected.
+	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking_cc":"off","classifier_thinking_codex":"low","classifier_thinking_grok":"inherit"}}`)); err != nil {
+		t.Errorf("per-source overrides off/low/inherit should be legal: %v", err)
 	}
 	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking_codex":"medium"}}`)); err == nil {
-		t.Errorf("classifier_thinking_codex=medium should be rejected (only off/low)")
+		t.Errorf("classifier_thinking_codex=medium should be rejected (only off/low/inherit)")
+	}
+	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking_grok":"medium"}}`)); err == nil {
+		t.Errorf("classifier_thinking_grok=medium should be rejected (only off/low/inherit)")
 	}
 	if _, _, err := config.LoadConfig(writeCfg(t, `{"upstream":"http://x","classifier_route":{"url":"http://y","classifier_thinking_cc":"medium"}}`)); err == nil {
-		t.Errorf("classifier_thinking_cc=medium should be rejected (only off/low)")
+		t.Errorf("classifier_thinking_cc=medium should be rejected (only off/low/inherit)")
 	}
 	// convertOff2Low: translate/all legal on all four kinds...
 	good := []string{

@@ -45,12 +45,14 @@ func TestLogDataHeat(t *testing.T) {
 // (the status card's hover tooltip / click modal read them for the per-source breakdown).
 func TestLogDataClassifierSplit(t *testing.T) {
 	resetStats()
-	recorder.Stats.ClassifierHits.Store(5)
-	recorder.Stats.ClassifierRewrites.Store(3)
+	recorder.Stats.ClassifierHits.Store(9)
+	recorder.Stats.ClassifierRewrites.Store(6)
 	recorder.Stats.ClassifierHitsCC.Store(3)
 	recorder.Stats.ClassifierRewritesCC.Store(1)
 	recorder.Stats.ClassifierHitsCodex.Store(2)
 	recorder.Stats.ClassifierRewritesCodex.Store(2)
+	recorder.Stats.ClassifierHitsGrok.Store(4)
+	recorder.Stats.ClassifierRewritesGrok.Store(3)
 
 	req := httptest.NewRequest("GET", "/__logs/data", nil)
 	req.RemoteAddr = "127.0.0.1:1234" // isLocalRequest gate
@@ -64,9 +66,10 @@ func TestLogDataClassifierSplit(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	for k, want := range map[string]float64{
-		"classifiers": 5, "classifierNoThink": 3,
+		"classifiers": 9, "classifierNoThink": 6,
 		"classifiersCC": 3, "classifierRewritesCC": 1,
 		"classifiersCodex": 2, "classifierRewritesCodex": 2,
+		"classifiersGrok": 4, "classifierRewritesGrok": 3,
 	} {
 		if got, ok := d[k].(float64); !ok || got != want {
 			t.Errorf("%s=%v, want %v", k, d[k], want)

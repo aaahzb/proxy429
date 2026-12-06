@@ -64,7 +64,7 @@ func TestMaterializeLazyApply(t *testing.T) {
 			"summary_mode":true,"summary_thinking":true,"summary_level":"max",
 			"claudeSearchThinking":"$TH","claudeSearchSummary":"forceHigh",
 			"noBullshitOnEmptyClaudeSearch":true,
-			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off"
+			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"
 		},
 		"routes":[
 			{"pattern":"a","url":"http://a"},
@@ -186,8 +186,8 @@ func lazyApplySnapshot(c *Config) string {
 	if c.ClassifierRoute != nil {
 		cr = fmt.Sprintf(" conn=(%q,%q,%q)", c.ClassifierRoute.URL, c.ClassifierRoute.API, c.ClassifierRoute.Model)
 	}
-	fmt.Fprintf(&b, "classifier cc=%q codex=%q%s\n",
-		ClassifierThinkingModeFor(c, ClassifierCC), ClassifierThinkingModeFor(c, ClassifierCodex), cr)
+	fmt.Fprintf(&b, "classifier cc=%q codex=%q grok=%q%s\n",
+		ClassifierThinkingModeFor(c, ClassifierCC), ClassifierThinkingModeFor(c, ClassifierCodex), ClassifierThinkingModeFor(c, ClassifierGrok), cr)
 	if fr := c.FastRoute; fr != nil {
 		fmt.Fprintf(&b, "fast conn=(%q,%q,%q) conv=%q\n", fr.URL, fr.API, fr.Model,
 			conv(fr.ConvertOff2Low, fr.Presence.Written("convertOff2Low", fr.ConvertOff2Low != ""), fr.NoLazyApply))
@@ -208,7 +208,7 @@ func TestMaterializeLazyApplyBehaviorEquivalence(t *testing.T) {
 				"enhance_search":{"summary_thinking":true,"summary_level":"high"},
 				"claudeSearchThinking":"max","claudeSearchSummary":"forceHigh",
 				"noBullshitOnEmptyClaudeSearch":true,
-				"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off"},
+				"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"},
 			"routes":[{"pattern":"a","url":"http://a"}],
 			"search_fallback":{"url":"http://s"},
 			"fast_route":{"url":"http://f"},

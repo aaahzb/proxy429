@@ -21,8 +21,16 @@ import (
 const classifierSystemPrefix = "You are a security monitor"
 
 // codexGuardianSystemPrefix is the fixed system-field prefix of Codex's guardian (approval-assessment) requests.
-// Codex sends it as the Responses API's "instructions" field; the Responses->Anthropic translation maps it to system, so the same prefix-match mechanism recognizes it. Hardcoded: a client implementation detail that users shouldn't configure.
+// Codex sends it as a developer input message; the Responses->Anthropic translation moves developer texts into system, so the same prefix-match mechanism recognizes it. Hardcoded: a client implementation detail that users shouldn't configure.
 const codexGuardianSystemPrefix = "You are judging one planned coding-agent action."
+
+// codexAsyncReviewSystemPrefix is the fixed system-field prefix of Codex's asynchronous auto-review classifier (guardian v2),
+// which scores every planned action in auto mode before the blocking guardian runs. Same developer-message path as the guardian. Hardcoded.
+const codexAsyncReviewSystemPrefix = "You are acting as a first-step asynchronous security reviewer."
+
+// grokAutoModeSystemPrefix is the fixed system-field prefix of Grok Build's auto-mode permission classifier.
+// Grok sends it as the first Chat Completions system message; the chat lane's translation maps it to system. Hardcoded.
+const grokAutoModeSystemPrefix = "You review a command that a coding agent wants to run on its user's machine."
 
 // classifierSystemMatches reports whether the system field (raw bytes) starts with the given prefix.
 // system may be a string or an Anthropic-style [{type,text}] array.
@@ -312,12 +320,15 @@ func disableThinkingInBody(body []byte) ([]byte, bool) {
 }
 
 // detectClassifier reports which classifier signature the body's system field matches (prefix at the very start of the system text).
-// A bytes.Contains pre-filter keeps normal requests (without either prefix substring) away from JSON parsing — near-zero cost.
-// Codex's guardian prefix arrives via the Responses port's instructions->system mapping, so this one check covers both ports.
+// A bytes.Contains pre-filter keeps normal requests (without any known prefix substring) away from JSON parsing — near-zero cost.
+// Codex's guardian and async-review prefixes arrive as developer input messages that the Responses port's translation collects into
+// the system field; Grok Build's arrives as the Chat lane's first system message. One check covers every port.
 func detectClassifier(body []byte) config.ClassifierSource {
 	hasCC := bytes.Contains(body, []byte(classifierSystemPrefix))
-	hasCodex := bytes.Contains(body, []byte(codexGuardianSystemPrefix))
-	if !hasCC && !hasCodex {
+	hasCodexGuardian := bytes.Contains(body, []byte(codexGuardianSystemPrefix))
+	hasCodexAsync := bytes.Contains(body, []byte(codexAsyncReviewSystemPrefix))
+	hasGrok := bytes.Contains(body, []byte(grokAutoModeSystemPrefix))
+	if !hasCC && !hasCodexGuardian && !hasCodexAsync && !hasGrok {
 		return config.ClassifierNone
 	}
 	spans, ok := jsonutil.LocateTopFields(body)
@@ -327,16 +338,25 @@ func detectClassifier(body []byte) config.ClassifierSource {
 	if hasCC && classifierSystemMatches(body, spans, classifierSystemPrefix) {
 		return config.ClassifierCC
 	}
-	if hasCodex && classifierSystemMatches(body, spans, codexGuardianSystemPrefix) {
+	if hasCodexGuardian && classifierSystemMatches(body, spans, codexGuardianSystemPrefix) {
 		return config.ClassifierCodex
+	}
+	if hasCodexAsync && classifierSystemMatches(body, spans, codexAsyncReviewSystemPrefix) {
+		return config.ClassifierCodex
+	}
+	if hasGrok && classifierSystemMatches(body, spans, grokAutoModeSystemPrefix) {
+		return config.ClassifierGrok
 	}
 	return config.ClassifierNone
 }
 
-// classifierTag returns the per-source log tag fragment ("(codex)" for Codex guardian hits, "" for Claude Code).
+// classifierTag returns the per-source log tag fragment ("(codex)" / "(grok)", "" for Claude Code).
 func classifierTag(kind config.ClassifierSource) string {
-	if kind == config.ClassifierCodex {
+	switch kind {
+	case config.ClassifierCodex:
 		return "(codex)"
+	case config.ClassifierGrok:
+		return "(grok)"
 	}
 	return ""
 }
@@ -461,8 +481,11 @@ func forceAdaptiveEffort(body []byte, effort string) (out []byte, level string, 
 }
 
 // maybeRewriteClassifier applies the configured thinking policy when a classifier request matches, so classification returns fast.
-// Both policies first normalize thinking to off; under "low" the post-routing upgrade point then quietly raises it to low
-// upstream (that step needs the final model, which routing settles later) and thinking blocks are stripped from the response.
+// Both rewriting policies first normalize thinking to off; under "low" the post-routing upgrade point then quietly raises it
+// to low upstream (that step needs the final model, which routing settles later) and thinking blocks are stripped from the
+// response. "inherit" (and unset) perform no classifier rewrite at all: the body reaches the classifier upstream exactly as the
+// client and the translation pipeline shaped it, so the classifier only reroutes (handler: "inherit" additionally lets the
+// classified request take its route's convertOff2Low quiet upgrade, for upstreams that reject thinking-off).
 // Idempotence, judged by the Anthropic-native thinking knobs alone (the thinking field, plus output_config's
 // effort for adaptive models): a request already thinking-off (explicit thinking:"disabled") passes through
 // byte-identical and uncounted — the mode is already enforced (under "low" the upgrade point then performs and
@@ -481,7 +504,7 @@ func maybeRewriteClassifier(body []byte) (newBody []byte, rewritten bool) {
 		return body, false
 	}
 	mode := config.ClassifierThinkingModeFor(config.Current(), kind)
-	if mode == "" {
+	if mode == "" || mode == "inherit" {
 		return body, false
 	}
 	spans, ok := jsonutil.LocateTopFields(body)
@@ -506,9 +529,12 @@ func maybeRewriteClassifier(body []byte) (newBody []byte, rewritten bool) {
 	}
 	log.Printf("[rewrite] classifier%s signature hit; thinking disabled (body %d->%d bytes)", classifierTag(kind), len(body), len(newBody))
 	recorder.Stats.ClassifierRewrites.Add(1) // Live status row count: classifier thinking rewrites (off, or the off phase of low)
-	if kind == config.ClassifierCodex {
+	switch kind {
+	case config.ClassifierCodex:
 		recorder.Stats.ClassifierRewritesCodex.Add(1)
-	} else {
+	case config.ClassifierGrok:
+		recorder.Stats.ClassifierRewritesGrok.Add(1)
+	default:
 		recorder.Stats.ClassifierRewritesCC.Add(1)
 	}
 	return newBody, true

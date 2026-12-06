@@ -77,11 +77,13 @@ type logData struct {
 	// (Classifiers is the count of requests matching a classifier signature: tallied whether or not rerouted/rewritten.)
 	ClassifierNoThink int64 `json:"classifierNoThink"`
 
-	// Per-source split of the classifier counters (Claude Code security monitor vs Codex guardian).
+	// Per-source split of the classifier counters (Claude Code security monitor / Codex auto-review / Grok Build auto mode).
 	ClassifiersCC           int64 `json:"classifiersCC"`
 	ClassifiersCodex        int64 `json:"classifiersCodex"`
+	ClassifiersGrok         int64 `json:"classifiersGrok"`
 	ClassifierRewritesCC    int64 `json:"classifierRewritesCC"`
 	ClassifierRewritesCodex int64 `json:"classifierRewritesCodex"`
+	ClassifierRewritesGrok  int64 `json:"classifierRewritesGrok"`
 }
 
 // logDataHandler returns the most recent maxLogBuf log lines and the full status (JSON), polled by the page every 500ms.
@@ -109,8 +111,10 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 	d.ClassifierNoThink = recorder.Stats.ClassifierRewrites.Load()
 	d.ClassifiersCC = recorder.Stats.ClassifierHitsCC.Load()
 	d.ClassifiersCodex = recorder.Stats.ClassifierHitsCodex.Load()
+	d.ClassifiersGrok = recorder.Stats.ClassifierHitsGrok.Load()
 	d.ClassifierRewritesCC = recorder.Stats.ClassifierRewritesCC.Load()
 	d.ClassifierRewritesCodex = recorder.Stats.ClassifierRewritesCodex.Load()
+	d.ClassifierRewritesGrok = recorder.Stats.ClassifierRewritesGrok.Load()
 	d.AvgFirstByte, d.Tps = recorder.Stats.RecentLatency()
 
 	// In-flight stream list: sorted by ID (snapshot is already sorted), showing model and forwarding progress.

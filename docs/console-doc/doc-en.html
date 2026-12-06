@@ -112,10 +112,10 @@ claude</pre>
     <section class="docSec" id="doc-special" data-group="Config &amp; Routing">
       <h3>Dedicated routes</h3>
       <h4>classifier_route</h4>
-      <p>Claude Code's security checks and Codex's approval evaluations send signature requests. A matching request ignores its model and goes straight to <code>classifier_route</code> — a good place for a cheap model, sparing your main quota.</p>
+      <p>Claude Code's security checks, Codex's guardian / async auto-review evaluations, and Grok Build's auto-mode permission classifier send signature requests. A matching request ignores its model and goes straight to <code>classifier_route</code> — a good place for a cheap model, sparing your main quota.</p>
       <ul>
-        <li><code>classifier_thinking</code> takes <code>off</code>, <code>low</code>, or nothing. Unset leaves the request untouched. <code>off</code> rewrites the request to thinking-off for faster verdicts. <code>low</code> turns thinking off first, then quietly upgrades it to low through the <code>convertOff2Low</code> machinery upstream-side, stripping thinking blocks on the way back — the client notices nothing.</li>
-        <li><code>classifier_thinking_cc</code> and <code>classifier_thinking_codex</code> override the shared value per source.</li>
+        <li><code>classifier_thinking</code> takes <code>off</code>, <code>low</code>, <code>inherit</code>, or nothing. Unset leaves the request untouched and keeps classifier hits out of <code>convertOff2Low</code>. <code>off</code> rewrites the request to thinking-off for faster verdicts. <code>low</code> turns thinking off first, then quietly upgrades it to low through the <code>convertOff2Low</code> machinery upstream-side, stripping thinking blocks on the way back — the client notices nothing. <code>inherit</code> performs no classifier rewrite at all (the classifier only reroutes); the request keeps the shape the client and the translation produced, and then follows its route's normal <code>convertOff2Low</code> rules — so an upstream that rejects thinking-off still gets low thinking invisibly, while a client that asked for thinking keeps its own level.</li>
+        <li><code>classifier_thinking_cc</code>, <code>classifier_thinking_codex</code> and <code>classifier_thinking_grok</code> override the shared value per source (Claude Code / Codex / Grok Build).</li>
         <li>Classifier requests carry tiny max_tokens (guardian can send as little as 64). When the <code>low</code> policy needs the 1024-token floor, the proxy raises max_tokens by 1024 upstream-side, invisibly to the client.</li>
       </ul>
       <p>Overall order: classifier signature requests go to <code>classifier_route</code> first, requests carrying <code>"speed":"fast"</code> go to <code>fast_route</code> next, everything else wildcard-matches <code>routes</code> and finally falls back to <code>upstream</code>.</p>
@@ -325,9 +325,10 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>empty</td><td>Upstream base URL; omitted it inherits lazyApply.url, and still empty = no reroute (thinking rewrite only)</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>empty</td><td>Upstream key; empty passes the client token through</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>empty</td><td>Rewritten model name</td></tr>
-        <tr><td><code>classifier_thinking</code></td><td>string</td><td>empty</td><td>Empty, off or low; see "Dedicated routes"</td></tr>
+        <tr><td><code>classifier_thinking</code></td><td>string</td><td>empty</td><td>Empty, off, low or inherit; see "Dedicated routes"</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>empty</td><td>Override for the Claude Code source</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>empty</td><td>Override for the Codex source</td></tr>
+        <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>empty</td><td>Override for the Grok Build source</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>Do not inherit lazyApply</td></tr>
       </table></div>
       <h4>fast_route and multimodal_fallback</h4>
@@ -372,6 +373,7 @@ context_window = 500000</pre>
         <tr><td><code>classifier_thinking</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>classifier_route</td></tr>
+        <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>url</code></td><td>string</td><td>routes[], classifier_route, fast_route, multimodal_fallback and search_fallback</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>routes[], classifier_route, fast_route, multimodal_fallback and search_fallback</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>routes[], classifier_route, fast_route, multimodal_fallback and search_fallback</td></tr>

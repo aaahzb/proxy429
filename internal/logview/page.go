@@ -1109,8 +1109,10 @@ async function poll(){
     latestClsNoThink = d.classifierNoThink || 0;
     latestClsHitsCC = d.classifiersCC || 0;
     latestClsHitsCodex = d.classifiersCodex || 0;
+    latestClsHitsGrok = d.classifiersGrok || 0;
     latestClsRwCC = d.classifierRewritesCC || 0;
     latestClsRwCodex = d.classifierRewritesCodex || 0;
+    latestClsRwGrok = d.classifierRewritesGrok || 0;
     if(document.getElementById('cacheTip').style.display !== 'none') refreshCacheTip();
     if(document.getElementById('cacheModal').style.display !== 'none') refreshCacheModal();
     if(document.getElementById('retryTip').style.display !== 'none') refreshRetryTip();
@@ -1939,8 +1941,8 @@ var latestHeatBase = 0;
 var heatMetric = 2; // 活跃度着色口径：0=请求次数 1=输入+输出 2=输出（默认）
 var latestClsHits = 0;    // 分类器命中总量（classifiers：无论是否分流/改写都计）
 var latestClsNoThink = 0; // 其中实际改写思考配置的次数（classifierNoThink：off 或 low）
-var latestClsHitsCC = 0, latestClsHitsCodex = 0; // 分源命中：Claude Code / Codex
-var latestClsRwCC = 0, latestClsRwCodex = 0;     // 分源思考改写（关思考或降 low）
+var latestClsHitsCC = 0, latestClsHitsCodex = 0, latestClsHitsGrok = 0; // 分源命中：Claude Code / Codex / Grok Build
+var latestClsRwCC = 0, latestClsRwCodex = 0, latestClsRwGrok = 0; // 分源思考改写（关思考或降 low）
 function cacheHitPct(cr, input, cc){ const d=input+cr+(cc||0); return d>0 ? (cr*100/d).toFixed(1)+'%' : '-'; }
 // cacheRowsHTML 生成明细表格；big=true 用大字号（弹窗用）
 function cacheRowsHTML(big){
@@ -2073,9 +2075,9 @@ cardsEl.addEventListener('click', function(e){ if(e.target.closest('#retryCard')
 function clsRowsHTML(big){
   var fs = big ? '14px' : '12px';
   return '<table style="border-collapse:collapse;width:100%;font-size:'+fs+'">'+
-    '<thead><tr style="color:#9a9a9a;text-align:left"><th style="padding:3px 12px 3px 0"></th><th style="padding:3px 12px 3px 0;text-align:right">Claude Code</th><th style="padding:3px 12px 3px 0;text-align:right">Codex</th><th style="padding:3px 0;text-align:right">合计</th></tr></thead><tbody>'+
-    '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">命中</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsCC+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsCodex+'</td><td style="padding:3px 0;text-align:right">'+latestClsHits+'</td></tr>'+
-    '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">思考改写</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwCC+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwCodex+'</td><td style="padding:3px 0;text-align:right">'+latestClsNoThink+'</td></tr>'+
+    '<thead><tr style="color:#9a9a9a;text-align:left"><th style="padding:3px 12px 3px 0"></th><th style="padding:3px 12px 3px 0;text-align:right">Claude Code</th><th style="padding:3px 12px 3px 0;text-align:right">Codex</th><th style="padding:3px 12px 3px 0;text-align:right">Grok Build</th><th style="padding:3px 0;text-align:right">合计</th></tr></thead><tbody>'+
+    '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">命中</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsCC+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsCodex+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsGrok+'</td><td style="padding:3px 0;text-align:right">'+latestClsHits+'</td></tr>'+
+    '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">思考改写</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwCC+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwCodex+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwGrok+'</td><td style="padding:3px 0;text-align:right">'+latestClsNoThink+'</td></tr>'+
     '</tbody></table>';
 }
 function refreshClsTip(){ document.getElementById('clsTip').innerHTML = '<div style="color:#9a9a9a;margin-bottom:4px">分类器明细（命中=无论是否分流/改写都计）</div>' + clsRowsHTML(false); }

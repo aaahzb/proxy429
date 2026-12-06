@@ -45,6 +45,7 @@ var lazyApplyClassifierKeys = []string{
 	"classifier_thinking",
 	"classifier_thinking_cc",
 	"classifier_thinking_codex",
+	"classifier_thinking_grok",
 	"url",
 	"api",
 	"model",

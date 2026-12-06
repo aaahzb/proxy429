@@ -86,11 +86,13 @@ type liveStats struct {
 	ClassifierRewrites atomic.Int64           // Classifier hits with thinking rewritten (off or low) since startup
 	ClassifierHits     atomic.Int64           // Requests matching a classifier signature since startup: counted whether or not rerouted/rewritten
 
-	// Per-source split of the two classifier counters above (Claude Code security monitor vs Codex guardian).
+	// Per-source split of the two classifier counters above (Claude Code security monitor / Codex auto-review / Grok Build auto mode).
 	ClassifierHitsCC        atomic.Int64 // Claude Code (security-monitor prefix) hits
-	ClassifierHitsCodex     atomic.Int64 // Codex guardian (approval-assessment prefix) hits
+	ClassifierHitsCodex     atomic.Int64 // Codex auto-review (guardian approval assessment + async reviewer) hits
+	ClassifierHitsGrok      atomic.Int64 // Grok Build auto-mode permission classifier hits
 	ClassifierRewritesCC    atomic.Int64 // Claude Code thinking rewrites (off or low)
-	ClassifierRewritesCodex atomic.Int64 // Codex guardian thinking rewrites (off or low)
+	ClassifierRewritesCodex atomic.Int64 // Codex auto-review thinking rewrites (off or low)
+	ClassifierRewritesGrok  atomic.Int64 // Grok Build auto-mode thinking rewrites (off or low)
 
 	sampleMu  sync.Mutex         // Guards the sliding windows below (separate from mu, so long streams don't hold the lock)
 	fbSamples []int64            // First-token latency ring buffer (pushed on first byte; the status row's "first token" updates live)

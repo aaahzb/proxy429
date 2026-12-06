@@ -506,19 +506,24 @@ func ValidateConfigEnums(c *Config) error {
 	}
 	if cr := c.ClassifierRoute; cr != nil {
 		switch cr.ClassifierThinking {
-		case "", "off", "low":
+		case "", "off", "low", "inherit":
 		default:
-			return fmt.Errorf("classifier_route has invalid classifier_thinking value %q: only \"off\" and \"low\" are supported (unset = leave the request's thinking untouched)", cr.ClassifierThinking)
+			return fmt.Errorf("classifier_route has invalid classifier_thinking value %q: only \"off\", \"low\" and \"inherit\" are supported (unset = leave the request's thinking untouched)", cr.ClassifierThinking)
 		}
 		switch cr.ClassifierThinkingCC {
-		case "", "off", "low":
+		case "", "off", "low", "inherit":
 		default:
-			return fmt.Errorf("classifier_route has invalid classifier_thinking_cc value %q: only \"off\" and \"low\" are supported (unset = fall back to classifier_thinking)", cr.ClassifierThinkingCC)
+			return fmt.Errorf("classifier_route has invalid classifier_thinking_cc value %q: only \"off\", \"low\" and \"inherit\" are supported (unset = fall back to classifier_thinking)", cr.ClassifierThinkingCC)
 		}
 		switch cr.ClassifierThinkingCodex {
-		case "", "off", "low":
+		case "", "off", "low", "inherit":
 		default:
-			return fmt.Errorf("classifier_route has invalid classifier_thinking_codex value %q: only \"off\" and \"low\" are supported (unset = fall back to classifier_thinking)", cr.ClassifierThinkingCodex)
+			return fmt.Errorf("classifier_route has invalid classifier_thinking_codex value %q: only \"off\", \"low\" and \"inherit\" are supported (unset = fall back to classifier_thinking)", cr.ClassifierThinkingCodex)
+		}
+		switch cr.ClassifierThinkingGrok {
+		case "", "off", "low", "inherit":
+		default:
+			return fmt.Errorf("classifier_route has invalid classifier_thinking_grok value %q: only \"off\", \"low\" and \"inherit\" are supported (unset = fall back to classifier_thinking)", cr.ClassifierThinkingGrok)
 		}
 	}
 	checkOff2Low := func(owner, v string) error {
@@ -626,11 +631,12 @@ func validateLazyApplyEnums(la *LazyApplyConfig) error {
 		{"classifier_thinking", la.ClassifierThinking},
 		{"classifier_thinking_cc", la.ClassifierThinkingCC},
 		{"classifier_thinking_codex", la.ClassifierThinkingCodex},
+		{"classifier_thinking_grok", la.ClassifierThinkingGrok},
 	} {
 		switch f.value {
-		case "", "off", "low":
+		case "", "off", "low", "inherit":
 		default:
-			return fmt.Errorf("lazyApply has invalid %s value %q: only \"off\" and \"low\" are supported", f.name, f.value)
+			return fmt.Errorf("lazyApply has invalid %s value %q: only \"off\", \"low\" and \"inherit\" are supported", f.name, f.value)
 		}
 	}
 	if err := validateDefaultSummaryLevel("lazyApply.summary_level", la.SummaryLevel); err != nil {

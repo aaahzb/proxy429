@@ -73,7 +73,8 @@
     "api": "$DEEPSEEK_KEY",
     "model": "deepseek-v4-flash",
     "classifier_thinking_cc": "low",
-    "classifier_thinking_codex": "off"
+    "classifier_thinking_codex": "off",
+    "classifier_thinking_grok": "off"
   },
   "fast_route": {
     "url": "https://api.deepseek.com",

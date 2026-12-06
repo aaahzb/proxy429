@@ -179,9 +179,12 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	clsKind := detectClassifier(body)
 	if clsKind != config.ClassifierNone {
 		recorder.Stats.ClassifierHits.Add(1) // Count on match: tallied whether or not rerouted/rewritten (observing safety-check request volume)
-		if clsKind == config.ClassifierCodex {
+		switch clsKind {
+		case config.ClassifierCodex:
 			recorder.Stats.ClassifierHitsCodex.Add(1)
-		} else {
+		case config.ClassifierGrok:
+			recorder.Stats.ClassifierHitsGrok.Add(1)
+		default:
 			recorder.Stats.ClassifierHitsCC.Add(1)
 		}
 	}
@@ -232,6 +235,11 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[route] #%d classifier%s %s -> %s (model %s -> %s)", f.ID, classifierTag(clsKind), origModel, cr.URL, origModel, cr.Model)
 		f.RouteReason.Store(recorder.RouteClassifier)
 		f.ConvAnchor = "classifier"
+		// The route's convertOff2Low, resolved with the same client-model match the translation ports used at translate time,
+		// so every lane agrees. Only a classifier policy of "inherit" acts on it below (off/low own the thinking themselves).
+		if rr := config.MatchRouteRule(c, origModel); rr != nil {
+			convFlag = config.EffectiveConvertOff2Low(c, rr.ConvertOff2Low, rr.Presence.Written("convertOff2Low", rr.ConvertOff2Low != ""), rr.NoLazyApply)
+		}
 	} else if c.FastRoute != nil && c.FastRoute.URL != "" && isFastRequest(body, r) {
 		// Fast route: non-classifier requests detected with "speed":"fast" are shunted to the designated upstream.
 		// (A url that is still empty after lazyApply materialization = the lane stays disengaged: the request
@@ -521,21 +529,35 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// their own upgrade decision via ctx. The classifier "low" policy composes the same machinery (clsLow): maybeRewriteClassifier
 	// already normalized thinking to off above (or passed the body through untouched when it already carried the target effect —
 	// for an already-off request the upgrade below is the one real rewrite, so it is counted here rather than in the off phase).
-	// Only the classifier path passes floorBump: a max_tokens too small for the 1024 budget floor is raised by 1024
+	// clsMode is the resolved classifier policy for this source ("" = unset), read once here so the rewrite gate below
+	// agrees with maybeRewriteClassifier. "inherit" means reroute only: no classifier rewrite, but the classified request
+	// still takes its route's convertOff2Low quiet upgrade, so an upstream that rejects thinking-off is served low thinking
+	// without the client noticing. Unset ("") keeps classifier hits out of convertOff2Low: it promises the request's thinking
+	// passes through as-is, all the way to the wire.
+	clsMode := ""
+	if clsKind != config.ClassifierNone {
+		clsMode = config.ClassifierThinkingModeFor(c, clsKind)
+	}
+	clsLow := clsMode == "low"
+	inheritCls := clsMode == "inherit"
+	// Only the classifier lane passes floorBump: a max_tokens too small for the 1024 budget floor is raised by 1024
 	// upstream-side instead of abandoning the upgrade (guardian requests arrive with max_tokens as small as 64).
-	clsLow := clsKind != config.ClassifierNone && config.ClassifierThinkingModeFor(c, clsKind) == "low"
-	if clsLow || (convFlag == "all" && clsKind == config.ClassifierNone && f.Translated == "" && r.URL.Path == "/v1/messages") {
+	floorBump := clsLow || inheritCls
+	if clsLow || (convFlag == "all" && (clsKind == config.ClassifierNone || inheritCls) && f.Translated == "" && r.URL.Path == "/v1/messages") {
 		effModel := targetModel
 		if effModel == "" {
 			effModel = origModel
 		}
-		if nb, upgraded, abandoned, bumped := translate.MaybeUpgradeOffToLow(body, effModel, clsLow); upgraded {
+		if nb, upgraded, abandoned, bumped := translate.MaybeUpgradeOffToLow(body, effModel, floorBump); upgraded {
 			if clsLow && !clsRewrote {
 				// The off phase passed this already-off request through untouched: the upgrade here is the one real rewrite, so it counts here.
 				recorder.Stats.ClassifierRewrites.Add(1)
-				if clsKind == config.ClassifierCodex {
+				switch clsKind {
+				case config.ClassifierCodex:
 					recorder.Stats.ClassifierRewritesCodex.Add(1)
-				} else {
+				case config.ClassifierGrok:
+					recorder.Stats.ClassifierRewritesGrok.Add(1)
+				default:
 					recorder.Stats.ClassifierRewritesCC.Add(1)
 				}
 			}
@@ -543,6 +565,8 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				log.Printf("[off->low] #%d classifier%s thinking-off quietly upgraded to low thinking (max_tokens raised by 1024 to fit the 1024-token budget floor; body %d->%d bytes); thinking blocks stripped on return", f.ID, classifierTag(clsKind), len(body), len(nb))
 			} else if clsLow {
 				log.Printf("[off->low] #%d classifier%s thinking-off quietly upgraded to low thinking (body %d->%d bytes); thinking blocks stripped on return", f.ID, classifierTag(clsKind), len(body), len(nb))
+			} else if inheritCls {
+				log.Printf("[off->low] #%d classifier%s inherit: route convertOff2Low upgraded explicit thinking-off to low thinking (body %d->%d bytes); thinking blocks stripped on return", f.ID, classifierTag(clsKind), len(body), len(nb))
 			} else {
 				log.Printf("[off->low] #%d explicit thinking-off quietly upgraded to low thinking (body %d->%d bytes); thinking blocks stripped on return", f.ID, len(body), len(nb))
 			}
@@ -551,7 +575,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			f.Think = "off->low"
 			f.StripThinking.Store(true)
 		} else if abandoned {
-			// Reachable only with floorBump off (convertOff2Low): the classifier path raises max_tokens instead.
+			// Reachable only with floorBump off: convertOff2Low on ordinary traffic abandons instead of raising max_tokens.
 			log.Printf("[off->low] #%d upgrade abandoned: max_tokens too small for the 1024-token budget floor; request stays thinking-off", f.ID)
 		}
 	}

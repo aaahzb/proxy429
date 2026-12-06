@@ -101,8 +101,8 @@ func reloadConfig() error {
 	config.Store(c)
 	config.SetConfigWarnings(warns)
 	translate.ReconcileResponsesServer(c.ResponsesListen, handler) // Responses port starts/stops dynamically with config reload
-	log.Printf("[reload] config reloaded: http://%s -> %s (max retries %d, classifier thinking: cc=%q codex=%q, removed-key warnings=%d)",
-		c.Listen, c.Upstream, c.MaxRetries, config.ClassifierThinkingModeFor(c, config.ClassifierCC), config.ClassifierThinkingModeFor(c, config.ClassifierCodex), len(warns))
+	log.Printf("[reload] config reloaded: http://%s -> %s (max retries %d, classifier thinking: cc=%q codex=%q grok=%q, removed-key warnings=%d)",
+		c.Listen, c.Upstream, c.MaxRetries, config.ClassifierThinkingModeFor(c, config.ClassifierCC), config.ClassifierThinkingModeFor(c, config.ClassifierCodex), config.ClassifierThinkingModeFor(c, config.ClassifierGrok), len(warns))
 	return nil
 }
 
@@ -193,8 +193,8 @@ func Main() {
 		log.Printf("[config] WARNING: %s (the key is inert; the proxy runs without its old behavior)", config.RemovedKeyWarningEN(k))
 	}
 
-	log.Printf("proxy started %s: listening http://%s -> forwarding to %s (max retries %d, classifier thinking: cc=%q codex=%q)",
-		Version, c.Listen, c.Upstream, c.MaxRetries, config.ClassifierThinkingModeFor(c, config.ClassifierCC), config.ClassifierThinkingModeFor(c, config.ClassifierCodex))
+	log.Printf("proxy started %s: listening http://%s -> forwarding to %s (max retries %d, classifier thinking: cc=%q codex=%q grok=%q)",
+		Version, c.Listen, c.Upstream, c.MaxRetries, config.ClassifierThinkingModeFor(c, config.ClassifierCC), config.ClassifierThinkingModeFor(c, config.ClassifierCodex), config.ClassifierThinkingModeFor(c, config.ClassifierGrok))
 
 	// Wire the web console to the proxy core before the server starts serving.
 	configureConsole()

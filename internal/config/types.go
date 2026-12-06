@@ -83,9 +83,10 @@ type ClassifierRoute struct {
 	URL                     string `json:"url"`                                 // Target upstream base URL
 	API                     string `json:"api"`                                 // Target API key; empty = pass through the client's token
 	Model                   string `json:"model"`                               // Target model name to rewrite to; empty = leave the model field unchanged
-	ClassifierThinking      string `json:"classifier_thinking,omitempty"`       // Shared classifier thinking policy: ""/unset = leave the request's thinking untouched; "off" = rewrite the body to thinking-off so classification returns fast; "low" = lower adaptive thinking to effort low (non-adaptive shapes pass through untouched)
+	ClassifierThinking      string `json:"classifier_thinking,omitempty"`       // Shared classifier thinking policy: ""/unset = leave the request's thinking untouched and keep classifier hits out of convertOff2Low; "off" = rewrite the body to thinking-off so classification returns fast; "low" = lower adaptive thinking to effort low (non-adaptive shapes pass through untouched); "inherit" = no classifier rewrite — the classifier only reroutes, and the request then follows its route's normal convertOff2Low rules
 	ClassifierThinkingCC    string `json:"classifier_thinking_cc,omitempty"`    // Claude Code override of classifier_thinking; unset = fall back to the shared value
-	ClassifierThinkingCodex string `json:"classifier_thinking_codex,omitempty"` // Codex guardian override of classifier_thinking; unset = fall back to the shared value
+	ClassifierThinkingCodex string `json:"classifier_thinking_codex,omitempty"` // Codex override of classifier_thinking; unset = fall back to the shared value
+	ClassifierThinkingGrok  string `json:"classifier_thinking_grok,omitempty"`  // Grok Build override of classifier_thinking; unset = fall back to the shared value
 	NoLazyApply             bool   `json:"noLazyApply,omitempty"`               // This route ignores every lazyApply default; its own explicit fields stay authoritative
 
 	Presence ConfigPresence `json:"-"` // Source-key presence captured after variable/pattern expansion
@@ -188,6 +189,7 @@ type LazyApplyConfig struct {
 	ClassifierThinking      string `json:"classifier_thinking,omitempty"`       // Default for classifier_route.classifier_thinking
 	ClassifierThinkingCC    string `json:"classifier_thinking_cc,omitempty"`    // Default for classifier_route.classifier_thinking_cc
 	ClassifierThinkingCodex string `json:"classifier_thinking_codex,omitempty"` // Default for classifier_route.classifier_thinking_codex
+	ClassifierThinkingGrok  string `json:"classifier_thinking_grok,omitempty"`  // Default for classifier_route.classifier_thinking_grok
 
 	Presence ConfigPresence `json:"-"` // Source-key presence captured after variable expansion
 }

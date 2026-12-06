@@ -118,10 +118,10 @@ claude</pre>
     <section class="docSec" id="doc-special" data-group="配置与路由">
       <h3>专用路由</h3>
       <h4>classifier_route</h4>
-      <p>Claude Code 的安全判断和 Codex 的审批评估会发出特征请求。命中特征的请求无视原模型，直接走 <code>classifier_route</code>，适合甩给便宜模型，省主模型额度。</p>
+      <p>Claude Code 的安全判断、Codex 的 guardian / 异步自动审查，以及 Grok Build 的 auto 权限分类器会发出特征请求。命中特征的请求无视原模型，直接走 <code>classifier_route</code>，适合甩给便宜模型，省主模型额度。</p>
       <ul>
-        <li><code>classifier_thinking</code> 可选 <code>off</code>、<code>low</code> 或不写。不写就保持请求原样。<code>off</code> 把请求改写成关思考，分类返回更快。<code>low</code> 先关思考，再按 <code>convertOff2Low</code> 的机制悄悄升级成 low 发给上游，回传剥掉思考块，客户端无感。</li>
-        <li><code>classifier_thinking_cc</code> 和 <code>classifier_thinking_codex</code> 按来源分别覆盖共享值。</li>
+        <li><code>classifier_thinking</code> 可选 <code>off</code>、<code>low</code>、<code>inherit</code> 或不写。不写就保持请求原样，分类器命中也不会进入 <code>convertOff2Low</code>。<code>off</code> 把请求改写成关思考，分类返回更快。<code>low</code> 先关思考，再按 <code>convertOff2Low</code> 的机制悄悄升级成 low 发给上游，回传剥掉思考块，客户端无感。<code>inherit</code> 完全不做分类器改写（分类器只负责分流），请求保持客户端与翻译口生成的形态，然后照常走所属路由的 <code>convertOff2Low</code> 规则——上游不接受关思考时仍会无感地拿到 low 思考，而请求本身要思考的客户端也能保住自己的档位。</li>
+        <li><code>classifier_thinking_cc</code>、<code>classifier_thinking_codex</code> 和 <code>classifier_thinking_grok</code> 按来源（Claude Code / Codex / Grok Build）分别覆盖共享值。</li>
         <li>分类器请求的 max_tokens 很小（guardian 可能只有 64）。<code>low</code> 策略需要 1024 token 地板时，代理会在上游侧把 max_tokens 增加 1024 来补足，客户端无感。</li>
       </ul>
       <p>整体顺序：分类器特征请求先走 <code>classifier_route</code>，带 <code>"speed":"fast"</code> 的请求再走 <code>fast_route</code>，其余按 <code>routes</code> 通配匹配，最后落到 <code>upstream</code>。</p>
@@ -331,9 +331,10 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>空</td><td>上游 base URL；省略时继承 lazyApply.url，仍为空 = 不换上游，只做思考改写</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>空</td><td>上游 key；空等于透传客户端 token</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>空</td><td>改写后的模型名</td></tr>
-        <tr><td><code>classifier_thinking</code></td><td>string</td><td>空</td><td>空、off 或 low；见「专用路由」</td></tr>
+        <tr><td><code>classifier_thinking</code></td><td>string</td><td>空</td><td>空、off、low 或 inherit；见「专用路由」</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>空</td><td>Claude Code 来源的覆盖值</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>空</td><td>Codex 来源的覆盖值</td></tr>
+        <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>空</td><td>Grok Build 来源的覆盖值</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>不继承 lazyApply</td></tr>
       </table></div>
       <h4>fast_route 与 multimodal_fallback</h4>
@@ -378,6 +379,7 @@ context_window = 500000</pre>
         <tr><td><code>classifier_thinking</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>classifier_route</td></tr>
+        <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>url</code></td><td>string</td><td>routes[]、classifier_route、fast_route、multimodal_fallback 与 search_fallback</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>routes[]、classifier_route、fast_route、multimodal_fallback 与 search_fallback</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>routes[]、classifier_route、fast_route、multimodal_fallback 与 search_fallback</td></tr>
@@ -590,10 +592,10 @@ claude</pre>
     <section class="docSec" id="doc-special" data-group="Config &amp; Routing">
       <h3>Dedicated routes</h3>
       <h4>classifier_route</h4>
-      <p>Claude Code's security checks and Codex's approval evaluations send signature requests. A matching request ignores its model and goes straight to <code>classifier_route</code> — a good place for a cheap model, sparing your main quota.</p>
+      <p>Claude Code's security checks, Codex's guardian / async auto-review evaluations, and Grok Build's auto-mode permission classifier send signature requests. A matching request ignores its model and goes straight to <code>classifier_route</code> — a good place for a cheap model, sparing your main quota.</p>
       <ul>
-        <li><code>classifier_thinking</code> takes <code>off</code>, <code>low</code>, or nothing. Unset leaves the request untouched. <code>off</code> rewrites the request to thinking-off for faster verdicts. <code>low</code> turns thinking off first, then quietly upgrades it to low through the <code>convertOff2Low</code> machinery upstream-side, stripping thinking blocks on the way back — the client notices nothing.</li>
-        <li><code>classifier_thinking_cc</code> and <code>classifier_thinking_codex</code> override the shared value per source.</li>
+        <li><code>classifier_thinking</code> takes <code>off</code>, <code>low</code>, <code>inherit</code>, or nothing. Unset leaves the request untouched and keeps classifier hits out of <code>convertOff2Low</code>. <code>off</code> rewrites the request to thinking-off for faster verdicts. <code>low</code> turns thinking off first, then quietly upgrades it to low through the <code>convertOff2Low</code> machinery upstream-side, stripping thinking blocks on the way back — the client notices nothing. <code>inherit</code> performs no classifier rewrite at all (the classifier only reroutes); the request keeps the shape the client and the translation produced, and then follows its route's normal <code>convertOff2Low</code> rules — so an upstream that rejects thinking-off still gets low thinking invisibly, while a client that asked for thinking keeps its own level.</li>
+        <li><code>classifier_thinking_cc</code>, <code>classifier_thinking_codex</code> and <code>classifier_thinking_grok</code> override the shared value per source (Claude Code / Codex / Grok Build).</li>
         <li>Classifier requests carry tiny max_tokens (guardian can send as little as 64). When the <code>low</code> policy needs the 1024-token floor, the proxy raises max_tokens by 1024 upstream-side, invisibly to the client.</li>
       </ul>
       <p>Overall order: classifier signature requests go to <code>classifier_route</code> first, requests carrying <code>"speed":"fast"</code> go to <code>fast_route</code> next, everything else wildcard-matches <code>routes</code> and finally falls back to <code>upstream</code>.</p>
@@ -803,9 +805,10 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>empty</td><td>Upstream base URL; omitted it inherits lazyApply.url, and still empty = no reroute (thinking rewrite only)</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>empty</td><td>Upstream key; empty passes the client token through</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>empty</td><td>Rewritten model name</td></tr>
-        <tr><td><code>classifier_thinking</code></td><td>string</td><td>empty</td><td>Empty, off or low; see "Dedicated routes"</td></tr>
+        <tr><td><code>classifier_thinking</code></td><td>string</td><td>empty</td><td>Empty, off, low or inherit; see "Dedicated routes"</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>empty</td><td>Override for the Claude Code source</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>empty</td><td>Override for the Codex source</td></tr>
+        <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>empty</td><td>Override for the Grok Build source</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>Do not inherit lazyApply</td></tr>
       </table></div>
       <h4>fast_route and multimodal_fallback</h4>
@@ -850,6 +853,7 @@ context_window = 500000</pre>
         <tr><td><code>classifier_thinking</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>classifier_route</td></tr>
+        <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>url</code></td><td>string</td><td>routes[], classifier_route, fast_route, multimodal_fallback and search_fallback</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>routes[], classifier_route, fast_route, multimodal_fallback and search_fallback</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>routes[], classifier_route, fast_route, multimodal_fallback and search_fallback</td></tr>

@@ -26,7 +26,7 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 			"summary_mode":true,"summary_thinking":true,"summary_level":"max",
 			"claudeSearchThinking":"max","claudeSearchSummary":"forceMid",
 			"noBullshitOnEmptyClaudeSearch":true,
-			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off"}}`)
+			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"}}`)
 		la := c.LazyApply
 		if la == nil {
 			t.Fatal("LazyApply is nil")
@@ -46,7 +46,7 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 		if la.NoBullshitOnEmptyClaudeSearch == nil || !*la.NoBullshitOnEmptyClaudeSearch {
 			t.Errorf("guard field decoded wrong: %+v", la.NoBullshitOnEmptyClaudeSearch)
 		}
-		if la.ClassifierThinking != "off" || la.ClassifierThinkingCC != "low" || la.ClassifierThinkingCodex != "off" {
+		if la.ClassifierThinking != "off" || la.ClassifierThinkingCC != "low" || la.ClassifierThinkingCodex != "off" || la.ClassifierThinkingGrok != "low" {
 			t.Errorf("classifier fields decoded wrong: %+v", la)
 		}
 	})
@@ -86,6 +86,7 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 			{"classifier_thinking", "mid"},
 			{"classifier_thinking_cc", "high"},
 			{"classifier_thinking_codex", "none"},
+			{"classifier_thinking_grok", "medium"},
 			{"summary_level", "ultra"},
 		}
 		for _, tc := range cases {
@@ -99,6 +100,21 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 		_, _, err := ParseConfig([]byte(body))
 		if err == nil || !strings.Contains(err.Error(), "lazyApply.enhance_search") {
 			t.Errorf("nested summary_level: want a lazyApply.enhance_search error, got %v", err)
+		}
+	})
+
+	t.Run("inherit accepted on every classifier key", func(t *testing.T) {
+		for _, key := range []string{"classifier_thinking", "classifier_thinking_cc", "classifier_thinking_codex", "classifier_thinking_grok"} {
+			body := `{"upstream":"http://u","lazyApply":{"` + key + `":"inherit"}}`
+			if _, _, err := ParseConfig([]byte(body)); err != nil {
+				t.Errorf("lazyApply.%s=inherit: %v", key, err)
+			}
+		}
+		for _, key := range []string{"classifier_thinking", "classifier_thinking_cc", "classifier_thinking_codex", "classifier_thinking_grok"} {
+			body := `{"upstream":"http://u","classifier_route":{"url":"http://c","` + key + `":"inherit"}}`
+			if _, _, err := ParseConfig([]byte(body)); err != nil {
+				t.Errorf("classifier_route.%s=inherit: %v", key, err)
+			}
 		}
 	})
 
@@ -232,7 +248,7 @@ func TestLazyApplyEffectiveRouteFields(t *testing.T) {
 func TestLazyApplyEffectiveClassifier(t *testing.T) {
 	c := mustParseLazy(t, `{
 		"upstream":"http://u",
-		"lazyApply":{"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off"},
+		"lazyApply":{"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"},
 		"classifier_route":{"url":"http://c"}
 	}`)
 	if got := ClassifierThinkingModeFor(c, ClassifierCC); got != "low" {
@@ -240,6 +256,9 @@ func TestLazyApplyEffectiveClassifier(t *testing.T) {
 	}
 	if got := ClassifierThinkingModeFor(c, ClassifierCodex); got != "off" {
 		t.Errorf("codex inherited mode = %q, want off", got)
+	}
+	if got := ClassifierThinkingModeFor(c, ClassifierGrok); got != "low" {
+		t.Errorf("grok inherited mode = %q, want low", got)
 	}
 
 	c = mustParseLazy(t, `{
@@ -256,10 +275,10 @@ func TestLazyApplyEffectiveClassifier(t *testing.T) {
 
 	c = mustParseLazy(t, `{
 		"upstream":"http://u",
-		"lazyApply":{"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off"},
+		"lazyApply":{"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"},
 		"classifier_route":{"url":"http://c","noLazyApply":true}
 	}`)
-	for _, kind := range []ClassifierSource{ClassifierCC, ClassifierCodex} {
+	for _, kind := range []ClassifierSource{ClassifierCC, ClassifierCodex, ClassifierGrok} {
 		if got := ClassifierThinkingModeFor(c, kind); got != "" {
 			t.Errorf("noLazyApply classifier mode = %q, want empty", got)
 		}
@@ -273,6 +292,40 @@ func TestLazyApplyEffectiveClassifier(t *testing.T) {
 	}`)
 	if got := ClassifierThinkingModeFor(c, ClassifierCC); got != "low" {
 		t.Errorf("inherited cc should win over local shared off, got %q", got)
+	}
+
+	// A local per-source Grok override beats the shared value; Codex stays on the shared one.
+	c = mustParseLazy(t, `{
+		"upstream":"http://u",
+		"classifier_route":{"url":"http://c","classifier_thinking":"off","classifier_thinking_grok":"low"}
+	}`)
+	if got := ClassifierThinkingModeFor(c, ClassifierGrok); got != "low" {
+		t.Errorf("local grok override = %q, want low", got)
+	}
+	if got := ClassifierThinkingModeFor(c, ClassifierCodex); got != "off" {
+		t.Errorf("codex should keep shared off, got %q", got)
+	}
+
+	// "inherit" is an explicit per-source decision (reroute only): it beats the shared value, while the other
+	// sources keep following it. A shared "inherit" resolves the same way for every source.
+	c = mustParseLazy(t, `{
+		"upstream":"http://u",
+		"classifier_route":{"url":"http://c","classifier_thinking":"off","classifier_thinking_grok":"inherit"}
+	}`)
+	if got := ClassifierThinkingModeFor(c, ClassifierGrok); got != "inherit" {
+		t.Errorf("local grok inherit = %q, want inherit", got)
+	}
+	if got := ClassifierThinkingModeFor(c, ClassifierCC); got != "off" {
+		t.Errorf("cc should keep shared off, got %q", got)
+	}
+	c = mustParseLazy(t, `{
+		"upstream":"http://u",
+		"classifier_route":{"url":"http://c","classifier_thinking":"inherit"}
+	}`)
+	for _, kind := range []ClassifierSource{ClassifierCC, ClassifierCodex, ClassifierGrok} {
+		if got := ClassifierThinkingModeFor(c, kind); got != "inherit" {
+			t.Errorf("shared inherit mode = %q, want inherit", got)
+		}
 	}
 }
 
