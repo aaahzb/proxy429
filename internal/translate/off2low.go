@@ -15,15 +15,13 @@ import (
 )
 
 // lowBudgetFloor is the Anthropic API's minimum budget_tokens; the budget counts inside max_tokens, so a budget
-// model needs max_tokens > 1024 to think at all. lowThinkingBudget refuses below it; the classifier-low path
-// (floorBump in MaybeUpgradeOffToLow) instead raises max_tokens by exactly this much, the client's answer room
-// riding on top untouched.
+// model needs max_tokens > 1024 to think at all. lowThinkingBudget refuses below it, and MaybeUpgradeOffToLow
+// abandons the upgrade rather than reshape the request's output ceiling.
 const lowBudgetFloor = 1024
 
 // lowThinkingBudget computes budget_tokens for a quiet low upgrade: 2048 capped at max_tokens/2;
-// ok=false when even the 1024 floor doesn't fit (the caller keeps thinking off — or, on the classifier-low
-// path, raises max_tokens by the floor and upgrades anyway). maxTokens<=0 (field absent or unparseable)
-// means no ceiling. Shared by the translation port (upgradeNoneToLow) and the native port
+// ok=false when even the 1024 floor doesn't fit (the caller keeps thinking off). maxTokens<=0 (field absent or
+// unparseable) means no ceiling. Shared by the translation port (upgradeNoneToLow) and the native port
 // (MaybeUpgradeOffToLow) so both ports pick the same shape.
 func lowThinkingBudget(maxTokens int64) (budget int64, ok bool) {
 	b := EffortToThinkingBudget("low")
@@ -42,28 +40,27 @@ func lowThinkingBudget(maxTokens int64) (budget int64, ok bool) {
 // Detection: the thinking value contains "disabled", or thinking is absent and reasoning_effort carries an explicit off
 // word (none/off/disabled). A request carrying no explicit off signal passes through untouched.
 // Shape: adaptive-class targets get thinking:{"type":"adaptive"}+output_config:{"effort":"low"}; budget-class targets get
-// thinking:{"type":"enabled","budget_tokens":N} from lowThinkingBudget — when the 1024 floor doesn't fit, the upgrade is
-// abandoned (abandoned=true, body untouched, the caller logs and stays off), UNLESS floorBump is on (the classifier-lane
-// paths; plain convertOff2Low passes false): then max_tokens is raised by exactly lowBudgetFloor upstream-side and the
-// budget is the floor itself (the half-max cap would clamp below it, so it does not apply to a bumped request; the
-// client's answer room rides on top untouched and never sees the raised cap). Adaptive-class targets get the same raise
-// under the same <2*floor size threshold so low thinking can't starve the answer.
+// thinking:{"type":"enabled","budget_tokens":N} from lowThinkingBudget. max_tokens is never touched: an upgrade that cannot
+// fit the request's own output ceiling is abandoned instead (abandoned=true, body untouched, the caller logs and the
+// request stays thinking-off), so the client's answer space is never traded away for thinking. Budget-class targets need
+// max_tokens > 1024 for the budget floor (and the half-max cap); adaptive-class targets carry no budget of their own but
+// need the same room under the <2*floor threshold — below it low thinking can consume the whole ceiling and leave an empty
+// answer.
 // thinkStyle is the route-declared thinking shape (routes[].thinking after lazyApply: "adaptive" / "budget" / "auto" /
 // ""), mirroring the translation port's parameter of the same name so both ports pick the same shape for the same target:
 // "adaptive"/"budget" override the model-name lookup; ""/"auto" keep it. The classifier lane passes it so a route that
 // declared adaptive (the usual way to describe an adaptive-class target) is served adaptive here too, instead of the
-// budget shape a lookup against a non-antthropic target model would otherwise pick — budget spends answer space, and an
+// budget shape a lookup against a non-anthropic target model would otherwise pick — budget spends answer space, and an
 // upstream that ignores budget_tokens spends all of it on thinking, leaving an empty verdict.
-// bumped reports the raise.
 // On upgrade: reasoning deleted, reasoning_effort set to "low" (set or appended — belt-and-braces for
 // OpenAI-vocabulary upstreams, mirroring the classifier rewrite's "none"), temperature/top_p deleted
 // (thinking-on forbids sampling knobs, same rule as the translation port). All edits go through
 // jsonutil.SetTopLevelJSONValue: positional, every other field's bytes and order preserved.
-// Returns (newBody, upgraded, abandoned, bumped); newBody is the original body when upgraded=false.
-func MaybeUpgradeOffToLow(body []byte, effModel, thinkStyle string, floorBump bool) (newBody []byte, upgraded, abandoned, bumped bool) {
+// Returns (newBody, upgraded, abandoned); newBody is the original body when upgraded=false.
+func MaybeUpgradeOffToLow(body []byte, effModel, thinkStyle string) (newBody []byte, upgraded, abandoned bool) {
 	spans, ok := jsonutil.LocateTopFields(body)
 	if !ok {
-		return body, false, false, false
+		return body, false, false
 	}
 	var thinkVal, effortVal []byte
 	var maxTokens int64
@@ -86,10 +83,9 @@ func MaybeUpgradeOffToLow(body []byte, effModel, thinkStyle string, floorBump bo
 		explicitOff = reasoningExplicitlyDisabled(strings.Trim(string(effortVal), `"`))
 	}
 	if !explicitOff {
-		return body, false, false, false
+		return body, false, false
 	}
 	var thinkingJSON, outputConfigJSON []byte
-	var raisedMaxTokens int64
 	adaptiveShape := usesAdaptiveThinking(effModel)
 	switch thinkStyle {
 	case "adaptive":
@@ -100,30 +96,21 @@ func MaybeUpgradeOffToLow(body []byte, effModel, thinkStyle string, floorBump bo
 	if adaptiveShape {
 		thinkingJSON = []byte(`{"type":"adaptive"}`)
 		outputConfigJSON = []byte(`{"effort":"low"}`)
-		// No budget floor on this shape, but a tiny max_tokens would let even low thinking starve the answer:
-		// the classifier-low path raises it by the floor, same size threshold as the budget branch.
-		if floorBump && maxTokens > 0 && maxTokens < 2*lowBudgetFloor {
-			raisedMaxTokens = maxTokens + lowBudgetFloor
+		// No budget of its own, but a ceiling below the same 2*floor threshold leaves low thinking able to spend
+		// the whole answer space: abandon rather than raise the client's max_tokens.
+		if maxTokens > 0 && maxTokens < 2*lowBudgetFloor {
+			return body, false, true
 		}
 	} else {
 		b, ok := lowThinkingBudget(maxTokens)
 		if !ok {
-			if !floorBump {
-				return body, false, true, false
-			}
-			// Classifier-low path (guardian requests arrive with max_tokens as small as 64): raise max_tokens
-			// by the floor instead of abandoning; budget = the floor itself, answer room untouched on top.
-			b = lowBudgetFloor
-			raisedMaxTokens = maxTokens + lowBudgetFloor
+			return body, false, true
 		}
 		thinkingJSON = []byte(fmt.Sprintf(`{"type":"enabled","budget_tokens":%d}`, b))
 	}
 	nb, ok := jsonutil.SetTopLevelJSONValue(body, "thinking", thinkingJSON)
 	if !ok {
-		return body, false, false, false
-	}
-	if raisedMaxTokens > 0 {
-		nb, _ = jsonutil.SetTopLevelJSONValue(nb, "max_tokens", []byte(strconv.FormatInt(raisedMaxTokens, 10)))
+		return body, false, false
 	}
 	if outputConfigJSON != nil {
 		nb, _ = jsonutil.SetTopLevelJSONValue(nb, "output_config", outputConfigJSON)
@@ -134,7 +121,7 @@ func MaybeUpgradeOffToLow(body []byte, effModel, thinkStyle string, floorBump bo
 	nb, _ = jsonutil.SetTopLevelJSONValue(nb, "reasoning", nil)   // Responses-vocabulary field: gone
 	nb, _ = jsonutil.SetTopLevelJSONValue(nb, "temperature", nil) // Thinking-on forbids sampling knobs upstream-side
 	nb, _ = jsonutil.SetTopLevelJSONValue(nb, "top_p", nil)
-	return nb, true, false, raisedMaxTokens > 0
+	return nb, true, false
 }
 
 // ThinkingStripper removes thinking/redacted_thinking blocks from an Anthropic response (the response half of a

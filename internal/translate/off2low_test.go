@@ -30,7 +30,7 @@ func TestLowThinkingBudget(t *testing.T) {
 // max_tokens/2), adaptive models get adaptive+output_config.effort:"low".
 func TestUpgradeOffToLowShapes(t *testing.T) {
 	// Budget shape.
-	nb, up, ab, _ := MaybeUpgradeOffToLow([]byte(`{"model":"m","max_tokens":8192,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", false)
+	nb, up, ab := MaybeUpgradeOffToLow([]byte(`{"model":"m","max_tokens":8192,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "")
 	if !up || ab {
 		t.Fatalf("budget 模型应升级: up=%v ab=%v", up, ab)
 	}
@@ -50,7 +50,7 @@ func TestUpgradeOffToLowShapes(t *testing.T) {
 	}
 
 	// Budget cap: 3000/2=1500.
-	nb, up, _, _ = MaybeUpgradeOffToLow([]byte(`{"max_tokens":3000,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", false)
+	nb, up, _ = MaybeUpgradeOffToLow([]byte(`{"max_tokens":3000,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "")
 	if !up {
 		t.Fatal("应升级")
 	}
@@ -60,7 +60,7 @@ func TestUpgradeOffToLowShapes(t *testing.T) {
 	}
 
 	// Adaptive shape: output_config is replaced in place with effort:"low".
-	nb, up, _, _ = MaybeUpgradeOffToLow([]byte(`{"max_tokens":8192,"thinking":{"type":"disabled"},"output_config":{"effort":"high"}}`), "claude-sonnet-5", "", false)
+	nb, up, _ = MaybeUpgradeOffToLow([]byte(`{"max_tokens":8192,"thinking":{"type":"disabled"},"output_config":{"effort":"high"}}`), "claude-sonnet-5", "")
 	if !up {
 		t.Fatal("adaptive 模型应升级")
 	}
@@ -78,12 +78,12 @@ func TestUpgradeOffToLowShapes(t *testing.T) {
 // when the real target model is budget-class by lookup — the case that used to spend the whole max_tokens pool
 // on thinking and return an empty verdict. "budget" pins the opposite way; ""/auto keep the model lookup.
 func TestUpgradeOffToLowThinkStyleOverride(t *testing.T) {
-	body := []byte(`{"max_tokens":64,"thinking":{"type":"disabled"}}`)
+	body := []byte(`{"max_tokens":8192,"thinking":{"type":"disabled"}}`)
 
-	// Lookup alone: deepseek is budget-class, so the classifier lane's floor bump yields enabled+1024.
-	nb, up, _, bumped := MaybeUpgradeOffToLow(body, "deepseek-v4-flash", "", true)
-	if !up || !bumped {
-		t.Fatalf("budget lookup: up=%v bumped=%v, want both true", up, bumped)
+	// Lookup alone: deepseek is budget-class, so the upgrade takes the enabled+budget_tokens shape.
+	nb, up, ab := MaybeUpgradeOffToLow(body, "deepseek-v4-flash", "")
+	if !up || ab {
+		t.Fatalf("budget lookup: up=%v ab=%v, want up=true ab=false", up, ab)
 	}
 	var p map[string]interface{}
 	if err := json.Unmarshal(nb, &p); err != nil {
@@ -94,9 +94,9 @@ func TestUpgradeOffToLowThinkStyleOverride(t *testing.T) {
 	}
 
 	// Declared adaptive on the route wins over the lookup: adaptive + effort low, no budget_tokens.
-	nb, up, _, bumped = MaybeUpgradeOffToLow(body, "deepseek-v4-flash", "adaptive", true)
-	if !up {
-		t.Fatal("adaptive override 应升级")
+	nb, up, ab = MaybeUpgradeOffToLow(body, "deepseek-v4-flash", "adaptive")
+	if !up || ab {
+		t.Fatalf("adaptive override 应升级: up=%v ab=%v", up, ab)
 	}
 	if err := json.Unmarshal(nb, &p); err != nil {
 		t.Fatalf("升级后非法 JSON: %v", err)
@@ -116,7 +116,7 @@ func TestUpgradeOffToLowThinkStyleOverride(t *testing.T) {
 	}
 
 	// "budget" pins the budget shape even for adaptive-class models.
-	nb, up, _, _ = MaybeUpgradeOffToLow([]byte(`{"max_tokens":8192,"thinking":{"type":"disabled"}}`), "claude-sonnet-5", "budget", false)
+	nb, up, _ = MaybeUpgradeOffToLow(body, "claude-sonnet-5", "budget")
 	if !up {
 		t.Fatal("budget override 应升级")
 	}
@@ -128,7 +128,7 @@ func TestUpgradeOffToLowThinkStyleOverride(t *testing.T) {
 	}
 
 	// "auto" behaves like the lookup.
-	nb, _, _, _ = MaybeUpgradeOffToLow([]byte(`{"max_tokens":8192,"thinking":{"type":"disabled"}}`), "claude-sonnet-5", "auto", false)
+	nb, _, _ = MaybeUpgradeOffToLow(body, "claude-sonnet-5", "auto")
 	if err := json.Unmarshal(nb, &p); err != nil {
 		t.Fatalf("升级后非法 JSON: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestUpgradeOffToLowDetection(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			nb, up, ab, _ := MaybeUpgradeOffToLow([]byte(tc.body), "deepseek-v4-flash", "", false)
+			nb, up, ab := MaybeUpgradeOffToLow([]byte(tc.body), "deepseek-v4-flash", "")
 			if up != tc.wantUp || ab {
 				t.Errorf("up=%v ab=%v, want up=%v ab=false", up, ab, tc.wantUp)
 			}
@@ -167,23 +167,44 @@ func TestUpgradeOffToLowDetection(t *testing.T) {
 	}
 }
 
-// TestUpgradeOffToLowGuard: with floorBump off (the convertOff2Low path), the budget-floor guard abandons the
-// upgrade (max_tokens too small), body byte-untouched.
+// TestUpgradeOffToLowGuard: a ceiling too small for low thinking abandons the upgrade (body byte-untouched)
+// instead of raising max_tokens — the client's output space is never traded away. Budget-class targets need the
+// 1024 budget floor to fit under the half-max cap (max_tokens >= 2048); adaptive-class targets carry no budget
+// of their own but need the same 2048 minimum so low thinking cannot consume the whole ceiling and leave an
+// empty answer.
 func TestUpgradeOffToLowGuard(t *testing.T) {
-	body := `{"max_tokens":1500,"thinking":{"type":"disabled"}}`
-	nb, up, ab, _ := MaybeUpgradeOffToLow([]byte(body), "deepseek-v4-flash", "", false)
-	if up || !ab || string(nb) != body {
-		t.Errorf("up=%v ab=%v body=%s; want up=false ab=true body 原样", up, ab, nb)
+	cases := []struct {
+		name  string
+		body  string
+		model string
+	}{
+		{"budget 1500 放弃", `{"max_tokens":1500,"thinking":{"type":"disabled"}}`, "deepseek-v4-flash"},
+		{"budget 64 放弃", `{"max_tokens":64,"thinking":{"type":"disabled"}}`, "deepseek-v4-flash"},
+		{"adaptive 2047 放弃", `{"max_tokens":2047,"thinking":{"type":"disabled"}}`, "claude-sonnet-5"},
+		{"adaptive 64 放弃", `{"max_tokens":64,"thinking":{"type":"disabled"}}`, "claude-sonnet-5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			nb, up, ab := MaybeUpgradeOffToLow([]byte(tc.body), tc.model, "")
+			if up || !ab || string(nb) != tc.body {
+				t.Errorf("up=%v ab=%v body=%s; want up=false ab=true body 原样", up, ab, nb)
+			}
+		})
+	}
+
+	// Exactly at the threshold both shapes upgrade.
+	if _, up, ab := MaybeUpgradeOffToLow([]byte(`{"max_tokens":2048,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", ""); !up || ab {
+		t.Errorf("budget 2048 应升级: up=%v ab=%v", up, ab)
+	}
+	if _, up, ab := MaybeUpgradeOffToLow([]byte(`{"max_tokens":2048,"thinking":{"type":"disabled"}}`), "claude-sonnet-5", ""); !up || ab {
+		t.Errorf("adaptive 2048 应升级: up=%v ab=%v", up, ab)
 	}
 }
 
-// TestUpgradeOffToLowFloorBump: with floorBump on (the classifier-low path), a max_tokens too small for the
-// 1024 budget floor no longer abandons the upgrade — max_tokens is raised by exactly 1024 upstream-side (the
-// client's answer room rides on top of the budget, untouched; the client never sees the raised cap) and the
-// budget is exactly the 1024 floor (the half-max cap would clamp below it, so it does not apply to the bump).
-// Adaptive models get the same +1024 raise so low thinking can't starve the answer. max_tokens >= 2048 or
-// absent is never touched, and floorBump off keeps the abandon.
-func TestUpgradeOffToLowFloorBump(t *testing.T) {
+// TestUpgradeOffToLowNeverRaisesMaxTokens locks the invariant: max_tokens is byte-identical before and after an
+// upgrade on both shapes (the field keeps its slot and its value), and no field is invented when the request
+// carries no ceiling.
+func TestUpgradeOffToLowNeverRaisesMaxTokens(t *testing.T) {
 	mustObj := func(b []byte) map[string]interface{} {
 		var m map[string]interface{}
 		if err := json.Unmarshal(b, &m); err != nil {
@@ -192,60 +213,27 @@ func TestUpgradeOffToLowFloorBump(t *testing.T) {
 		return m
 	}
 
-	// Budget class: 64 -> 1088, budget exactly 1024.
-	nb, up, ab, bp := MaybeUpgradeOffToLow([]byte(`{"model":"m","max_tokens":64,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", true)
-	if !up || ab || !bp {
-		t.Fatalf("应升级并托底: up=%v ab=%v bp=%v", up, ab, bp)
+	// Budget class: 8192 -> half-cap 2048, max_tokens untouched.
+	nb, up, ab := MaybeUpgradeOffToLow([]byte(`{"model":"m","max_tokens":8192,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "")
+	if !up || ab {
+		t.Fatalf("应升级: up=%v ab=%v", up, ab)
 	}
 	p := mustObj(nb)
-	if p["max_tokens"].(float64) != 1088 {
-		t.Errorf("max_tokens=%v, want 1088 (64+1024)", p["max_tokens"])
+	if p["max_tokens"].(float64) != 8192 {
+		t.Errorf("max_tokens=%v, want 8192 不动", p["max_tokens"])
 	}
-	if th := p["thinking"].(map[string]interface{}); th["type"] != "enabled" || th["budget_tokens"].(float64) != 1024 {
-		t.Errorf("thinking=%v, want enabled/1024", th)
-	}
-
-	// 1500 -> 2524, budget still exactly 1024 (not the half-cap 1262).
-	nb, _, _, bp = MaybeUpgradeOffToLow([]byte(`{"max_tokens":1500,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", true)
-	p = mustObj(nb)
-	if !bp || p["max_tokens"].(float64) != 2524 {
-		t.Errorf("max_tokens=%v bp=%v, want 2524/true", p["max_tokens"], bp)
-	}
-	if th := p["thinking"].(map[string]interface{}); th["budget_tokens"].(float64) != 1024 {
-		t.Errorf("thinking=%v, want budget 1024", th)
+	if th := p["thinking"].(map[string]interface{}); th["type"] != "enabled" || th["budget_tokens"].(float64) != 2048 {
+		t.Errorf("thinking=%v, want enabled/2048", th)
 	}
 
-	// 2048 fits the floor under the half rule: upgrade without bumping.
-	nb, up, ab, bp = MaybeUpgradeOffToLow([]byte(`{"max_tokens":2048,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", true)
-	if !up || ab || bp {
-		t.Fatalf("2048 恰好踩线应直接升级不托底: up=%v ab=%v bp=%v", up, ab, bp)
+	// Adaptive class: same, no budget field.
+	nb, up, ab = MaybeUpgradeOffToLow([]byte(`{"max_tokens":8192,"thinking":{"type":"disabled"}}`), "claude-sonnet-5", "")
+	if !up || ab {
+		t.Fatalf("adaptive 应升级: up=%v ab=%v", up, ab)
 	}
 	p = mustObj(nb)
-	if p["max_tokens"].(float64) != 2048 {
-		t.Errorf("max_tokens=%v, want 2048 不动", p["max_tokens"])
-	}
-	if th := p["thinking"].(map[string]interface{}); th["budget_tokens"].(float64) != 1024 {
-		t.Errorf("thinking=%v, want budget 1024", th)
-	}
-
-	// No max_tokens: no ceiling, no bump, no field invented.
-	nb, up, _, bp = MaybeUpgradeOffToLow([]byte(`{"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", true)
-	if !up || bp {
-		t.Fatalf("无 max_tokens 应升级不托底: up=%v bp=%v", up, bp)
-	}
-	p = mustObj(nb)
-	if _, ok := p["max_tokens"]; ok {
-		t.Errorf("不应补出 max_tokens 字段: %v", p["max_tokens"])
-	}
-
-	// Adaptive class: same +1024 raise, shape untouched (adaptive + effort low, no budget).
-	nb, up, _, bp = MaybeUpgradeOffToLow([]byte(`{"max_tokens":64,"thinking":{"type":"disabled"}}`), "claude-sonnet-5", "", true)
-	if !up || !bp {
-		t.Fatalf("adaptive 应升级并托底: up=%v bp=%v", up, bp)
-	}
-	p = mustObj(nb)
-	if p["max_tokens"].(float64) != 1088 {
-		t.Errorf("adaptive max_tokens=%v, want 1088", p["max_tokens"])
+	if p["max_tokens"].(float64) != 8192 {
+		t.Errorf("adaptive max_tokens=%v, want 8192 不动", p["max_tokens"])
 	}
 	if th := p["thinking"].(map[string]interface{}); th["type"] != "adaptive" {
 		t.Errorf("adaptive thinking=%v", th)
@@ -254,30 +242,20 @@ func TestUpgradeOffToLowFloorBump(t *testing.T) {
 		t.Errorf("output_config=%v, want effort low", oc)
 	}
 
-	// Adaptive with a roomy max_tokens: untouched.
-	_, up, _, bp = MaybeUpgradeOffToLow([]byte(`{"max_tokens":8192,"thinking":{"type":"disabled"}}`), "claude-sonnet-5", "", true)
-	if !up || bp {
-		t.Errorf("adaptive 8192 不应托底: up=%v bp=%v", up, bp)
+	// No max_tokens: no ceiling, no field invented.
+	nb, up, _ = MaybeUpgradeOffToLow([]byte(`{"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "")
+	if !up {
+		t.Fatal("无 max_tokens 应升级")
 	}
-
-	// The bump is a positional edit: max_tokens keeps its slot, reasoning_effort still appended at the end.
-	nb, _, _, _ = MaybeUpgradeOffToLow([]byte(`{"model":"m","max_tokens":64,"thinking":{"type":"disabled"}}`), "deepseek-v4-flash", "", true)
-	if got, want := strings.Join(topLevelKeys(t, nb), ","), "model,max_tokens,thinking,reasoning_effort"; got != want {
-		t.Errorf("key 序 %q, want %q", got, want)
-	}
-
-	// floorBump off (convertOff2Low path): the abandon behavior is unchanged.
-	body := `{"max_tokens":64,"thinking":{"type":"disabled"}}`
-	nb, up, ab, _ = MaybeUpgradeOffToLow([]byte(body), "deepseek-v4-flash", "", false)
-	if up || !ab || string(nb) != body {
-		t.Errorf("不开托底应维持放弃: up=%v ab=%v body=%s", up, ab, nb)
+	if p = mustObj(nb); p["max_tokens"] != nil {
+		t.Errorf("不应补出 max_tokens 字段: %v", p["max_tokens"])
 	}
 }
 
 // TestUpgradeOffToLowKeyOrder: positional edits — original key order kept, deletions clean, appended keys land at the end.
 func TestUpgradeOffToLowKeyOrder(t *testing.T) {
 	body := `{"model":"m","max_tokens":8192,"thinking":{"type":"disabled"},"temperature":0.7,"top_p":0.9,"reasoning":{"effort":"none"}}`
-	nb, up, _, _ := MaybeUpgradeOffToLow([]byte(body), "deepseek-v4-flash", "", false)
+	nb, up, _ := MaybeUpgradeOffToLow([]byte(body), "deepseek-v4-flash", "")
 	if !up {
 		t.Fatal("应升级")
 	}
@@ -296,7 +274,7 @@ func TestUpgradeOffToLowKeyOrder(t *testing.T) {
 // TestUpgradeOffToLowEffortOnlyOff: detection via reasoning_effort with no thinking field — thinking gets appended at the end.
 func TestUpgradeOffToLowEffortOnlyOff(t *testing.T) {
 	body := `{"model":"gpt-5-codex","max_tokens":8192,"reasoning_effort":"none"}`
-	nb, up, _, _ := MaybeUpgradeOffToLow([]byte(body), "deepseek-v4-flash", "", false)
+	nb, up, _ := MaybeUpgradeOffToLow([]byte(body), "deepseek-v4-flash", "")
 	if !up {
 		t.Fatal("应升级")
 	}

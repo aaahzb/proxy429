@@ -505,6 +505,11 @@ func ValidateConfigEnums(c *Config) error {
 		return err
 	}
 	if cr := c.ClassifierRoute; cr != nil {
+		// "off" is accepted as the explicit spelling of "do not upgrade classifier traffic" and normalized to
+		// "", the value the rest of the code reads; key presence still records that the choice was made.
+		if cr.ConvertOff2Low == "off" {
+			cr.ConvertOff2Low = ""
+		}
 		switch cr.ClassifierThinking {
 		case "", "off", "low", "inherit":
 		default:
@@ -524,6 +529,11 @@ func ValidateConfigEnums(c *Config) error {
 		case "", "off", "low", "inherit":
 		default:
 			return fmt.Errorf("classifier_route has invalid classifier_thinking_grok value %q: only \"off\", \"low\" and \"inherit\" are supported (unset = fall back to classifier_thinking)", cr.ClassifierThinkingGrok)
+		}
+		switch cr.ConvertOff2Low {
+		case "", "translate", "all":
+		default:
+			return fmt.Errorf("classifier_route has invalid convertOff2Low value %q: only \"off\" / \"translate\" / \"all\" are supported (unset = lazyApply, then the matched route's value)", cr.ConvertOff2Low)
 		}
 	}
 	checkOff2Low := func(owner, v string) error {

@@ -184,7 +184,8 @@ func lazyApplySnapshot(c *Config) string {
 	}
 	cr := ""
 	if c.ClassifierRoute != nil {
-		cr = fmt.Sprintf(" conn=(%q,%q,%q)", c.ClassifierRoute.URL, c.ClassifierRoute.API, c.ClassifierRoute.Model)
+		cr = fmt.Sprintf(" conn=(%q,%q,%q) conv=%q", c.ClassifierRoute.URL, c.ClassifierRoute.API, c.ClassifierRoute.Model,
+			ClassifierConvertOff2Low(c, nil))
 	}
 	fmt.Fprintf(&b, "classifier cc=%q codex=%q grok=%q%s\n",
 		ClassifierThinkingModeFor(c, ClassifierCC), ClassifierThinkingModeFor(c, ClassifierCodex), ClassifierThinkingModeFor(c, ClassifierGrok), cr)
@@ -521,7 +522,7 @@ func TestMaterializeLazyApplyCaseVariants(t *testing.T) {
 // TestMaterializeLazyApplyOnlySupportedFields locks the field matrix behind "never add a key the object
 // does not already accept": search_fallback is a route, so it inherits thinking like routes[]; fast_route /
 // multimodal_fallback only inherit convertOff2Low and the connection trio, and classifier_route only its
-// own thinking tiers plus the connection trio.
+// own thinking tiers, its own convertOff2Low, and the connection trio.
 func TestMaterializeLazyApplyOnlySupportedFields(t *testing.T) {
 	raw := `{
   "upstream": "http://u",
@@ -567,9 +568,14 @@ func TestMaterializeLazyApplyOnlySupportedFields(t *testing.T) {
 		}
 	}
 	cr := lazyPreviewObject(t, top, "classifier_route")
-	for _, key := range []string{"thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyClaudeSearch"} {
+	for _, key := range []string{"thinking", "claudeSearchThinking", "noBullshitOnEmptyClaudeSearch"} {
 		if _, ok := cr[key]; ok {
 			t.Errorf("classifier_route must not receive unsupported key %q: %v", key, cr)
 		}
+	}
+	// convertOff2Low is a classifier_route field (the lane's own quiet-upgrade switch), so it inherits like the
+	// connection trio does.
+	if got := string(cr["convertOff2Low"]); got != `"all"` {
+		t.Errorf("classifier_route convertOff2Low = %s, want inherited \"all\": %v", got, cr)
 	}
 }

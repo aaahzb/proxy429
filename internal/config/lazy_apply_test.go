@@ -329,6 +329,91 @@ func TestLazyApplyEffectiveClassifier(t *testing.T) {
 	}
 }
 
+// TestClassifierConvertOff2Low locks the classifier lane's quiet-upgrade resolution: an explicit
+// classifier_route.convertOff2Low wins (with "off" / "" meaning never upgrade, and an explicitly written ""
+// still blocking inheritance), then lazyApply's value, then the matched routes[] entry's effective value —
+// the behavior before classifier_route had the field, so existing configs are unchanged.
+func TestClassifierConvertOff2Low(t *testing.T) {
+	// Neither written: the matched route's effective value keeps the old behavior.
+	c := mustParseLazy(t, `{"upstream":"http://u",
+		"routes":[{"pattern":"*","url":"http://r","convertOff2Low":"all"}],
+		"classifier_route":{"url":"http://c"}}`)
+	if got := ClassifierConvertOff2Low(c, &c.Routes[0]); got != "all" {
+		t.Errorf("matched route fallback = %q, want all", got)
+	}
+	if got := ClassifierConvertOff2Low(c, nil); got != "" {
+		t.Errorf("no match = %q, want empty", got)
+	}
+
+	// lazyApply fills an omitted classifier_route field.
+	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
+		"routes":[{"pattern":"*","url":"http://r"}],"classifier_route":{"url":"http://c"}}`)
+	if got := ClassifierConvertOff2Low(c, &c.Routes[0]); got != "all" {
+		t.Errorf("lazyApply fallback = %q, want all", got)
+	}
+
+	// Local "off" beats lazyApply "all" and the matched route: classifier traffic is never upgraded.
+	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
+		"routes":[{"pattern":"*","url":"http://r","convertOff2Low":"all"}],
+		"classifier_route":{"url":"http://c","convertOff2Low":"off"}}`)
+	if c.ClassifierRoute.ConvertOff2Low != "" {
+		t.Errorf("load must normalize off to empty, got %q", c.ClassifierRoute.ConvertOff2Low)
+	}
+	if !c.ClassifierRoute.Presence.Written("convertOff2Low", false) {
+		t.Error("explicit off must count as written")
+	}
+	if got := ClassifierConvertOff2Low(c, &c.Routes[0]); got != "" {
+		t.Errorf("local off = %q, want empty (explicit local wins)", got)
+	}
+
+	// Local "all" beats lazyApply "translate".
+	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"convertOff2Low":"translate"},
+		"routes":[{"pattern":"*","url":"http://r"}],"classifier_route":{"url":"http://c","convertOff2Low":"all"}}`)
+	if got := ClassifierConvertOff2Low(c, &c.Routes[0]); got != "all" {
+		t.Errorf("local all = %q, want all (explicit local wins)", got)
+	}
+
+	// An explicitly written "" is a decision too: it blocks lazyApply and means never upgrade.
+	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
+		"routes":[{"pattern":"*","url":"http://r","convertOff2Low":"all"}],"classifier_route":{"url":"http://c","convertOff2Low":""}}`)
+	if got := ClassifierConvertOff2Low(c, &c.Routes[0]); got != "" {
+		t.Errorf("explicit empty = %q, want empty", got)
+	}
+
+	// noLazyApply removes only the inherited layer; the matched-route fallback still applies.
+	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
+		"routes":[{"pattern":"*","url":"http://r","convertOff2Low":"all"}],
+		"classifier_route":{"url":"http://c","noLazyApply":true}}`)
+	if got := ClassifierConvertOff2Low(c, &c.Routes[0]); got != "all" {
+		t.Errorf("noLazyApply matched-route fallback = %q, want all", got)
+	}
+
+	// Go literals have no Presence metadata: "off" still resolves to "never upgrade".
+	lit := &Config{ClassifierRoute: &ClassifierRoute{ConvertOff2Low: "off"},
+		LazyApply: &LazyApplyConfig{ConvertOff2Low: "all"}}
+	if got := ClassifierConvertOff2Low(lit, nil); got != "" {
+		t.Errorf("literal off = %q, want empty", got)
+	}
+	if got := ClassifierConvertOff2Low(nil, nil); got != "" {
+		t.Errorf("nil config = %q, want empty", got)
+	}
+
+	// Invalid values are rejected by name; the valid three are accepted.
+	for _, v := range []string{"off", "translate", "all", ""} {
+		body := `{"upstream":"http://u","classifier_route":{"url":"http://c","convertOff2Low":"` + v + `"}}`
+		if _, _, err := ParseConfig([]byte(body)); err != nil {
+			t.Errorf("classifier_route.convertOff2Low=%q: %v", v, err)
+		}
+	}
+	for _, v := range []string{"always", "true", "none"} {
+		body := `{"upstream":"http://u","classifier_route":{"url":"http://c","convertOff2Low":"` + v + `"}}`
+		_, _, err := ParseConfig([]byte(body))
+		if err == nil || !strings.Contains(err.Error(), "classifier_route") {
+			t.Errorf("classifier_route.convertOff2Low=%q: want a classifier_route validation error, got %v", v, err)
+		}
+	}
+}
+
 // TestLazyApplyEffectiveDirectSearch locks the direct-route search merge: each field resolves
 // independently (local > lazy > built-in), while enhance_search is atomic (local object or null wins whole).
 func TestLazyApplyEffectiveDirectSearch(t *testing.T) {

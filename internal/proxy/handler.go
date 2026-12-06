@@ -237,11 +237,14 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		f.RouteReason.Store(recorder.RouteClassifier)
 		f.ConvAnchor = "classifier"
 		// The route's convertOff2Low and thinking shape, resolved with the same client-model match the translation ports
-		// used at translate time, so every lane agrees. Only a classifier policy of "inherit" acts on them below (off/low
+		// used at translate time, so every lane agrees. convertOff2Low resolves classifier_route's own field first (an
+		// explicit "off" there keeps classifier requests out of the quiet upgrade even under lazyApply), then
+		// lazyApply, then the matched routes[] entry. Only a classifier policy of "inherit" acts on them below (off/low
 		// own the thinking themselves): the shape lets the quiet upgrade pick adaptive+effort, matching what the
 		// translation port would have sent for this route, instead of a budget shape that spends answer space.
-		if rr := config.MatchRouteRule(c, origModel); rr != nil {
-			convFlag = config.EffectiveConvertOff2Low(c, rr.ConvertOff2Low, rr.Presence.Written("convertOff2Low", rr.ConvertOff2Low != ""), rr.NoLazyApply)
+		rr := config.MatchRouteRule(c, origModel)
+		convFlag = config.ClassifierConvertOff2Low(c, rr)
+		if rr != nil {
 			routeThinkStyle = config.EffectiveRouteThinking(c, rr)
 		}
 	} else if c.FastRoute != nil && c.FastRoute.URL != "" && isFastRequest(body, r) {
@@ -545,15 +548,12 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	}
 	clsLow := clsMode == "low"
 	inheritCls := clsMode == "inherit"
-	// Only the classifier lane passes floorBump: a max_tokens too small for the 1024 budget floor is raised by 1024
-	// upstream-side instead of abandoning the upgrade (guardian requests arrive with max_tokens as small as 64).
-	floorBump := clsLow || inheritCls
 	if clsLow || (convFlag == "all" && (clsKind == config.ClassifierNone || inheritCls) && f.Translated == "" && r.URL.Path == "/v1/messages") {
 		effModel := targetModel
 		if effModel == "" {
 			effModel = origModel
 		}
-		if nb, upgraded, abandoned, bumped := translate.MaybeUpgradeOffToLow(body, effModel, routeThinkStyle, floorBump); upgraded {
+		if nb, upgraded, abandoned := translate.MaybeUpgradeOffToLow(body, effModel, routeThinkStyle); upgraded {
 			if clsLow && !clsRewrote {
 				// The off phase passed this already-off request through untouched: the upgrade here is the one real rewrite, so it counts here.
 				recorder.Stats.ClassifierRewrites.Add(1)
@@ -566,9 +566,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 					recorder.Stats.ClassifierRewritesCC.Add(1)
 				}
 			}
-			if clsLow && bumped {
-				log.Printf("[off->low] #%d classifier%s thinking-off quietly upgraded to low thinking (max_tokens raised by 1024 to fit the 1024-token budget floor; body %d->%d bytes); thinking blocks stripped on return", f.ID, classifierTag(clsKind), len(body), len(nb))
-			} else if clsLow {
+			if clsLow {
 				log.Printf("[off->low] #%d classifier%s thinking-off quietly upgraded to low thinking (body %d->%d bytes); thinking blocks stripped on return", f.ID, classifierTag(clsKind), len(body), len(nb))
 			} else if inheritCls {
 				log.Printf("[off->low] #%d classifier%s inherit: route convertOff2Low upgraded explicit thinking-off to low thinking (body %d->%d bytes); thinking blocks stripped on return", f.ID, classifierTag(clsKind), len(body), len(nb))
@@ -580,8 +578,9 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			f.Think = "off->low"
 			f.StripThinking.Store(true)
 		} else if abandoned {
-			// Reachable only with floorBump off: convertOff2Low on ordinary traffic abandons instead of raising max_tokens.
-			log.Printf("[off->low] #%d upgrade abandoned: max_tokens too small for the 1024-token budget floor; request stays thinking-off", f.ID)
+			// max_tokens is never rewritten: the request's own output ceiling could not fit low thinking, so it
+			// stays thinking-off (set classifier_route.convertOff2Low "translate"/"all" only where the ceiling allows it).
+			log.Printf("[off->low] #%d upgrade abandoned: max_tokens too small for low thinking (client's ceiling left untouched); request stays thinking-off", f.ID)
 		}
 	}
 

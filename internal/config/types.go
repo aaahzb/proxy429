@@ -87,6 +87,7 @@ type ClassifierRoute struct {
 	ClassifierThinkingCC    string `json:"classifier_thinking_cc,omitempty"`    // Claude Code override of classifier_thinking; unset = fall back to the shared value
 	ClassifierThinkingCodex string `json:"classifier_thinking_codex,omitempty"` // Codex override of classifier_thinking; unset = fall back to the shared value
 	ClassifierThinkingGrok  string `json:"classifier_thinking_grok,omitempty"`  // Grok Build override of classifier_thinking; unset = fall back to the shared value
+	ConvertOff2Low          string `json:"convertOff2Low,omitempty"`            // Classifier traffic's quiet off->low scope (read by the "inherit" policy; "low" always upgrades): "off"/"" = never upgrade classifier requests; "translate"/"all" = use that scope instead of the matched route's; unset = fall back to lazyApply, then to the matched route's effective value
 	NoLazyApply             bool   `json:"noLazyApply,omitempty"`               // This route ignores every lazyApply default; its own explicit fields stay authoritative
 
 	Presence ConfigPresence `json:"-"` // Source-key presence captured after variable/pattern expansion

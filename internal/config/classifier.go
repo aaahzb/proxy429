@@ -60,3 +60,30 @@ func ClassifierThinkingModeFor(c *Config, kind ClassifierSource) string {
 	}
 	return shared
 }
+
+// ClassifierConvertOff2Low resolves the quiet off->low scope for classifier traffic: an explicit local
+// classifier_route.convertOff2Low wins ("" or "off" = classifier requests are never upgraded), then lazyApply's
+// convertOff2Low; with neither written the classifier lane keeps using the matched routes[] entry's effective value,
+// so existing configs keep their exact behavior. matched may be nil (no route hit).
+func ClassifierConvertOff2Low(c *Config, matched *RouteRule) string {
+	if c == nil || c.ClassifierRoute == nil {
+		return ""
+	}
+	cr := c.ClassifierRoute
+	if cr.Presence.Written("convertOff2Low", cr.ConvertOff2Low != "") {
+		if cr.ConvertOff2Low == "off" { // Accepted spelling of "no quiet upgrade"; load normalizes it too, this covers hand-built configs
+			return ""
+		}
+		return cr.ConvertOff2Low
+	}
+	if la := LazyApplyFor(c, cr.NoLazyApply); la != nil && la.Presence.Written("convertOff2Low", la.ConvertOff2Low != "") {
+		if la.ConvertOff2Low == "off" {
+			return ""
+		}
+		return la.ConvertOff2Low
+	}
+	if matched == nil {
+		return ""
+	}
+	return EffectiveConvertOff2Low(c, matched.ConvertOff2Low, matched.Presence.Written("convertOff2Low", matched.ConvertOff2Low != ""), matched.NoLazyApply)
+}

@@ -122,7 +122,8 @@ claude</pre>
       <ul>
         <li><code>classifier_thinking</code> 可选 <code>off</code>、<code>low</code>、<code>inherit</code> 或不写。不写就保持请求原样，分类器命中也不会进入 <code>convertOff2Low</code>。<code>off</code> 把请求改写成关思考，分类返回更快。<code>low</code> 先关思考，再按 <code>convertOff2Low</code> 的机制悄悄升级成 low 发给上游，回传剥掉思考块，客户端无感。<code>inherit</code> 完全不做分类器改写（分类器只负责分流），请求保持客户端与翻译口生成的形态，然后照常走所属路由的 <code>convertOff2Low</code> 规则——上游不接受关思考时仍会无感地拿到 low 思考，而请求本身要思考的客户端也能保住自己的档位。</li>
         <li><code>classifier_thinking_cc</code>、<code>classifier_thinking_codex</code> 和 <code>classifier_thinking_grok</code> 按来源（Claude Code / Codex / Grok Build）分别覆盖共享值。</li>
-        <li>分类器请求的 max_tokens 很小（guardian 可能只有 64）。<code>low</code> 策略需要 1024 token 地板时，代理会在上游侧把 max_tokens 增加 1024 来补足，客户端无感。</li>
+        <li><code>convertOff2Low</code> 是分类器通道自己的静默升级开关：写 <code>"off"</code> 或 <code>""</code> 表示分类器请求永不升级（显式值优先于 <code>lazyApply</code>），写 <code>"translate"</code> / <code>"all"</code> 则用该范围覆盖 <code>lazyApply</code>；不写时依次回退到 <code>lazyApply</code>、再到命中的 <code>routes</code> 条目的生效值，老配置行为不变。<code>inherit</code> 策略消费这个值；<code>low</code> 策略本身就是明确要求升级，始终执行。</li>
+        <li>静默升级永不改写 <code>max_tokens</code>：分类器请求的 max_tokens 常常很小（guardian 可能只有 64），装不下 low 思考（两种形态都以 2048 为下限）时放弃升级、保持关思考，客户端可用的回答空间不被牺牲。</li>
       </ul>
       <p>整体顺序：分类器特征请求先走 <code>classifier_route</code>，带 <code>"speed":"fast"</code> 的请求再走 <code>fast_route</code>，其余按 <code>routes</code> 通配匹配，最后落到 <code>upstream</code>。</p>
       <p>状态页的「分类器」卡片统计命中数，悬停看分来源明细，点击放大。</p>
@@ -254,9 +255,10 @@ context_window = 500000</pre>
       <h3>思考改写 convertOff2Low</h3>
       <p>有些上游在关思考时会改用无思考的旧模型，例如 Kimi 文档里的 K2.8 Preview。把「关」悄悄升级成 low，可以让请求留在强模型上。<code>convertOff2Low</code> 就是做这件事的开关。</p>
       <ul>
-        <li>取值：<code>"translate"</code> 只作用于 Responses 翻译口；<code>"all"</code> 同时作用于翻译口和 Anthropic 原生口；不写等于关闭。</li>
+        <li>取值：<code>"translate"</code> 只作用于 Responses 翻译口；<code>"all"</code> 同时作用于翻译口和 Anthropic 原生口；不写等于关闭。可挂在 <code>routes[]</code>、<code>fast_route</code>、<code>multimodal_fallback</code>、<code>search_fallback</code> 上；<code>classifier_route</code> 上的值只作用于分类器通道（显式 <code>"off"</code> / <code>""</code> 优先于 lazyApply；不写则回退 lazyApply、再到命中路由的生效值）。</li>
         <li>做法：下游明确关思考时，代理按 low 发给上游。adaptive 模型发 <code>adaptive</code> 加 <code>effort: low</code>；budget 模型发 <code>budget_tokens: 2048</code>，并受 max_tokens 一半和 1024 地板约束。回传时剥掉思考块，客户端看到的仍是关思考，usage 如实透传。</li>
-        <li>放弃升级的情况：budget 模型连 1024 都放不下，或者请求强制了与思考互斥的 <code>tool_choice</code>。</li>
+        <li>max_tokens 永不被改写：请求自己的上限装不下 low 思考（两种形态都以 2048 为下限）时放弃升级、保持关思考，客户端可用的回答空间不被牺牲。</li>
+        <li>放弃升级的情况：装不下 low 思考，或者请求强制了与思考互斥的 <code>tool_choice</code>。</li>
         <li>上游拒绝思考时，自动回退为关思考并重试一次。</li>
         <li>生效路由：翻译口按客户端 model 名预匹配路由；原生口按最终生效的路由，发生图片或搜索兜底交换后取兜底路由的值。</li>
       </ul>
@@ -335,6 +337,7 @@ context_window = 500000</pre>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>空</td><td>Claude Code 来源的覆盖值</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>空</td><td>Codex 来源的覆盖值</td></tr>
         <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>空</td><td>Grok Build 来源的覆盖值</td></tr>
+        <tr><td><code>convertOff2Low</code></td><td>string</td><td>空</td><td>分类器通道的静默升级开关：off 或空 = 永不升级（显式值优先于 lazyApply）；translate / all = 用该范围覆盖 lazyApply；不写则依次回退 lazyApply、命中 routes 条目的生效值</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>不继承 lazyApply</td></tr>
       </table></div>
       <h4>fast_route 与 multimodal_fallback</h4>
@@ -368,7 +371,7 @@ context_window = 500000</pre>
         <tr><td><code>text_only</code></td><td>bool</td><td>routes[]</td></tr>
         <tr><td><code>no_search</code></td><td>bool</td><td>routes[]</td></tr>
         <tr><td><code>thinking</code></td><td>string</td><td>routes[] 与 search_fallback</td></tr>
-        <tr><td><code>convertOff2Low</code></td><td>string</td><td>所有支持该字段的路由类对象</td></tr>
+        <tr><td><code>convertOff2Low</code></td><td>string</td><td>routes[]、search_fallback、fast_route、multimodal_fallback 与 classifier_route</td></tr>
         <tr><td><code>enhance_search</code></td><td>object</td><td>routes[]</td></tr>
         <tr><td><code>summary_mode</code></td><td>bool</td><td>search_fallback</td></tr>
         <tr><td><code>summary_thinking</code></td><td>bool</td><td>search_fallback</td></tr>
@@ -596,7 +599,8 @@ claude</pre>
       <ul>
         <li><code>classifier_thinking</code> takes <code>off</code>, <code>low</code>, <code>inherit</code>, or nothing. Unset leaves the request untouched and keeps classifier hits out of <code>convertOff2Low</code>. <code>off</code> rewrites the request to thinking-off for faster verdicts. <code>low</code> turns thinking off first, then quietly upgrades it to low through the <code>convertOff2Low</code> machinery upstream-side, stripping thinking blocks on the way back — the client notices nothing. <code>inherit</code> performs no classifier rewrite at all (the classifier only reroutes); the request keeps the shape the client and the translation produced, and then follows its route's normal <code>convertOff2Low</code> rules — so an upstream that rejects thinking-off still gets low thinking invisibly, while a client that asked for thinking keeps its own level.</li>
         <li><code>classifier_thinking_cc</code>, <code>classifier_thinking_codex</code> and <code>classifier_thinking_grok</code> override the shared value per source (Claude Code / Codex / Grok Build).</li>
-        <li>Classifier requests carry tiny max_tokens (guardian can send as little as 64). When the <code>low</code> policy needs the 1024-token floor, the proxy raises max_tokens by 1024 upstream-side, invisibly to the client.</li>
+        <li><code>convertOff2Low</code> is the classifier lane's own quiet-upgrade switch: <code>"off"</code> or <code>""</code> means classifier requests are never upgraded (an explicit local value beats <code>lazyApply</code>), <code>"translate"</code> / <code>"all"</code> use that scope instead of <code>lazyApply</code>; unwritten falls back to <code>lazyApply</code>, then to the matched <code>routes</code> entry's effective value, so existing configs keep their behavior. The <code>inherit</code> policy consumes it; <code>low</code> is itself an explicit request for the upgrade and always performs it.</li>
+        <li>The quiet upgrade never rewrites <code>max_tokens</code>: classifier requests carry tiny ceilings (guardian can send as little as 64), and when the request's own ceiling cannot fit low thinking (under 2048 for either shape) the upgrade is abandoned and thinking stays off — the client's answer space is never sacrificed.</li>
       </ul>
       <p>Overall order: classifier signature requests go to <code>classifier_route</code> first, requests carrying <code>"speed":"fast"</code> go to <code>fast_route</code> next, everything else wildcard-matches <code>routes</code> and finally falls back to <code>upstream</code>.</p>
       <p>The Classifier card on the Status tab counts hits; hover for the per-source split and click to enlarge.</p>
@@ -728,9 +732,10 @@ context_window = 500000</pre>
       <h3>Thinking rewrite: convertOff2Low</h3>
       <p>Some upstreams switch to a non-thinking older model when thinking is off, e.g. K2.8 Preview in Kimi's docs. Quietly upgrading "off" to low keeps the request on the strong model. <code>convertOff2Low</code> is that switch.</p>
       <ul>
-        <li>Values: <code>"translate"</code> applies to the Responses translation port only; <code>"all"</code> covers both the translation port and the native Anthropic port; unset means off.</li>
+        <li>Values: <code>"translate"</code> applies to the Responses translation port only; <code>"all"</code> covers both the translation port and the native Anthropic port; unset means off. Mountable on <code>routes[]</code>, <code>fast_route</code>, <code>multimodal_fallback</code> and <code>search_fallback</code>; on <code>classifier_route</code> it governs the classifier lane only (explicit <code>"off"</code> / <code>""</code> beats lazyApply; unwritten falls back to lazyApply, then the matched route's effective value).</li>
         <li>How it works: when the client explicitly turns thinking off, the proxy sends low upstream. Adaptive models get <code>adaptive</code> plus <code>effort: low</code>; budget models get <code>budget_tokens: 2048</code>, subject to the half-of-max_tokens cap and the 1024 floor. Thinking blocks are stripped on the way back — the client still sees thinking off, while usage passes through truthfully.</li>
-        <li>The upgrade is abandoned when a budget model cannot fit even 1024, or when the request forces a <code>tool_choice</code> that conflicts with thinking.</li>
+        <li><code>max_tokens</code> is never rewritten: when the request's own ceiling cannot fit low thinking (under 2048 for either shape), the upgrade is abandoned and thinking stays off, so the client's answer space is never sacrificed.</li>
+        <li>The upgrade is also abandoned when the request forces a <code>tool_choice</code> that conflicts with thinking.</li>
         <li>If the upstream rejects thinking, the proxy falls back to thinking-off and retries once.</li>
         <li>Which route applies: the translation port pre-matches routes by the client's model name; the native port uses the finally effective route, taking the fallback route's value after an image or search fallback swap.</li>
       </ul>
@@ -809,6 +814,7 @@ context_window = 500000</pre>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>empty</td><td>Override for the Claude Code source</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>empty</td><td>Override for the Codex source</td></tr>
         <tr><td><code>classifier_thinking_grok</code></td><td>string</td><td>empty</td><td>Override for the Grok Build source</td></tr>
+        <tr><td><code>convertOff2Low</code></td><td>string</td><td>empty</td><td>Classifier lane's quiet-upgrade switch: off or empty = never upgrade (an explicit local value beats lazyApply); translate / all = use that scope instead of lazyApply; unwritten falls back to lazyApply, then the matched routes entry's effective value</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>Do not inherit lazyApply</td></tr>
       </table></div>
       <h4>fast_route and multimodal_fallback</h4>
@@ -842,7 +848,7 @@ context_window = 500000</pre>
         <tr><td><code>text_only</code></td><td>bool</td><td>routes[]</td></tr>
         <tr><td><code>no_search</code></td><td>bool</td><td>routes[]</td></tr>
         <tr><td><code>thinking</code></td><td>string</td><td>routes[] and search_fallback</td></tr>
-        <tr><td><code>convertOff2Low</code></td><td>string</td><td>Every route-like object that supports it</td></tr>
+        <tr><td><code>convertOff2Low</code></td><td>string</td><td>routes[], search_fallback, fast_route, multimodal_fallback and classifier_route</td></tr>
         <tr><td><code>enhance_search</code></td><td>object</td><td>routes[]</td></tr>
         <tr><td><code>summary_mode</code></td><td>bool</td><td>search_fallback</td></tr>
         <tr><td><code>summary_thinking</code></td><td>bool</td><td>search_fallback</td></tr>

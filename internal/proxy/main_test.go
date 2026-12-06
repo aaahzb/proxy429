@@ -1205,8 +1205,8 @@ func TestClassifierHitCounting(t *testing.T) {
 	postAll()
 	check(8, 4, 2, 1, 4, 2, 2, 1, "off rewrites every source")
 
-	// "low": every source is off-normalized, then quietly upgraded (max_tokens 100 is under the 2048 floor-fit
-	// threshold: the classifier path bumps max_tokens by 1024 instead of abandoning).
+	// "low": every source is off-normalized and its rewrite is counted. (The bodies carry max_tokens 100, far under
+	// what low thinking needs, so the upgrade itself is abandoned: max_tokens is never raised.)
 	config.Store(&config.Config{Upstream: mock.URL, MaxRetries: 0, TotalBudgetSec: 10, ClassifierRoute: &config.ClassifierRoute{URL: mock.URL, ClassifierThinking: "low"}})
 	postAll()
 	check(12, 8, 3, 2, 6, 4, 3, 2, "low off-normalizes every source")
@@ -3501,9 +3501,9 @@ func TestClassifierThinkingPerSource(t *testing.T) {
 
 // TestClassifierLowOffThenUpgrade locks the redefined classifier "low" policy end-to-end: any thinking shape is
 // first normalized to off, then the post-routing quiet upgrade sends low thinking upstream (adaptive-class model:
-// adaptive + effort low; budget-class: enabled + 2048 with the 1024 floor) while thinking blocks are stripped from
-// the response — the client sees a thinking-off reply. When the floor can't fit a tiny max_tokens, the classifier
-// path raises max_tokens by 1024 upstream-side (budget exactly 1024) instead of abandoning; the client never sees it.
+// adaptive + effort low; budget-class: enabled + 2048) while thinking blocks are stripped from the response — the
+// client sees a thinking-off reply. max_tokens is never rewritten: a ceiling too small for low thinking (under 2048
+// for either shape) leaves the request thinking-off.
 func TestClassifierLowOffThenUpgrade(t *testing.T) {
 	const thinkSSE = "event: message_start\n" +
 		"data: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"x\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n" +
@@ -3581,28 +3581,28 @@ func TestClassifierLowOffThenUpgrade(t *testing.T) {
 		}
 	})
 
-	t.Run("budget floor: max_tokens bumped +1024, upgraded and stripped", func(t *testing.T) {
-		up, respBody := run(t, `{"model":"x","system":"You are a security monitor.","thinking":{"type":"enabled","budget_tokens":8192},"max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`)
+	t.Run("tiny ceiling: upgrade abandoned, max_tokens untouched, stays thinking-off", func(t *testing.T) {
+		up, _ := run(t, `{"model":"x","system":"You are a security monitor.","thinking":{"type":"enabled","budget_tokens":8192},"max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`)
 		th := jsonutil.AsObj(up["thinking"])
-		if jsonutil.ObjStr(th, "type") != "enabled" || jsonutil.ToInt64(th["budget_tokens"]) != 1024 {
-			t.Errorf("upstream thinking=%v want enabled/1024 (floor bump)", up["thinking"])
+		if jsonutil.ObjStr(th, "type") != "disabled" {
+			t.Errorf("upstream thinking=%v want disabled (1000 cannot fit low thinking; upgrade abandoned)", up["thinking"])
 		}
-		if jsonutil.ToInt64(up["max_tokens"]) != 2024 {
-			t.Errorf("upstream max_tokens=%v want 2024 (1000+1024)", up["max_tokens"])
+		if jsonutil.ToInt64(up["max_tokens"]) != 1000 {
+			t.Errorf("upstream max_tokens=%v want 1000 untouched (never raised)", up["max_tokens"])
 		}
-		if bytes.Contains(respBody, []byte("thinking_delta")) {
-			t.Errorf("bumped upgrade must strip (request went out thinking-low), got: %s", respBody)
+		if up["reasoning_effort"] != "none" {
+			t.Errorf("abandoned upgrade leaves the classifier off phase's reasoning_effort=none, got %v", up["reasoning_effort"])
 		}
 	})
 
 	t.Run("already thinking-off: off phase passes through, upgrade counts the one real rewrite", func(t *testing.T) {
-		up, respBody := run(t, `{"model":"x","system":"You are a security monitor.","thinking":{"type":"disabled"},"max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
+		up, respBody := run(t, `{"model":"x","system":"You are a security monitor.","thinking":{"type":"disabled"},"max_tokens":4096,"messages":[{"role":"user","content":"hi"}]}`)
 		th := jsonutil.AsObj(up["thinking"])
-		if jsonutil.ObjStr(th, "type") != "enabled" || jsonutil.ToInt64(th["budget_tokens"]) != 1024 {
-			t.Errorf("upstream thinking=%v want enabled/1024 (floor bump)", up["thinking"])
+		if jsonutil.ObjStr(th, "type") != "enabled" || jsonutil.ToInt64(th["budget_tokens"]) != 2048 {
+			t.Errorf("upstream thinking=%v want enabled/2048", up["thinking"])
 		}
-		if jsonutil.ToInt64(up["max_tokens"]) != 1088 {
-			t.Errorf("upstream max_tokens=%v want 1088 (64+1024)", up["max_tokens"])
+		if jsonutil.ToInt64(up["max_tokens"]) != 4096 {
+			t.Errorf("upstream max_tokens=%v want 4096 untouched", up["max_tokens"])
 		}
 		if up["reasoning_effort"] != "low" {
 			t.Errorf("upstream reasoning_effort=%v want low (set by the upgrade, not the skipped off phase)", up["reasoning_effort"])
@@ -3612,6 +3612,20 @@ func TestClassifierLowOffThenUpgrade(t *testing.T) {
 		}
 		if got := recorder.Stats.ClassifierRewrites.Load(); got != 1 {
 			t.Errorf("classifierRewrites=%d want 1 (the upgrade is the one real rewrite; the skipped off phase must not count)", got)
+		}
+	})
+
+	t.Run("already thinking-off, tiny ceiling: stays off, no rewrite counted", func(t *testing.T) {
+		up, _ := run(t, `{"model":"x","system":"You are a security monitor.","thinking":{"type":"disabled"},"max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`)
+		th := jsonutil.AsObj(up["thinking"])
+		if jsonutil.ObjStr(th, "type") != "disabled" {
+			t.Errorf("upstream thinking=%v want disabled (64 cannot fit low thinking; upgrade abandoned, client ceiling untouched)", up["thinking"])
+		}
+		if jsonutil.ToInt64(up["max_tokens"]) != 64 {
+			t.Errorf("upstream max_tokens=%v want 64 untouched (never raised)", up["max_tokens"])
+		}
+		if got := recorder.Stats.ClassifierRewrites.Load(); got != 0 {
+			t.Errorf("classifierRewrites=%d want 0 (nothing was rewritten)", got)
 		}
 	})
 

@@ -173,6 +173,10 @@ func TestGrokOrdinaryChatNotClassifier(t *testing.T) {
 // thinking-off shape (native Anthropic lane, no translation involved).
 const ccOffClassifierBody = `{"model":"smoke","max_tokens":64,"stream":true,"system":"You are a security monitor. Check this.","thinking":{"type":"disabled"},"messages":[{"role":"user","content":"x"}]}`
 
+// ccOffClassifierBodyRoomy is the same request with a ceiling that fits low thinking (>= 2048), so the quiet
+// upgrade can apply without touching max_tokens.
+const ccOffClassifierBodyRoomy = `{"model":"smoke","max_tokens":4096,"stream":true,"system":"You are a security monitor. Check this.","thinking":{"type":"disabled"},"messages":[{"role":"user","content":"x"}]}`
+
 // TestClassifierInheritKeepsClientShape: "inherit" applies no classifier rewrite at all. With no convertOff2Low
 // on the route, the client's thinking-off reaches the classifier upstream untouched — the hit is counted, the
 // rewrite is not, and no quiet upgrade is armed.
@@ -191,16 +195,16 @@ func TestClassifierInheritKeepsClientShape(t *testing.T) {
 }
 
 // TestClassifierInheritTakesConvertOff2Low: "inherit" means reroute only, so the classified request follows the
-// route's normal convertOff2Low rules. An upstream that rejects thinking-off therefore gets low thinking, raised
-// to fit the 1024-token floor (the classifier lane's tiny max_tokens), while the client still sees a thinking-off
-// reply: the strip is armed and the classifier rewrite counter stays at zero (this is convertOff2Low's work).
+// route's normal convertOff2Low rules. An upstream that rejects thinking-off therefore gets low thinking while the
+// client still sees a thinking-off reply: the strip is armed, max_tokens is left exactly as the client sent it,
+// and the classifier rewrite counter stays at zero (this is convertOff2Low's work).
 func TestClassifierInheritTakesConvertOff2Low(t *testing.T) {
 	cfg := &config.Config{
 		MaxRetries: 0, TotalBudgetSec: 10,
 		Routes:          []config.RouteRule{{Pattern: "*", ConvertOff2Low: "all"}},
 		ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit"},
 	}
-	up, clientOut := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBody)
+	up, clientOut := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBodyRoomy)
 	var p map[string]interface{}
 	if err := json.Unmarshal([]byte(up), &p); err != nil {
 		t.Fatalf("upstream body is not JSON: %v", err)
@@ -209,11 +213,11 @@ func TestClassifierInheritTakesConvertOff2Low(t *testing.T) {
 	if got, _ := th["type"].(string); got != "enabled" {
 		t.Fatalf("upstream thinking type=%q want enabled (budget low upgrade); body=%s", got, up)
 	}
-	if budget, _ := th["budget_tokens"].(float64); budget != 1024 {
-		t.Errorf("upstream budget=%v want 1024 (raised to fit the floor); body=%s", th["budget_tokens"], up)
+	if budget, _ := th["budget_tokens"].(float64); budget != 2048 {
+		t.Errorf("upstream budget=%v want 2048 (half of 4096); body=%s", th["budget_tokens"], up)
 	}
-	if mt, _ := p["max_tokens"].(float64); mt != 1088 {
-		t.Errorf("upstream max_tokens=%v want 1088 (64 + 1024 floor); body=%s", p["max_tokens"], up)
+	if mt, _ := p["max_tokens"].(float64); mt != 4096 {
+		t.Errorf("upstream max_tokens=%v want 4096 untouched (never rewritten); body=%s", p["max_tokens"], up)
 	}
 	if strings.Contains(clientOut, `"type":"thinking"`) {
 		t.Errorf("thinking blocks must be stripped before the client (it asked for thinking-off); got %s", clientOut)
@@ -221,6 +225,82 @@ func TestClassifierInheritTakesConvertOff2Low(t *testing.T) {
 	if h, rw := recorder.Stats.ClassifierHitsCC.Load(), recorder.Stats.ClassifierRewritesCC.Load(); h != 1 || rw != 0 {
 		t.Errorf("cc counters hits=%d rewrites=%d, want 1/0 (the upgrade is convertOff2Low's, not a classifier rewrite)", h, rw)
 	}
+}
+
+// TestClassifierInheritTinyCeilingStaysOff: the quiet upgrade never raises max_tokens, so a classifier request
+// whose own ceiling cannot fit low thinking (under 2048 for either shape) is left thinking-off. The client's
+// answer space is never traded away; the console log says the upgrade was abandoned.
+func TestClassifierInheritTinyCeilingStaysOff(t *testing.T) {
+	cfg := &config.Config{
+		MaxRetries: 0, TotalBudgetSec: 10,
+		Routes:          []config.RouteRule{{Pattern: "*", ConvertOff2Low: "all"}},
+		ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit"},
+	}
+	up, clientOut := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBody)
+	if got, _, _ := upstreamThinking(t, up); got != "disabled" {
+		t.Fatalf("upstream thinking=%q want disabled (max_tokens 64 cannot fit low thinking); body=%s", got, up)
+	}
+	var p map[string]interface{}
+	if err := json.Unmarshal([]byte(up), &p); err != nil {
+		t.Fatalf("upstream body is not JSON: %v", err)
+	}
+	if mt, _ := p["max_tokens"].(float64); mt != 64 {
+		t.Errorf("upstream max_tokens=%v want 64 untouched (the upgrade must not raise it); body=%s", p["max_tokens"], up)
+	}
+	if !strings.Contains(clientOut, `"type":"thinking"`) {
+		t.Errorf("no upgrade was armed, so nothing was stripped; got %s", clientOut)
+	}
+}
+
+// TestClassifierLocalConvertOff2LowWins answers "does an explicit convertOff2Low on classifier_route beat
+// lazyApply?": yes, in both directions. "off" keeps classifier traffic out of the quiet upgrade even when
+// lazyApply says "all"; "all" upgrades even when lazyApply says "translate" (translation port only).
+func TestClassifierLocalConvertOff2LowWins(t *testing.T) {
+	t.Run("local off beats lazyApply all", func(t *testing.T) {
+		cfg := &config.Config{
+			MaxRetries: 0, TotalBudgetSec: 10,
+			LazyApply:       &config.LazyApplyConfig{ConvertOff2Low: "all"},
+			Routes:          []config.RouteRule{{Pattern: "*"}},
+			ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit", ConvertOff2Low: "off"},
+		}
+		if got := config.ClassifierConvertOff2Low(cfg, &cfg.Routes[0]); got != "" {
+			t.Errorf("ClassifierConvertOff2Low=%q want \"\" (explicit local off)", got)
+		}
+		up, _ := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBodyRoomy)
+		if got, _, _ := upstreamThinking(t, up); got != "disabled" {
+			t.Errorf("upstream thinking=%q want disabled (local off keeps the classifier request out of convertOff2Low)", got)
+		}
+	})
+
+	t.Run("local all beats lazyApply translate", func(t *testing.T) {
+		cfg := &config.Config{
+			MaxRetries: 0, TotalBudgetSec: 10,
+			LazyApply:       &config.LazyApplyConfig{ConvertOff2Low: "translate"},
+			Routes:          []config.RouteRule{{Pattern: "*"}},
+			ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit", ConvertOff2Low: "all"},
+		}
+		if got := config.ClassifierConvertOff2Low(cfg, &cfg.Routes[0]); got != "all" {
+			t.Errorf("ClassifierConvertOff2Low=%q want \"all\" (explicit local wins)", got)
+		}
+		up, _ := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBodyRoomy)
+		if got, _, _ := upstreamThinking(t, up); got != "enabled" {
+			t.Errorf("upstream thinking=%q want enabled (local all arms the native upgrade)", got)
+		}
+	})
+
+	// The "low" policy is itself an explicit request for the upgrade, so it does not consult convertOff2Low.
+	t.Run("low policy always upgrades", func(t *testing.T) {
+		cfg := &config.Config{
+			MaxRetries: 0, TotalBudgetSec: 10,
+			LazyApply:       &config.LazyApplyConfig{ConvertOff2Low: "all"},
+			Routes:          []config.RouteRule{{Pattern: "*"}},
+			ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "low", ConvertOff2Low: "off"},
+		}
+		up, _ := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBodyRoomy)
+		if got, _, _ := upstreamThinking(t, up); got != "enabled" {
+			t.Errorf("upstream thinking=%q want enabled (low policy upgrades regardless of convertOff2Low)", got)
+		}
+	})
 }
 
 // TestClassifierInheritResponsesPreservesShapedRequest: on the Responses lane "inherit" keeps the translation's
@@ -335,10 +415,10 @@ func TestClassifierInheritResponsesOffKeepsClientUnaware(t *testing.T) {
 
 // TestClassifierInheritDeclaredAdaptiveShape reproduces the live configuration that exposed the empty-verdict
 // failure: lazyApply declares "thinking":"adaptive", the route has convertOff2Low "all", the classifier policy is
-// "inherit", the client asks for thinking-off with a tiny max_tokens, and the classifier target is budget-class by
-// model-name lookup. The route's declaration must win, so the upstream gets adaptive+effort low (which does not
-// spend the answer pool) instead of enabled+budget_tokens — the shape that let an upstream ignoring budget_tokens
-// burn max_tokens on thinking and return no verdict at all.
+// "inherit", the client asks for thinking-off, and the classifier target is budget-class by model-name lookup.
+// The route's declaration must win, so the upstream gets adaptive+effort low (which does not spend the answer
+// pool) instead of enabled+budget_tokens — the shape that let an upstream ignoring budget_tokens burn max_tokens
+// on thinking and return no verdict at all. max_tokens itself is left exactly as sent.
 func TestClassifierInheritDeclaredAdaptiveShape(t *testing.T) {
 	cfg := &config.Config{
 		MaxRetries: 0, TotalBudgetSec: 10,
@@ -346,7 +426,7 @@ func TestClassifierInheritDeclaredAdaptiveShape(t *testing.T) {
 		Routes:          []config.RouteRule{{Pattern: "*"}},
 		ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit"},
 	}
-	up, clientOut := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBody)
+	up, clientOut := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBodyRoomy)
 
 	var p map[string]interface{}
 	if err := json.Unmarshal([]byte(up), &p); err != nil {
@@ -362,6 +442,9 @@ func TestClassifierInheritDeclaredAdaptiveShape(t *testing.T) {
 	oc, _ := p["output_config"].(map[string]interface{})
 	if got, _ := oc["effort"].(string); got != "low" {
 		t.Errorf("output_config.effort=%q want low; body=%s", got, up)
+	}
+	if mt, _ := p["max_tokens"].(float64); mt != 4096 {
+		t.Errorf("upstream max_tokens=%v want 4096 untouched; body=%s", p["max_tokens"], up)
 	}
 	if strings.Contains(clientOut, `"type":"thinking"`) {
 		t.Errorf("thinking blocks must still be stripped before the client; got %s", clientOut)
@@ -380,7 +463,7 @@ func TestClassifierInheritDeclaredBudgetShape(t *testing.T) {
 		Routes:          []config.RouteRule{{Pattern: "*"}},
 		ClassifierRoute: &config.ClassifierRoute{ClassifierThinking: "inherit"},
 	}
-	up, _ := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBody)
+	up, _ := runClassifierLane(t, cfg, handler, "/v1/messages", ccOffClassifierBodyRoomy)
 	var p map[string]interface{}
 	if err := json.Unmarshal([]byte(up), &p); err != nil {
 		t.Fatalf("upstream body is not JSON: %v", err)
@@ -389,7 +472,10 @@ func TestClassifierInheritDeclaredBudgetShape(t *testing.T) {
 	if got, _ := th["type"].(string); got != "enabled" {
 		t.Fatalf("upstream thinking type=%q want enabled (declared budget); body=%s", got, up)
 	}
-	if budget, _ := th["budget_tokens"].(float64); budget != 1024 {
-		t.Errorf("budget=%v want 1024; body=%s", th["budget_tokens"], up)
+	if budget, _ := th["budget_tokens"].(float64); budget != 2048 {
+		t.Errorf("budget=%v want 2048; body=%s", th["budget_tokens"], up)
+	}
+	if mt, _ := p["max_tokens"].(float64); mt != 4096 {
+		t.Errorf("upstream max_tokens=%v want 4096 untouched; body=%s", p["max_tokens"], up)
 	}
 }
