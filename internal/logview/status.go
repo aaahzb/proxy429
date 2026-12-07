@@ -68,10 +68,11 @@ type logData struct {
 	AvgFirstByte  float64                    `json:"avgFirstByte"` // ms
 	Tps           float64                    `json:"tps"`          // tok/s
 	Flights       []flightInfo               `json:"flights"`
-	CurrentCfg    string                     `json:"currentCfg"`           // Currently active config file name
-	FinishedCap   int32                      `json:"finishedCap"`          // How many finished streams to keep, N (adjustable on the status page)
-	FullStore     bool                       `json:"fullStore"`            // Full-structure storage state (always true since the toggle was removed; kept so the viewer enables full downloads)
-	HijackRisk    bool                       `json:"hijackRisk,omitempty"` // Loopback-hijack trap armed (system proxy on, NO_PROXY missing) -> status-tab red banner
+	CurrentCfg    string                     `json:"currentCfg"`             // Currently active config file name
+	FinishedCap   int32                      `json:"finishedCap"`            // How many finished streams to keep, N (adjustable on the status page)
+	FullStore     bool                       `json:"fullStore"`              // Full-structure storage state (always true since the toggle was removed; kept so the viewer enables full downloads)
+	HijackRisk    bool                       `json:"hijackRisk,omitempty"`   // Loopback-hijack trap noted (system proxy on, NO_PROXY missing) and not dismissed this run -> Status-tab note
+	HijackDetail  string                     `json:"hijackDetail,omitempty"` // System proxy address/source named by that note (e.g. 10.10.1.105:8118)
 
 	// ClassifierNoThink is the thinking-rewrite count: +1 only when a body is actually rewritten (off or low).
 	// (Classifiers is the count of requests matching a classifier signature: tallied whether or not rerouted/rewritten.)
@@ -92,7 +93,11 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden (local only)", http.StatusForbidden)
 		return
 	}
-	d := logData{Lines: recorder.LogBuf.Window(0, recorder.MaxLogBuf), Version: deps.Version, CurrentCfg: filepath.Base(config.CurrentConfigPath()), FinishedCap: recorder.FinishedCap.Load(), FullStore: recorder.FullStore.Load(), HijackRisk: platform.ProxyHijackRisk()}
+	d := logData{Lines: recorder.LogBuf.Window(0, recorder.MaxLogBuf), Version: deps.Version, CurrentCfg: filepath.Base(config.CurrentConfigPath()), FinishedCap: recorder.FinishedCap.Load(), FullStore: recorder.FullStore.Load()}
+	if platform.ProxyHijackRisk() && !platform.ProxyHijackDismissed() {
+		d.HijackRisk = true
+		d.HijackDetail = platform.ProxyHijackDetail()
+	}
 	recorder.Stats.Mu.Lock()
 	d.Active = recorder.Stats.Active
 	d.Waiting = recorder.Stats.Waiting
@@ -461,4 +466,27 @@ func finishedCapHandler(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[flight] keep-finished set to %d", b.N)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "n": b.N})
+}
+
+// hijackDismissHandler hides the Status-tab system-proxy note until the proxy restarts. The
+// dismissal is in-memory (platform.DismissProxyHijack): it survives page reloads within this
+// run and leaves no trace on disk, so a restart re-checks and shows the note again if the
+// trap is still there. Localhost only.
+func hijackDismissHandler(w http.ResponseWriter, r *http.Request) {
+	if !platform.IsLocalRequest(r) {
+		http.Error(w, "forbidden (local only)", http.StatusForbidden)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !platform.ProxyHijackRisk() {
+		http.Error(w, "no system-proxy note to dismiss", http.StatusConflict)
+		return
+	}
+	platform.DismissProxyHijack()
+	log.Printf("[proxycheck] status-page system-proxy note dismissed for this run")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }

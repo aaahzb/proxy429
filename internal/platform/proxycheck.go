@@ -7,11 +7,14 @@ package platform
 // while this proxy sees nothing). The working bypass is the NO_PROXY/no_proxy environment
 // variable, installed by the Codex one-line setup script. That fix lives outside this process
 // (launchd env + login item on macOS, a user env var on Windows) and can silently vanish —
-// once observed after a macOS upgrade wiped the login item — so this watchdog re-checks
-// periodically and surfaces the trap: red tray light + console status-tab banner + log line.
+// once observed after a macOS upgrade wiped the login item — so this watchdog re-checks the
+// system proxy settings periodically and surfaces the trap as one small note on the console's
+// Status tab plus a [proxycheck] log line. It deliberately does not paint the tray red, does
+// not inspect other programs' installation state, and a dismissed note stays dismissed for
+// this process run only (the flag lives in memory, nothing is written to disk).
 //
 // Only checked when responses_listen is configured (i.e. Codex-style clients are expected);
-// with no Responses entry point there is nothing to hijack and the warning would be noise.
+// with no Responses entry point there is nothing to hijack and the note would be noise.
 
 import (
 	"context"
@@ -25,10 +28,27 @@ import (
 )
 
 var hijackRiskFlag atomic.Bool
-var hijackDetail atomic.Value // string: proxy address/source, for log lines
+var hijackDetail atomic.Value       // string: proxy address/source, for the status note and log lines
+var hijackDismissedFlag atomic.Bool // this process run only: the status note was dismissed
 
-// ProxyHijackRisk reports the latest watchdog verdict (read by the tray poll and /__logs/data).
+// ProxyHijackRisk reports the latest watchdog verdict (read by /__logs/data).
 func ProxyHijackRisk() bool { return hijackRiskFlag.Load() }
+
+// ProxyHijackDetail returns the system proxy address/source recorded with the latest armed
+// verdict ("" when none), so the Status tab can name it in the note.
+func ProxyHijackDetail() string {
+	if v, ok := hijackDetail.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
+// ProxyHijackDismissed reports whether the Status-tab note was dismissed during this run.
+func ProxyHijackDismissed() bool { return hijackDismissedFlag.Load() }
+
+// DismissProxyHijack hides the Status-tab note until the proxy restarts. In-memory by
+// design: no program setting, no file, nothing that outlives this process.
+func DismissProxyHijack() { hijackDismissedFlag.Store(true) }
 
 // WatchProxyHijack checks the trap at startup and then every 30s; transitions log one line.
 // responsesListen returns the currently configured Responses listen address (injected by the

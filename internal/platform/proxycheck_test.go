@@ -101,3 +101,24 @@ func TestDetectHijackRiskGatedWithoutResponsesListen(t *testing.T) {
 		t.Error("no alarm expected when responses_listen is empty")
 	}
 }
+
+// TestProxyHijackDismissalIsRunScoped pins the status-note dismissal contract: a fresh process
+// has nothing dismissed, and dismissing flips an in-memory flag only (no file, no setting).
+func TestProxyHijackDismissalIsRunScoped(t *testing.T) {
+	hijackDismissedFlag.Store(false) // Isolate from other tests in this package
+	defer hijackDismissedFlag.Store(false)
+	if ProxyHijackDismissed() {
+		t.Fatal("a fresh process must not report a dismissal")
+	}
+	DismissProxyHijack()
+	if !ProxyHijackDismissed() {
+		t.Error("the dismissal must be remembered for the rest of this run")
+	}
+}
+
+// TestProxyHijackDetailEmptyByDefault: before the watchdog stores anything the detail is "".
+func TestProxyHijackDetailEmptyByDefault(t *testing.T) {
+	if got := ProxyHijackDetail(); got != "" {
+		t.Errorf("detail=%q want empty before any verdict", got)
+	}
+}

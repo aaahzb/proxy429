@@ -2,6 +2,9 @@
 # Independent release-exe test (Windows-only): proxycheck watchdog E2E + core sanity (18083/18084 + mock 9099).
 # Run A = ARMED path: fake reg earlier in PATH (per-process only, no system change) reports
 #         ProxyEnable=1 + ProxyServer set, NO_PROXY/ProxyOverride "missing"; env NO_PROXY stripped.
+#         The trap must surface as a Status-tab note (proxyNote span bound to hijackRisk, no red
+#         banner id), and POST /__hijackdismiss must clear the field for this run without writing
+#         anything to disk (the dismissal is in-memory by design).
 # Run B = QUIET path: real registry, env NO_PROXY stripped -> watchdog must stay silent
 #         (quiet on any clean machine: CI runners have no system proxy; a dev box with the system
 #         proxy on stays quiet as long as user-env NO_PROXY covers loopback).
@@ -10,12 +13,16 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) echo "SKIP: exe-watchdog is Wi
 cd "$(dirname "$0")/../.."
 OUT=test/smoke/out
 mkdir -p "$OUT"
-CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
+# Per-run config copy: program-level settings (e.g. a language switch) land next to the config,
+# which must stay inside the ignored out/ directory instead of the committed fixture's directory.
+REPO_WIN="$(pwd -W 2>/dev/null || pwd)"
+cp test/smoke/config.json "$OUT/exe-cfg.json"
+CFG="$REPO_WIN/test/smoke/out/exe-cfg.json"
 FAKE=$(mktemp -d)
 
 MOCK_PID=""
 PROXY_PID=""
-trap 'for pid in $MOCK_PID $PROXY_PID; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$FAKE"; true' EXIT
+trap 'for pid in $MOCK_PID $PROXY_PID; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$FAKE"; rm -f "$OUT/exe-cfg.json" "$OUT/program-settings.txt"; true' EXIT
 
 { for l in '@echo off' \
   'if "%~4"=="ProxyEnable" goto pe' \
@@ -83,16 +90,27 @@ ck "$v" "1" "version stamp matches HEAD build"
 ck "$code1" "200" "anthropic port proxies"
 ck "$code2" "200" "responses port proxies"
 ck "$(grep -o '"hijackRisk":true' "$OUT/data-a.json" | head -1)" '"hijackRisk":true' "hijackRisk armed in /__logs/data"
+ck "$(grep -o '"hijackDetail":"10\.10\.1\.105:8118"' "$OUT/data-a.json" | head -1)" '"hijackDetail":"10.10.1.105:8118"' "hijackDetail carries the proxy address"
 # Assert against the log ring in /__logs/data (the canonical store the console polls), not the
 # stderr capture: this is a GUI-subsystem exe launched through MSYS layers, where a single stderr
 # write can vanish while the ring (fetched over HTTP from the process under test) is reliable.
 # data-a.json is one compact JSON line, so count occurrences with grep -o, not lines with grep -c.
 ck "$(grep -o '\[proxycheck\] system proxy is on' "$OUT/data-a.json" | wc -l)" "1" "armed transition log line"
 ck "$(grep -o '10\.10\.1\.105:8118' "$OUT/data-a.json" | head -1)" "10.10.1.105:8118" "log line carries proxy address"
-bw=$(grep -c 'id="hijackWarn"' "$OUT/page-a.html"); [ "$bw" -ge 1 ] && bw=1
-ck "$bw" "1" "banner div present in page"
+# The trap is a Status-tab note now, not a red banner: the page carries the note span and the poll
+# JS binds it to hijackRisk, while the old banner id is gone (the tray must not turn red for this).
+pn=$(grep -c 'id="proxyNote"' "$OUT/page-a.html"); [ "$pn" -ge 1 ] && pn=1
+ck "$pn" "1" "status note span present in page"
 js=$(grep -c 'd\.hijackRisk' "$OUT/page-a.html"); [ "$js" -ge 1 ] && js=1
-ck "$js" "1" "poll JS toggles banner on hijackRisk"
+ck "$js" "1" "poll JS binds the note to hijackRisk"
+ck "$(grep -c 'id="hijackWarn"' "$OUT/page-a.html")" "0" "old red banner id is gone"
+# Dismiss: the note's × posts /__hijackdismiss, and the field clears for the rest of this run
+# (the flag is in memory; nothing is written next to the config, so a restart re-checks).
+dismiss=$(curl -s --max-time 10 -X POST http://127.0.0.1:18083/__hijackdismiss)
+ck "$(printf '%s' "$dismiss" | grep -o '"ok":true' | head -1)" '"ok":true' "dismiss endpoint accepts"
+curl -s --max-time 10 http://127.0.0.1:18083/__logs/data > "$OUT/data-a2.json"
+ck "$(grep -c '"hijackRisk"' "$OUT/data-a2.json")" "0" "hijackRisk cleared after dismiss (this run)"
+ck "$(ls "$OUT" | grep -c 'program-settings')" "0" "dismissal writes nothing to disk"
 kill_proxy
 
 echo "=== Run B: quiet path (real registry + env NO_PROXY stripped) ==="

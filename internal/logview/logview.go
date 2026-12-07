@@ -40,6 +40,7 @@ const (
 	RecentFlightsPath  = "/__recentflights"   // GET the recently finished streams list (summary)
 	finishedCapPath    = "/__finishedcap"     // POST sets how many finished streams to keep, N
 	uiLangPath         = "/__uilang"          // GET the current UI language / POST switches the language (writes program-settings.txt, effective hot)
+	hijackDismissPath  = "/__hijackdismiss"   // POST hides the Status-tab system-proxy note for this run (in-memory; nothing is written)
 )
 
 // Deps are the proxy-core operations the console invokes.
@@ -118,6 +119,7 @@ func RegisterHandlers() {
 	http.HandleFunc(RecentFlightsPath, RecentFlightsHandler)
 	http.HandleFunc(finishedCapPath, finishedCapHandler)
 	http.HandleFunc(uiLangPath, uiLangHandler)
+	http.HandleFunc(hijackDismissPath, hijackDismissHandler)
 }
 
 // logViewerHandler returns the console HTML page (status/logs/config tabs).

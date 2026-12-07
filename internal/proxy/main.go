@@ -204,8 +204,9 @@ func Main() {
 	// Optional: the OpenAI Responses API listener (translates into Anthropic and feeds the main pipeline), independent of the main port.
 	// On config reload/switch, reconcileResponsesServer starts/stops it per the new config — no process restart needed.
 	translate.ReconcileResponsesServer(c.ResponsesListen, handler)
-	// Loopback-hijack watchdog (read-only): system proxy on + NO_PROXY missing -> red tray light + console banner,
-	// so a silently-vanished codex NO_PROXY fix is noticed before Codex 503s, not after.
+	// Loopback-hijack watchdog (read-only, system-proxy settings only): system proxy on + NO_PROXY
+	// missing -> one dismissible note on the Status tab, so a silently-vanished codex NO_PROXY fix
+	// is noticed before Codex 503s, not after. The tray icon is deliberately left out of it.
 	go platform.WatchProxyHijack(func() string {
 		if c := config.Current(); c != nil {
 			return c.ResponsesListen

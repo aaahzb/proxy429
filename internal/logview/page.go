@@ -150,7 +150,7 @@ const logViewerHTML = `<!DOCTYPE html>
     <span id="finishedCapMsg"></span>
     <button id="heatBtn" class="ghost" style="margin-left:12px;padding:2px 8px" onclick="document.getElementById('heatModalBody').innerHTML=heatHTML();document.getElementById('heatModal').style.display='flex'">活跃度</button>
   </div>
-  <div id="hijackWarn" style="display:none;background:#3d1414;border:1px solid #c0392b;border-radius:4px;padding:8px 10px;margin-bottom:8px;color:#f0b9b0">⚠ 检测到系统代理已开启，但 NO_PROXY 环境变量未排除回环地址——遵循系统代理的客户端（如 Codex）会把发往 127.0.0.1 的请求交给代理服务器，表现为 503 且本代理收不到任何请求。修复：到「配置」页底部重跑一次 Codex 一键命令（脚本会自动修好），然后重启 Codex。</div>
+  <div id="proxyNote" style="display:none;margin:-2px 0 8px;color:#d7ba7d;font-size:12px">⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响 <button class="ghost" style="padding:0 6px;font-size:11px" title="本次运行不再显示" onclick="dismissProxyNote()">×</button></div>
   <div class="cards" id="cards"></div>
   <div>在途流 <label style="margin-left:8px;color:#9a9a9a;font-weight:normal"><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="color:#9a9a9a;font-weight:normal">最多显示 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></div>
   <table id="flights"><thead><tr><th></th><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写）。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -">?</span></th><th>字节</th><th>状态</th></tr></thead><tbody></tbody></table>
@@ -1082,6 +1082,11 @@ function fmtNum(n){
 }
 function card(k,v,t){ return '<div class="card"'+(t?' title="'+escAttr(t)+'"':'')+'><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'; }
 
+// 系统代理提示的「×」：立刻隐藏，并让服务端记住本次运行不再显示（重启后重新检测）
+function dismissProxyNote(){
+  document.getElementById('proxyNote').style.display = 'none';
+  fetch('/__hijackdismiss',{method:'POST'}).catch(()=>{});
+}
 async function poll(){
   try{
     const r = await fetch('/__logs/data',{cache:'no-store'});
@@ -1091,8 +1096,15 @@ async function poll(){
     // 状态灯
     stEl.className = 'st ' + (d.active>0?'active':d.waiting>0?'wait':'idle');
     stEl.textContent = d.active>0?'🟢 流式中':d.waiting>0?'🟡 等待首字节':'⚪ 空闲';
-    document.getElementById('hijackWarn').style.display = d.hijackRisk ? '' : 'none';
     document.getElementById('curCfg').textContent = d.currentCfg ? ('配置: '+d.currentCfg) : '';
+    // 系统代理提示：状态页顶部的一行小字，点 × 后本次运行不再显示（内存标记，不写盘）
+    const proxyNote = document.getElementById('proxyNote');
+    if(d.hijackRisk){
+      document.getElementById('proxyNoteAddr').textContent = d.hijackDetail || '';
+      proxyNote.style.display = '';
+    } else {
+      proxyNote.style.display = 'none';
+    }
     // 统计卡片
     cardsEl.innerHTML =
       card('活跃/等待', d.active + ' / ' + d.waiting) +
@@ -2143,7 +2155,8 @@ var enHTMLRepl = [][2]string{
 	{`>文档</button>`, `>Docs</button>`},
 	{`>语言`, `>Language`},
 	{`⚪ 连接中`, `⚪ Connecting`},
-	{`⚠ 检测到系统代理已开启，但 NO_PROXY 环境变量未排除回环地址——遵循系统代理的客户端（如 Codex）会把发往 127.0.0.1 的请求交给代理服务器，表现为 503 且本代理收不到任何请求。修复：到「配置」页底部重跑一次 Codex 一键命令（脚本会自动修好），然后重启 Codex。`, `⚠ A system proxy is enabled, but the NO_PROXY environment variable does not exclude loopback — proxy-following clients (e.g. Codex) will hand requests for 127.0.0.1 to the proxy server (you get a 503 and this proxy sees nothing). Fix: re-run the Codex one-line setup command at the bottom of the Config tab (the script repairs it automatically), then restart Codex.`},
+	{`⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响`, `⚠ System proxy <span id="proxyNoteAddr"></span> does not exclude loopback (NO_PROXY); Codex may report 503. Claude Code / Grok Build are unaffected`},
+	{`title="本次运行不再显示"`, `title="Hide for this run"`},
 	{`>清空统计</button>`, `>Clear stats</button>`},
 	{`保留完成流: `, `Keep finished: `},
 	{`>设置</button>`, `>Set</button>`},

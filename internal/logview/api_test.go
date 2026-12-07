@@ -266,3 +266,25 @@ func resetStats() {
 	recorder.CacheObsMap = map[string]*recorder.CacheObsEntry{}
 	recorder.FinishedMu.Unlock()
 }
+
+// TestHijackDismissHandlerRefusesWithoutRisk: the dismiss endpoint only applies while the
+// watchdog has a system-proxy note on screen; with no risk armed it answers 409 and changes
+// nothing. Wrong method / non-local callers are rejected first.
+func TestHijackDismissHandlerRefusesWithoutRisk(t *testing.T) {
+	call := func(method, addr string) int {
+		req := httptest.NewRequest(method, "/__hijackdismiss", nil)
+		req.RemoteAddr = addr
+		rec := httptest.NewRecorder()
+		hijackDismissHandler(rec, req)
+		return rec.Code
+	}
+	if code := call("POST", "10.0.0.9:1"); code != 403 {
+		t.Errorf("non-local POST=%d want 403", code)
+	}
+	if code := call("GET", "127.0.0.1:1"); code != 405 {
+		t.Errorf("local GET=%d want 405", code)
+	}
+	if code := call("POST", "127.0.0.1:1"); code != 409 {
+		t.Errorf("local POST without risk=%d want 409", code)
+	}
+}

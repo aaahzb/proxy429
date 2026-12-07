@@ -404,6 +404,7 @@ context_window = 500000</pre>
     <section class="docSec" id="doc-status" data-group="控制台参考">
       <h3>状态页与统计</h3>
       <p>状态页顶部是统计卡片：活跃/等待、发给上游、上游返回、缓存命中、输入（未命中）、输出、重试、分类器、首字、tok/s。在途流和最近完成流各一张表，点行查看内容。</p>
+      <p>系统代理开着但 <code>NO_PROXY</code> 未排除回环地址时（且配置了 <code>responses_listen</code>），状态页工具行下方会出现一行黄色小字，写明系统代理地址，并提示 Codex 可能报 503（Claude Code 和 Grok Build 直接连回环，不受影响）。它不上托盘、不改图标颜色；点右侧 × 后本次运行内不再出现（只在内存里记一笔，不写文件），重启代理会重新检测。到配置页底部重跑 Codex 一键命令可修好 <code>NO_PROXY</code>。</p>
       <h4>指标定义</h4>
       <ul>
         <li><b>总时间</b>：从代理收到下游请求，到把响应全部发回下游。包含内部处理、首字等待、吐字和收尾。</li>
@@ -893,6 +894,7 @@ context_window = 500000</pre>
     <section class="docSec" id="doc-status" data-group="Console Reference">
       <h3>Status tab &amp; stats</h3>
       <p>The Status tab opens with stat cards: Active/Waiting, To upstream, From upstream, Cache hit, Input (uncached), Output, Retries, Classifier, TTFT, tok/s. In-flight and recently finished streams each get a table; click a row to inspect it.</p>
+      <p>When a system proxy is enabled and <code>NO_PROXY</code> does not exclude loopback (and <code>responses_listen</code> is configured), a small amber line appears just under the toolbar, naming the system proxy address and warning that Codex may report 503 (Claude Code and Grok Build reach loopback directly and are unaffected). It never touches the tray icon; clicking its × hides it for the current proxy run (an in-memory flag, nothing written to disk), and a restart re-checks. Re-run the Codex one-line setup command at the bottom of the Config tab to repair <code>NO_PROXY</code>.</p>
       <h4>Metric definitions</h4>
       <ul>
         <li><b>Total</b>: from the proxy receiving the downstream request to the full response being sent back. Includes internal handling, first-byte wait, streaming and wrap-up.</li>
