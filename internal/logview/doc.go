@@ -29,6 +29,18 @@ Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / 兜底 
       <p>控制台地址是 <code>http://127.0.0.1:8080/__logs</code>，状态、日志和配置都在里面。所有监听口都只接受本机连接。</p>
     </section>
 
+    <section class="docSec" id="doc-install" data-group="开始使用">
+      <h3>安装编程工具</h3>
+      <p>代理只负责转发，三个客户端要各自安装。Claude Code 和 Codex CLI 用 npm 装（需要先有 Node.js，安装包自带 npm）：</p>
+      <pre data-copy="复制" data-done="已复制">npm install -g @anthropic-ai/claude-code
+npm install -g @openai/codex</pre>
+      <p>Grok Build 用官方安装脚本。Windows PowerShell 里执行下面三行，<code>GROK_CHANNEL=stable</code> 固定稳定渠道，能打印出版本号就说明装好了：</p>
+      <pre data-copy="复制" data-done="已复制">$env:GROK_CHANNEL = "stable"
+irm https://x.ai/cli/unified/install.ps1 | iex
+grok --version</pre>
+      <p>macOS/Linux 用 x.ai 官方的 shell 安装脚本，同样先设 <code>GROK_CHANNEL=stable</code>，装完运行 <code>grok --version</code> 验证。装好后回到「快速上手」把客户端接到代理；升级客户端后重跑一次一键配置，新版本新增的内置模型才会拿到窗口设置。</p>
+    </section>
+
     <section class="docSec" id="doc-quickstart" data-group="开始使用">
       <h3>快速上手</h3>
       <ol class="docSteps">
@@ -504,6 +516,18 @@ const logViewerDocEN = `<div class="docHead">
       <pre data-copy="Copy" data-done="Copied">Claude Code ── Anthropic ──▶ 127.0.0.1:8080 ┐
 Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / fallback ──▶ upstream</pre>
       <p>The console lives at <code>http://127.0.0.1:8080/__logs</code>: status, logs and config all live there. Every listener accepts loopback connections only.</p>
+    </section>
+
+    <section class="docSec" id="doc-install" data-group="Getting Started">
+      <h3>Installing the coding tools</h3>
+      <p>The proxy only forwards traffic; each of the three clients is installed separately. Claude Code and Codex CLI come from npm (this needs Node.js, which ships with npm):</p>
+      <pre data-copy="Copy" data-done="Copied">npm install -g @anthropic-ai/claude-code
+npm install -g @openai/codex</pre>
+      <p>Grok Build uses its official installer. Run these three lines in Windows PowerShell — <code>GROK_CHANNEL=stable</code> pins the stable channel, and a printed version number means the install worked:</p>
+      <pre data-copy="Copy" data-done="Copied">$env:GROK_CHANNEL = "stable"
+irm https://x.ai/cli/unified/install.ps1 | iex
+grok --version</pre>
+      <p>On macOS/Linux, run x.ai's official shell installer with <code>GROK_CHANNEL=stable</code> set first, then verify with <code>grok --version</code>. Once installed, go back to "Quick start" to wire the client to the proxy; after a client upgrade, re-run the one-click setup so newly added built-in models get the window settings.</p>
     </section>
 
     <section class="docSec" id="doc-quickstart" data-group="Getting Started">
