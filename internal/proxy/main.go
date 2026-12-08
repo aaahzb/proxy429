@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"fyne.io/systray"
@@ -23,6 +25,25 @@ import (
 	"proxy429/internal/recorder"
 	"proxy429/internal/translate"
 )
+
+// consoleAddr is the address the HTTP listener actually bound, set once by runServer. It differs from the configured
+// listen when a degraded startup had to move the console to a fallback port; the tray's "open console" item follows it.
+var consoleAddr atomic.Value // string
+
+// setConsoleAddr records the bound address (called once, before the listener starts serving).
+func setConsoleAddr(addr string) { consoleAddr.Store(addr) }
+
+// ConsoleAddr returns the address the console is actually reachable at: the bound one once the server runs, otherwise
+// the configured listen (a fresh process that has not bound yet).
+func ConsoleAddr() string {
+	if v, ok := consoleAddr.Load().(string); ok && v != "" {
+		return v
+	}
+	if c := config.Current(); c != nil {
+		return c.Listen
+	}
+	return ""
+}
 
 // Version is the build stamp, injected by build.sh via -ldflags "-X proxy429/internal/proxy.Version=...":
 // "release vX.Y.Z.N" when HEAD is exactly a version tag (CD tag builds), otherwise "beta <git-short>-<HHMM>";
@@ -93,12 +114,15 @@ func clearStats(c *config.Config) {
 
 // reloadConfig re-reads the current config file and atomically swaps the active config, without clearing stats (only the "clear stats" button clears).
 // On failure the active config keeps its old value. Removed keys in the reloaded file succeed but refresh the warning set (red tray icon).
+// The load-error flag follows the file: cleared on success (a degraded startup recovers here), set to this failure otherwise.
 func reloadConfig() error {
 	c, warns, err := config.LoadConfig(config.CurrentConfigPath())
 	if err != nil {
+		config.SetConfigLoadError(err.Error())
 		log.Printf("[reload] failed: %v", err)
 		return err
 	}
+	config.SetConfigLoadError("")
 	config.Store(c)
 	config.SetConfigWarnings(warns)
 	translate.ReconcileResponsesServer(c.ResponsesListen, handler) // Responses port starts/stops dynamically with config reload
@@ -118,6 +142,7 @@ func switchConfig(newPath string) error {
 	config.SetCurrentPath(newPath)
 	config.WriteActiveConfigState(newPath)
 	config.Store(c)
+	config.SetConfigLoadError("") // A degraded instance recovers as soon as a loadable file is switched to
 	config.SetConfigWarnings(warns)
 	translate.ReconcileResponsesServer(c.ResponsesListen, handler) // Responses port starts/stops dynamically with the config
 	// Notify the tray to rebuild the "switch config" submenu and refresh checkmarks (web-initiated switches don't go through tray clicks)
@@ -142,16 +167,33 @@ func configureConsole() {
 // The HTTP server and web console still run; the process stops on Ctrl+C / SIGTERM like a bare server.
 var noTrayFlag = flag.Bool("no-tray", false, "run without the system tray (headless/CI); stop with Ctrl+C")
 
-// fatalStartupError ends a startup that cannot succeed (unreadable config, port already taken). The release build uses
-// the GUI subsystem, so stderr and the log ring — which the web console serves — are both unreachable when the process
-// dies before the HTTP server exists; the message therefore also goes to the desktop. Headless runs (-no-tray) stay
-// silent so CI fails fast instead of blocking on a dialog nobody can dismiss.
+// fatalStartupError ends a startup that cannot succeed (port already taken). The release build uses the GUI
+// subsystem, so stderr and the log ring — which the web console serves — are both unreachable when the process dies
+// before the HTTP server exists; the message therefore also goes to the desktop. Headless runs (-no-tray) stay silent
+// so CI fails fast instead of blocking on a dialog nobody can dismiss.
 func fatalStartupError(message string) {
 	log.Print(message)
 	if !*noTrayFlag {
 		platform.ReportStartupFailure(message)
 	}
 	os.Exit(1)
+}
+
+// loadStartupConfig loads the config file, degrading instead of dying when it cannot be parsed. A broken file must not
+// lock the user out: the console is the only place that fixes it, so the process starts on the salvaged listen address
+// with forwarding disabled (empty upstream) and the reason recorded for the UI. Returns the config to run with, the
+// startup warnings, and a non-empty degraded reason ("" when the file loaded normally).
+func loadStartupConfig(path string) (c *config.Config, warns []string, degraded string) {
+	c, warns, err := config.LoadConfig(path)
+	if err == nil {
+		return c, warns, ""
+	}
+	data, readErr := os.ReadFile(path)
+	if readErr != nil {
+		data = nil
+	}
+	log.Printf("[config] %s could not be loaded: %v", path, err)
+	return config.SalvageConfig(data), nil, fmt.Sprintf("%s: %v", filepath.Base(path), err)
 }
 
 // Main runs the proxy: parse flags, load config, start the HTTP server and console, then block on the
@@ -162,9 +204,11 @@ func Main() {
 	flag.Parse()
 	config.SetCurrentPath(config.ResolveConfigPath(*configPath))
 
-	c, warns, err := config.LoadConfig(config.CurrentConfigPath())
-	if err != nil {
-		fatalStartupError(fmt.Sprintf("failed to read %s: %v", config.CurrentConfigPath(), err))
+	c, warns, loadErr := loadStartupConfig(config.CurrentConfigPath())
+	if loadErr != "" {
+		config.SetConfigLoadError(loadErr)
+	} else {
+		config.SetConfigLoadError("")
 	}
 	config.Store(c)
 	config.SetConfigWarnings(warns)
@@ -205,9 +249,12 @@ func Main() {
 	for _, k := range warns {
 		log.Printf("[config] WARNING: %s", config.ConfigKeyNoticeEN(k))
 	}
+	if loadErr != "" {
+		log.Printf("[config] DEGRADED: %s — the file was not applied; nothing is forwarded. The console stays reachable so the file can be fixed on the Config tab, then saved and reloaded.", loadErr)
+	}
 
-	log.Printf("proxy started %s: listening http://%s -> forwarding to %s (max retries %d, classifier thinking: cc=%q codex=%q grok=%q)",
-		Version, c.Listen, c.Upstream, c.MaxRetries, config.ClassifierThinkingModeFor(c, config.ClassifierCC), config.ClassifierThinkingModeFor(c, config.ClassifierCodex), config.ClassifierThinkingModeFor(c, config.ClassifierGrok))
+	log.Printf("proxy started %s -> forwarding to %s (max retries %d, classifier thinking: cc=%q codex=%q grok=%q)",
+		Version, c.Upstream, c.MaxRetries, config.ClassifierThinkingModeFor(c, config.ClassifierCC), config.ClassifierThinkingModeFor(c, config.ClassifierCodex), config.ClassifierThinkingModeFor(c, config.ClassifierGrok))
 
 	// Wire the web console to the proxy core before the server starts serving.
 	configureConsole()
@@ -243,7 +290,9 @@ func Main() {
 	setupTray()
 }
 
-// runServer registers the handlers and listens; a listen failure (e.g. port in use) log.Fatals the whole process.
+// runServer registers the handlers and listens. A listen failure is fatal only when a config is in effect: in degraded
+// mode (the file failed to load) the address was salvaged from a file we could not fully trust, so a busy or unusable
+// one must not cost the user the console that repairs it — fall back to the template address, then to a free port.
 func runServer(c *config.Config) {
 	// The web console hangs on the same port under /__* (localhost only); Claude Code uses /v1/... — no conflict.
 	logview.RegisterHandlers()
@@ -251,6 +300,29 @@ func runServer(c *config.Config) {
 	// 活跃度热图：装载 48h 窗口内的持久化数据（缺失/损坏文件即从空开始），并启动每分钟脏落盘。
 	recorder.HeatLoad()
 	go recorder.HeatSaverLoop()
-	err := http.ListenAndServe(c.Listen, nil)
-	fatalStartupError(fmt.Sprintf("failed to listen on %s: %v", c.Listen, err))
+
+	ln, err := net.Listen("tcp", c.Listen)
+	if err != nil && config.ConfigLoadError() != "" {
+		busy := err // Keep the original reason: the retry below overwrites err
+		for _, addr := range []string{"127.0.0.1:8080", "127.0.0.1:0"} {
+			var retryLn net.Listener
+			if retryLn, err = net.Listen("tcp", addr); err == nil {
+				ln = retryLn
+				log.Printf("[config] console moved to %s (%s was unusable: %v) so the config can still be fixed", ln.Addr(), c.Listen, busy)
+				break
+			}
+		}
+	}
+	if err != nil {
+		fatalStartupError(fmt.Sprintf("failed to listen on %s: %v", c.Listen, err))
+	}
+	addr := ln.Addr().String()
+	setConsoleAddr(addr)
+	log.Printf("console: http://%s%s", addr, logview.ViewerPath)
+	if config.ConfigLoadError() != "" {
+		log.Printf("[config] the config file is not in effect; fix it on the Config tab and save to apply (nothing is forwarded until then)")
+	}
+	if err := http.Serve(ln, nil); err != nil {
+		fatalStartupError(fmt.Sprintf("server on %s stopped: %v", addr, err))
+	}
 }

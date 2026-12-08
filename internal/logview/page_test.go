@@ -125,6 +125,25 @@ func TestCompactionConsoleBadge(t *testing.T) {
 	}
 }
 
+func TestConfigErrorBanner(t *testing.T) {
+	// The banner is the visible half of degraded startup: without it the user sits on a console that forwards nothing
+	// and has no idea why. It must exist, be driven by the status payload, and offer the jump to the Config tab.
+	for _, want := range []string{`id="cfgErrorNote"`, `id="cfgErrorText"`, `d.configError`, `openConfigTab()`, `去配置页修复`} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("console page missing %q", want)
+		}
+	}
+	en := renderLogViewerEN(logViewerHTML)
+	for _, want := range []string{`Config not in effect`, `Fix on the Config tab`} {
+		if !strings.Contains(en, want) {
+			t.Errorf("English console missing %q", want)
+		}
+	}
+	if strings.Contains(en, `>去配置页修复</button>`) {
+		t.Error("Chinese banner button leaked into the English console")
+	}
+}
+
 func TestSearchGuardConsoleBadge(t *testing.T) {
 	if !strings.Contains(logViewerHTML, `[空搜]`) || !strings.Contains(logViewerHTML, `f.searchGuard`) {
 		t.Error("Chinese finished-status cell should contain the red [空搜] badge driven by f.searchGuard")

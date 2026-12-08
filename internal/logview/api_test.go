@@ -3,7 +3,9 @@ package logview
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"proxy429/internal/config"
 	"proxy429/internal/recorder"
+	"strings"
 	"testing"
 	"time"
 )
@@ -226,6 +228,38 @@ func TestLogDataFlightTokens(t *testing.T) {
 	}
 	if got := d.Flights[1]; got.ID != 8 || got.Tokens != "-" {
 		t.Errorf("stream without usage = %+v, want tokens -", got)
+	}
+}
+
+// TestLogDataConfigError pins the banner contract: when the config file is not in effect, /__logs/data carries the
+// reason so the Status tab can show it and link to the Config tab; a healthy file leaves the field out entirely.
+func TestLogDataConfigError(t *testing.T) {
+	prev := config.ConfigLoadError()
+	defer config.SetConfigLoadError(prev)
+
+	config.SetConfigLoadError(`work.json: lazyApply: json: unknown field "x"`)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/__logs/data", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // isLocalRequest gate
+	logDataHandler(rec, req)
+	var d struct {
+		ConfigError string `json:"configError"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("logData JSON: %v", err)
+	}
+	if d.ConfigError == "" {
+		t.Error("configError must name the problem so the banner can explain it")
+	}
+
+	config.SetConfigLoadError("")
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/__logs/data", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	logDataHandler(rec, req)
+	if strings.Contains(rec.Body.String(), "configError") {
+		t.Errorf("a healthy config must not emit the field: %s", rec.Body.String())
 	}
 }
 

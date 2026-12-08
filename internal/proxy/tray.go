@@ -49,13 +49,21 @@ func setupTray() {
 
 // onReady is the tray-ready callback: sets the initial icon/tooltip, builds the menu, starts status polling.
 func onReady() {
-	problem := len(config.GetConfigWarnings()) > 0 // Startup may already carry removed-key warnings (main loads config before the tray)
+	// Startup may already carry a config problem: removed-key warnings, or a file that failed to load entirely
+	// (degraded startup — the console still runs, with nothing forwarded).
+	cfgState := ""
+	switch {
+	case config.ConfigLoadError() != "":
+		cfgState = "error"
+	case len(config.GetConfigWarnings()) > 0:
+		cfgState = "warn"
+	}
 	initial := 0
-	if problem {
-		initial = 3 // Red: config problem (removed keys)
+	if cfgState != "" {
+		initial = 3 // Red: config needs attention
 	}
 	systray.SetIcon(makeStatusIcon(initial)) // Initial light (grey, or red when something needs attention)
-	systray.SetTooltip(trayTip(0, 0, problem))
+	systray.SetTooltip(trayTip(0, 0, cfgState))
 
 	// 「查看日志」: opens the local console page in the default browser (status/logs/config; closing the tab just hides it, the proxy is unaffected).
 	// Config editing and reload have moved into that web page, so the tray menu keeps only 「查看日志」 and 「退出」, consistent cross-platform.
@@ -137,10 +145,11 @@ func onExit() {
 }
 
 // pollTrayColor checks state every 200ms, updating the icon color and tooltip when state/active/waiting change.
-// A config problem (removed keys present) paints the icon red, overriding the traffic-light colors.
-// The loopback-hijack trap does not touch the tray: it only shows as a dismissible note on the Status tab.
+// A config problem (removed keys present, or the file failed to load entirely) paints the icon red, overriding the
+// traffic-light colors. The loopback-hijack trap does not touch the tray: it only shows as a dismissible note on the
+// Status tab.
 func pollTrayColor() {
-	prevState, prevActive, prevWaiting := -1, -1, -1 // Sentinel: ensures one set at startup
+	prevState, prevActive, prevWaiting, prevCfg := -1, -1, -1, ""
 	for {
 		select {
 		case <-trayStop:
@@ -149,25 +158,33 @@ func pollTrayColor() {
 		}
 		state, active, waiting := trayInfo()
 		cfgWarn := len(config.GetConfigWarnings()) > 0 // Red: config contains removed keys (the console Logs tab names them; the Docs describe the migration)
-		if cfgWarn {
+		cfgErr := config.ConfigLoadError() != ""       // Red: the file could not be loaded at all; the console is running on salvaged defaults
+		if cfgWarn || cfgErr {
 			state = 3
 		}
-		if state == prevState && active == prevActive && waiting == prevWaiting {
+		cfgKey := ""
+		if cfgErr {
+			cfgKey = "error"
+		} else if cfgWarn {
+			cfgKey = "warn"
+		}
+		if state == prevState && active == prevActive && waiting == prevWaiting && cfgKey == prevCfg {
 			continue
 		}
-		prevState, prevActive, prevWaiting = state, active, waiting
+		prevState, prevActive, prevWaiting, prevCfg = state, active, waiting, cfgKey
 		systray.SetIcon(makeStatusIcon(state))
-		systray.SetTooltip(trayTip(active, waiting, cfgWarn))
+		systray.SetTooltip(trayTip(active, waiting, cfgKey))
 	}
 }
 
-// openLogViewer opens the local console page (http://<listen>/__logs) in the default browser.
+// openLogViewer opens the local console page (http://<listen>/__logs) in the default browser. The address follows the
+// listener that actually bound, so a degraded startup that moved the console still lands on a working page.
 func openLogViewer() {
-	c := config.Current()
-	if c == nil {
+	addr := ConsoleAddr()
+	if addr == "" {
 		return
 	}
-	openURL("http://" + c.Listen + logview.ViewerPath)
+	openURL("http://" + addr + logview.ViewerPath)
 }
 
 // openURL opens a URL or file with the system default handler: macOS=open, Windows=cmd start, Linux=xdg-open.
@@ -206,12 +223,16 @@ func trayState() int {
 	return state
 }
 
-// trayTip builds a multi-line tooltip from active/waiting counts, plus one line for an active
-// config problem (removed keys). The loopback-hijack trap is not a tray concern: it lives on
-// the Status tab as a dismissible note.
-func trayTip(active, waiting int, cfgProblem bool) string {
+// trayTip builds a multi-line tooltip from active/waiting counts, plus one line naming a config problem: cfgState is
+// "" (clean), "warn" (removed keys still present) or "error" (the file failed to load; the console runs on salvaged
+// defaults and nothing is forwarded). The loopback-hijack trap is not a tray concern: it lives on the Status tab as a
+// dismissible note.
+func trayTip(active, waiting int, cfgState string) string {
 	lines := []string{"Proxy429"}
-	if cfgProblem {
+	switch cfgState {
+	case "error":
+		lines = append(lines, trayText("⚠ 配置加载失败，未转发任何请求；打开控制台修复", "⚠ Config failed to load; nothing is forwarded. Open the console to fix it"))
+	case "warn":
 		lines = append(lines, trayText("⚠ 配置含已删除的键，详见控制台文档", "⚠ Removed config keys - see console docs"))
 	}
 	if active == 0 && waiting == 0 {

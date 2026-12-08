@@ -80,6 +80,7 @@ claude</pre>
       <h3>修改配置</h3>
       <p>配置页可以新建、重命名、删除和切换配置文件，文件列表每 3 秒自动刷新。当前生效的配置不能删除。 <button class="ghost" type="button" style="padding:2px 10px;font-size:12px" onclick="docOpenConfig()">打开配置页</button></p>
       <p><b>保存并重载</b>会先校验 JSON，再把文件写盘并立即生效。<b>仅重载</b>只是从磁盘重新读取，不改文件。校验不通过时不会写盘，错误会指出具体位置。</p>
+      <p>配置文件本身加载失败（JSON 写坏、键名拼错等）也不会让程序打不开：代理会用能抢救出的监听地址把控制台照常启动，只是不转发任何请求，状态页顶部显示红色横幅写明具体错误，点「去配置页修复」就能回到这里——文件原文已在编辑框里，改好保存即恢复转发。如果抢救出的地址也被占用，控制台会退到 <code>127.0.0.1:8080</code>，再退到系统分配的端口，日志里会写明实际地址（托盘「查看日志」跟着它走）。</p>
       <p><code>listen</code> 只在启动时绑定。修改主监听端口后要退出并重启代理。<code>responses_listen</code> 例外，保存后监听口随配置即时启停。</p>
       <h4>共享变量 vars</h4>
       <p>多个路由用同一个 key 时，把 key 写进顶层 <code>vars</code>，路由里用 <code>$NAME</code> 或 <code>${NAME}</code> 引用。换 key 只改一处。</p>
@@ -572,6 +573,7 @@ claude</pre>
       <h3>Editing config</h3>
       <p>The Config tab can create, rename, delete and switch config files; the list refreshes every 3 seconds. The active config cannot be deleted. <button class="ghost" type="button" style="padding:2px 10px;font-size:12px" onclick="docOpenConfig()">Open Config tab</button></p>
       <p><b>Save &amp; reload</b> validates the JSON, writes the file, and applies it immediately. <b>Reload only</b> re-reads the file from disk without writing. Invalid JSON is never written; the error points at the exact spot.</p>
+      <p>A config file that fails to load (bad JSON, a mistyped key) does not keep the app from opening: the proxy starts the console on whatever listen address it can salvage and forwards nothing, the Status tab shows a red banner with the exact error, and its 「Fix on the Config tab」 button brings you back here — the file's text is already in the editor, and saving a valid version resumes forwarding. If the salvaged address is taken too, the console falls back to <code>127.0.0.1:8080</code> and then to an OS-assigned port, logging the address it actually bound (the tray's 「Open console」 follows it).</p>
       <p><code>listen</code> binds at startup only. After changing the main port, exit and restart the proxy. <code>responses_listen</code> is the exception: the listener starts and stops with each save.</p>
       <h4>Shared variables: vars</h4>
       <p>When several routes share one key, put the key in the top-level <code>vars</code> and reference it from routes as <code>$NAME</code> or <code>${NAME}</code>. Rotating a key touches one place.</p>

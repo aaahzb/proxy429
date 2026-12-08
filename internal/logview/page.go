@@ -150,6 +150,7 @@ const logViewerHTML = `<!DOCTYPE html>
     <span id="finishedCapMsg"></span>
     <button id="heatBtn" class="ghost" style="margin-left:12px;padding:2px 8px" onclick="document.getElementById('heatModalBody').innerHTML=heatHTML();document.getElementById('heatModal').style.display='flex'">活跃度</button>
   </div>
+  <div id="cfgErrorNote" style="display:none;margin:-2px 0 8px;color:#f48771;font-size:12px">⚠ 配置未生效：<span id="cfgErrorText"></span> 代理正在用抢救出的默认配置运行，不转发任何请求 <button class="ghost" style="padding:0 6px;font-size:11px" onclick="openConfigTab()">去配置页修复</button></div>
   <div id="proxyNote" style="display:none;margin:-2px 0 8px;color:#d7ba7d;font-size:12px">⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响 <button class="ghost" style="padding:0 6px;font-size:11px" title="本次运行不再显示" onclick="dismissProxyNote()">×</button></div>
   <div class="cards" id="cards"></div>
   <div>在途流 <label style="margin-left:8px;color:#9a9a9a;font-weight:normal"><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="color:#9a9a9a;font-weight:normal">最多显示 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></div>
@@ -1087,6 +1088,11 @@ function dismissProxyNote(){
   document.getElementById('proxyNote').style.display = 'none';
   fetch('/__hijackdismiss',{method:'POST'}).catch(()=>{});
 }
+// 配置未生效横幅的「去配置页修复」：直接切到配置标签，文件原文已在编辑器里，改完保存即重载
+function openConfigTab(){
+  const tab = document.querySelector('.tab[data-tab="config"]');
+  if(tab) tab.click();
+}
 async function poll(){
   try{
     const r = await fetch('/__logs/data',{cache:'no-store'});
@@ -1097,6 +1103,14 @@ async function poll(){
     stEl.className = 'st ' + (d.active>0?'active':d.waiting>0?'wait':'idle');
     stEl.textContent = d.active>0?'🟢 流式中':d.waiting>0?'🟡 等待首字节':'⚪ 空闲';
     document.getElementById('curCfg').textContent = d.currentCfg ? ('配置: '+d.currentCfg) : '';
+    // 配置未生效：红色横幅常驻（不可关闭），并给出跳到配置页修复的入口
+    const cfgNote = document.getElementById('cfgErrorNote');
+    if(d.configError){
+      document.getElementById('cfgErrorText').textContent = d.configError;
+      cfgNote.style.display = '';
+    } else {
+      cfgNote.style.display = 'none';
+    }
     // 系统代理提示：状态页顶部的一行小字，点 × 后本次运行不再显示（内存标记，不写盘）
     const proxyNote = document.getElementById('proxyNote');
     if(d.hijackRisk){
@@ -2156,6 +2170,8 @@ var enHTMLRepl = [][2]string{
 	{`>语言`, `>Language`},
 	{`⚪ 连接中`, `⚪ Connecting`},
 	{`⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响`, `⚠ System proxy <span id="proxyNoteAddr"></span> does not exclude loopback (NO_PROXY); Codex may report 503. Claude Code / Grok Build are unaffected`},
+	{`⚠ 配置未生效：<span id="cfgErrorText"></span> 代理正在用抢救出的默认配置运行，不转发任何请求`, `⚠ Config not in effect: <span id="cfgErrorText"></span> The proxy is running on salvaged defaults and forwards nothing`},
+	{`>去配置页修复</button>`, `>Fix on the Config tab</button>`},
 	{`title="本次运行不再显示"`, `title="Hide for this run"`},
 	{`>清空统计</button>`, `>Clear stats</button>`},
 	{`保留完成流: `, `Keep finished: `},

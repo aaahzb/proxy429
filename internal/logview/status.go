@@ -73,6 +73,7 @@ type logData struct {
 	FullStore     bool                       `json:"fullStore"`              // Full-structure storage state (always true since the toggle was removed; kept so the viewer enables full downloads)
 	HijackRisk    bool                       `json:"hijackRisk,omitempty"`   // Loopback-hijack trap noted (system proxy on, NO_PROXY missing) and not dismissed this run -> Status-tab note
 	HijackDetail  string                     `json:"hijackDetail,omitempty"` // System proxy address/source named by that note (e.g. 10.10.1.105:8118)
+	ConfigError   string                     `json:"configError,omitempty"`  // The config file is not in effect (failed to load at startup, or a reload failed) -> red Status-tab banner telling the user to fix it on the Config tab
 
 	// ClassifierNoThink is the thinking-rewrite count: +1 only when a body is actually rewritten (off or low).
 	// (Classifiers is the count of requests matching a classifier signature: tallied whether or not rerouted/rewritten.)
@@ -98,6 +99,7 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 		d.HijackRisk = true
 		d.HijackDetail = platform.ProxyHijackDetail()
 	}
+	d.ConfigError = config.ConfigLoadError() // The page shows a red banner with a jump to the Config tab
 	recorder.Stats.Mu.Lock()
 	d.Active = recorder.Stats.Active
 	d.Waiting = recorder.Stats.Waiting
