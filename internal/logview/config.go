@@ -56,7 +56,7 @@ func ConfigPostHandler(w http.ResponseWriter, r *http.Request) {
 	} else if len(warns) > 0 {
 		msgs := make([]string, 0, len(warns))
 		for _, k := range warns {
-			msgs = append(msgs, config.RemovedKeyWarningEN(k))
+			msgs = append(msgs, config.ConfigKeyNoticeEN(k))
 		}
 		http.Error(w, "invalid config; not saved: "+strings.Join(msgs, "; "), http.StatusBadRequest)
 		return

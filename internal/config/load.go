@@ -336,15 +336,94 @@ func RemovedKeyWarningEN(key string) string {
 	return fmt.Sprintf("config key %q was removed", key)
 }
 
+// legacyConfigKeyAliases maps option names renamed in a later version to their current spelling. Configs already on
+// disk keep working through these: a rename must never turn a running setup into a startup failure, and it must not
+// silently drop the option either. Renaming happens wherever the key can appear (top level, lazyApply, routes[] and
+// every other route-like object), before any decoding — lazyApply is decoded with DisallowUnknownFields, so an old
+// spelling left in place aborts startup, which a GUI-subsystem build has no console to report.
+var legacyConfigKeyAliases = map[string]string{
+	"noBullshitOnEmptyClaudeSearch": "noBullshitOnEmptyStandaloneSearch",
+}
+
+// ConfigKeyNoticeEN renders the full operator-facing sentence for a key reported by the warnings list: a removed key
+// explains that it is inert, a renamed key names the new spelling (which still works).
+func ConfigKeyNoticeEN(key string) string {
+	if canonical, ok := legacyConfigKeyAliases[key]; ok {
+		return fmt.Sprintf("config key %q was renamed to %q; the old spelling still works, but update the file", key, canonical)
+	}
+	return RemovedKeyWarningEN(key) + " (the key is inert; the proxy runs without its old behavior)"
+}
+
+// renameLegacyConfigKeys rewrites every legacy alias in the document to its current spelling and returns the old
+// spellings it replaced, for the migration warning. Only JSON object keys match — a string value that merely contains
+// the old name is left alone. Malformed JSON comes back untouched so the normal decode path reports it; when both
+// spellings are present, the current one wins.
+func renameLegacyConfigKeys(data []byte) ([]byte, []string) {
+	// Pre-filter: the aliases are ASCII, so bytes without the old name cost one scan and no decode.
+	hit := false
+	for legacy := range legacyConfigKeyAliases {
+		if bytes.Contains(data, []byte(legacy)) {
+			hit = true
+			break
+		}
+	}
+	if !hit {
+		return data, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber() // Numbers survive the round trip byte-exact.
+	var doc interface{}
+	if dec.Decode(&doc) != nil {
+		return data, nil
+	}
+	var renamed []string
+	var walk func(v interface{})
+	walk = func(v interface{}) {
+		switch node := v.(type) {
+		case map[string]interface{}:
+			for key, val := range node {
+				canonical, ok := legacyConfigKeyAliases[key]
+				if !ok {
+					walk(val)
+					continue
+				}
+				renamed = append(renamed, key)
+				delete(node, key)
+				if _, exists := node[canonical]; !exists {
+					node[canonical] = val
+				}
+			}
+		case []interface{}:
+			for _, item := range node {
+				walk(item)
+			}
+		}
+	}
+	walk(doc)
+	if len(renamed) == 0 {
+		return data, nil
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return data, nil
+	}
+	return out, renamed
+}
+
 // ParseConfig parses and validates config bytes (shared by LoadConfig and the web save probe). Removed keys come back as
-// non-fatal warnings (the config still loads; removed keys are simply inert), while malformed JSON and invalid values of
-// live keys come back as errors. Defaults are applied and caveats logged.
+// non-fatal warnings (the config still loads; removed keys are simply inert), renamed keys are accepted under their old
+// spelling and come back as migration warnings, while malformed JSON and invalid values of live keys come back as errors.
+// Defaults are applied and caveats logged.
 func ParseConfig(data []byte) (*Config, []string, error) {
+	// Renamed keys are rewritten before decoding: the current spelling is what every downstream reader expects, and
+	// lazyApply's strict decoder rejects the old one outright.
+	data, renamedLegacy := renameLegacyConfigKeys(data)
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil, nil, err
 	}
 	var warnings []string
+	warnings = append(warnings, renamedLegacy...)
 	for _, rk := range removedConfigKeys {
 		if _, ok := top[rk.key]; ok {
 			warnings = append(warnings, rk.key)

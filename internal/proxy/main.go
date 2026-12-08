@@ -5,6 +5,7 @@ package proxy
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -141,6 +142,18 @@ func configureConsole() {
 // The HTTP server and web console still run; the process stops on Ctrl+C / SIGTERM like a bare server.
 var noTrayFlag = flag.Bool("no-tray", false, "run without the system tray (headless/CI); stop with Ctrl+C")
 
+// fatalStartupError ends a startup that cannot succeed (unreadable config, port already taken). The release build uses
+// the GUI subsystem, so stderr and the log ring — which the web console serves — are both unreachable when the process
+// dies before the HTTP server exists; the message therefore also goes to the desktop. Headless runs (-no-tray) stay
+// silent so CI fails fast instead of blocking on a dialog nobody can dismiss.
+func fatalStartupError(message string) {
+	log.Print(message)
+	if !*noTrayFlag {
+		platform.ReportStartupFailure(message)
+	}
+	os.Exit(1)
+}
+
 // Main runs the proxy: parse flags, load config, start the HTTP server and console, then block on the
 // system tray (or forever in -no-tray headless mode). It occupies the process main thread: macOS requires
 // the tray event loop there.
@@ -151,7 +164,7 @@ func Main() {
 
 	c, warns, err := config.LoadConfig(config.CurrentConfigPath())
 	if err != nil {
-		log.Fatalf("failed to read %s: %v", config.CurrentConfigPath(), err)
+		fatalStartupError(fmt.Sprintf("failed to read %s: %v", config.CurrentConfigPath(), err))
 	}
 	config.Store(c)
 	config.SetConfigWarnings(warns)
@@ -187,10 +200,10 @@ func Main() {
 	}
 	log.SetOutput(logOut)
 
-	// Startup removed-key warnings are logged only now: earlier log lines bypass logRing (the standard logger is not
-	// redirected yet), and a GUI-subsystem exe has no console for stderr, so they would be invisible everywhere.
+	// Startup warning lines (removed and renamed keys) are logged only now: earlier log lines bypass logRing (the
+	// standard logger is not redirected yet), and a GUI-subsystem exe has no console for stderr.
 	for _, k := range warns {
-		log.Printf("[config] WARNING: %s (the key is inert; the proxy runs without its old behavior)", config.RemovedKeyWarningEN(k))
+		log.Printf("[config] WARNING: %s", config.ConfigKeyNoticeEN(k))
 	}
 
 	log.Printf("proxy started %s: listening http://%s -> forwarding to %s (max retries %d, classifier thinking: cc=%q codex=%q grok=%q)",
@@ -239,5 +252,5 @@ func runServer(c *config.Config) {
 	recorder.HeatLoad()
 	go recorder.HeatSaverLoop()
 	err := http.ListenAndServe(c.Listen, nil)
-	log.Fatal(err)
+	fatalStartupError(fmt.Sprintf("failed to listen on %s: %v", c.Listen, err))
 }

@@ -255,6 +255,7 @@ context_window = 500000</pre>
       <h4>空搜守卫：noBullshitOnEmptyStandaloneSearch</h4>
       <p>配在 routes 条目或 <code>search_fallback</code> 上，默认关闭。开启后，独立搜索请求如果确实发起了搜索却一个来源都没拿到，代理会丢掉上游的整个回答（包括思考过程和编造正文），改发一段「没有搜到，请换关键词重试」的完整回答。拿得到来源时保守放行。</p>
       <p>三种独立搜索形状都覆盖：Claude Code 的标记形状看结果块，要求至少出现一条、且每条结果的内容都是空数组；Grok Build 的结构形状和 Codex 经 <code>/alpha/search</code> 转出的内部请求看搜索调用与来源，要求上游确实跑过 <code>web_search</code>、同时来源数为零。普通对话里只是声明了搜索工具不算独立搜索，守卫不会介入。</p>
+      <p>这个选项早先叫 <code>noBullshitOnEmptyClaudeSearch</code>。旧写法在文件任何位置（顶层、<code>lazyApply</code>、<code>routes[]</code>、<code>search_fallback</code>）都能继续生效，启动日志会提示改名，配置文件不必手动改。</p>
       <p>替换发生在各自协议的边界上：Anthropic 原生口缓冲到上游结束、在客户端字节发出前换掉整段流（健康响应也会缓冲）；Responses 口只覆盖非流式（<code>stream:false</code>）的独立搜索，一次性 Responses 对象在写出前换掉正文，流式客户端已经在收的增量不动。触发时日志记 <code>[search-guard]</code>，完成流状态码列显示红色 <code>[空搜]</code>。</p>
     </section>
 

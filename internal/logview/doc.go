@@ -261,6 +261,7 @@ context_window = 500000</pre>
       <h4>空搜守卫：noBullshitOnEmptyStandaloneSearch</h4>
       <p>配在 routes 条目或 <code>search_fallback</code> 上，默认关闭。开启后，独立搜索请求如果确实发起了搜索却一个来源都没拿到，代理会丢掉上游的整个回答（包括思考过程和编造正文），改发一段「没有搜到，请换关键词重试」的完整回答。拿得到来源时保守放行。</p>
       <p>三种独立搜索形状都覆盖：Claude Code 的标记形状看结果块，要求至少出现一条、且每条结果的内容都是空数组；Grok Build 的结构形状和 Codex 经 <code>/alpha/search</code> 转出的内部请求看搜索调用与来源，要求上游确实跑过 <code>web_search</code>、同时来源数为零。普通对话里只是声明了搜索工具不算独立搜索，守卫不会介入。</p>
+      <p>这个选项早先叫 <code>noBullshitOnEmptyClaudeSearch</code>。旧写法在文件任何位置（顶层、<code>lazyApply</code>、<code>routes[]</code>、<code>search_fallback</code>）都能继续生效，启动日志会提示改名，配置文件不必手动改。</p>
       <p>替换发生在各自协议的边界上：Anthropic 原生口缓冲到上游结束、在客户端字节发出前换掉整段流（健康响应也会缓冲）；Responses 口只覆盖非流式（<code>stream:false</code>）的独立搜索，一次性 Responses 对象在写出前换掉正文，流式客户端已经在收的增量不动。触发时日志记 <code>[search-guard]</code>，完成流状态码列显示红色 <code>[空搜]</code>。</p>
     </section>
 
@@ -752,6 +753,7 @@ context_window = 500000</pre>
       <h4>Empty-search guard: noBullshitOnEmptyStandaloneSearch</h4>
       <p>Configured on a routes entry or on <code>search_fallback</code>; off by default. When on, a standalone search request that really did search but came back with no source at all makes the proxy discard the upstream's entire answer (thinking and fabricated prose included) and send a fixed "nothing was found, try other keywords" answer instead. A source-bearing search passes through conservatively.</p>
       <p>All three standalone search shapes are covered: Claude Code's marker shape judges the result blocks and requires at least one, each with an empty-array body; Grok Build's structural shape and Codex's internal turn from <code>/alpha/search</code> judge the search call and its sources, requiring that the upstream actually ran <code>web_search</code> while producing zero sources. A normal conversation that merely declares a search tool is not a standalone search, so the guard never steps in.</p>
+      <p>The option was named <code>noBullshitOnEmptyClaudeSearch</code> before the rename. The old spelling still takes effect anywhere in the file (top level, <code>lazyApply</code>, <code>routes[]</code>, <code>search_fallback</code>) and the startup log asks you to update it; no manual edit is required.</p>
       <p>Replacement happens at each protocol's own boundary: the native Anthropic port buffers until the upstream finishes and swaps the whole stream before any client byte goes out (healthy responses are buffered too); the Responses port only covers non-streaming (<code>stream:false</code>) standalone searches, swapping the one-shot Responses object before it is written, while a streaming client's already-flowing deltas are left alone. Triggers log <code>[search-guard]</code> and mark the status column of the finished row with a red <code>[empty-search]</code>.</p>
     </section>
 
