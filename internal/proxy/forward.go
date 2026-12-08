@@ -250,7 +250,7 @@ func forward(w http.ResponseWriter, resp *http.Response, head []byte, br *bufio.
 
 	// SSE gate for the no-stop badge: only streamed responses carry terminal events (plain JSON has none by nature).
 	sseStream := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
-	// noBullshitOnEmptyClaudeSearch is deliberately limited to native Anthropic streaming. The writer holds client-bound bytes,
+	// noBullshitOnEmptyStandaloneSearch is deliberately limited to native Anthropic streaming. The writer holds client-bound bytes,
 	// while the normal loop below continues to parse and record the exact upstream response.
 	var guard *searchGuardWriter
 	if f.SearchGuardArmed && f.Translated == "" && sseStream && resp.StatusCode == http.StatusOK {

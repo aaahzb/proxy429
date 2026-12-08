@@ -221,7 +221,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// where routing settles; the request body is transformed after the routing block.
 	searchInjectLevel := ""     // ""/low/mid/high/max: inject the summary instruction into the search request itself
 	searchThinkLevel := ""      // ""/off/low/mid/high/max: rewrite the search request's thinking
-	searchGuardEnabled := false // Effective route's noBullshitOnEmptyClaudeSearch; armed below only after the request marker is confirmed
+	searchGuardEnabled := false // Effective route's noBullshitOnEmptyStandaloneSearch; armed below only after the request is confirmed to be a standalone search
 	if clsKind != config.ClassifierNone && c.ClassifierRoute != nil && c.ClassifierRoute.URL != "" {
 		// Classifier route: shunt safety-check requests to the designated upstream, saving main-model quota.
 		// (A url that is still empty after lazyApply materialization = no reroute: a bare
@@ -418,10 +418,14 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// Three detections share the badge and the thinking rewrite: Claude Code's marker opens the final user message,
 	// a Grok Build search sub-request is structural — the client's own body declares only hosted web_search tools
 	// and one fresh query — and the proxy's own /alpha/search turn carries a context marker (Codex may send
-	// conversation input with the SearchRequest, which defeats the structural signature). Summary injection and
-	// the empty-search guard ride on the marker protocol only: the structural/alpha hits have no marker span to
-	// inject after, and their input already is the search query. Badge every hit ([Search] in the model column),
-	// even when no rewrite applies.
+	// conversation input with the SearchRequest, which defeats the structural signature). Summary injection rides
+	// on the marker protocol only (the structural/alpha hits have no marker span to inject after). Badge every hit
+	// ([Search] in the model column), even when no rewrite applies.
+	//
+	// The empty-search guard covers all three shapes, each at the boundary its protocol makes replaceable:
+	// the marker shape on the native Anthropic port replaces a buffered SSE stream (f.SearchGuardArmed, forward.go),
+	// while the structural and alpha shapes are Responses-port requests whose answer is a one-shot Responses object
+	// — the translating writer builds it and swaps it before the bytes leave the proxy (ArmSearchGuard below).
 	markerSearch := hasSearchSubagentMarker(body)
 	alphaSearch, _ := r.Context().Value(translate.CtxKeyAlphaSearch).(bool)
 	structuralSearch := !markerSearch && !alphaSearch && isStandaloneSearchRequest(clientBody)
@@ -429,6 +433,19 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		f.SearchMarker = true
 		if markerSearch {
 			f.SearchGuardArmed = searchGuardEnabled
+		} else if searchGuardEnabled {
+			// Responses-port standalone search: only the translated lane has a client-bound payload this writer
+			// owns (the raw-passthrough lane forwards the upstream body verbatim and skips naturally). A streaming
+			// client is out of scope: its deltas are already on the wire when the verdict would land.
+			if t, ok := w.(interface {
+				ArmSearchGuard(string, func(int))
+			}); ok {
+				id := f.ID
+				t.ArmSearchGuard(searchGuardFixedText, func(discarded int) {
+					f.SearchGuard = true
+					log.Printf("[search-guard] #%d standalone search returned no results; discarded %s of translated answer and answered with the fixed no-results text", id, recorder.HumanBytes(int64(discarded)))
+				})
+			}
 		}
 		if searchThinkLevel != "" {
 			thinkFrom := f.Think

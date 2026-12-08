@@ -19,7 +19,7 @@
   "responses_listen": "127.0.0.1:8081",
   "allowNoThinkBlock4Anthropic": true,
   "lazyApply": {
-    "noBullshitOnEmptyClaudeSearch": true,
+    "noBullshitOnEmptyStandaloneSearch": true,
     "claudeSearchThinking": "max"
   },
   "routes": [
@@ -37,7 +37,7 @@
       "url": "https://api.deepseek.com",
       "api": "$DEEPSEEK_KEY",
       "model": "deepseek-V4-pro",
-      "noBullshitOnEmptyClaudeSearch": true,
+      "noBullshitOnEmptyStandaloneSearch": true,
       "enhance_search": {
         "summary_thinking": false,
         "summary_level": "mid"
@@ -96,6 +96,6 @@
     "summary_level": "low",
     "claudeSearchThinking": "low",
     "claudeSearchSummary": "forceLow",
-    "noBullshitOnEmptyClaudeSearch": true
+    "noBullshitOnEmptyStandaloneSearch": true
   }
 }

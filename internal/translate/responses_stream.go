@@ -128,6 +128,8 @@ type anthToRespStream struct {
 	reasoning        map[string]interface{} // Reasoning configuration echoed back in the response object (client effort/summary, or the route-pinned level actually applied)
 	dsmlCallSeq      int                    // recovered DSML tool calls in this response (call_id suffix)
 	seq              int                    // sequence_number for the next event (Responses streams number every event from 0)
+	searchUsed       bool                   // the upstream demonstrably ran the web_search server tool (server_tool_use or a result block); the empty-search guard's "the search happened" evidence
+	searchSources    int                    // distinct source URLs the upstream's search result blocks carried (0 = the search came back empty)
 }
 
 func newAnthToRespStream(emit func(string), model string, reg *toolRegistry) *anthToRespStream {
@@ -405,6 +407,9 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 		// via later input_json_delta): hold until stop completes input, then ship the item + record the pairing.
 		bs.kind = bkSearchUse
 		bs.searchBlk = cb
+		if jsonutil.ObjStr(cb, "name") == "web_search" {
+			s.searchUsed = true
+		}
 		if inp := cb["input"]; inp != nil {
 			if b := canonicalJSON(inp); b != "" && b != "{}" {
 				bs.startInput = b
@@ -413,6 +418,8 @@ func (s *anthToRespStream) handleBlockStart(index int, cb map[string]interface{}
 	case "web_search_tool_result":
 		// Complete at start: added+done sent immediately; nothing more at stop.
 		bs.kind = bkInstantDone
+		s.searchUsed = true
+		s.searchSources += countSearchSourceURLs(cb)
 		pairedQuery := jsonutil.ObjStr(jsonutil.AsObj(s.lastSearchUse["input"]), "query")
 		if item := webSearchCallItem(cb, s.responseID, itemNum, pairedQuery); item != nil {
 			s.send(s.outputItemAdded(bs.outputIndex, item))
@@ -639,6 +646,11 @@ func (s *anthToRespStream) handleError(data map[string]interface{}) {
 	}))
 }
 
+// emptySearch reports whether the upstream demonstrably ran the web_search server tool and produced no
+// source URL at all. Both halves matter: without the "search happened" evidence (an upstream that never
+// ran the tool, a request that was never a search) the guard must stay off.
+func (s *anthToRespStream) emptySearch() bool { return s.searchUsed && s.searchSources == 0 }
+
 // buildFinalResponse assembles the final Responses object from the state machine's accumulation
 // (used for both the response.completed payload and the one-shot JSON for stream:false clients).
 func (s *anthToRespStream) buildFinalResponse() map[string]interface{} {
@@ -693,6 +705,9 @@ type translatingWriter struct {
 	headWritten bool // Whether the streaming client's response headers have been sent
 
 	downFlight FlightTap // downstream-side recording hooks (injected by the main handler via SetDownTap), for back-flushing the downstream-side archive after archiving
+
+	guardText  string            // Non-empty: the empty-search guard is armed with this fixed answer for a client that asked for a standalone search
+	guardOnHit func(discard int) // Called when the guard actually replaces an all-empty search response, with the discarded byte count
 }
 
 // FlightTap is the downstream-side recording surface the main proxy injects into the translating writer:
@@ -822,6 +837,52 @@ func (tw *translatingWriter) writeDstHeader(status int, contentType string) {
 	tw.dst.WriteHeader(status)
 }
 
+// ArmSearchGuard installs the empty-search guard on this writer: a standalone search request (see the
+// handler's marker/structural/alpha detections) whose upstream ran the web_search server tool but got
+// zero source URLs back gets the whole translated answer replaced by fixedText. onHit runs once on a
+// replacement with the discarded client-bound byte count. Only non-streaming clients are covered — the
+// bytes are replaced before the one-shot JSON leaves the proxy, so nothing already-sent can be rewritten.
+func (tw *translatingWriter) ArmSearchGuard(fixedText string, onHit func(discard int)) {
+	tw.guardText = fixedText
+	tw.guardOnHit = onHit
+}
+
+// applySearchGuard replaces a translated response's search-derived answer with the fixed no-results text.
+// The response skeleton (id/model/status/usage/reasoning echo) is kept: usage describes the upstream
+// work that really happened, so accounting stays truthful. origLen is the byte size of the answer being
+// discarded, handed to the onHit callback for the flight/log record.
+func (tw *translatingWriter) applySearchGuard(resp map[string]interface{}, origLen int) map[string]interface{} {
+	resp["output"] = []interface{}{map[string]interface{}{
+		"id":     fmt.Sprintf("msg_%v_guard", resp["id"]),
+		"type":   "message",
+		"status": "completed",
+		"role":   "assistant",
+		"content": []interface{}{map[string]interface{}{
+			"type": "output_text", "text": tw.guardText, "annotations": []interface{}{},
+		}},
+	}}
+	resp["status"] = "completed"
+	delete(resp, "incomplete_details")
+	if tw.guardOnHit != nil {
+		tw.guardOnHit(origLen)
+	}
+	return resp
+}
+
+// guardBody swaps an already-marshaled client-bound Responses body for the fixed no-results body.
+// resp is the same object before marshaling; orig is what the client would otherwise have received.
+// An unarmed writer and an unmarshalable replacement both keep the real answer.
+func (tw *translatingWriter) guardBody(resp map[string]interface{}, orig []byte) []byte {
+	if tw.guardText == "" {
+		return orig
+	}
+	nb, err := json.Marshal(tw.applySearchGuard(resp, len(orig)))
+	if err != nil {
+		return orig
+	}
+	return nb
+}
+
 func (tw *translatingWriter) Write(p []byte) (int, error) {
 	if tw.status == 0 {
 		tw.status = http.StatusOK
@@ -906,7 +967,11 @@ func (tw *translatingWriter) finish() {
 				writeResponsesError(tw.dst, http.StatusBadGateway, "api_error", "upstream stream interrupted")
 				return
 			}
-			b, _ := json.Marshal(tw.conv.buildFinalResponse())
+			respObj := tw.conv.buildFinalResponse()
+			b, _ := json.Marshal(respObj)
+			if tw.conv.emptySearch() {
+				b = tw.guardBody(respObj, b)
+			}
 			tw.writeDstHeader(http.StatusOK, "application/json")
 			_, _ = tw.dst.Write(b)
 		}
@@ -952,6 +1017,9 @@ func (tw *translatingWriter) finishBuffered() {
 	}
 	if !tw.clientStream {
 		b, _ := json.Marshal(respObj)
+		if used, sources := anthropicSearchEvidence(msg); used && sources == 0 {
+			b = tw.guardBody(respObj, b)
+		}
 		tw.writeDstHeader(http.StatusOK, "application/json")
 		_, _ = tw.dst.Write(b)
 		return

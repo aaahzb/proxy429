@@ -2182,6 +2182,38 @@ func webSearchCallItem(blk map[string]interface{}, responseID string, idx int, p
 
 type webCitation struct{ url, title string }
 
+// countSearchSourceURLs counts the non-empty result URLs in one web_search_tool_result block (duplicates
+// included on purpose: the empty-search guard only asks whether any source exists at all).
+func countSearchSourceURLs(blk map[string]interface{}) int {
+	n := 0
+	for _, r := range jsonutil.AsArr(blk["content"]) {
+		if jsonutil.ObjStr(jsonutil.AsObj(r), "url") != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// anthropicSearchEvidence reports whether a complete Anthropic message JSON ran the web_search server
+// tool and how many source URLs its result blocks carried. The empty-search guard's non-streaming
+// counterpart to the SSE state machine's searchUsed/searchSources accumulation: it needs the same
+// "the search demonstrably happened but produced nothing" evidence on the buffered path.
+func anthropicSearchEvidence(msg map[string]interface{}) (used bool, sources int) {
+	for _, b := range jsonutil.AsArr(msg["content"]) {
+		blk := jsonutil.AsObj(b)
+		switch jsonutil.ObjStr(blk, "type") {
+		case "server_tool_use":
+			if jsonutil.ObjStr(blk, "name") == "web_search" {
+				used = true
+			}
+		case "web_search_tool_result":
+			used = true
+			sources += countSearchSourceURLs(blk)
+		}
+	}
+	return used, sources
+}
+
 // citationsFromSearchResult dedupes by URL (first occurrence wins); an empty title falls back to the URL.
 func citationsFromSearchResult(blk map[string]interface{}) []webCitation {
 	var out []webCitation

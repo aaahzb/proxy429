@@ -63,7 +63,7 @@ func TestMaterializeLazyApply(t *testing.T) {
 			"enhance_search":{"summary_thinking":true,"summary_level":"high"},
 			"summary_mode":true,"summary_thinking":true,"summary_level":"max",
 			"claudeSearchThinking":"$TH","claudeSearchSummary":"forceHigh",
-			"noBullshitOnEmptyClaudeSearch":true,
+			"noBullshitOnEmptyStandaloneSearch":true,
 			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"
 		},
 		"routes":[
@@ -71,7 +71,7 @@ func TestMaterializeLazyApply(t *testing.T) {
 			{"pattern":"b","url":"http://b","noLazyApply":true},
 			{"pattern":"c","url":"http://c","text_only":false,"no_search":false,"thinking":"","convertOff2Low":"all",
 				"enhance_search":null,"claudeSearchThinking":"off","claudeSearchSummary":"noForce",
-				"noBullshitOnEmptyClaudeSearch":false}
+				"noBullshitOnEmptyStandaloneSearch":false}
 		],
 		"search_fallback":{"url":"http://s"},
 		"fast_route":{"url":"http://f","noLazyApply":true},
@@ -123,7 +123,7 @@ func TestMaterializeLazyApply(t *testing.T) {
 	for key, want := range map[string]string{
 		"text_only": "false", "no_search": "false", "thinking": `""`, "convertOff2Low": `"all"`,
 		"enhance_search": "null", "claudeSearchThinking": `"off"`, "claudeSearchSummary": `"noForce"`,
-		"noBullshitOnEmptyClaudeSearch": "false",
+		"noBullshitOnEmptyStandaloneSearch": "false",
 	} {
 		if got := string(routes[2][key]); got != want {
 			t.Errorf("route c %s = %s, want %s", key, got, want)
@@ -208,7 +208,7 @@ func TestMaterializeLazyApplyBehaviorEquivalence(t *testing.T) {
 			"lazyApply":{"text_only":true,"no_search":true,"thinking":"adaptive","convertOff2Low":"translate",
 				"enhance_search":{"summary_thinking":true,"summary_level":"high"},
 				"claudeSearchThinking":"max","claudeSearchSummary":"forceHigh",
-				"noBullshitOnEmptyClaudeSearch":true,
+				"noBullshitOnEmptyStandaloneSearch":true,
 				"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"},
 			"routes":[{"pattern":"a","url":"http://a"}],
 			"search_fallback":{"url":"http://s"},
@@ -217,11 +217,11 @@ func TestMaterializeLazyApplyBehaviorEquivalence(t *testing.T) {
 			"classifier_route":{"url":"http://c"}}`,
 		`{"upstream":"http://u",
 			"lazyApply":{"summary_mode":true,"summary_thinking":true,"summary_level":"max",
-				"claudeSearchThinking":"max","claudeSearchSummary":"forceHigh","noBullshitOnEmptyClaudeSearch":true},
+				"claudeSearchThinking":"max","claudeSearchSummary":"forceHigh","noBullshitOnEmptyStandaloneSearch":true},
 			"routes":[{"pattern":"a","url":"http://a","no_search":true},
 				{"pattern":"b","url":"http://b","no_search":true,"noLazyApply":true}],
 			"search_fallback":{"url":"http://s","claudeSearchThinking":"low","claudeSearchSummary":"forceLow",
-				"noBullshitOnEmptyClaudeSearch":false}}`,
+				"noBullshitOnEmptyStandaloneSearch":false}}`,
 		`{"upstream":"http://u",
 			"lazyApply":{"text_only":true,"no_search":true,"thinking":"adaptive","convertOff2Low":"translate"},
 			"routes":[{"pattern":"a","url":"http://a","text_only":false,"no_search":false,"thinking":"","convertOff2Low":""},
@@ -530,7 +530,7 @@ func TestMaterializeLazyApplyOnlySupportedFields(t *testing.T) {
     "thinking": "adaptive",
     "convertOff2Low": "all",
     "claudeSearchThinking": "max",
-    "noBullshitOnEmptyClaudeSearch": true
+    "noBullshitOnEmptyStandaloneSearch": true
   },
   "routes": [{"pattern": "*", "url": "http://r"}],
   "search_fallback": {"url": "http://s"},
@@ -544,7 +544,7 @@ func TestMaterializeLazyApplyOnlySupportedFields(t *testing.T) {
 	}
 	top, routes := lazyPreviewObjects(t, out)
 	route := routes[0]
-	for _, key := range []string{"thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyClaudeSearch"} {
+	for _, key := range []string{"thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyStandaloneSearch"} {
 		if _, ok := route[key]; !ok {
 			t.Errorf("routes[] is missing inherited key %q: %v", key, route)
 		}
@@ -553,7 +553,7 @@ func TestMaterializeLazyApplyOnlySupportedFields(t *testing.T) {
 	if got := string(sf["thinking"]); got != `"adaptive"` {
 		t.Errorf("search_fallback thinking = %s, want adaptive: %v", got, sf)
 	}
-	for _, key := range []string{"thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyClaudeSearch"} {
+	for _, key := range []string{"thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyStandaloneSearch"} {
 		if _, ok := sf[key]; !ok {
 			t.Errorf("search_fallback is missing inherited key %q: %v", key, sf)
 		}
@@ -568,7 +568,7 @@ func TestMaterializeLazyApplyOnlySupportedFields(t *testing.T) {
 		}
 	}
 	cr := lazyPreviewObject(t, top, "classifier_route")
-	for _, key := range []string{"thinking", "claudeSearchThinking", "noBullshitOnEmptyClaudeSearch"} {
+	for _, key := range []string{"thinking", "claudeSearchThinking", "noBullshitOnEmptyStandaloneSearch"} {
 		if _, ok := cr[key]; ok {
 			t.Errorf("classifier_route must not receive unsupported key %q: %v", key, cr)
 		}

@@ -247,14 +247,15 @@ context_window = 500000</pre>
       <p>The newer fields are more flexible and can sit on a routes entry or on <code>search_fallback</code>.</p>
       <ul>
         <li><code>claudeSearchSummary</code>: <code>forceLow</code>, <code>forceMid</code>, <code>forceHigh</code> inject the summary instruction at that level; <code>noForce</code> injects nothing. Once set, it beats the legacy <code>enhance_search</code> fields.</li>
-        <li><code>claudeSearchThinking</code>: <code>off</code>, <code>low</code>, <code>mid</code>, <code>high</code>, <code>max</code> rewrite thinking for this search request. If the client never asked for thinking, returned thinking blocks are stripped and the client sees its original shape. Grok Build's search sub-request carries no marker and is recognized structurally (hosted <code>web_search</code> tools only, one fresh query); it gets the same thinking rewrite without the summary injection or the empty-search guard, so <code>"claudeSearchThinking": "max"</code> on its route raises Grok's search effort. Codex's internal turn from <code>/alpha/search</code> also gets the thinking rewrite (never the summary injection or the empty-search guard), so the same field on the route it hits (or on the <code>search_fallback</code> it diverts to) raises Codex's search effort.</li>
+        <li><code>claudeSearchThinking</code>: <code>off</code>, <code>low</code>, <code>mid</code>, <code>high</code>, <code>max</code> rewrite thinking for this search request. If the client never asked for thinking, returned thinking blocks are stripped and the client sees its original shape. Grok Build's search sub-request carries no marker and is recognized structurally (hosted <code>web_search</code> tools only, one fresh query); it gets the same thinking rewrite without the summary injection (the empty-search guard still applies), so <code>"claudeSearchThinking": "max"</code> on its route raises Grok's search effort. Codex's internal turn from <code>/alpha/search</code> also gets the thinking rewrite (never the summary injection; the empty-search guard still applies), so the same field on the route it hits (or on the <code>search_fallback</code> it diverts to) raises Codex's search effort.</li>
       </ul>
       <p>After a summary injection the badge upgrades from <code>[Search]</code> to <code>[SearchSummary-level]</code>. When thinking was rewritten, the API column additionally shows <code>[from-&gt;to]</code>.</p>
       <p><code>search_fallback</code> also keeps its own legacy fields: <code>summary_mode: true</code> injects the summary instruction for standalone search requests on that fallback, at <code>summary_level</code> (low by default); <code>summary_thinking: true</code> turns thinking into low. When <code>claudeSearchSummary</code> or <code>claudeSearchThinking</code> is set, the newer field wins.</p>
       <p><b>Precedence</b>: when a route serves the request itself, its own values apply. When the whole request diverts to <code>search_fallback</code>, fields the route set explicitly beat the fallback per field, and unset fields take the fallback's value.</p>
-      <h4>Empty-search guard: noBullshitOnEmptyClaudeSearch</h4>
-      <p>Configured on a routes entry or on <code>search_fallback</code>; off by default. When on, a standalone search request that returned search-result blocks whose every result body is an empty array makes the proxy discard the upstream's entire answer (thinking and fabricated prose included) and send a fixed "nothing was found, try other keywords" stream instead. Non-empty results, or shapes it does not recognize, pass through conservatively.</p>
-      <p>It only applies to standalone search requests on the native Anthropic port and never touches Responses traffic. Once on, even a healthy upstream 200 stream is buffered until the upstream finishes before forwarding. Triggers log <code>[search-guard]</code> and mark the status column of the finished row with a red <code>[empty-search]</code>.</p>
+      <h4>Empty-search guard: noBullshitOnEmptyStandaloneSearch</h4>
+      <p>Configured on a routes entry or on <code>search_fallback</code>; off by default. When on, a standalone search request that really did search but came back with no source at all makes the proxy discard the upstream's entire answer (thinking and fabricated prose included) and send a fixed "nothing was found, try other keywords" answer instead. A source-bearing search passes through conservatively.</p>
+      <p>All three standalone search shapes are covered: Claude Code's marker shape judges the result blocks and requires at least one, each with an empty-array body; Grok Build's structural shape and Codex's internal turn from <code>/alpha/search</code> judge the search call and its sources, requiring that the upstream actually ran <code>web_search</code> while producing zero sources. A normal conversation that merely declares a search tool is not a standalone search, so the guard never steps in.</p>
+      <p>Replacement happens at each protocol's own boundary: the native Anthropic port buffers until the upstream finishes and swaps the whole stream before any client byte goes out (healthy responses are buffered too); the Responses port only covers non-streaming (<code>stream:false</code>) standalone searches, swapping the one-shot Responses object before it is written, while a streaming client's already-flowing deltas are left alone. Triggers log <code>[search-guard]</code> and mark the status column of the finished row with a red <code>[empty-search]</code>.</p>
     </section>
 
     <section class="docSec" id="doc-thinking" data-group="Advanced">
@@ -330,7 +331,7 @@ context_window = 500000</pre>
         <tr><td><code>enhance_search</code></td><td>object</td><td>none</td><td>Summary injection; subfields summary_thinking and summary_level</td></tr>
         <tr><td><code>claudeSearchSummary</code></td><td>string</td><td>empty</td><td>forceLow, forceMid, forceHigh or noForce</td></tr>
         <tr><td><code>claudeSearchThinking</code></td><td>string</td><td>empty</td><td>off, low, mid, high or max</td></tr>
-        <tr><td><code>noBullshitOnEmptyClaudeSearch</code></td><td>bool</td><td>false</td><td>Empty-search guard</td></tr>
+        <tr><td><code>noBullshitOnEmptyStandaloneSearch</code></td><td>bool</td><td>false</td><td>Empty-search guard</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>Do not inherit lazyApply</td></tr>
       </table></div>
       <h4>classifier_route</h4>
@@ -368,7 +369,7 @@ context_window = 500000</pre>
         <tr><td><code>summary_level</code></td><td>string</td><td>low</td><td>Legacy: summary detail, low / mid / high / max</td></tr>
         <tr><td><code>claudeSearchThinking</code></td><td>string</td><td>empty</td><td>off, low, mid, high or max</td></tr>
         <tr><td><code>claudeSearchSummary</code></td><td>string</td><td>empty</td><td>forceLow, forceMid, forceHigh or noForce</td></tr>
-        <tr><td><code>noBullshitOnEmptyClaudeSearch</code></td><td>bool</td><td>false</td><td>Empty-search guard</td></tr>
+        <tr><td><code>noBullshitOnEmptyStandaloneSearch</code></td><td>bool</td><td>false</td><td>Empty-search guard</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>Do not inherit lazyApply</td></tr>
       </table></div>
       <h4>lazyApply</h4>
@@ -384,7 +385,7 @@ context_window = 500000</pre>
         <tr><td><code>summary_level</code></td><td>string</td><td>search_fallback</td></tr>
         <tr><td><code>claudeSearchThinking</code></td><td>string</td><td>routes[] and search_fallback</td></tr>
         <tr><td><code>claudeSearchSummary</code></td><td>string</td><td>routes[] and search_fallback</td></tr>
-        <tr><td><code>noBullshitOnEmptyClaudeSearch</code></td><td>bool</td><td>routes[] and search_fallback</td></tr>
+        <tr><td><code>noBullshitOnEmptyStandaloneSearch</code></td><td>bool</td><td>routes[] and search_fallback</td></tr>
         <tr><td><code>classifier_thinking</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>classifier_route</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>classifier_route</td></tr>

@@ -25,7 +25,7 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 			"enhance_search":{"summary_thinking":true,"summary_level":"high"},
 			"summary_mode":true,"summary_thinking":true,"summary_level":"max",
 			"claudeSearchThinking":"max","claudeSearchSummary":"forceMid",
-			"noBullshitOnEmptyClaudeSearch":true,
+			"noBullshitOnEmptyStandaloneSearch":true,
 			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"}}`)
 		la := c.LazyApply
 		if la == nil {
@@ -43,8 +43,8 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 		if la.ClaudeSearchThinking != "max" || la.ClaudeSearchSummary != "forceMid" {
 			t.Errorf("claudeSearch fields decoded wrong: %+v", la)
 		}
-		if la.NoBullshitOnEmptyClaudeSearch == nil || !*la.NoBullshitOnEmptyClaudeSearch {
-			t.Errorf("guard field decoded wrong: %+v", la.NoBullshitOnEmptyClaudeSearch)
+		if la.NoBullshitOnEmptyStandaloneSearch == nil || !*la.NoBullshitOnEmptyStandaloneSearch {
+			t.Errorf("guard field decoded wrong: %+v", la.NoBullshitOnEmptyStandaloneSearch)
 		}
 		if la.ClassifierThinking != "off" || la.ClassifierThinkingCC != "low" || la.ClassifierThinkingCodex != "off" || la.ClassifierThinkingGrok != "low" {
 			t.Errorf("classifier fields decoded wrong: %+v", la)
@@ -133,7 +133,7 @@ func TestLazyApplyStrictDecodeAndValidation(t *testing.T) {
 // TestLazyApplyPresence locks explicit-key detection: an explicit false/null is written and must stop
 // inheritance, while an absent key inherits. A nil Presence map (Go literal) keeps the non-zero convention.
 func TestLazyApplyPresence(t *testing.T) {
-	c := mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"text_only":false,"noBullshitOnEmptyClaudeSearch":null}}`)
+	c := mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"text_only":false,"noBullshitOnEmptyStandaloneSearch":null}}`)
 	if c.LazyApply == nil {
 		t.Fatal("LazyApply is nil")
 	}
@@ -143,11 +143,11 @@ func TestLazyApplyPresence(t *testing.T) {
 	if c.LazyApply.Presence.Written("no_search", false) {
 		t.Error("absent no_search must not count as written")
 	}
-	if !c.LazyApply.Presence.Written("noBullshitOnEmptyClaudeSearch", false) {
+	if !c.LazyApply.Presence.Written("noBullshitOnEmptyStandaloneSearch", false) {
 		t.Error("explicit guard:null must count as written")
 	}
-	if c.LazyApply.NoBullshitOnEmptyClaudeSearch != nil {
-		t.Errorf("guard null should decode to nil, got %v", *c.LazyApply.NoBullshitOnEmptyClaudeSearch)
+	if c.LazyApply.NoBullshitOnEmptyStandaloneSearch != nil {
+		t.Errorf("guard null should decode to nil, got %v", *c.LazyApply.NoBullshitOnEmptyStandaloneSearch)
 	}
 
 	c = mustParseLazy(t, `{"upstream":"http://u","routes":[{"pattern":"a","url":"http://a","text_only":false}]}`)
@@ -476,7 +476,7 @@ func TestLazyApplyEffectiveFallbackSearch(t *testing.T) {
 		"upstream":"http://u",
 		"lazyApply":{"convertOff2Low":"translate","summary_mode":true,"summary_thinking":true,
 			"summary_level":"max","claudeSearchThinking":"max","claudeSearchSummary":"forceHigh",
-			"noBullshitOnEmptyClaudeSearch":true},
+			"noBullshitOnEmptyStandaloneSearch":true},
 		"routes":[{"pattern":"a","url":"http://a","no_search":true}],
 		"search_fallback":{"url":"http://s"}
 	}`
@@ -556,27 +556,27 @@ func TestLazyApplyEffectiveGuard(t *testing.T) {
 		body string
 		want bool
 	}{
-		{"route local false beats all", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
-			"routes":[{"pattern":"a","url":"http://a","noBullshitOnEmptyClaudeSearch":false}],
-			"search_fallback":{"url":"http://s","noBullshitOnEmptyClaudeSearch":true}}`, false},
-		{"route lazy beats fallback local false", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
+		{"route local false beats all", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
+			"routes":[{"pattern":"a","url":"http://a","noBullshitOnEmptyStandaloneSearch":false}],
+			"search_fallback":{"url":"http://s","noBullshitOnEmptyStandaloneSearch":true}}`, false},
+		{"route lazy beats fallback local false", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 			"routes":[{"pattern":"a","url":"http://a"}],
-			"search_fallback":{"url":"http://s","noBullshitOnEmptyClaudeSearch":false}}`, true},
-		{"route noLazyApply exposes fallback local false", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
+			"search_fallback":{"url":"http://s","noBullshitOnEmptyStandaloneSearch":false}}`, true},
+		{"route noLazyApply exposes fallback local false", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 			"routes":[{"pattern":"a","url":"http://a","noLazyApply":true}],
-			"search_fallback":{"url":"http://s","noBullshitOnEmptyClaudeSearch":false}}`, false},
+			"search_fallback":{"url":"http://s","noBullshitOnEmptyStandaloneSearch":false}}`, false},
 		{"fallback local true", `{"upstream":"http://u",
 			"routes":[{"pattern":"a","url":"http://a"}],
-			"search_fallback":{"url":"http://s","noBullshitOnEmptyClaudeSearch":true}}`, true},
-		{"fallback lazy true", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
+			"search_fallback":{"url":"http://s","noBullshitOnEmptyStandaloneSearch":true}}`, true},
+		{"fallback lazy true", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 			"routes":[{"pattern":"a","url":"http://a"}],
 			"search_fallback":{"url":"http://s"}}`, true},
-		{"fallback noLazyApply", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
+		{"fallback noLazyApply", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 			"routes":[{"pattern":"a","url":"http://a","noLazyApply":true}],
 			"search_fallback":{"url":"http://s","noLazyApply":true}}`, false},
-		{"route explicit null beats lazy", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
-			"routes":[{"pattern":"a","url":"http://a","noBullshitOnEmptyClaudeSearch":null}],
-			"search_fallback":{"url":"http://s","noBullshitOnEmptyClaudeSearch":true}}`, false},
+		{"route explicit null beats lazy", `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
+			"routes":[{"pattern":"a","url":"http://a","noBullshitOnEmptyStandaloneSearch":null}],
+			"search_fallback":{"url":"http://s","noBullshitOnEmptyStandaloneSearch":true}}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -589,7 +589,7 @@ func TestLazyApplyEffectiveGuard(t *testing.T) {
 	}
 
 	// Direct route (no fallback object): route local > route lazy > false.
-	c := mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
+	c := mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 		"routes":[{"pattern":"a","url":"http://a"}]}`)
 	if !EffectiveSearchGuard(c, &c.Routes[0], nil) {
 		t.Error("direct route should inherit guard true")
@@ -599,7 +599,7 @@ func TestLazyApplyEffectiveGuard(t *testing.T) {
 	}
 
 	// Fallback-only scope (no matched route): fallback local > fallback lazy > false.
-	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyClaudeSearch":true},
+	c = mustParseLazy(t, `{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 		"search_fallback":{"url":"http://s"}}`)
 	if !EffectiveSearchGuard(c, nil, c.SearchFallback) {
 		t.Error("fallback-only scope should inherit guard true")

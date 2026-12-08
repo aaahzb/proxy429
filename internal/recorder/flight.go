@@ -73,8 +73,8 @@ type Flight struct {
 	ThinkFrom        string                     // Thinking value before the last body-side thinking rewrite (route effort pin / search rewrite; empty = no thinking field, shown as auto)
 	ThinkTo          string                     // Level a body-side rewrite wrote upstream (empty = no rewrite); the API column shows [from->to]
 	Effort           string                     // Route-configured effort level in wire form (mid→medium); empty = the route sets no effort. The model column shows [level] before the target model (appended when the model itself is not rewritten); a compactEffort pin displays in its place on compaction requests
-	SearchGuardArmed bool                       // Marker request whose effective route enabled noBullshitOnEmptyClaudeSearch; only native Anthropic 200 SSE responses are buffered
-	SearchGuard      bool                       // The upstream response was discarded and replaced with the fixed empty-search stream; the web status column shows [空搜]
+	SearchGuardArmed bool                       // Standalone search request whose effective route enabled noBullshitOnEmptyStandaloneSearch on the native Anthropic port; that lane buffers 200 SSE responses for replacement
+	SearchGuard      bool                       // The upstream search came back empty and its answer was replaced with the fixed no-results text; the web status column shows [空搜]
 	Translated       string                     // Translation-port origin tag ("responses"=translated stream, "chat"=Chat Completions lane, "responses-raw"=native passthrough via a route with url_response_api); the web API column shows [translate]/[chat]/[Response]
 	CountTokens      bool                       // count_tokens probe stream (countTokensPath); the response is just {"input_tokens":N}; the web model column shows a [count_tokens] prefix
 	Compaction       atomic.Bool                // The final user message opens with a known client context-compaction prompt (detected at body read); the web model column shows [Compact] (a finished row folds the reduction percent in, [Compact 88%]). Atomic because logDataHandler reads it from another goroutine
@@ -562,7 +562,7 @@ type FinishedFlight struct {
 	Status        int    // HTTP status code
 	GaveUp        bool   // Retries/budget exhausted and a fallback error event has been passed through (status is 0 at this point); the web status column shows [重试尽]
 	NoStop        bool   // Upstream 200 SSE stream ended without a terminal event while the client stayed connected; the web status column shows a red [无stop] badge
-	SearchGuard   bool   // The upstream response was replaced after every web search result was empty; the web status column shows a red [空搜] badge
+	SearchGuard   bool   // The upstream search came back empty and its answer was replaced with the fixed no-results text; the web status column shows a red [空搜] badge
 	Attempts      int32  // Attempt count (=retries+1; 1 = succeeded first try); the web status column appends [重试N次] when >1
 	Bytes         int64
 	Stage         int32 // Stage at end
@@ -650,6 +650,7 @@ func MarkClientGone(f *Flight, ctx context.Context) {
 // Oldest entries are dropped beyond finishedCap. Called from the handler defer, single goroutine.
 // refreshArchivedDown refreshes a finished archive's downstream-side copy from the flight's current downstream records: translation-port
 // non-streaming responses are produced by tw.finish AFTER the handler returns (archives), so the archived snapshot misses that tail and needs this backfill.
+// The empty-search verdict lands in the same tail (the translated answer is swapped at finish time), so its flag rides along.
 // Does nothing if the archive no longer holds the stream (e.g. finishedCap=0 evicted it immediately).
 func refreshArchivedDown(f *Flight) {
 	FinishedMu.Lock()
@@ -658,6 +659,7 @@ func refreshArchivedDown(f *Flight) {
 		if Finished[i].ID == f.ID {
 			Finished[i].ContentDown = f.SnapshotContentDown()
 			Finished[i].FullContentDown = f.SnapshotFullContentDown()
+			Finished[i].SearchGuard = f.SearchGuard
 			return
 		}
 	}

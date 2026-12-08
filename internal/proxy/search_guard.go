@@ -10,9 +10,13 @@ import (
 )
 
 const (
-	// searchGuardInstruction is appended only to marker requests on routes that opt into the guard.
+	// searchGuardInstruction is appended only to marker requests on routes that opt into the guard. The other two
+	// standalone-search shapes get no injected instruction: Grok Build's input is the bare query, and Codex's
+	// /alpha/search prompt is synthesized by this proxy before routing settles.
 	searchGuardInstruction = "If the web search returns no results, state only that no results were found for this query. Do not answer from your own knowledge, and do not suggest alternative keywords."
-	// searchGuardFixedText is the complete client-bound answer when every upstream search result is empty.
+	// searchGuardFixedText is the complete client-bound answer when the standalone search came back empty. Every
+	// shape carries it: the marker shape as a synthesized Anthropic stream, the Responses-port shapes as the
+	// output of a one-shot Responses object.
 	searchGuardFixedText = "No results were found for this search query. Retry with different or broader keywords; do not fabricate an answer from prior knowledge."
 )
 

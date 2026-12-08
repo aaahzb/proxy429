@@ -45,19 +45,19 @@ func EffectiveSearchGuard(c *Config, route *RouteRule, fallback *SearchRoute) bo
 	// precedence; a route noLazyApply removes only the inherited layer. The fallback resolves the
 	// same way, and an unmatched request (both nil) never arms the guard.
 	if route != nil {
-		if route.Presence.Written("noBullshitOnEmptyClaudeSearch", route.NoBullshitOnEmptyClaudeSearch != nil) {
-			return route.NoBullshitOnEmptyClaudeSearch != nil && *route.NoBullshitOnEmptyClaudeSearch
+		if route.Presence.Written("noBullshitOnEmptyStandaloneSearch", route.NoBullshitOnEmptyStandaloneSearch != nil) {
+			return route.NoBullshitOnEmptyStandaloneSearch != nil && *route.NoBullshitOnEmptyStandaloneSearch
 		}
-		if la := LazyApplyFor(c, route.NoLazyApply); la != nil && la.Presence.Written("noBullshitOnEmptyClaudeSearch", la.NoBullshitOnEmptyClaudeSearch != nil) {
-			return la.NoBullshitOnEmptyClaudeSearch != nil && *la.NoBullshitOnEmptyClaudeSearch
+		if la := LazyApplyFor(c, route.NoLazyApply); la != nil && la.Presence.Written("noBullshitOnEmptyStandaloneSearch", la.NoBullshitOnEmptyStandaloneSearch != nil) {
+			return la.NoBullshitOnEmptyStandaloneSearch != nil && *la.NoBullshitOnEmptyStandaloneSearch
 		}
 	}
 	if fallback != nil {
-		if fallback.Presence.Written("noBullshitOnEmptyClaudeSearch", fallback.NoBullshitOnEmptyClaudeSearch != nil) {
-			return fallback.NoBullshitOnEmptyClaudeSearch != nil && *fallback.NoBullshitOnEmptyClaudeSearch
+		if fallback.Presence.Written("noBullshitOnEmptyStandaloneSearch", fallback.NoBullshitOnEmptyStandaloneSearch != nil) {
+			return fallback.NoBullshitOnEmptyStandaloneSearch != nil && *fallback.NoBullshitOnEmptyStandaloneSearch
 		}
-		if la := LazyApplyFor(c, fallback.NoLazyApply); la != nil && la.Presence.Written("noBullshitOnEmptyClaudeSearch", la.NoBullshitOnEmptyClaudeSearch != nil) {
-			return la.NoBullshitOnEmptyClaudeSearch != nil && *la.NoBullshitOnEmptyClaudeSearch
+		if la := LazyApplyFor(c, fallback.NoLazyApply); la != nil && la.Presence.Written("noBullshitOnEmptyStandaloneSearch", la.NoBullshitOnEmptyStandaloneSearch != nil) {
+			return la.NoBullshitOnEmptyStandaloneSearch != nil && *la.NoBullshitOnEmptyStandaloneSearch
 		}
 	}
 	return false

@@ -125,8 +125,8 @@ func EffectiveFallbackSearchSettings(c *Config, rr *RouteRule, sf *SearchRoute) 
 		if !sf.Presence.Written("claudeSearchSummary", sf.ClaudeSearchSummary != "") && la.Presence.Written("claudeSearchSummary", la.ClaudeSearchSummary != "") {
 			eff.ClaudeSearchSummary = la.ClaudeSearchSummary
 		}
-		if !sf.Presence.Written("noBullshitOnEmptyClaudeSearch", sf.NoBullshitOnEmptyClaudeSearch != nil) && la.Presence.Written("noBullshitOnEmptyClaudeSearch", la.NoBullshitOnEmptyClaudeSearch != nil) {
-			eff.NoBullshitOnEmptyClaudeSearch = la.NoBullshitOnEmptyClaudeSearch
+		if !sf.Presence.Written("noBullshitOnEmptyStandaloneSearch", sf.NoBullshitOnEmptyStandaloneSearch != nil) && la.Presence.Written("noBullshitOnEmptyStandaloneSearch", la.NoBullshitOnEmptyStandaloneSearch != nil) {
+			eff.NoBullshitOnEmptyStandaloneSearch = la.NoBullshitOnEmptyStandaloneSearch
 		}
 	}
 	if rr != nil {
