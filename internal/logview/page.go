@@ -553,9 +553,9 @@ function modelCell(f){
   // [Compact] marks a client context-compaction request; finished rows fold the reduction percent in
   // ([Compact 88%], the full numbers on hover). The compactEffort level rides the model string's [level] slot.
   if(f.compaction) model = '<span style="color:#ce9178"'+(f.compactSave?' title="'+escAttr(f.compactSave)+'"':'')+'>[Compact'+(f.compactSavePct?' '+esc(f.compactSavePct):'')+']</span>' + model;
-  // [Title] marks Grok Build's title refresh (the whole conversation replayed without the tools list).
-  // With fixGrokTitleToolsMiss the proxy restores the parent chain's tools so the prefix cache still
-  // hits; the badge itself only reports the detection, on in-flight and finished rows alike.
+  // [Title] marks one of Grok Build's title side calls: 1.x's whole-conversation replay (without the tools
+  // list) or 2.0's first-prompt / whole-conversation calls. Only the 1.x replay takes the tools restore
+  // behind fixGrokTitleToolsMiss; the badge itself only reports the detection, in flight and finished alike.
   if(f.titleRefresh) model = '<span style="color:#c586c0">[Title]</span>' + model;
   // 独立搜索子代理徽标：所有标记命中挂 [Search]，摘要注入成功升级为 [SearchSummary-档位]（青绿 #4ec9b0，与路由标签淡蓝区分）
   if(f.searchMarker) model = (f.searchLevel ? '<span style="color:#4ec9b0">[SearchSummary-'+esc(f.searchLevel)+']</span>' : '<span style="color:#4ec9b0">[Search]</span>') + model;

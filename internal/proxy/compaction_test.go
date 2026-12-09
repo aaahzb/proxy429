@@ -36,6 +36,10 @@ func TestIsCompactionRequest(t *testing.T) {
 		{name: "grok compact prompt after consecutive user items", body: `{"input":[{"type":"message","role":"system","content":"You are Grok released by xAI."},{"type":"message","role":"user","content":"<user_info>\nOS Version: test"},{"type":"message","role":"user","content":"Your task is to produce a faithful, concise summary of the conversation so far"}]}`, want: true},
 		{name: "grok build compact prompt in content blocks", body: `{"messages":[{"role":"user","content":[{"type":"text","text":"Your task is to produce a faithful, concise summary of the conversation so far so that a successor assistant can continue the work seamlessly."}]}]}`, want: true},
 		{name: "grok short-prompt summary_request prompt", body: `{"messages":[{"role":"user","content":"<summary_request>\nPlease summarize the conversation so far. This summary (everything after your thinking) will be provided to another AI assistant to continue working on the task."}]}`, want: true},
+		// Grok Build 2.0's agent-host side call (captured flight): the instruction is the system item, the
+		// rendered "role: text" transcript is the final user turn, and the closing tag ends it.
+		{name: "grok build 2.0 summarizer side call", body: `{"model":"grok-4.6","stream":true,"input":[{"type":"message","role":"system","content":"You are an intelligent assistant, tasked with summarizing the following conversation. You MUST follow the instructions given in the <summarization_request> tags and summarize the conversation."},{"type":"message","role":"user","content":"user: [Previous conversation summary]: <summary>\nfix the proxy\n</summary>\n\nassistant: working on it\n\n<summarization_request>\nYour task is to create a detailed summary of the conversation so far.\n</summarization_request>"}]}`, want: true},
+		{name: "grok build 2.0 summarizer side call, content blocks", body: `{"input":[{"type":"message","role":"system","content":[{"type":"text","text":"You are an intelligent assistant, tasked with summarizing the following conversation."}]},{"type":"message","role":"user","content":[{"type":"text","text":"user: hi\n\n<summarization_request>\nsummarize\n</summarization_request>"}]}]}`, want: true},
 		{name: "compact prompt in content blocks", body: `{"messages":[{"role":"user","content":[{"type":"text","text":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."}]}]}`, want: true},
 		{name: "compact prompt with custom instructions", body: `{"messages":[{"role":"user","content":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nAdditional instructions: focus on the API decisions."}]}`, want: true},
 		{name: "responses plain-string input", body: `{"input":"You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary."}`, want: true},
@@ -46,6 +50,11 @@ func TestIsCompactionRequest(t *testing.T) {
 		{name: "grok post-compaction summary injection", body: `{"messages":[{"role":"user","content":"Your conversation was summarized due to context constraints. Here is the summary of the conversation so far:\n\n<summary_content>\nThe work continues.\n</summary_content>"}]}`, want: false},
 		{name: "grok compact prompt quoted mid-sentence in final turn", body: `{"messages":[{"role":"user","content":"why does the client start its compact turn with 'Your task is to produce a faithful, concise summary of the conversation so far'?"}]}`, want: false},
 		{name: "summary_request tag in a quoted turn", body: `{"messages":[{"role":"user","content":"the compact request opens <summary_request> then the instruction"},{"role":"assistant","content":"noted"},{"role":"user","content":"what should we do next?"}]}`, want: false},
+		// 2.0's system prompt and its closing tag quoted across history, with an ordinary final turn: the
+		// side call's tag ends the request, so a mid-history quote must stay negative.
+		{name: "grok build 2.0 prompts quoted in history", body: `{"input":[{"type":"message","role":"system","content":"You are an intelligent assistant, tasked with summarizing the following conversation."},{"type":"message","role":"user","content":"user: what is <summarization_request> in the log?\n\nassistant: the summarizer's block\n\n<summarization_request>\nsummarize\n</summarization_request>"},{"type":"message","role":"assistant","content":"noted"},{"type":"message","role":"user","content":"正常追问"}]}`, want: false},
+		// A normal turn that happens to end with the closing tag, without the summarizer system item.
+		{name: "closing tag without the system prompt", body: `{"messages":[{"role":"user","content":"paste the tail of the prompt: <summarization_request>\nsummarize\n</summarization_request>"}]}`, want: false},
 		{name: "empty body", body: "", want: false},
 		// The live false-positive shape: the resumed summary and a pasted file dump quote every prompt,
 		// but the final user turn is an ordinary follow-up, so the stream is not a compaction.
@@ -400,5 +409,58 @@ func TestGrokCompactionBadgeResponsesLane(t *testing.T) {
 	}
 	if !legacy.Compaction {
 		t.Errorf("legacy summary_request flight = %+v, want compaction true", legacy)
+	}
+
+	// Grok Build 2.0's agent-host shape (captured flight, trimmed): the summarizer instruction is the system
+	// item and the rendered "role: text" transcript ends with the <summarization_request> block. Detection must
+	// fire on the client's own body so the [Compact] badge shows and compactEffort pins the body sent upstream.
+	grok20Compact := `{"model":"grok-4.6","stream":true,"store":false,"temperature":1,"reasoning":{"effort":"high"},"input":[{"type":"message","role":"system","content":"You are an intelligent assistant, tasked with summarizing the following conversation. You MUST follow the instructions given in the <summarization_request> tags and summarize the conversation. This summary will be provided to another AI assistant to continue the task at hand, so you should align the summary with the task in the conversation."},{"type":"message","role":"user","content":"user: [Previous conversation summary]: <summary>\nfix the proxy\n</summary>\n\nassistant: on it\n\n<summarization_request>\nYour task is to create a detailed summary of the conversation so far.\n</summarization_request>"}]}`
+	resp, err = http.Post(proxy.URL+"/v1/responses", "application/json", strings.NewReader(grok20Compact))
+	if err != nil {
+		t.Fatalf("grok 2.0 compact request failed: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if got := captured.get(); !strings.Contains(got, `"effort":"low"`) {
+		t.Errorf("grok 2.0 compact upstream body missing the compactEffort pin \"low\": %s", got)
+	}
+
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		recorder.FinishedMu.Lock()
+		archived := len(recorder.Finished)
+		recorder.FinishedMu.Unlock()
+		if archived == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the grok 2.0 compact stream was never archived (archived %d)", archived)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, logview.RecentFlightsPath, nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	logview.RecentFlightsHandler(rec, req)
+	var trio struct {
+		List []struct {
+			ID         int  `json:"id"`
+			Compaction bool `json:"compaction"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &trio); err != nil {
+		t.Fatalf("recentFlights is not JSON: %v", err)
+	}
+	if len(trio.List) != 3 {
+		t.Fatalf("want 3 finished rows, got %+v", trio.List)
+	}
+	newest := trio.List[0]
+	for _, row := range trio.List[1:] {
+		if row.ID > newest.ID {
+			newest = row
+		}
+	}
+	if !newest.Compaction {
+		t.Errorf("grok 2.0 compact flight = %+v, want compaction true", newest)
 	}
 }

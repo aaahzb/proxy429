@@ -21,6 +21,13 @@ import (
 // titlePrompt is a fuller form of Grok Build's title-refresh prompt; the detector matches only its opening.
 const titlePrompt = "<system-reminder>Generate a session title for the conversation above, then respond with only the title.</system-reminder>"
 
+// Grok Build 2.0's title side calls (session_summary.rs and the agent-host's SESSION_TITLE_SYSTEM /
+// TITLE_REFRESH_SYSTEM): a dedicated system item, one small user turn, and — for the first-prompt call — the
+// session_title tool. Neither replays the conversation, so neither is a tools-miss refresh.
+const titleFirstPromptBody = `{"model":"grok-4.6","input":[{"type":"message","role":"system","content":"You are tasked with generating the session title. The user is asking almost always software engineering related questions on their codebase.\nWe describe the session title below\n# Session Title"},{"type":"message","role":"user","content":"<user_query>\nReply with the single word OK\n</user_query>"}],"tools":[{"type":"function","name":"session_title","parameters":{"type":"object"}}],"tool_choice":"auto"}`
+
+const titleConversationBody = `{"model":"grok-4.6","input":[{"type":"message","role":"system","content":"Generate a session title for the conversation in <conversation></conversation>. It should be a short and distinctive 5-10 word descriptive title."},{"type":"message","role":"user","content":"<conversation>\nuser: fix the proxy\nassistant: on it\n</conversation>"}]}`
+
 // TestIsTitleRefreshRequest pins the title-refresh detector: positive only when the request's final user
 // message opens with the reminder. The same words quoted elsewhere (history, a tool description, a tool
 // result, the model's own reply) must stay negative — a whole-body scan would flag every later request of
@@ -41,6 +48,11 @@ func TestIsTitleRefreshRequest(t *testing.T) {
 		{name: "reminder inside the final tool_result", body: `{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"` + titlePrompt + `"}]}]}`, want: false},
 		{name: "reminder quoted by the final assistant turn", body: `{"messages":[{"role":"user","content":"ordinary question"},{"role":"assistant","content":"` + titlePrompt + `"}]}`, want: false},
 		{name: "reminder inside a tool description", body: `{"model":"m","tools":[{"name":"t","description":"` + titlePrompt + `"}],"messages":[{"role":"user","content":"hi"}]}`, want: false},
+		{name: "grok build 2.0 first-prompt title side call", body: titleFirstPromptBody, want: true},
+		{name: "grok build 2.0 whole-conversation title refresh", body: titleConversationBody, want: true},
+		{name: "user_query turn without the title system prompt", body: `{"input":[{"type":"message","role":"system","content":"You are an AI coding assistant."},{"type":"message","role":"user","content":"<user_query>\nfix the bug\n</user_query>"}]}`, want: false},
+		{name: "conversation block without the title system prompt", body: `{"input":[{"type":"message","role":"user","content":"<conversation>\nuser: hi\n</conversation>"}]}`, want: false},
+		{name: "title system prompt quoted in a normal turn", body: `{"input":[{"type":"message","role":"system","content":"You are an AI coding assistant."},{"type":"message","role":"user","content":"what does You are tasked with generating the session title. mean?"},{"type":"message","role":"assistant","content":"it is a side-call prompt"},{"type":"message","role":"user","content":"正常追问"}]}`, want: false},
 		{name: "empty body", body: "", want: false},
 		{name: "non-JSON body", body: "not json", want: false},
 	}
@@ -57,6 +69,22 @@ func TestIsTitleRefreshRequest(t *testing.T) {
 	escaped := `{"messages":[{"role":"user","content":"` + string(rune(0x5c)) + `u003csystem-reminder` + string(rune(0x5c)) + `u003eGenerate a session title for the conversation above"}]}`
 	if isTitleRefreshRequest([]byte(escaped)) {
 		t.Errorf("escaped reminder letters must read as no title refresh")
+	}
+}
+
+// TestIsLegacyTitleRefreshRequest pins the narrower predicate that gates the fixGrokTitleToolsMiss restore:
+// only 1.x's whole-conversation replay (which drops the tools list) qualifies; 2.0's side calls do not.
+func TestIsLegacyTitleRefreshRequest(t *testing.T) {
+	if !isLegacyTitleRefreshRequest([]byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"},{"role":"user","content":"` + titlePrompt + `"}]}`)) {
+		t.Error("the 1.x replay must count as legacy")
+	}
+	for name, body := range map[string]string{
+		"2.0 first-prompt title":       titleFirstPromptBody,
+		"2.0 whole-conversation title": titleConversationBody,
+	} {
+		if isLegacyTitleRefreshRequest([]byte(body)) {
+			t.Errorf("%s: a 2.0 side call must not count as the legacy replay", name)
+		}
 	}
 }
 
@@ -436,5 +464,92 @@ func TestTitleRefreshRestoreDisabled(t *testing.T) {
 	}
 	if flagged != 1 {
 		t.Errorf("finished rows = %v, want exactly one titleRefresh flag (the badge is detection-only)", rows)
+	}
+}
+
+// TestGrok20TitleSideCalls drives Grok Build 2.0's two title side calls through the Responses listener with
+// fixGrokTitleToolsMiss on: both carry [Title], yet neither takes the 1.x tools restore — the first-prompt
+// call keeps exactly its own session_title tool and the whole-conversation call stays tool-free.
+func TestGrok20TitleSideCalls(t *testing.T) {
+	resetStats()
+	recorder.FinishedMu.Lock()
+	oldFinished := recorder.Finished
+	recorder.Finished = nil
+	recorder.FinishedMu.Unlock()
+	defer func() {
+		recorder.FinishedMu.Lock()
+		recorder.Finished = oldFinished
+		recorder.FinishedMu.Unlock()
+	}()
+	oldCfg := config.Current()
+	defer config.Store(oldCfg)
+
+	var captured bodyCapture
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		captured.set(b)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, compactionUpstreamSSE)
+	}))
+	defer upstream.Close()
+
+	config.Store(&config.Config{Upstream: upstream.URL, MaxRetries: 0, TotalBudgetSec: 10, FixGrokTitleToolsMiss: true})
+
+	proxy := httptest.NewServer(http.HandlerFunc(translate.ResponsesHandler(handler)))
+	defer proxy.Close()
+
+	post := func(body string) {
+		t.Helper()
+		resp, err := http.Post(proxy.URL+"/v1/responses", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post failed: %v", err)
+		}
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+	}
+
+	// A parent with a real tool list gives the restore something it could wrongly splice.
+	post(titleE2EParent)
+	waitFinishedCount(t, 1)
+
+	// 2.0's first-prompt title: its own single-tool list must reach the upstream untouched.
+	post(titleFirstPromptBody)
+	waitFinishedCount(t, 2)
+	var firstDoc struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal([]byte(captured.get()), &firstDoc); err != nil {
+		t.Fatalf("first-prompt upstream body is not JSON: %v", err)
+	}
+	if len(firstDoc.Tools) != 1 || firstDoc.Tools[0].Name != "session_title" {
+		t.Errorf("first-prompt upstream tools = %+v, want exactly the session_title tool (no parent splice)", firstDoc.Tools)
+	}
+
+	// 2.0's whole-conversation refresh is tool-free by design and must stay that way.
+	post(titleConversationBody)
+	waitFinishedCount(t, 3)
+	var refreshDoc map[string]interface{}
+	if err := json.Unmarshal([]byte(captured.get()), &refreshDoc); err != nil {
+		t.Fatalf("title-refresh upstream body is not JSON: %v", err)
+	}
+	if _, ok := refreshDoc["tools"]; ok {
+		t.Errorf("2.0 title refresh must stay tool-free: %s", captured.get())
+	}
+
+	rows := recentTitleRows(t)
+	if len(rows) != 3 {
+		t.Fatalf("finished rows = %d, want 3", len(rows))
+	}
+	var flagged int
+	for _, v := range rows {
+		if v {
+			flagged++
+		}
+	}
+	if flagged != 2 {
+		t.Errorf("finished rows = %v, want the two side calls flagged and the parent not", rows)
 	}
 }

@@ -536,11 +536,12 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Grok Build title refresh (fixGrokTitleToolsMiss): the refresh replays the whole conversation without
+	// Grok Build 1.x title refresh (fixGrokTitleToolsMiss): the refresh replays the whole conversation without
 	// the tools list, so its prompt diverges from the main chain's cached prefix at token 0. Copy the
 	// lineage parent's tools block verbatim into the refresh so [tools -> system -> messages] matches the
-	// cache again (see restoreTitleTools). The [Title] badge shows regardless of this option.
-	if f.TitleRefresh.Load() && c.FixGrokTitleToolsMiss && f.LastFlight != 0 {
+	// cache again (see restoreTitleTools). Only that legacy replay takes the splice; 2.0's title side calls
+	// never replay the conversation. The [Title] badge shows regardless of this option.
+	if f.TitleRefresh.Load() && c.FixGrokTitleToolsMiss && f.LastFlight != 0 && isLegacyTitleRefreshRequest(clientBody) {
 		if nb, n, ok, reason := restoreTitleTools(body, f.LastFlight, f.Translated); ok {
 			log.Printf("[titlefix] #%d title refresh restored %d tools from parent #%d (body %d->%d bytes)", f.ID, n, f.LastFlight, len(body), len(nb))
 			body = nb

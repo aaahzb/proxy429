@@ -865,11 +865,28 @@ var compactionMarkers = []string{
 	"<summary_request>",
 }
 
+// Grok Build 2.0's agent-host compact lane (xai-grok-agent-host.cjs, `buildSummarizationPrompt`): the
+// summarizer instruction is the request's system item (SUMMARIZATION_SYSTEM_PROMPT) and the conversation,
+// rendered as a "role: text" transcript, ends with a closing <summarization_request> tag. The opening tag
+// also appears verbatim in any history that quotes this prompt, so only the closing tag that terminates the
+// final user message counts.
+const (
+	compactionSideCallSystem = "tasked with summarizing the following conversation"
+	compactionSideCallClose  = "</summarization_request>"
+)
+
 // isCompactionRequest reports whether the request's final user message is a known client context-compaction
 // prompt. Only the opening of that final user turn counts: once a conversation has been compacted, its
 // history (and any file dump or summary inside it) can quote these prompts verbatim, so a whole-body scan
 // would flag every later request in the session as a compaction.
 func isCompactionRequest(body []byte) bool {
+	// Grok Build 2.0's side call carries its instruction outside the final user turn, so the opening-marker
+	// rule below never matches it. The system prompt's own bytes plus the trailing closing tag pin it: a
+	// normal turn that merely quotes the block does not end with it.
+	if bytes.Contains(body, []byte(compactionSideCallSystem)) &&
+		strings.HasSuffix(strings.TrimSpace(lastUserMessageText(body)), compactionSideCallClose) {
+		return true
+	}
 	// Same pre-filter principle as the search marker: the prompts are plain ASCII, so a body whose raw bytes lack
 	// every prompt keeps the zero-allocation fast path. A client escaping the prompt's letters would read as no
 	// compaction, the conservative stance markerInString takes for the search marker.
@@ -892,16 +909,46 @@ func isCompactionRequest(body []byte) bool {
 	return false
 }
 
-// titleRefreshMarker is the exact opening of Grok Build's title-refresh prompt: the client replays the
+// titleRefreshMarker is the exact opening of Grok Build 1.x's title-refresh prompt: the client replays the
 // whole conversation without the tools list and appends this system-reminder as the final user turn,
 // asking for a plain-text session title. Only that final turn is judged, so the same words merely
 // quoted in history (or in a tool description) don't count.
 const titleRefreshMarker = "<system-reminder>Generate a session title for the conversation above"
 
-// isTitleRefreshRequest reports whether the request is Grok Build's early-session title refresh.
-// Mirrors isCompactionRequest: a byte pre-filter keeps ordinary requests on the zero-allocation path,
-// then the final user turn's opening decides.
+// Grok Build 2.0's agent-host titles through two dedicated side calls (session_summary.rs, and the agent-host's
+// SESSION_TITLE_SYSTEM / TITLE_REFRESH_SYSTEM): a first-prompt title whose system is "You are tasked with
+// generating the session title." and whose sole user turn is <user_query>..., and a whole-conversation refresh
+// whose system names <conversation> and whose sole user turn is that tag. Neither replays the conversation.
+const (
+	titleFirstPromptSystem  = "You are tasked with generating the session title."
+	titleConversationSystem = "Generate a session title for the conversation in <conversation>"
+)
+
+// isTitleRefreshRequest reports whether the request is one of Grok Build's title side calls: the 1.x
+// whole-conversation replay, or 2.0's first-prompt / whole-conversation side calls. Mirrors
+// isCompactionRequest: byte pre-filters keep ordinary requests on the zero-allocation path, then the final
+// user turn's opening decides.
 func isTitleRefreshRequest(body []byte) bool {
+	firstPrompt := bytes.Contains(body, []byte(titleFirstPromptSystem))
+	conversation := bytes.Contains(body, []byte(titleConversationSystem))
+	legacy := bytes.Contains(body, []byte(titleRefreshMarker))
+	if !firstPrompt && !conversation && !legacy {
+		return false
+	}
+	text := strings.TrimSpace(lastUserMessageText(body))
+	if firstPrompt && strings.HasPrefix(text, "<user_query>") {
+		return true
+	}
+	if conversation && strings.HasPrefix(text, "<conversation>") {
+		return true
+	}
+	return legacy && strings.HasPrefix(text, titleRefreshMarker)
+}
+
+// isLegacyTitleRefreshRequest reports Grok Build 1.x's refresh alone: the whole conversation replayed as the
+// prompt with the tools list dropped. Only that shape diverges from the parent chain at token 0, so only it
+// takes the fixGrokTitleToolsMiss restore; 2.0's side calls carry their own tools or none by design.
+func isLegacyTitleRefreshRequest(body []byte) bool {
 	if !bytes.Contains(body, []byte(titleRefreshMarker)) {
 		return false
 	}

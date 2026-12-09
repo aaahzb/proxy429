@@ -77,8 +77,8 @@ type Flight struct {
 	SearchGuard      bool                       // The upstream search came back empty and its answer was replaced with the fixed no-results text; the web status column shows [空搜]
 	Translated       string                     // Translation-port origin tag ("responses"=translated stream, "chat"=Chat Completions lane, "responses-raw"=native passthrough via a route with url_response_api); the web API column shows [translate]/[chat]/[Response]
 	CountTokens      bool                       // count_tokens probe stream (countTokensPath); the response is just {"input_tokens":N}; the web model column shows a [count_tokens] prefix
-	Compaction       atomic.Bool                // The final user message opens with a known client context-compaction prompt (detected at body read); the web model column shows [Compact] (a finished row folds the reduction percent in, [Compact 88%]). Atomic because logDataHandler reads it from another goroutine
-	TitleRefresh     atomic.Bool                // Grok Build's title refresh: the final user message opens with the title-generation reminder (detected at body read); the web model column shows [Title]. Atomic because logDataHandler reads it from another goroutine
+	Compaction       atomic.Bool                // A known client context-compaction request (detected at body read: the final user message opens with a known compact prompt, or Grok Build 2.0's summarizer side call ends with its <summarization_request> block); the web model column shows [Compact] (a finished row folds the reduction percent in, [Compact 88%]). Atomic because logDataHandler reads it from another goroutine
+	TitleRefresh     atomic.Bool                // One of Grok Build's title side calls: 1.x's whole-conversation replay or 2.0's first-prompt / whole-conversation side calls (detected at body read); the web model column shows [Title]. Atomic because logDataHandler reads it from another goroutine
 	compactEffort    atomic.Value               // Configured top-level compactEffort pin in wire form (mid->medium), stored once at body read when the request is a context compaction; ModelDisplay shows it in the model column's [level] slot. Atomic because logDataHandler reads it from another goroutine
 	SearchStripped   atomic.Int32               // Total replayed search blocks stripped (conversation-watermark strip + 400-fallback strip; the web shows a red [剥N] badge, the split only goes to the log)
 	StripThinking    atomic.Bool                // convertOff2Low upgrade (off->low): thinking blocks are stripped from the response before writing downstream (the client keeps seeing a thinking-off response)
@@ -589,8 +589,8 @@ type FinishedFlight struct {
 	TPS              float64 // This stream's streaming tok/s
 	SearchPrompt     string  // Summary instruction injected into a standalone search sub-agent request (empty when none)
 	SearchMarker     bool    // Standalone search sub-agent request (marker or structural Grok shape; the model column shows [Search])
-	Compaction       bool    // The final user message opened with a known client context-compaction prompt (the model column shows [Compact] with the reduction percent folded in; the compactEffort level already rides the archived Model string)
-	TitleRefresh     bool    // Grok Build's title refresh (the final user message opens with the title-generation reminder); the model column shows [Title]
+	Compaction       bool    // A known client context-compaction request (the model column shows [Compact] with the reduction percent folded in; the compactEffort level already rides the archived Model string)
+	TitleRefresh     bool    // One of Grok Build's title side calls (1.x's replay, 2.0's first-prompt / whole-conversation calls); the model column shows [Title]
 	SearchLevel      string  // Injected summary level (empty = none; the badge upgrades to [SearchSummary-<level>])
 	ThinkFrom        string  // Thinking value before the last body-side thinking rewrite (empty = no thinking field, shown as auto)
 	ThinkTo          string  // Level a body-side rewrite wrote upstream (empty = no rewrite; the API column shows [from->to])
