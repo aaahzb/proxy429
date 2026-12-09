@@ -35,6 +35,17 @@ type Config struct {
 	// mode: thinking preemptively off over such histories. Explicit thinking-off requests never take this door (convertOff2Low still
 	// governs those); the native port doesn't check history at all.
 	AllowNoThinkBlock4Anthropic *bool `json:"allowNoThinkBlock4Anthropic,omitempty"`
+
+	// KeepMidConversationDeveloper (Responses translation port only; false/unset = off): Codex appends per-turn
+	// world-state snapshots as developer input messages (<command_sessions> and friends), and the translation
+	// otherwise hoists every developer text into Anthropic's top-level system. Anthropic renders system before
+	// messages, so each appended snapshot moves this turn's change point to the head of the prompt and the
+	// provider re-bills the whole history (observed: +300 system characters turn a 99.9% hit rate into 3.6%,
+	// ~200k tokens per turn). true = only the developer items before the first conversation item join system;
+	// later ones stay where they are as a user block behind an operator note, so every turn's prompt extends
+	// the previous one and the prefix cache survives. The instruction priority drops from system to user for
+	// those later items, hence opt-in.
+	KeepMidConversationDeveloper bool `json:"keepMidConversationDeveloper"`
 }
 
 // The web console UI language is a program-level preference, not routing config: stored in program-settings.txt

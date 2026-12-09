@@ -109,7 +109,7 @@ func TestNamespaceCustomToolRegistryAndReplay(t *testing.T) {
 
 func TestResponsesTranslationSendsAdditionalTools(t *testing.T) {
 	body, _ := additionalToolsBody()
-	out, reg, _, err := responsesToAnthropicTriple(body, nil, nil, "", false, true)
+	out, reg, _, err := responsesToAnthropicTriple(body, nil, nil, "", false, true, false)
 	if err != nil {
 		t.Fatalf("translate: %v", err)
 	}

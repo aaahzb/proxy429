@@ -369,7 +369,7 @@ func serveResponses(next http.HandlerFunc, w http.ResponseWriter, r *http.Reques
 	if origModel == "fast_route" && c.FastRoute != nil {
 		off2Low = config.EffectiveConvertOff2Low(c, c.FastRoute.ConvertOff2Low, c.FastRoute.Presence.Written("convertOff2Low", c.FastRoute.ConvertOff2Low != ""), c.FastRoute.NoLazyApply)
 	}
-	anth, reg, n2l, err := responsesToAnthropicTriple(body, predictSearchTriple(c, r, origModel), replay, thinkStyle, off2Low == "translate" || off2Low == "all", config.AllowNoThinkBlock4Anthropic(c))
+	anth, reg, n2l, err := responsesToAnthropicTriple(body, predictSearchTriple(c, r, origModel), replay, thinkStyle, off2Low == "translate" || off2Low == "all", config.AllowNoThinkBlock4Anthropic(c), c != nil && c.KeepMidConversationDeveloper)
 	if err != nil {
 		writeResponsesError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
@@ -453,7 +453,7 @@ func isMeaningfulText(s string) bool { return strings.TrimSpace(s) != "" }
 // Mirrors cc-switch responses_request_to_anthropic. The returned tool registry records the original identities of custom/
 // namespace/tool_search tools; response translation (streaming and non-streaming) unpacks per it.
 func responsesToAnthropic(body map[string]interface{}) (map[string]interface{}, *toolRegistry, error) {
-	out, reg, _, err := responsesToAnthropicTriple(body, nil, nil, "", false, true) // Test-facing wrapper: exercises the default (allowNoThinkBlock4Anthropic=true) semantics
+	out, reg, _, err := responsesToAnthropicTriple(body, nil, nil, "", false, true, false) // Test-facing wrapper: exercises the default (allowNoThinkBlock4Anthropic=true, keepMidConversationDeveloper=false) semantics
 	return out, reg, err
 }
 
@@ -475,8 +475,13 @@ func responsesToAnthropic(body map[string]interface{}) (map[string]interface{}, 
 // thinking preemptively off over such histories (explicit thinking-off requests never take this door — they follow ① or plain disabled).
 // Under none2Low, true keeps ②'s floor-low try-on verbatim.
 // Motivation: Kimi's docs — "turning off thinking routes to the K2.8 Preview no-thinking variant"; keeping thinking on keeps K3 from being downgraded.
-func responsesToAnthropicTriple(body map[string]interface{}, reqTriple *SearchTriple, replay *SearchReplayCtx, thinkStyle string, none2Low bool, allowNoThink bool) (map[string]interface{}, *toolRegistry, int, error) {
+// keepMidDev keeps per-turn system/developer input items (Codex's world-state snapshots) in place instead of
+// hoisting them into the system field; see demoteMidConversationSystem.
+func responsesToAnthropicTriple(body map[string]interface{}, reqTriple *SearchTriple, replay *SearchReplayCtx, thinkStyle string, none2Low bool, allowNoThink bool, keepMidDev bool) (map[string]interface{}, *toolRegistry, int, error) {
 	result := map[string]interface{}{}
+	if keepMidDev {
+		body = demoteMidConversationSystem(body)
+	}
 	if model := jsonutil.ObjStr(body, "model"); model != "" {
 		result["model"] = model
 	}
@@ -754,6 +759,78 @@ func responsesSystemText(item map[string]interface{}) []string {
 		}
 	}
 	return out
+}
+
+// midConversationSystemNote prefixes text that arrived as a mid-conversation system/developer item and is kept
+// in place as a user block, so the model can tell an operator reminder from the user's own words.
+const midConversationSystemNote = "Operator note (not from the user): the text below was originally a system-role reminder sent mid-conversation."
+
+// demoteMidConversationSystem keeps every system/developer input item that follows the first conversation item
+// where it is — as a user block behind midConversationSystemNote — instead of letting the system collection in
+// responsesToAnthropicTriple hoist it into Anthropic's top-level system field.
+//
+// Why: Anthropic renders system ahead of messages, so hoisting a per-turn item moves this turn's change point to
+// the head of the whole prompt. Codex appends world-state snapshots this way (<command_sessions>, "incremental
+// tools update"), and each one then costs the provider's prefix cache: the field-reported shape is ~300 extra
+// system characters turning a 99.9% hit rate into 3.6%, i.e. the full ~200k-token history re-billed per turn.
+// Keeping the item in place makes turn N's prompt a strict prefix of turn N+1's.
+//
+// Items before the first conversation item stay hoisted: they are the client's real system prompt, and the
+// classifier detection on the translated body (internal/proxy/request.go) reads the system field's prefix.
+// additional_tools containers are skipped — they carry tool declarations, never text.
+func demoteMidConversationSystem(body map[string]interface{}) map[string]interface{} {
+	items, ok := body["input"].([]interface{})
+	if !ok || len(items) == 0 {
+		return body
+	}
+	out := make([]interface{}, len(items))
+	copy(out, items)
+	started, changed := false, false
+	for i, raw := range out {
+		m := jsonutil.AsObj(raw)
+		if m == nil {
+			started = true
+			continue
+		}
+		switch jsonutil.ObjStr(m, "type") {
+		case "additional_tools":
+			continue
+		case "", "message":
+		default:
+			started = true
+			continue
+		}
+		switch jsonutil.ObjStr(m, "role") {
+		case "system", "developer":
+		default:
+			started = true
+			continue
+		}
+		if !started {
+			continue
+		}
+		texts := responsesSystemText(m)
+		if len(texts) == 0 {
+			continue
+		}
+		out[i] = map[string]interface{}{
+			"type": "message", "role": "user",
+			"content": []interface{}{map[string]interface{}{
+				"type": "input_text",
+				"text": midConversationSystemNote + "\n\n" + strings.Join(texts, "\n\n"),
+			}},
+		}
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	cp := make(map[string]interface{}, len(body)+1)
+	for k, v := range body {
+		cp[k] = v
+	}
+	cp["input"] = out
+	return cp
 }
 
 // convertInputToMessages re-nests the flat Responses input[] into Anthropic messages.

@@ -27,7 +27,7 @@ func TestNone2LowUpgradeShapes(t *testing.T) {
 	}
 
 	// adaptive: adaptive + effort:low, implicit upgrade.
-	out, _, n2l, err := responsesToAnthropicTriple(mk("claude-fable-5", "none"), nil, nil, "", true, true)
+	out, _, n2l, err := responsesToAnthropicTriple(mk("claude-fable-5", "none"), nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("adaptive err: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestNone2LowUpgradeShapes(t *testing.T) {
 	}
 
 	// budget: enabled+2048, implicit upgrade, no output_config.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "none"), nil, nil, "", true, true)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "none"), nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("budget err: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestNone2LowUpgradeShapes(t *testing.T) {
 	// max_output_tokens=1000 → capped at 500, below the 1024 floor: upgrade abandoned, stays disabled.
 	small := mk("gpt-5-codex", "none")
 	small["max_output_tokens"] = 1000
-	out, _, n2l, err = responsesToAnthropicTriple(small, nil, nil, "", true, true)
+	out, _, n2l, err = responsesToAnthropicTriple(small, nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("small err: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestNone2LowUpgradeShapes(t *testing.T) {
 	}
 
 	// Toggle off: explicit-off goes down as disabled, no upgrade.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "none"), nil, nil, "", false, true)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "none"), nil, nil, "", false, true, false)
 	if err != nil {
 		t.Fatalf("off err: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestNone2LowUpgradeShapes(t *testing.T) {
 	}
 
 	// Non-thinking-off requests aren't upgraded: high goes through as enabled/16000 (default 32000 half-capped).
-	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "high"), nil, nil, "", true, true)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "high"), nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("high err: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestNone2LowUpgradeShapes(t *testing.T) {
 	// After the upgrade, temperature is not passed through (the thinking-on mutual-exclusion rule, same as the normal path).
 	withTemp := mk("gpt-5-codex", "none")
 	withTemp["temperature"] = 0.5
-	out, _, n2l, err = responsesToAnthropicTriple(withTemp, nil, nil, "", true, true)
+	out, _, n2l, err = responsesToAnthropicTriple(withTemp, nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("temp err: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestNone2LowUpgradeToolContinuation(t *testing.T) {
 		}
 	}
 
-	out, _, n2l, err := responsesToAnthropicTriple(mk(), nil, nil, "", true, true)
+	out, _, n2l, err := responsesToAnthropicTriple(mk(), nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("续轮 err: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestNone2LowUpgradeToolContinuation(t *testing.T) {
 	}
 
 	// Control: with the toggle off, tool continuation doesn't enable thinking (the budget path is skipped wholesale; the thinking field doesn't appear).
-	out, _, n2l, err = responsesToAnthropicTriple(mk(), nil, nil, "", false, true)
+	out, _, n2l, err = responsesToAnthropicTriple(mk(), nil, nil, "", false, true, false)
 	if err != nil {
 		t.Fatalf("续轮对照 err: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestNone2LowTryOnInvalidHistory(t *testing.T) {
 	}
 
 	// budget route + effort max + non-replayable history + toggle on → sent at the requested level (not an implicit upgrade).
-	out, _, n2l, err := responsesToAnthropicTriple(mk("gpt-5-codex", "max"), nil, nil, "", true, true)
+	out, _, n2l, err := responsesToAnthropicTriple(mk("gpt-5-codex", "max"), nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("tryon budget err: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestNone2LowTryOnInvalidHistory(t *testing.T) {
 	}
 
 	// adaptive route (the thinkStyle shape of the user's k3-256k route) + effort max → the requested level max.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", true, true)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", true, true, false)
 	if err != nil {
 		t.Fatalf("tryon adaptive err: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestNone2LowTryOnInvalidHistory(t *testing.T) {
 	// adaptive route + downstream gave no level (reasoning absent) → low as the floor, still a fallback thinking-on.
 	noEffort := mk("fable", "")
 	delete(noEffort, "reasoning")
-	out, _, n2l, err = responsesToAnthropicTriple(noEffort, nil, nil, "adaptive", true, true)
+	out, _, n2l, err = responsesToAnthropicTriple(noEffort, nil, nil, "adaptive", true, true, false)
 	if err != nil {
 		t.Fatalf("tryon 保底 err: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestNone2LowTryOnInvalidHistory(t *testing.T) {
 	}
 
 	// Control: allowNoThinkBlock4Anthropic=false wins over convertOff2Low's try-on door → keep the cc-switch fallback, sending explicit thinking-off upstream.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", true, false)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", true, false, false)
 	if err != nil {
 		t.Fatalf("tryon 对照 err: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestNone2LowToolChoiceConflict(t *testing.T) {
 		"reasoning":   map[string]interface{}{"effort": "none"},
 		"temperature": 0.5,
 	}
-	out, _, n2l, err := responsesToAnthropicTriple(body, nil, nil, "", true, true)
+	out, _, n2l, err := responsesToAnthropicTriple(body, nil, nil, "", true, true, false)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -384,7 +384,7 @@ func TestAllowNoThinkBlock4Anthropic(t *testing.T) {
 	}
 
 	// Default (true) without convertOff2Low, budget model: the requested budget goes upstream, fallback armed.
-	out, _, n2l, err := responsesToAnthropicTriple(mk("gpt-5-codex", "max"), nil, nil, "", false, true)
+	out, _, n2l, err := responsesToAnthropicTriple(mk("gpt-5-codex", "max"), nil, nil, "", false, true, false)
 	if err != nil {
 		t.Fatalf("default budget err: %v", err)
 	}
@@ -397,7 +397,7 @@ func TestAllowNoThinkBlock4Anthropic(t *testing.T) {
 	}
 
 	// Default (true) without convertOff2Low, adaptive route: the requested level max goes upstream, fallback armed.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", false, true)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", false, true, false)
 	if err != nil {
 		t.Fatalf("default adaptive err: %v", err)
 	}
@@ -409,14 +409,14 @@ func TestAllowNoThinkBlock4Anthropic(t *testing.T) {
 	}
 
 	// false restores cc-switch preemptive-off — and wins over convertOff2Low's try-on door.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", true, false)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("fable", "max"), nil, nil, "adaptive", true, false, false)
 	if err != nil {
 		t.Fatalf("false adaptive err: %v", err)
 	}
 	if n2l != N2LNone || jsonutil.ObjStr(jsonutil.AsObj(out["thinking"]), "type") != "disabled" {
 		t.Errorf("false adaptive: n2l=%d thinking=%v, want N2LNone/disabled", n2l, out["thinking"])
 	}
-	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "max"), nil, nil, "", true, false)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "max"), nil, nil, "", true, false, false)
 	if err != nil {
 		t.Fatalf("false budget err: %v", err)
 	}
@@ -425,7 +425,7 @@ func TestAllowNoThinkBlock4Anthropic(t *testing.T) {
 	}
 
 	// false does not touch the explicit-off door: effort none + convertOff2Low still stealth-upgrades.
-	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "none"), nil, nil, "", true, false)
+	out, _, n2l, err = responsesToAnthropicTriple(mk("gpt-5-codex", "none"), nil, nil, "", true, false, false)
 	if err != nil {
 		t.Fatalf("false 显式关 err: %v", err)
 	}
@@ -440,7 +440,7 @@ func TestAllowNoThinkBlock4Anthropic(t *testing.T) {
 	// A request that wouldn't think anyway (no effort → no budget) doesn't arm the fallback: nothing sent, no wasted round trip.
 	noEffort := mk("gpt-5-codex", "")
 	delete(noEffort, "reasoning")
-	out, _, n2l, err = responsesToAnthropicTriple(noEffort, nil, nil, "", false, true)
+	out, _, n2l, err = responsesToAnthropicTriple(noEffort, nil, nil, "", false, true, false)
 	if err != nil {
 		t.Fatalf("无思考意图 err: %v", err)
 	}

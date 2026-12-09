@@ -317,6 +317,7 @@ context_window = 500000</pre>
         <tr><td><code>fixGrokTitleToolsMiss</code></td><td>bool</td><td>false</td><td>Grok Build 会话早期的标题刷新请求重放整段历史但不带工具表，前缀与主链错位，缓存整段落空。true = 代理把同一会话主链上一请求的 tools 块原样补进刷新请求，前缀恢复一致、命中缓存；控制台对应流标 <code>[Title]</code>（该标记不受此开关影响）</td></tr>
         <tr><td><code>responses_listen</code></td><td>string</td><td>空</td><td>Responses 监听口；空等于关闭</td></tr>
         <tr><td><code>allowNoThinkBlock4Anthropic</code></td><td>bool</td><td>true</td><td>历史缺签名思考块时，先照发再兜底</td></tr>
+        <tr><td><code>keepMidConversationDeveloper</code></td><td>bool</td><td>false</td><td>Codex 每轮追加 <code>developer</code> 快照（<code>&lt;command_sessions&gt;</code>），提升进 <code>system</code> 会让整段历史每轮重新计费（实测命中率 99.9% 掉到 3.6%）。true = 只有第一条对话消息之前的 developer 进 <code>system</code>，之后的原地保留为 user 文本块并加一行 operator note，前缀缓存得以保留；这些后置项的优先级降为 user，故默认关闭。只有前导 system 的客户端（Grok Build 等）不受影响</td></tr>
         <tr><td><code>routes</code></td><td>array</td><td>空</td><td>模型名通配的路由表，条目字段见下节</td></tr>
         <tr><td><code>fast_route</code></td><td>object</td><td>空</td><td>快速通道路由，字段见后文同名表格</td></tr>
         <tr><td><code>classifier_route</code></td><td>object</td><td>空</td><td>分类器专用路由，字段见后文同名表格</td></tr>
@@ -810,6 +811,7 @@ context_window = 500000</pre>
         <tr><td><code>fixGrokTitleToolsMiss</code></td><td>bool</td><td>false</td><td>Grok Build's early-session title refresh replays the whole history without the tools list, so its prefix diverges from the main chain's and the entire prompt misses the cache. true = the proxy copies the same session's previous main-chain request's tools block verbatim into the refresh, restoring the shared prefix and the cache hit; the console marks those streams <code>[Title]</code> (the badge shows regardless of this switch)</td></tr>
         <tr><td><code>responses_listen</code></td><td>string</td><td>empty</td><td>Responses listener; empty means off</td></tr>
         <tr><td><code>allowNoThinkBlock4Anthropic</code></td><td>bool</td><td>true</td><td>Send history lacking signed thinking blocks first, fall back on 400</td></tr>
+        <tr><td><code>keepMidConversationDeveloper</code></td><td>bool</td><td>false</td><td>Codex appends per-turn <code>developer</code> snapshots (<code>&lt;command_sessions&gt;</code>); hoisting them into <code>system</code> re-bills the whole history every turn (observed 99.9% to 3.6%). true = only the developer items before the first conversation item join <code>system</code>, later ones stay in place as a user block behind an operator note, so the prefix cache survives; instruction priority for those later items drops to user, hence opt-in. Leading-only clients (Grok Build) are unaffected</td></tr>
         <tr><td><code>routes</code></td><td>array</td><td>empty</td><td>Model-name wildcard routing table; entry fields in the next table</td></tr>
         <tr><td><code>fast_route</code></td><td>object</td><td>empty</td><td>Fast-lane route; fields in its table below</td></tr>
         <tr><td><code>classifier_route</code></td><td>object</td><td>empty</td><td>Classifier route; fields in its table below</td></tr>

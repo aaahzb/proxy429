@@ -76,7 +76,7 @@ func serveChatCompletions(next http.HandlerFunc, w http.ResponseWriter, r *http.
 	// Chat → Responses shape → the shared Anthropic conversion. No search replay context:
 	// Chat clients never receive search envelopes, so there is nothing to restore from
 	// history; the envelope prediction triple is likewise unnecessary (nil = no envelopes).
-	anth, _, n2l, err := responsesToAnthropicTriple(chatToResponses(body), nil, nil, thinkStyle, off2Low == "translate" || off2Low == "all", config.AllowNoThinkBlock4Anthropic(c))
+	anth, _, n2l, err := responsesToAnthropicTriple(chatToResponses(body), nil, nil, thinkStyle, off2Low == "translate" || off2Low == "all", config.AllowNoThinkBlock4Anthropic(c), c != nil && c.KeepMidConversationDeveloper)
 	if err != nil {
 		writeChatError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
