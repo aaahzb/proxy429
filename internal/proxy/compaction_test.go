@@ -55,6 +55,10 @@ func TestIsCompactionRequest(t *testing.T) {
 		{name: "grok build 2.0 prompts quoted in history", body: `{"input":[{"type":"message","role":"system","content":"You are an intelligent assistant, tasked with summarizing the following conversation."},{"type":"message","role":"user","content":"user: what is <summarization_request> in the log?\n\nassistant: the summarizer's block\n\n<summarization_request>\nsummarize\n</summarization_request>"},{"type":"message","role":"assistant","content":"noted"},{"type":"message","role":"user","content":"正常追问"}]}`, want: false},
 		// A normal turn that happens to end with the closing tag, without the summarizer system item.
 		{name: "closing tag without the system prompt", body: `{"messages":[{"role":"user","content":"paste the tail of the prompt: <summarization_request>\nsummarize\n</summarization_request>"}]}`, want: false},
+		// The live false-positive shape: a Grok Build main turn starts with the client's own system prompt,
+		// quotes the summarizer instruction in history, and ends its final user turn with the closing tag
+		// (a pasted prompt tail). Only the leading system item may satisfy the first half.
+		{name: "grok main turn quoting the summarizer, closing tag pasted", body: `{"input":[{"type":"message","role":"system","content":"You are an AI coding assistant, powered by Grok 4.6."},{"type":"message","role":"user","content":"<user_info>\nOS Version: win32"},{"type":"message","role":"assistant","content":"the side call opens You are an intelligent assistant, tasked with summarizing the following conversation."},{"type":"message","role":"user","content":"<user_query>\n把它贴完: <summarization_request>\nsummarize\n</summarization_request>"}]}`, want: false},
 		{name: "empty body", body: "", want: false},
 		// The live false-positive shape: the resumed summary and a pasted file dump quote every prompt,
 		// but the final user turn is an ordinary follow-up, so the stream is not a compaction.

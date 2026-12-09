@@ -53,6 +53,12 @@ func TestIsTitleRefreshRequest(t *testing.T) {
 		{name: "user_query turn without the title system prompt", body: `{"input":[{"type":"message","role":"system","content":"You are an AI coding assistant."},{"type":"message","role":"user","content":"<user_query>\nfix the bug\n</user_query>"}]}`, want: false},
 		{name: "conversation block without the title system prompt", body: `{"input":[{"type":"message","role":"user","content":"<conversation>\nuser: hi\n</conversation>"}]}`, want: false},
 		{name: "title system prompt quoted in a normal turn", body: `{"input":[{"type":"message","role":"system","content":"You are an AI coding assistant."},{"type":"message","role":"user","content":"what does You are tasked with generating the session title. mean?"},{"type":"message","role":"assistant","content":"it is a side-call prompt"},{"type":"message","role":"user","content":"正常追问"}]}`, want: false},
+		// The live false positive: a Grok Build main turn opens with the client's own system prompt, its history
+		// quotes both 2.0 title prompts verbatim, and its final user message is itself wrapped in <user_query>.
+		// Judging the body instead of the leading system item flagged every turn of that session.
+		{name: "grok main turn quoting both title prompts", body: `{"model":"grok-4.6","input":[{"type":"message","role":"system","content":"You are an AI coding assistant, powered by Grok 4.6.\n\nYou are an interactive CLI tool."},{"type":"message","role":"user","content":"<user_info>\nOS Version: win32"},{"type":"message","role":"assistant","content":"The side call's system says You are tasked with generating the session title. and the refresh names Generate a session title for the conversation in <conversation>."},{"type":"message","role":"user","content":"<user_query>\n可以的，测试和CICD做了吗帮我\n</user_query>"}]}`, want: false},
+		// The same shape with the legacy reminder quoted only in history stays negative too.
+		{name: "grok main turn quoting the legacy reminder", body: `{"input":[{"type":"message","role":"system","content":"You are an AI coding assistant."},{"type":"message","role":"user","content":"the badge prompt is ` + titlePrompt + `"},{"type":"message","role":"assistant","content":"noted"},{"type":"message","role":"user","content":"<user_query>\n继续\n</user_query>"}]}`, want: false},
 		{name: "empty body", body: "", want: false},
 		{name: "non-JSON body", body: "not json", want: false},
 	}

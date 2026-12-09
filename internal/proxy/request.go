@@ -866,24 +866,26 @@ var compactionMarkers = []string{
 }
 
 // Grok Build 2.0's agent-host compact lane (xai-grok-agent-host.cjs, `buildSummarizationPrompt`): the
-// summarizer instruction is the request's system item (SUMMARIZATION_SYSTEM_PROMPT) and the conversation,
-// rendered as a "role: text" transcript, ends with a closing <summarization_request> tag. The opening tag
-// also appears verbatim in any history that quotes this prompt, so only the closing tag that terminates the
-// final user message counts.
+// summarizer instruction is the request's own leading system item (SUMMARIZATION_SYSTEM_PROMPT) and the
+// conversation, rendered as a "role: text" transcript, ends with a closing <summarization_request> tag. Both
+// halves are judged structurally: a session that merely discussed this prompt carries the client's own
+// system item first, so history text can never satisfy the leading-system half.
 const (
-	compactionSideCallSystem = "tasked with summarizing the following conversation"
+	compactionSideCallSystem = "You are an intelligent assistant, tasked with summarizing the following conversation"
 	compactionSideCallClose  = "</summarization_request>"
 )
 
-// isCompactionRequest reports whether the request's final user message is a known client context-compaction
-// prompt. Only the opening of that final user turn counts: once a conversation has been compacted, its
-// history (and any file dump or summary inside it) can quote these prompts verbatim, so a whole-body scan
-// would flag every later request in the session as a compaction.
+// isCompactionRequest reports whether the request is a known client context-compaction prompt. The prompt's
+// opening counts only where the client puts it: the opening of the final user turn (Claude Code, Codex CLI,
+// Grok Build 1.x), or — for Grok Build 2.0's side call — the request's own leading system item plus a final
+// user turn closing with the tag. Once a conversation has been compacted, its history (and any file dump or
+// summary inside it) can quote these prompts verbatim, so a whole-body scan would flag every later request.
 func isCompactionRequest(body []byte) bool {
 	// Grok Build 2.0's side call carries its instruction outside the final user turn, so the opening-marker
-	// rule below never matches it. The system prompt's own bytes plus the trailing closing tag pin it: a
-	// normal turn that merely quotes the block does not end with it.
-	if bytes.Contains(body, []byte(compactionSideCallSystem)) &&
+	// rule below never matches it. The leading system item plus the trailing closing tag pin it, and a
+	// conversation that quotes the block satisfies neither.
+	if bytes.Contains(body, []byte("tasked with summarizing the following conversation")) &&
+		strings.HasPrefix(firstSystemItemText(body), compactionSideCallSystem) &&
 		strings.HasSuffix(strings.TrimSpace(lastUserMessageText(body)), compactionSideCallClose) {
 		return true
 	}
@@ -926,23 +928,25 @@ const (
 
 // isTitleRefreshRequest reports whether the request is one of Grok Build's title side calls: the 1.x
 // whole-conversation replay, or 2.0's first-prompt / whole-conversation side calls. Mirrors
-// isCompactionRequest: byte pre-filters keep ordinary requests on the zero-allocation path, then the final
-// user turn's opening decides.
+// isCompactionRequest: byte pre-filters keep ordinary requests on the zero-allocation path, then the client's
+// own placement decides. 2.0's calls are judged on the request's leading system item, never on a body-wide
+// search: a main turn's final user message is itself wrapped in <user_query>, and its history can quote either
+// system prompt verbatim, so a looser rule flags every turn of a session that once discussed them.
 func isTitleRefreshRequest(body []byte) bool {
 	firstPrompt := bytes.Contains(body, []byte(titleFirstPromptSystem))
 	conversation := bytes.Contains(body, []byte(titleConversationSystem))
-	legacy := bytes.Contains(body, []byte(titleRefreshMarker))
-	if !firstPrompt && !conversation && !legacy {
-		return false
+	if firstPrompt || conversation {
+		system := firstSystemItemText(body)
+		if firstPrompt && strings.HasPrefix(system, titleFirstPromptSystem) &&
+			strings.HasPrefix(strings.TrimSpace(lastUserMessageText(body)), "<user_query>") {
+			return true
+		}
+		if conversation && strings.HasPrefix(system, titleConversationSystem) &&
+			strings.HasPrefix(strings.TrimSpace(lastUserMessageText(body)), "<conversation>") {
+			return true
+		}
 	}
-	text := strings.TrimSpace(lastUserMessageText(body))
-	if firstPrompt && strings.HasPrefix(text, "<user_query>") {
-		return true
-	}
-	if conversation && strings.HasPrefix(text, "<conversation>") {
-		return true
-	}
-	return legacy && strings.HasPrefix(text, titleRefreshMarker)
+	return isLegacyTitleRefreshRequest(body)
 }
 
 // isLegacyTitleRefreshRequest reports Grok Build 1.x's refresh alone: the whole conversation replayed as the
@@ -953,6 +957,30 @@ func isLegacyTitleRefreshRequest(body []byte) bool {
 		return false
 	}
 	return strings.HasPrefix(strings.TrimSpace(lastUserMessageText(body)), titleRefreshMarker)
+}
+
+// firstSystemItemText returns the text of the request's leading item when it is a system message. Grok
+// Build's 2.0 side calls are the only requests that open with their own small system prompt; a main turn
+// opens with the client's own harness prompt, so this separates a side call from a conversation that only
+// quotes one of its prompts in history.
+func firstSystemItemText(body []byte) string {
+	var req struct {
+		Messages []chatMessage   `json:"messages"`
+		Input    json.RawMessage `json:"input"`
+	}
+	if json.Unmarshal(body, &req) != nil {
+		return ""
+	}
+	items := req.Messages
+	if len(items) == 0 && len(req.Input) > 0 {
+		if json.Unmarshal(req.Input, &items) != nil {
+			return ""
+		}
+	}
+	if len(items) == 0 || items[0].Role != "system" {
+		return ""
+	}
+	return strings.TrimSpace(messageText(items[0].Content))
 }
 
 // reqShape classifies a recorded body's protocol shape for the tools splice: the responses-raw
