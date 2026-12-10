@@ -178,14 +178,19 @@ func TestMergedStreamTable(t *testing.T) {
 	}
 }
 
-// TestSingleScrollRegion pins the "at most one scrollbar per region" rule:
-//   - the viewer's grid mode must not scroll itself while its cells each scroll (that nesting was
-//     what produced two bars next to each other), and cells must fill the viewer instead of being
-//     capped by a fixed max-height that pushed the outer box into scrolling too
-//   - the status pane never scrolls the page: its height is the viewport minus the tab bar and it
-//     clips, so the only bars left are the ones inside the regions
+// TestSingleScrollRegion pins the "no outer frame scroll" rule the viewer settled on:
+//   - the frame (#flightViewFrame) is a layout slot only: it clips, it never scrolls, and the
+//     stream-number row is its sibling — so there is no "whole box" scrollbar containing the header
+//   - single-stream mode scrolls the content element itself (#flightView)
+//   - multi-stream mode scrolls each pane's content (.cellPre) while the pane header stays outside it
+//   - the status pane never scrolls the page: its height is the viewport minus the tab bar and it clips
 func TestSingleScrollRegion(t *testing.T) {
 	for _, want := range []string{
+		// Frame: clip only, no scroll container semantics.
+		`#flightViewFrame { flex:1 1 auto; min-height:0; overflow:hidden; display:flex; flex-direction:column; background:#1e1e1e; border:1px solid #333; padding:8px; }`,
+		`<div id="flightViewFrame"><div id="flightView"></div></div>`,
+		// Content carries the only bar in single mode.
+		`#flightView { flex:1 1 auto; min-height:0; overflow:auto; }`,
 		`#flightView.gridMode { display:grid; gap:4px; grid-template-rows:100%; overflow:hidden; white-space:normal; word-break:normal; }`,
 		`#flightView.gridMode > div { display:flex; flex-direction:column; min-height:0; overflow:hidden; }`,
 		`#flightView.gridMode .cellPre { flex:1 1 auto; min-height:0; overflow:auto;`,
@@ -195,6 +200,11 @@ func TestSingleScrollRegion(t *testing.T) {
 		if !strings.Contains(logViewerHTML, want) {
 			t.Errorf("single-scroll-region rule is missing: %q", want)
 		}
+	}
+	// The pane header must be the scroller's sibling, not inside it: that is what keeps the stream
+	// number fixed while the content scrolls.
+	if !strings.Contains(logViewerHTML, `flex:0 0 auto">流 #'+f.id+lastTag(f)+' '+(f.model||'')+'</div><pre class="cellPre">`) {
+		t.Error("the pane's stream-number row must sit outside the scrolling .cellPre")
 	}
 	// The old fixed cap is what made the outer box scroll on top of each cell's own bar.
 	if strings.Contains(logViewerHTML, "max-height:240px;overflow:auto") {

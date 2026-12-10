@@ -37,10 +37,14 @@ const logViewerHTML = `<!DOCTYPE html>
      下方内容既不会贴住按钮，也不会随选中/取消跳 4px。窗口太窄时按钮换行，该行会变高、内容区相应变矮，
      但查看区总高不变，所以下面的流表格依然不动。 */
   #flightViewHead { display:flex; align-items:center; flex-wrap:wrap; gap:2px 4px; min-height:38px; padding:0 0 6px; overflow:visible; }
-  /* 单流模式：整个输出区只有这一个滚动条。 */
-  #flightView { flex:1 1 auto; min-height:0; overflow:auto; background:#1e1e1e; border:1px solid #333; padding:8px; }
-  /* 多流预览：外框固定不滚，每个格子自己滚（每格一根，绝不出现外框+格子嵌套的两根）。
-     格子高度就取查看区高度，所以内容再长也不会把外框撑出滚动条。 */
+  /* 外框只是布局槽位：边框和内边距在这里，但它自己永远不滚动（overflow:hidden）。
+     这里没有「整个框滚动」这个概念——滚动只发生在内容上：单流时是 #flightView，
+     多流时是每一格里的 .cellPre。流号那一行（单流在 #flightViewHead，多流在每格顶部）
+     始终是滚动区的兄弟节点，永远不会被滚走。 */
+  #flightViewFrame { flex:1 1 auto; min-height:0; overflow:hidden; display:flex; flex-direction:column; background:#1e1e1e; border:1px solid #333; padding:8px; }
+  /* 单流模式：内容本身就是滚动区，一根滚动条长在内容上，不长在外框上。 */
+  #flightView { flex:1 1 auto; min-height:0; overflow:auto; }
+  /* 多流预览：同样没有外框滚动条；每格自己滚一根，格子的流号行固定在格子顶部。 */
   #flightView.gridMode { display:grid; gap:4px; grid-template-rows:100%; overflow:hidden; white-space:normal; word-break:normal; }
   #flightView.gridMode > div { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
   #flightView.gridMode .cellPre { flex:1 1 auto; min-height:0; overflow:auto; margin:0; background:#1a1a1a; border:1px solid #333; padding:6px; white-space:pre-wrap; word-break:break-all; font:inherit; }
@@ -183,7 +187,7 @@ const logViewerHTML = `<!DOCTYPE html>
   <div class="cards" id="cards"></div>
   <div id="viewerBox">
     <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
-    <div id="flightView"></div>
+    <div id="flightViewFrame"><div id="flightView"></div></div>
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
