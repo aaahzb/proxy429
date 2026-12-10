@@ -426,6 +426,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	// the marker shape on the native Anthropic port replaces a buffered SSE stream (f.SearchGuardArmed, forward.go),
 	// while the structural and alpha shapes are Responses-port requests whose answer is a one-shot Responses object
 	// — the translating writer builds it and swaps it before the bytes leave the proxy (ArmSearchGuard below).
+	// The guard never touches the request body: it is judged from the upstream response alone.
 	markerSearch := hasSearchSubagentMarker(body)
 	alphaSearch, _ := r.Context().Value(translate.CtxKeyAlphaSearch).(bool)
 	structuralSearch := !markerSearch && !alphaSearch && isStandaloneSearchRequest(clientBody)
@@ -479,9 +480,6 @@ func handler(w http.ResponseWriter, r *http.Request) {
 			var instructions []string
 			if searchInjectLevel != "" {
 				instructions = append(instructions, summaryLevelConfig(searchInjectLevel, searchMarkerQuery(body)))
-			}
-			if f.SearchGuardArmed {
-				instructions = append(instructions, searchGuardInstruction)
 			}
 			if len(instructions) > 0 {
 				instr := strings.Join(instructions, "\n\n")

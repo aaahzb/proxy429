@@ -161,8 +161,8 @@ func TestSearchGuardReplacesEmptyResponse(t *testing.T) {
 			t.Errorf("synthetic client stream missing %q:\n%s", required, got.client)
 		}
 	}
-	if !strings.Contains(got.upstreamBody, searchGuardInstruction) {
-		t.Errorf("armed request did not carry the guard instruction: %s", got.upstreamBody)
+	if got, want := lastUserMessageText([]byte(got.upstreamBody)), lastUserMessageText([]byte(searchSubagentReq)); got != want {
+		t.Errorf("armed request body must go upstream unaltered: last user text = %q, want %q", got, want)
 	}
 	if !strings.Contains(string(got.flight.Content), searchGuardFabricatedAnswer) {
 		t.Error("upstream-side flight recording must preserve the discarded hard answer")
@@ -211,8 +211,8 @@ func TestSearchGuardDisabledPassesEmptyResponse(t *testing.T) {
 	if !strings.Contains(got.client, searchGuardFabricatedAnswer) || strings.Contains(got.client, searchGuardFixedText) {
 		t.Errorf("guard-off response must retain existing behavior: %s", got.client)
 	}
-	if strings.Contains(got.upstreamBody, searchGuardInstruction) {
-		t.Error("guard-off request must not receive the guard instruction")
+	if got, want := lastUserMessageText([]byte(got.upstreamBody)), lastUserMessageText([]byte(searchSubagentReq)); got != want {
+		t.Errorf("guard-off request body must go upstream unaltered: last user text = %q, want %q", got, want)
 	}
 }
 

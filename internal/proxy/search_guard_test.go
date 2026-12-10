@@ -146,7 +146,7 @@ func TestSearchGuardJSONOptionName(t *testing.T) {
 	}
 }
 
-func TestSearchGuardMarkerInjection(t *testing.T) {
+func TestSearchGuardMarkerKeepsRequestBody(t *testing.T) {
 	on := true
 	out, bodies, _, _ := runSearchE2EFull(t,
 		config.RouteRule{Pattern: "claude-opus*", API: "sk-route", Model: "kimi-for-coding", NoBullshitOnEmptyStandaloneSearch: &on},
@@ -154,13 +154,51 @@ func TestSearchGuardMarkerInjection(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("route upstream should receive one POST, got %d", len(bodies))
 	}
-	if !strings.Contains(string(bodies[0]), searchGuardInstruction) {
-		t.Errorf("guard-only route should inject the short no-results constraint: %s", bodies[0])
+	if got, want := lastUserMessageText(bodies[0]), lastUserMessageText([]byte(searchSubagentReq)); got != want {
+		t.Errorf("guard must not alter the request body: last user text = %q, want %q", got, want)
 	}
 	checkPassthrough(t, out) // A non-empty result is not replaced.
 }
 
-func TestSearchGuardFallbackMarkerInjection(t *testing.T) {
+// TestSearchGuardMarkerBodyByteIdentical is the strict form: with no other transform configured (same model,
+// no summary injection, no thinking rewrite) an armed marker search must reach the upstream as the exact bytes
+// the client sent. Guards against any future reintroduction of request-side padding, not just of the removed
+// no-results instruction.
+func TestSearchGuardMarkerBodyByteIdentical(t *testing.T) {
+	on := true
+	_, bodies, _, _ := runSearchE2EFull(t,
+		config.RouteRule{Pattern: "claude-opus*", API: "sk-route", NoBullshitOnEmptyStandaloneSearch: &on},
+		nil, true, searchSubagentReq)
+	if len(bodies) != 1 {
+		t.Fatalf("route upstream should receive one POST, got %d", len(bodies))
+	}
+	if string(bodies[0]) != searchSubagentReq {
+		t.Errorf("armed request body must be byte-identical to the client body\nclient:   %s\nupstream: %s", searchSubagentReq, bodies[0])
+	}
+}
+
+// TestSearchGuardLeavesSummaryInjectionAlone pins the split between the guard and the summary feature: enabling
+// the guard adds nothing, while a configured claudeSearchSummary still injects its own instruction after the
+// marker unchanged.
+func TestSearchGuardLeavesSummaryInjectionAlone(t *testing.T) {
+	on := true
+	_, bodies, _, _ := runSearchE2EFull(t,
+		config.RouteRule{Pattern: "claude-opus*", API: "sk-route", Model: "kimi-for-coding",
+			ClaudeSearchSummary: "forceHigh", NoBullshitOnEmptyStandaloneSearch: &on},
+		nil, true, searchSubagentReq)
+	if len(bodies) != 1 {
+		t.Fatalf("route upstream should receive one POST, got %d", len(bodies))
+	}
+	sent := string(bodies[0])
+	if !strings.Contains(sent, "The user's original question (the search intent) is") {
+		t.Errorf("configured summary injection disappeared: %s", sent)
+	}
+	if strings.Contains(sent, "state only that no results were found for this query") {
+		t.Errorf("the guard must not inject its old no-results instruction: %s", sent)
+	}
+}
+
+func TestSearchGuardFallbackKeepsRequestBody(t *testing.T) {
 	on := true
 	_, bodies, _, _ := runSearchE2EFull(t,
 		config.RouteRule{Pattern: "claude-opus*", API: "sk-route", Model: "ark-opus", NoSearch: true},
@@ -169,12 +207,12 @@ func TestSearchGuardFallbackMarkerInjection(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("fallback upstream should receive one POST, got %d", len(bodies))
 	}
-	if !strings.Contains(string(bodies[0]), searchGuardInstruction) {
-		t.Errorf("unset route should inherit search_fallback guard injection: %s", bodies[0])
+	if got, want := lastUserMessageText(bodies[0]), lastUserMessageText([]byte(searchSubagentReq)); got != want {
+		t.Errorf("inherited guard must not alter the request body: last user text = %q, want %q", got, want)
 	}
 }
 
-func TestSearchGuardNoMarkerNoInjection(t *testing.T) {
+func TestSearchGuardNoMarkerLeavesBodyAlone(t *testing.T) {
 	on := true
 	body := `{"model":"claude-opus-4-8","stream":true,"tools":[{"type":"web_search_20250305","name":"web_search"}],"messages":[{"role":"user","content":"search without the subagent marker"}]}`
 	_, bodies, _, _ := runSearchE2EFull(t,
@@ -183,7 +221,7 @@ func TestSearchGuardNoMarkerNoInjection(t *testing.T) {
 	if len(bodies) != 1 {
 		t.Fatalf("route upstream should receive one POST, got %d", len(bodies))
 	}
-	if strings.Contains(string(bodies[0]), searchGuardInstruction) {
-		t.Errorf("an unmarked request must not receive guard injection: %s", bodies[0])
+	if got := lastUserMessageText(bodies[0]); got != "search without the subagent marker" {
+		t.Errorf("an unmarked request must reach the upstream unaltered: last user text = %q", got)
 	}
 }
