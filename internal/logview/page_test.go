@@ -86,34 +86,95 @@ func TestLogViewerLineageLastTag(t *testing.T) {
 	}
 }
 
-// TestTokensColumn pins the console's token in/out column layout: a new column between API and
-// bytes on in-flight rows, and the bytes column replaced on finished rows with the byte count as
-// the cell's hover title.
+// TestTokensColumn pins the console's merged stream table: one token in/out column with the byte count
+// inline in parentheses (the standalone bytes column is gone), and one header for the single table.
 func TestTokensColumn(t *testing.T) {
-	if n := strings.Count(logViewerHTML, "<th>token 入/出"); n != 2 {
-		t.Errorf("both stream tables should carry the token in/out header, found %d", n)
+	if n := strings.Count(logViewerHTML, "<th>token 入/出"); n != 1 {
+		t.Errorf("the merged stream table should carry exactly one token in/out header, found %d", n)
 	}
-	if !strings.Contains(logViewerHTML, "apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo)+tokensCell(f.tokens)+'<td>'+fmtBytes(f.bytes)+'</td><td>'") {
-		t.Error("in-flight rows should render the token cell between API and the retained bytes column")
+	if strings.Contains(logViewerHTML, "<th>字节</th>") {
+		t.Error("the standalone bytes column is gone; its value now rides in the token cell")
 	}
-	if !strings.Contains(logViewerHTML, "tokensCell(f.tokens, f.bytes)+'<td>'+(f.total||'-')") {
-		t.Error("finished rows should replace the bytes column with the token cell and keep bytes as its hover title")
+	if !strings.Contains(logViewerHTML, "apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo);\n  cells += tokensCell(f.tokens, f.bytes);") {
+		t.Error("rows should render the token cell (with bytes) right after the API cell")
 	}
-	if !strings.Contains(logViewerHTML, "'>'+esc(t)+'</td>'") {
+	if !strings.Contains(logViewerHTML, "' <span style=\"color:#777\">('+fmtBytes(bytes)+')</span>'") {
+		t.Error("token cells should append the byte count in parentheses")
+	}
+	if !strings.Contains(logViewerHTML, "'<td>'+tok+size+'</td>'") {
 		t.Error("token cells should render the bare value without brackets")
 	}
-	if strings.Contains(logViewerHTML, "'>['+esc(t)+']</td>'") {
+	if strings.Contains(logViewerHTML, "'<td>['+tok+']</td>'") {
 		t.Error("token cells should not wrap the value in brackets")
 	}
 	en := renderLogViewerEN(logViewerHTML)
-	if n := strings.Count(en, "<th>token in/out"); n != 2 {
-		t.Errorf("English tables should carry the token in/out header, found %d", n)
+	if n := strings.Count(en, "<th>token in/out"); n != 1 {
+		t.Errorf("the English merged table should carry exactly one token in/out header, found %d", n)
 	}
 	if strings.Contains(en, "<th>token 入/出") {
 		t.Error("Chinese token header leaked into the English console")
 	}
-	if !strings.Contains(en, "Hover a cell to see that stream's byte count") {
-		t.Error("English finished header tooltip should explain the hover byte count")
+	if !strings.Contains(en, "the parentheses carry that stream's byte count") {
+		t.Error("English token header tooltip should explain the inline byte count")
+	}
+}
+
+// TestMergedStreamTable pins the single-table design the status tab settled on:
+//   - one table holds in-flight and finished streams (the two separate tables are gone)
+//   - 11 columns, the same set the finished table carried: the status light folds into the # cell
+//     instead of owning a column, so the merged table never has more columns than before
+//   - 总时间 keeps its original position (between token 入/出 and 状态码) and doubles as the live
+//     stopwatch for in-flight rows (current light age, plus the per-attempt wait while retrying)
+//   - the 结束 column shows [在途] for in-flight rows and the finish time for finished ones
+func TestMergedStreamTable(t *testing.T) {
+	if strings.Contains(logViewerHTML, `id="finishedFlights"`) {
+		t.Error("the separate finished-streams table should be gone; both states share one table")
+	}
+	for _, want := range []string{
+		`<div id="streamsScroll"><table id="flights">`,
+		`<div class="secHead">流 <span id="streamsCount"`,
+		// The header order is the contract: #, model, API, token in/out, total, HTTP, then the tail.
+		`<th>#</th><th>model</th><th>API<span class="thq"`,
+		`</span></th><th>token 入/出<span class="thq"`,
+		`</span></th><th>总时间<span class="thq"`,
+		`</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄`,
+		`<th>首字</th><th>tok/s</th><th>结束</th>`,
+	} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("merged table is missing %q", want)
+		}
+	}
+	// The light must live inside the # cell, in a fixed-width slot so the numbers align.
+	if !strings.Contains(logViewerHTML, `var slot = '<span style="display:inline-block;width:16px">'`) {
+		t.Error("the status light should ride inside the # cell in a fixed 16px slot")
+	}
+	// 总时间 doubles as the in-flight stopwatch.
+	if !strings.Contains(logViewerHTML, "function timeCell(f, live){") {
+		t.Error("the 总时间 column needs a shared renderer for the in-flight and finished forms")
+	}
+	for _, want := range []string{
+		`'<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>'`,
+		`'<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>'`,
+		`return '<td>' + fmtStageDur(f.stageMs) + '</td>';`,
+	} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("in-flight 总时间 form is missing: %q", want)
+		}
+	}
+	// In-flight rows end with the amber marker instead of a timestamp.
+	if !strings.Contains(logViewerHTML, `cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';`) {
+		t.Error("in-flight rows should end with the amber [在途] marker")
+	}
+	// The merged renderer sorts both sides by descending id so running streams stay on top.
+	if !strings.Contains(logViewerHTML, "function renderStreams(live, done){") {
+		t.Error("both lists should go through one renderer")
+	}
+	if n := strings.Count(logViewerHTML, "return b.id-a.id;"); n != 2 {
+		t.Errorf("both lists should sort by descending id, found %d sorts", n)
+	}
+	// The row class drives the in-flight tint.
+	if !strings.Contains(logViewerHTML, "#flights tr.inflight > td { background:#22292a; }") {
+		t.Error("in-flight rows should carry a subtle tint")
 	}
 }
 

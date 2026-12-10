@@ -23,6 +23,21 @@ const logViewerHTML = `<!DOCTYPE html>
   #hint { margin-left:auto; align-self:center; padding:0 12px; color:#6a6a6a; }
   .pane { display:none; padding:10px 14px; }
   .pane.active { display:block; }
+  /* 状态页两段常驻：输出查看固定在表格上方（永远占位，未选中时给提示），
+     流表格吃掉剩余全部高度并在内部滚动。整页锁一屏，行数增减不会推动任何东西。
+     窗口太矮时（min-height 撑不住）退回整页滚动。 */
+  #pane-status.active { display:flex; flex-direction:column; min-height:560px; }
+  #pane-status.active > * { flex:0 0 auto; }
+  #pane-status.active > #streamsBox { flex:1 1 auto; }
+  .secHead { line-height:20px; height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #viewerBox { display:flex; flex-direction:column; flex:0 0 auto; height:calc(28px + var(--viewerH, 200px)); margin-bottom:8px; min-height:120px; }
+  #flightView { flex:1 1 auto; min-height:0; overflow:auto; background:#1e1e1e; border:1px solid #333; padding:8px; }
+  #streamsBox { display:flex; flex-direction:column; flex:1 1 auto; min-height:160px; }
+  #streamsScroll { flex:1 1 auto; min-height:0; overflow:auto; }
+  #flights thead th { position:sticky; top:0; background:#1e1e1e; z-index:1; }
+  #flightView .ss-placeholder { color:#777; }
+  #flights tr.inflight > td { background:#22292a; }
+  #flights tr.inflight:hover > td { background:#283132; }
   .st { font-weight:bold; }
   #status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
   .idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }
@@ -154,14 +169,14 @@ const logViewerHTML = `<!DOCTYPE html>
   <div id="cfgErrorNote" style="display:none;margin:-2px 0 8px;color:#f48771;font-size:12px">⚠ 配置未生效：<span id="cfgErrorText"></span> 代理正在用抢救出的默认配置运行，不转发任何请求 <button class="ghost" style="padding:0 6px;font-size:11px" onclick="openConfigTab()">去配置页修复</button></div>
   <div id="proxyNote" style="display:none;margin:-2px 0 8px;color:#d7ba7d;font-size:12px">⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响 <button class="ghost" style="padding:0 6px;font-size:11px" title="本次运行不再显示" onclick="dismissProxyNote()">×</button></div>
   <div class="cards" id="cards"></div>
-  <div>在途流 <label style="margin-left:8px;color:#9a9a9a;font-weight:normal"><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="color:#9a9a9a;font-weight:normal">最多显示 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></div>
-  <table id="flights"><thead><tr><th></th><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写）。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -">?</span></th><th>字节</th><th>状态</th></tr></thead><tbody></tbody></table>
-  <div id="flightViewWrap" style="display:none;margin-top:8px">
-    <div>流 #<span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost">关闭</button></div>
-    <div id="flightView" style="max-height:300px;overflow:auto;background:#1e1e1e;border:1px solid #333;padding:8px"></div>
+  <div id="viewerBox">
+    <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
+    <div id="flightView" style="overflow:auto;background:#1e1e1e;border:1px solid #333;padding:8px"></div>
   </div>
-  <div style="margin-top:10px">最近完成的流</div>
-  <table id="finishedFlights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）。鼠标悬停单元格显示该流字节数">?</span></th><th>总时间</th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，方括号内是刷新那一刻的年龄；该流完成后恢复递增（新锚）。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束</th></tr></thead><tbody></tbody></table>
+  <div id="streamsBox">
+    <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
+    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：黄灯重试中显示 [尝试N: 本次尝试已等首字节] 加黄灯总时长；其余阶段显示当前灯色已持续多久">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，方括号内是刷新那一刻的年龄；该流完成后恢复递增（新锚）。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束</th></tr></thead><tbody></tbody></table></div>
+  </div>
 </div>
 
 <div class="pane" id="pane-logs">
@@ -350,6 +365,18 @@ const statusSlot = (() => {
   return (w + 2) + 'px';
 })();
 stEl.style.width = statusSlot;
+// 状态页两段常驻布局的高度规划：
+//   输出查看 = clamp(180, 26% 屏高, 320)，永远占位（未选中时显示占位提示），固定在表格上方
+//   流表格   = 剩余全部高度（flex:1），表头 sticky、内部滚动
+// 整页高度锁成「视口 − 页签栏」，于是两块的 y 坐标在任何流量状态下都恒定。
+function fitStatusLayout(){
+  const bar = document.getElementById('bar');
+  const pane = document.getElementById('pane-status');
+  if(!bar || !pane) return;
+  const paneH = Math.max(560, window.innerHeight - bar.getBoundingClientRect().height);
+  pane.style.height = paneH + 'px';
+  pane.style.setProperty('--viewerH', Math.round(Math.min(320, Math.max(180, window.innerHeight*0.26))) + 'px');
+}
 const cardsEl = document.getElementById('cards');
 const flightsBody = document.querySelector('#flights tbody');
 let stick = true;
@@ -371,6 +398,10 @@ let flightViewTreeManual = false; // 用户本次选择内手动点过「交互�
 let lastRaw = ''; // 单流模式：最后一次拉到的 raw SSE（模式切换重渲染 + 流结束后保留）
 let autoRaws = {}; // 自动跟踪多流模式：每个在途流 id -> 最近 raw（模式切换重渲染用）
 
+// 两段常驻布局：首次按当前值定尺寸，之后窗口变化都重算一次。
+fitStatusLayout();
+window.addEventListener('resize', fitStatusLayout);
+
 // 标签切换
 document.querySelectorAll('.tab').forEach(t => {
   t.onclick = () => {
@@ -378,6 +409,7 @@ document.querySelectorAll('.tab').forEach(t => {
     document.querySelectorAll('.pane').forEach(x => x.classList.remove('active'));
     t.classList.add('active');
     document.getElementById('pane-' + t.dataset.tab).classList.add('active');
+    if (t.dataset.tab === 'status') fitStatusLayout(); // 页签栏高度可能刚变（语言/换行），状态页高度按最新测量
     document.getElementById('clearLogsBtn').style.display = (t.dataset.tab === 'logs') ? 'block' : 'none';
     if (t.dataset.tab === 'logs') stick = true, window.scrollTo(0, document.body.scrollHeight);
     if (cfgPollTimer){ clearInterval(cfgPollTimer); cfgPollTimer=null; }
@@ -554,11 +586,12 @@ function fmtBytes(n){
   if(n<1048576) return (n/1024).toFixed(1)+'KB';
   return (n/1048576).toFixed(2)+'MB';
 }
-// 最近完成流用本列替换了字节列，字节数转入悬停提示；在途流字节数就在旁边一列，不挂提示。
+// token 入/出 单元格：token 数值后紧跟括号内的字节数（如 22k/- (1.2MB)），
+// 合并表格后不再单设字节列；在途时字节就是当前已传量，会随轮询增长。
 function tokensCell(t, bytes){
-  var title = bytes===undefined ? '' : ' title="'+fmtBytes(bytes)+'"';
-  if(!t || t==='-') return '<td'+title+'>-</td>';
-  return '<td'+title+'>'+esc(t)+'</td>';
+  var tok = (!t || t==='-') ? '-' : esc(t);
+  var size = (bytes===undefined || bytes===null) ? '' : ' <span style="color:#777">('+fmtBytes(bytes)+')</span>';
+  return '<td>'+tok+size+'</td>';
 }
 // model 列单元格：有 searchPrompt 时整个 td 加 title，hover 显示系统原生提示词（宽度自适应、无滚动条）。
 // routeReason 非 0（透传）时前置 [标签]，一眼看出是什么原因路由的（如 [Fast]claude-sonnet-5 -> glm-5.2）。
@@ -630,19 +663,9 @@ function flightDot(f){
   if(f.stage>=1) return '🟡';
   return '⚪';
 }
-// 状态灯旁的持续时长：当前灯色已点亮的秒数（服务端 stageMs，随 500ms 轮询走动）。
+// 状态灯的持续时长：当前灯色已点亮的秒数（服务端 stageMs，随 500ms 轮询走动）。
+// 在途行的它显示在「总时间」列（完成行那一列放总耗时），重试时前面还带本次尝试的等待时长。
 function fmtStageDur(ms){ return (ms/1000).toFixed(1)+'s'; }
-// 黄灯旁的当前尝试计时，夹在状态灯与黄灯总时长之间：[尝试N: Xs]=本次尝试已等首字节的时长
-// （每次尝试重新起算）；attemptMs=-1 表示重试退避中（下一次尝试未发出），显示 [退避中]；
-// 非尝试阶段（白灯请求/黄灯路由/绿灯转发）不显示。
-function attemptTag(f){
-  if(f.stage!==2) return '';
-  if(f.attemptMs==null || f.attemptMs<0) return ' [退避中]';
-  return ' [尝试'+(f.attempt||1)+': '+fmtStageDur(f.attemptMs)+']';
-}
-// 在途流「状态」列：转发阶段显示状态码，其余阶段显示中文进度；
-// 尝试及以后附加路由原因（如「尝试1·搜索」「200·透传」）。
-// stage: 0=请求 1=路由 2=尝试N 3=转发(显示状态码)
 // 转义 & < >，innerHTML 安全插入用户内容（tool input/搜索结果可能含 <>）。
 function esc(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -882,6 +905,24 @@ function updateFlightViewChrome(){
     rawBtn.style.display = ''; // 无手选（grid 多流）时 显示原始/解析 仍可用
     document.getElementById('flightViewKind').textContent = '输出';
   }
+  document.getElementById('flightViewClose').style.display = selectedFlight ? '' : 'none';
+}
+
+// 查看区的空闲态：查看区始终占位，没有可看的内容时显示一句提示而不是收起，
+// 这样它的高度、以及上方在途流和下方完成列表的位置都不会因选中/取消而跳动。
+function viewerIdle(title, msg){
+  document.getElementById('flightViewTitle').textContent = title;
+  document.getElementById('flightViewId').textContent = '';
+  document.getElementById('flightViewKind').textContent = '输出';
+  var fv = document.getElementById('flightView');
+  fv.style.display = 'block';
+  fv.style.gridTemplateColumns = '';
+  fv.style.gap = '';
+  fv.style.whiteSpace = 'pre-wrap';
+  fv.style.wordBreak = 'break-all';
+  fv.innerHTML = '<span class="ss-placeholder">'+msg+'</span>';
+  updateFlightViewChrome();
+  document.getElementById('flightViewRawBtn').style.display = 'none'; // 没有内容可切解析/原始
 }
 // 请求体渲染：解析=JSON 美化（非完整 JSON 退回原文并注明），原始=逐字原文。
 // 显示永远只给前 256KB：服务端存完整体，显示截断、完整体走下载。
@@ -1078,18 +1119,74 @@ function selectFlight(id){
   fv.style.whiteSpace = 'pre-wrap';
   fv.style.wordBreak = 'break-all';
   fv.textContent = '加载中…';
-  document.getElementById('flightViewWrap').style.display = 'block';
-  document.getElementById('flightViewId').textContent = id + (flightFlags[id]&&flightFlags[id].lst?'<-'+flightFlags[id].lst:'');
+  document.getElementById('flightViewTitle').textContent = '输出查看';
+  document.getElementById('flightViewId').textContent = '#'+id + (flightFlags[id]&&flightFlags[id].lst?'<-'+flightFlags[id].lst:'');
   updateFlightViewChrome();
 }
+// 「状态码」列的在途形态：转发阶段显示状态码，其余阶段显示中文进度；
+// 尝试及以后附加路由原因（如「200·搜索」）。尝试次数与计时读在「总时间」列，这里不重复。
+// stage: 0=请求 1=路由 2=尝试N 3=转发(显示状态码)
 function flightStatus(f){
   var s;
   if(f.stage===3) s = f.status?f.status:'响应';
-  else if(f.stage===2) s = '尝试'+(f.attempt||1);
+  else if(f.stage===2) s = '等待';
   else if(f.stage===1) s = '路由';
   else s = '请求';
   if(f.stage>=2) s += '·' + routeLabel(f.routeReason);
   return s;
+}
+// 合并「流」表的一行。live=true 是还没结束的在途流：状态灯折进 # 列、尝试计时进「总时间」列、
+// token 与字节实时，结束列显示琥珀色 [在途]；live=false 是已完成流：各列就是原来的完成表。
+// 两态共用同一套 11 列，所以行在两种形态之间切换时列宽不会跳动。
+// 状态灯用固定 16px 的槽位，所以在途行的灯和完成行的空位都占同样宽度，# 数字始终左对齐。
+function lampCell(f, live){
+  var slot = '<span style="display:inline-block;width:16px">' + (live ? flightDot(f) : '') + '</span>';
+  return '<td>' + slot + '#' + f.id + lastTag(f) + '</td>';
+}
+// 「总时间」列：完成行是总耗时；在途行借这一列显示当前阶段的计时（黄灯重试时带本次尝试的等待）。
+function timeCell(f, live){
+  if(!live) return '<td>' + (f.total || '-') + '</td>';
+  if(f.stage === 2 && f.attemptMs != null && f.attemptMs >= 0){
+    return '<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';
+  }
+  if(f.stage === 2 && f.attemptMs != null && f.attemptMs < 0){
+    return '<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>';
+  }
+  return '<td>' + fmtStageDur(f.stageMs) + '</td>';
+}
+function streamRow(f, live){
+  var cells = lampCell(f, live);
+  cells += live ? modelCell(f) : modelCell(Object.assign({}, f, {stripped:0}));
+  cells += apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo);
+  cells += tokensCell(f.tokens, f.bytes);
+  cells += timeCell(f, live);
+  if(live){
+    cells += '<td>'+flightStatus(f)+'</td>';
+    cells += '<td>-</td><td>-</td><td>-</td><td>-</td>';
+    cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';
+  } else {
+    cells += '<td>'+(f.gaveUp?'[重试尽]':(f.status?(f.status===200?'200':'['+f.status+']'):'-'))
+      + (f.attempts>1?'<span style="color:#d7ba7d">[重试'+(f.attempts-1)+'次]</span>':'')
+      + (f.noStop?'<span style="color:#f48771">[无stop]</span>':'')
+      + (f.searchGuard?'<span style="color:#f48771">[空搜]</span>':'')+'</td>';
+    cells += '<td>'+(f.hitRate||'-')+(f.stripped>0?'<span style="color:#f48771">[剥'+f.stripped+']</span>':'')+'</td>';
+    cells += '<td>'+(f.cacheAge||'-')+'</td>';
+    cells += '<td>'+(f.firstByte||'-')+'</td>';
+    cells += '<td>'+(f.tps||'-')+'</td>';
+    cells += '<td>'+f.ended+'</td>';
+  }
+  return '<tr class="'+(live?'inflight':'finished')+'" style="cursor:pointer" onclick="selectFlight('+f.id+')">'+cells+'</tr>';
+}
+// 合并表的渲染入口：在途行按 id 升序在前、完成行按 id 降序接在后面。
+// 服务端两个列表各自已是「最新在前」的语义，这里按 id 倒序统一排序，保证在途行永远浮在最上面
+// （在途流的 id 一定比已完成的大），流一结束就滑到完成区的位置，行不会突然消失。
+function renderStreams(live, done){
+  var rows = [];
+  live.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, true)); });
+  done.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, false)); });
+  flightsBody.innerHTML = rows.join('');
+  var sc = document.getElementById('streamsCount');
+  if(sc) sc.textContent = '('+live.length+' 在途 / '+done.length+' 完成)';
 }
 // 路由原因 -> 中文标签（与 main.go route* 枚举对齐：0透传 1pattern 2分类器 3fast 4多模态 5搜索）。
 function routeLabel(r){
@@ -1168,16 +1265,13 @@ async function poll(){
     // 在途流
     const fs = d.flights || [];
     fs.forEach(function(f){ flightFlags[f.id] = {rt:!!f.reqTrunc, hf:!!f.hasFull, rd:!!f.reqDown, sd:!!f.respDown, rdt:!!f.reqDownTrunc, hfd:!!f.hasFullDown, lst:f.last||0}; });
-    flightsBody.innerHTML = fs.map(f =>
-      '<tr style="cursor:pointer" onclick="selectFlight('+f.id+')"><td>'+flightDot(f)+attemptTag(f)+' '+fmtStageDur(f.stageMs)+'</td><td>#'+f.id+lastTag(f)+'</td>'+modelCell(f)+apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo)+tokensCell(f.tokens)+'<td>'+fmtBytes(f.bytes)+'</td><td>'+flightStatus(f)+'</td></tr>'
-    ).join('');
-    // 在途流输出查看：手选单流优先，否则自动跟踪 grid，否则隐藏
+    // 在途流输出查看：手选单流优先，否则自动跟踪 grid，否则占位提示。查看区永远占位（不隐藏），
+    // 高度由布局固定，所以选中/切换/流结束都不会推动上方表格或下方的完成列表。
     var fv = document.getElementById('flightView');
-    var wrap = document.getElementById('flightViewWrap');
     if(selectedFlight){
       // 手选单流模式（点表格行触发，优先于自动跟踪；autoTrack 勾选状态保持）
-      wrap.style.display = 'block';
-      document.getElementById('flightViewId').textContent = selectedFlight + (flightFlags[selectedFlight]&&flightFlags[selectedFlight].lst?'<-'+flightFlags[selectedFlight].lst:'');
+      document.getElementById('flightViewTitle').textContent = '输出查看';
+      document.getElementById('flightViewId').textContent = '#'+selectedFlight + (flightFlags[selectedFlight]&&flightFlags[selectedFlight].lst?'<-'+flightFlags[selectedFlight].lst:'');
       fv.style.display = 'block';
       fv.style.gridTemplateColumns = '';
       fv.style.whiteSpace = 'pre-wrap';
@@ -1216,7 +1310,7 @@ async function poll(){
       updateFlightViewChrome();
       var show = fs.slice(-maxFlights);
       if(show.length > 0){
-        wrap.style.display = 'block';
+        document.getElementById('flightViewTitle').textContent = '在途流预览';
         document.getElementById('flightViewId').textContent = show.length+' 个在途流';
         fv.style.display = 'grid';
         fv.style.gridTemplateColumns = 'repeat('+show.length+', 1fr)';
@@ -1257,26 +1351,24 @@ async function poll(){
           }).catch(function(){});
         });
       } else {
-        wrap.style.display = 'none';
-        fv.innerHTML = '';
+        viewerIdle('在途流预览', '暂无在途流。');
       }
     } else {
-      // 未勾选自动跟踪，也无手选：隐藏查看区
-      wrap.style.display = 'none';
-      fv.innerHTML = '';
+      // 未勾选自动跟踪，也无手选：显示占位提示（查看区不隐藏，位置保持）
+      viewerIdle('输出查看', '点击上方任意一行查看该流的内容。');
     }
-    // 最近完成流列表（点击复用查看区回看其输出）
+    // 合并的「流」表：在途 + 最近完成，按 id 倒序一张表（在途行天然在最上面）。
+    // 所有列都在这里渲染；在途行没有的字段留 '-'，结束列显示琥珀色 [在途]。
     try{
       const rf = await fetch('/__recentflights',{cache:'no-store'});
       if(rf.ok){
         const rfd = await rf.json();
         (rfd.list||[]).forEach(function(f){ flightFlags[f.id] = {rt:!!f.reqTrunc, hf:!!f.hasFull, rd:!!f.reqDown, sd:!!f.respDown, rdt:!!f.reqDownTrunc, hfd:!!f.hasFullDown, lst:f.last||0}; });
-        document.querySelector('#finishedFlights tbody').innerHTML = (rfd.list||[]).map(function(f){
-          // Finished rows render the [剥N] strip badge in the cache-hit column, so clear stripped before the shared model cell (no duplicate badge).
-          return '<tr style="cursor:pointer" onclick="selectFlight('+f.id+')"><td>#'+f.id+lastTag(f)+'</td>'+modelCell(Object.assign({}, f, {stripped:0}))+apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo)+tokensCell(f.tokens, f.bytes)+'<td>'+(f.total||'-')+'</td><td>'+(f.gaveUp?'[重试尽]':(f.status?(f.status===200?'200':'['+f.status+']'):'-'))+(f.attempts>1?'<span style="color:#d7ba7d">[重试'+(f.attempts-1)+'次]</span>':'')+(f.noStop?'<span style="color:#f48771">[无stop]</span>':'')+(f.searchGuard?'<span style="color:#f48771">[空搜]</span>':'')+'</td><td>'+(f.hitRate||'-')+(f.stripped>0?'<span style="color:#f48771">[剥'+f.stripped+']</span>':'')+'</td><td>'+(f.cacheAge||'-')+'</td><td>'+(f.firstByte||'-')+'</td><td>'+(f.tps||'-')+'</td><td>'+f.ended+'</td></tr>';
-        }).join('');
+        renderStreams(fs, rfd.list||[]);
+      } else {
+        renderStreams(fs, []);
       }
-    }catch(e){}
+    }catch(e){ renderStreams(fs, []); }
     // 回填保留个数（用户正在输入时不覆盖）
     var fcInp = document.getElementById('finishedCapInput');
     if(document.activeElement !== fcInp) fcInp.value = d.finishedCap;
@@ -1760,9 +1852,9 @@ document.getElementById('clearLogsBtn').onclick = async () => {
   }catch(e){ alert('失败: '+e); }
 };
 
-// ---- 关闭在途流内容查看（同时停止自动跟踪，避免下次 poll 又被打开）----
+// ---- 关闭流内容查看：回到「自动跟踪预览」或空闲占位（查看区始终占位，高度不变）----
 document.getElementById('flightViewClose').onclick = () => {
-  // 关闭手选单流：清 selectedFlight 回到自动跟踪/隐藏状态，但不动 autoTrack 勾选
+  // 关闭手选单流：清 selectedFlight 回到自动跟踪/占位状态，但不动 autoTrack 勾选
   selectedFlight = 0;
   flightEnded = false;
   lastRaw = '';
@@ -1775,7 +1867,8 @@ document.getElementById('flightViewClose').onclick = () => {
   fv.innerHTML = '';
   fv.style.gridTemplateColumns = '';
   updateFlightViewChrome();
-  // 由轮询根据 autoTrack 决定显示 grid 或隐藏，这里不强制隐藏
+  // 下一次轮询会把内容换成预览网格或占位提示；这里先给占位，避免短暂空着
+  viewerIdle('输出查看', '点击上方任意一行查看该流的内容。');
 };
 // 自动跟踪最新流开关：勾选时清手选单流，回 grid；取消勾选则隐藏
 document.getElementById('autoTrackChk').onchange = function(){
@@ -1799,6 +1892,7 @@ document.getElementById('maxFlightsInput').onchange = function(){
   if(n > 20) n = 20;
   this.value = n;
   maxFlights = n;
+  fitStatusLayout(); // 窗口尺寸未变，这里只是保持一致（布局不再依赖「预览最多」）
 };
 document.getElementById('flightViewRawBtn').onclick = () => {
   flightViewRaw = !flightViewRaw;
@@ -2197,29 +2291,31 @@ var enHTMLRepl = [][2]string{
 	{`>清空统计</button>`, `>Clear stats</button>`},
 	{`保留完成流: `, `Keep finished: `},
 	{`>设置</button>`, `>Set</button>`},
-	{`在途流 <label`, `In-flight <label`},
+	{`流 <span id="streamsCount"`, `Streams <span id="streamsCount"`},
 	{`自动跟踪最新`, `Auto-track latest`},
-	{`最多显示`, `Show at most`},
+	{`预览最多 `, `Preview at most `},
 	{` 个</label>`, `</label>`},
-	{`<th>字节</th>`, `<th>Bytes</th>`},
-	{`<th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写）。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -">?</span></th>`, `<th>token in/out<span class="thq" title="This stream's total input / output tokens (input = input + cache read + cache write). In flight it shows what the head/tail has delivered so far and is exact only once finished; a side never received shows -">?</span></th>`},
-	{`<th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）。鼠标悬停单元格显示该流字节数">?</span></th>`, `<th>token in/out<span class="thq" title="This stream's total input / output tokens (input = input + cache read + cache write), exact once finished; a side never received shows - (e.g. 107k/- for a stream cancelled by the downstream). Hover a cell to see that stream's byte count">?</span></th>`},
-	{`<th>状态</th>`, `<th>State</th>`},
-	{`<th>总时间</th>`, `<th>Total</th>`},
+	{`<th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th>`, `<th>token in/out<span class="thq" title="This stream's total input / output tokens (input = input + cache read + cache write); the parentheses carry that stream's byte count. In flight it shows what the head/tail has delivered so far and is exact only once finished; a side never received shows - (e.g. 107k/- for a stream cancelled by the downstream)">?</span></th>`},
+	{`<th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：黄灯重试中显示 [尝试N: 本次尝试已等首字节] 加黄灯总时长；其余阶段显示当前灯色已持续多久">?</span></th>`, `<th>Total<span class="thq" title="Finished streams: the time from receiving the downstream request to sending the whole response back. In-flight streams: while retrying on the yellow light it shows [attempt N: how long this attempt has awaited the first byte] plus the yellow light's total; other stages show how long the current light color has lasted">?</span></th>`},
 	{`<th>状态码</th>`, `<th>HTTP</th>`},
 	{`<th>缓存命中</th>`, `<th>Cache hit</th>`},
 	{`<th>缓存年龄`, `<th>Cache age`},
 	{`<th>首字</th>`, `<th>TTFT</th>`},
 	{`<th>结束</th>`, `<th>End</th>`},
 	{`<span id="flightViewKind">输出</span>`, `<span id="flightViewKind">Output</span>`},
-	{`<div>流 #<span`, `<div>Stream #<span`},
+	{`<span id="flightViewTitle">输出查看</span>`, `<span id="flightViewTitle">Output viewer</span>`},
 	{`>看请求体</button>`, `>Request body</button>`},
 	{`>显示原始</button>`, `>Show raw</button>`},
 	{`>下载请求体</button>`, `>Download request</button>`},
 	{`>下载输出</button>`, `>Download output</button>`},
 	{`>交互式JSON</button>`, `>Interactive JSON</button>`},
 	{`>关闭</button>`, `>Close</button>`},
-	{`最近完成的流`, `Recently finished streams`},
+	{`>[在途]</span>`, `>[in flight]</span>`},
+	{`' 在途 / '`, `' running / '`},
+	{`' 完成)'`, `' finished)'`},
+	{`'在途流预览'`, `'In-flight preview'`},
+	{`'暂无在途流。'`, `'No streams in flight.'`},
+	{`'点击上方任意一行查看该流的内容。'`, `'Click any row below to inspect that stream.'`},
 	{` 行 · 滚轮翻历史，自动滚到底 `, ` lines · scroll for history, auto-scrolls to bottom `},
 	{`（内存仅留最近 500 行，新的覆盖旧的；不会随时间堆积。落盘日志另看 log_file）`, `(memory keeps only the latest 500 lines, new overwrites old; no unbounded growth. On-disk logs: see log_file)`},
 	{`>清空日志</button>`, `>Clear logs</button>`},
@@ -2317,13 +2413,13 @@ var enHTMLRepl = [][2]string{
 	{`<div class="k">分类器</div>`, `<div class="k">Classifier</div>`},
 	{`card('首字', (d.avgFirstByte/1000).toFixed(2)+'s')`, `card('TTFT', (d.avgFirstByte/1000).toFixed(2)+'s')`},
 	{`s = f.status?f.status:'响应';`, `s = f.status?f.status:'Response';`},
-	{`s = '尝试'+(f.attempt||1);`, `s = 'Attempt '+(f.attempt||1);`},
+	{`s = '等待';`, `s = 'Waiting';`},
 	{`s = '路由';`, `s = 'Routing';`},
 	{`else s = '请求';`, `else s = 'Request';`},
 	{`return ['透传','pattern','分类器','fast','多模态','搜索'][r] || '透传';`, `return ['direct','pattern','classifier','fast','multimodal','search'][r] || 'direct';`},
 	{`var tags = ['','[Pattern]','[分类器]','[Fast]','[多模态]','[搜索]'];`, `var tags = ['','[Pattern]','[Classifier]','[Fast]','[Multimodal]','[Search]'];`},
-	{`return ' [退避中]';`, `return ' [backing off]';`},
-	{`return ' [尝试'+(f.attempt||1)+': '+fmtStageDur(f.attemptMs)+']';`, `return ' [attempt '+(f.attempt||1)+': '+fmtStageDur(f.attemptMs)+']';`},
+	{`return '<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';`, `return '<td>[attempt ' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';`},
+	{`return '<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>';`, `return '<td>[backing off] ' + fmtStageDur(f.stageMs) + '</td>';`},
 	{`'<span style="color:#f48771">[剥' + f.stripped + ']</span>'`, `'<span style="color:#f48771">[strip ' + f.stripped + ']</span>'`},
 	{`'<span style="color:#f48771">[剥'+f.stripped+']</span>'`, `'<span style="color:#f48771">[strip '+f.stripped+']</span>'`},
 	{`(f.gaveUp?'[重试尽]':`, `(f.gaveUp?'[retries exhausted]':`},
@@ -2354,6 +2450,7 @@ var enHTMLRepl = [][2]string{
 	{`（该侧无记录，显示另一侧）`, `(no data for that side, showing the other)`},
 	{`flightViewTree ? '退出交互' : '交互式JSON'`, `flightViewTree ? 'Exit tree' : 'Interactive JSON'`},
 	{`textContent = '输出';`, `textContent = 'Output';`},
+	{`'输出查看'`, `'Output viewer'`},
 	{`flightViewRaw ? '显示解析' : '显示原始'`, `flightViewRaw ? 'Parsed' : 'Raw'`},
 	{`>暂无数据</div>`, `>No data yet</div>`},
 	{`>暂无重试</div>`, `>No retries yet</div>`},

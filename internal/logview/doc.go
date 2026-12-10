@@ -420,7 +420,8 @@ context_window = 500000</pre>
 
     <section class="docSec" id="doc-status" data-group="控制台参考">
       <h3>状态页与统计</h3>
-      <p>状态页顶部是统计卡片：活跃/等待、发给上游、上游返回、缓存命中、输入（未命中）、输出、重试、分类器、首字、tok/s。在途流和最近完成流各一张表，点行查看内容。</p>
+      <p>状态页顶部是统计卡片：活跃/等待、发给上游、上游返回、缓存命中、输入（未命中）、输出、重试、分类器、首字、tok/s。下面是「输出查看」和一个合并的「流」表：在途的流和已完成的流在同一张表里，按编号倒序排列，在途的排在最上面，结束列显示琥珀色 <code>[在途]</code>，流一结束就换成时间戳。点任意一行在「输出查看」里看它的内容。</p>
+      <p>版面固定占一屏：「输出查看」始终占着表格上方的一块固定高度（没选中流时显示一句提示，不会消失），「流」表吃掉剩余高度并自己滚动（表头固定）。所以在途流来去、预览面板开关都不会推动别的区域。窗口太矮时退回整页滚动。</p>
       <p>系统代理开着但 <code>NO_PROXY</code> 未排除回环地址时（且配置了 <code>responses_listen</code>），状态页工具行下方会出现一行黄色小字，写明系统代理地址，并提示 Codex 可能报 503（Claude Code 和 Grok Build 直接连回环，不受影响）。它不上托盘、不改图标颜色；点右侧 × 后本次运行内不再出现（只在内存里记一笔，不写文件），重启代理会重新检测。到配置页底部重跑 Codex 一键命令可修好 <code>NO_PROXY</code>。</p>
       <h4>指标定义</h4>
       <ul>
@@ -927,7 +928,8 @@ context_window = 500000</pre>
 
     <section class="docSec" id="doc-status" data-group="Console Reference">
       <h3>Status tab &amp; stats</h3>
-      <p>The Status tab opens with stat cards: Active/Waiting, To upstream, From upstream, Cache hit, Input (uncached), Output, Retries, Classifier, TTFT, tok/s. In-flight and recently finished streams each get a table; click a row to inspect it.</p>
+      <p>The Status tab opens with stat cards: Active/Waiting, To upstream, From upstream, Cache hit, Input (uncached), Output, Retries, Classifier, TTFT, tok/s. Below them sit the output viewer and one merged streams table: in-flight and finished streams share the same table, sorted by descending id, so running streams stay on top; their End column shows an amber <code>[in flight]</code> marker that turns into a timestamp the moment the stream finishes. Click any row to inspect that stream in the viewer.</p>
+      <p>The layout fills exactly one screen: the viewer always keeps its reserved block above the table (showing a hint instead of disappearing when nothing is selected), and the stream table absorbs the remaining height and scrolls internally with a sticky header. Streams arriving or finishing therefore never move anything else. On a very short window the page falls back to normal scrolling.</p>
       <p>When a system proxy is enabled and <code>NO_PROXY</code> does not exclude loopback (and <code>responses_listen</code> is configured), a small amber line appears just under the toolbar, naming the system proxy address and warning that Codex may report 503 (Claude Code and Grok Build reach loopback directly and are unaffected). It never touches the tray icon; clicking its × hides it for the current proxy run (an in-memory flag, nothing written to disk), and a restart re-checks. Re-run the Codex one-line setup command at the bottom of the Config tab to repair <code>NO_PROXY</code>.</p>
       <h4>Metric definitions</h4>
       <ul>
