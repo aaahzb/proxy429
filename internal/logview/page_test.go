@@ -50,6 +50,31 @@ func TestTitleRefreshConsoleBadge(t *testing.T) {
 	}
 }
 
+// TestStatusLampFixedSlot pins the toolbar row's fixed status slot: the lamp's label changes length
+// (空闲 / 流式中 / 等待首字节), and without a locked width every label change shoved the config name,
+// inputs and buttons sideways on each poll. The page measures the widest known label and locks the span,
+// re-applies it on every poll, and only the disconnected branch drops the lock so its longer warning shows
+// in full.
+func TestStatusLampFixedSlot(t *testing.T) {
+	for _, want := range []string{
+		`#status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }`,
+		`for (const t of ['⚪ 连接中','🟢 流式中','🟡 等待首字节','⚪ 空闲'])`,
+		`stEl.style.width = statusSlot;`,
+	} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("status lamp is missing its fixed-width wiring: %q", want)
+		}
+	}
+	// The poll must re-apply the slot (a label swap alone would keep the style, but an explicit re-assert
+	// also restores it after the disconnected branch cleared it).
+	if n := strings.Count(logViewerHTML, `stEl.style.width = statusSlot;`); n < 2 {
+		t.Errorf("poll and init should both apply the locked slot, found %d assignments", n)
+	}
+	if !strings.Contains(logViewerHTML, "stEl.style.width=''; // 断开提示更长：放弃定宽，完整显示") {
+		t.Error("the disconnected branch must drop the fixed width so the warning is not clipped")
+	}
+}
+
 func TestLogViewerLineageLastTag(t *testing.T) {
 	// The web # column renders the parent tag compactly as #N<-M (HTML-escaped as &lt;- in innerHTML
 	// contexts) and the JS reads the last field from both flight lists.

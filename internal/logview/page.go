@@ -24,6 +24,7 @@ const logViewerHTML = `<!DOCTYPE html>
   .pane { display:none; padding:10px 14px; }
   .pane.active { display:block; }
   .st { font-weight:bold; }
+  #status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
   .idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }
   .cards { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
   .card { background:#252526; border:1px solid #333; border-radius:4px; padding:8px 12px; min-width:96px; }
@@ -331,6 +332,24 @@ const logViewerHTML = `<!DOCTYPE html>
 <script>
 const logEl = document.getElementById('log');
 const stEl  = document.getElementById('status');
+// The status lamp's label changes length (空闲 / 流式中 / 等待首字节), and an inline span would shove the
+// config name, inputs and buttons after it left and right on every poll. Measure the known labels once and
+// lock the span to the widest one, so the row stays put; the disconnected state drops the lock below so its
+// longer warning still shows in full.
+const statusSlot = (() => {
+  const probe = document.createElement('span');
+  probe.className = 'st';
+  probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap';
+  document.body.appendChild(probe);
+  let w = 0;
+  for (const t of ['⚪ 连接中','🟢 流式中','🟡 等待首字节','⚪ 空闲']) {
+    probe.textContent = t;
+    w = Math.max(w, probe.offsetWidth);
+  }
+  probe.remove();
+  return (w + 2) + 'px';
+})();
+stEl.style.width = statusSlot;
 const cardsEl = document.getElementById('cards');
 const flightsBody = document.querySelector('#flights tbody');
 let stick = true;
@@ -1099,8 +1118,9 @@ async function poll(){
     const d = await r.json();
     // 储存完整结构体恒为开启（服务端默认开启，开关已移除），下载按钮始终可用
     fullStoreOn = !!d.fullStore;
-    // 状态灯
+    // 状态灯（宽度已锁定：文字长短不影响这一行后面的控件位置）
     stEl.className = 'st ' + (d.active>0?'active':d.waiting>0?'wait':'idle');
+    stEl.style.width = statusSlot;
     stEl.textContent = d.active>0?'🟢 流式中':d.waiting>0?'🟡 等待首字节':'⚪ 空闲';
     document.getElementById('curCfg').textContent = d.currentCfg ? ('配置: '+d.currentCfg) : '';
     // 配置未生效：红色横幅常驻（不可关闭），并给出跳到配置页修复的入口
@@ -1267,6 +1287,7 @@ async function poll(){
     if(stick && document.querySelector('.tab.active').dataset.tab === 'logs') window.scrollTo(0, document.body.scrollHeight);
   }catch(e){
     stEl.className='st dead';
+    stEl.style.width=''; // 断开提示更长：放弃定宽，完整显示（此时下面的按钮本来也用不了）
     stEl.textContent='🔴 已断开（代理可能已退出）';
   }
 }
