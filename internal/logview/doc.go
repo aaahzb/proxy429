@@ -420,12 +420,12 @@ context_window = 500000</pre>
 
     <section class="docSec" id="doc-status" data-group="控制台参考">
       <h3>状态页与统计</h3>
-      <p>状态页顶部是统计卡片：活跃/等待、发给上游、上游返回、缓存命中、输入（未命中）、输出、重试、分类器、首字、tok/s。下面是「输出查看」和一个合并的「流」表：在途的流和已完成的流在同一张表里，按编号倒序排列，在途的排在最上面，结束列显示琥珀色 <code>[在途]</code>，流一结束就换成时间戳。点任意一行在「输出查看」里看它的内容。</p>
+      <p>状态页顶部是统计卡片：活跃/等待、发给上游、上游返回、缓存命中、输入（未命中）、输出、重试、分类器、首字、tok/s。下面是「输出查看」和一个合并的「流」表：在途的流和已完成的流在同一张表里，按编号倒序排列，在途的排在最上面，结束列还没有字节返回时显示当前归属的尝试次数 <code>[尝试N]</code>，有一个字返回后变成琥珀色 <code>[在途]</code>，流一结束就换成时间戳。点任意一行在「输出查看」里看它的内容。</p>
       <p>版面固定占一屏：「输出查看」始终占着表格上方的一块固定高度（没选中流时显示一句提示，不会消失），「流」表吃掉剩余高度并自己滚动（表头固定）。所以在途流来去、预览面板开关都不会推动别的区域。页面本身不滚动——滚动只发生在各区域内部，整页再出一根就是多余的第二根。输出查看里也是每处最多一根：单流时整个输出区一根；多流预览时外框不滚、每个预览格各自一根，不会出现外框和格子叠在一起的两根。</p>
       <p>系统代理开着但 <code>NO_PROXY</code> 未排除回环地址时（且配置了 <code>responses_listen</code>），状态页工具行下方会出现一行黄色小字，写明系统代理地址，并提示 Codex 可能报 503（Claude Code 和 Grok Build 直接连回环，不受影响）。它不上托盘、不改图标颜色；点右侧 × 后本次运行内不再出现（只在内存里记一笔，不写文件），重启代理会重新检测。到配置页底部重跑 Codex 一键命令可修好 <code>NO_PROXY</code>。</p>
       <h4>指标定义</h4>
       <ul>
-        <li><b>总时间</b>：从代理收到下游请求，到把响应全部发回下游。包含内部处理、首字等待、吐字和收尾。</li>
+        <li><b>总时间</b>：从代理收到下游请求，到把响应全部发回下游。包含内部处理、首字等待、吐字和收尾。在途的流显示从收到请求到现在的累计耗时。</li>
         <li><b>首字</b>：从发出请求到收到首个输出字节的耗时。</li>
         <li><b>tok/s</b>：输出 token 数除以流式耗时。</li>
         <li><b>token 入/出</b>：该流的总输入 / 输出 tokens，格式 <code>107k/4</code>。输入 = input + cache_read + cache_creation；在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 <code>-</code>，例如被下游取消、只拿到头部的流显示 <code>107k/-</code>。在途流该列位于 API 和「字节」之间；最近完成流用它替换「字节」列，鼠标悬停单元格显示该流字节数。</li>
@@ -459,8 +459,8 @@ context_window = 500000</pre>
         <tr><td><code>[重试尽]</code></td><td>状态码列</td><td>重试或预算用尽，已向下游回传 overloaded_error</td></tr>
         <tr><td><code>[无stop]</code></td><td>状态码后</td><td>上游 200 流提前结束，没有终止事件</td></tr>
         <tr><td><code>[空搜]</code></td><td>状态码列</td><td>空搜守卫触发</td></tr>
-        <tr><td><code>[尝试N: Xs]</code> / <code>[退避中]</code></td><td>在途流</td><td>当前尝试已等待的时长 / 正在退避</td></tr>
-        <tr><td>状态灯 ⚪🟡🟢</td><td>在途流首列</td><td>请求 / 等首字节 / 转发中。旁边的秒数只在变色时清零</td></tr>
+        <tr><td><code>[尝试N]</code></td><td>结束列</td><td>在途流还没有任何字节返回时，显示当前归属的尝试次数；有一个字返回后换成 <code>[在途]</code>。只显示编号，不显示时间</td></tr>
+        <tr><td>状态灯 ⚪🟡🟢</td><td>在途流首列</td><td>请求 / 等首字节 / 转发中</td></tr>
       </table></div>
       <p>状态码不是 200 时加方括号显示，例如 <code>[499]</code>、<code>[400]</code>。499 表示上游还没发完连接就结束了，最常见是下游主动取消；上游发完后下游才断开的仍记 200。</p>
     </section>
@@ -928,12 +928,12 @@ context_window = 500000</pre>
 
     <section class="docSec" id="doc-status" data-group="Console Reference">
       <h3>Status tab &amp; stats</h3>
-      <p>The Status tab opens with stat cards: Active/Waiting, To upstream, From upstream, Cache hit, Input (uncached), Output, Retries, Classifier, TTFT, tok/s. Below them sit the output viewer and one merged streams table: in-flight and finished streams share the same table, sorted by descending id, so running streams stay on top; their End column shows an amber <code>[in flight]</code> marker that turns into a timestamp the moment the stream finishes. Click any row to inspect that stream in the viewer.</p>
+      <p>The Status tab opens with stat cards: Active/Waiting, To upstream, From upstream, Cache hit, Input (uncached), Output, Retries, Classifier, TTFT, tok/s. Below them sit the output viewer and one merged streams table: in-flight and finished streams share the same table, sorted by descending id, so running streams stay on top; their End column shows <code>[attempt N]</code> (the attempt the stream currently belongs to) until any byte has been returned, then an amber <code>[in flight]</code> marker, and a timestamp the moment the stream finishes. Click any row to inspect that stream in the viewer.</p>
       <p>The layout fills exactly one screen: the viewer always keeps its reserved block above the table (showing a hint instead of disappearing when nothing is selected), and the stream table absorbs the remaining height and scrolls internally with a sticky header. Streams arriving or finishing therefore never move anything else. The page itself never scrolls — scrolling happens inside the regions only, since a page-level bar would be a redundant second one. Inside the viewer there is at most one bar per place: one for the whole viewer in single-stream mode, and one per preview pane in the multi-stream grid while the frame stays fixed, so bars never nest.</p>
       <p>When a system proxy is enabled and <code>NO_PROXY</code> does not exclude loopback (and <code>responses_listen</code> is configured), a small amber line appears just under the toolbar, naming the system proxy address and warning that Codex may report 503 (Claude Code and Grok Build reach loopback directly and are unaffected). It never touches the tray icon; clicking its × hides it for the current proxy run (an in-memory flag, nothing written to disk), and a restart re-checks. Re-run the Codex one-line setup command at the bottom of the Config tab to repair <code>NO_PROXY</code>.</p>
       <h4>Metric definitions</h4>
       <ul>
-        <li><b>Total</b>: from the proxy receiving the downstream request to the full response being sent back. Includes internal handling, first-byte wait, streaming and wrap-up.</li>
+        <li><b>Total</b>: from the proxy receiving the downstream request to the full response being sent back. Includes internal handling, first-byte wait, streaming and wrap-up. An in-flight stream shows the elapsed time from receiving the request until now.</li>
         <li><b>TTFT</b>: from sending the request to receiving the first output byte.</li>
         <li><b>tok/s</b>: output tokens divided by streaming time.</li>
         <li><b>token in/out</b>: the stream's total input / output tokens, formatted <code>107k/4</code>. Input = input + cache_read + cache_creation; in flight it shows what the head/tail has delivered so far and is exact only once the stream finishes, and a side never received shows <code>-</code> (a stream cancelled by the downstream after its head reads <code>107k/-</code>). On in-flight rows the column sits between API and Bytes; on finished rows it replaces the Bytes column, and hovering a cell shows that stream's byte count.</li>
@@ -967,8 +967,8 @@ context_window = 500000</pre>
         <tr><td><code>[retries exhausted]</code></td><td>status column</td><td>Retries or budget ran out; overloaded_error was sent downstream</td></tr>
         <tr><td><code>[no-stop]</code></td><td>after the status</td><td>The upstream 200 stream ended early without a terminal event</td></tr>
         <tr><td><code>[empty-search]</code></td><td>status column</td><td>The empty-search guard triggered</td></tr>
-        <tr><td><code>[attempt N: Xs]</code> / <code>[backing off]</code></td><td>in-flight row</td><td>Time the current attempt has waited / backing off right now</td></tr>
-        <tr><td>Status light ⚪🟡🟢</td><td>first in-flight column</td><td>Requesting / waiting for first byte / relaying. The seconds beside it reset only when the color changes</td></tr>
+        <tr><td><code>[attempt N]</code></td><td>End column</td><td>While an in-flight stream has not returned any byte yet, the attempt it currently belongs to; once one byte is returned it turns into <code>[in flight]</code>. The number only, no time</td></tr>
+        <tr><td>Status light ⚪🟡🟢</td><td>first in-flight column</td><td>Requesting / waiting for first byte / relaying</td></tr>
       </table></div>
       <p>Non-200 status codes show in brackets, e.g. <code>[499]</code>, <code>[400]</code>. 499 means the upstream connection ended before it finished sending — most often the client cancelled; an upstream that finished and then saw the client leave still counts as 200.</p>
     </section>

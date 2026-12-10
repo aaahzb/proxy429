@@ -31,9 +31,9 @@ type Flight struct {
 	UpstreamModel string       // Model actually returned in the upstream response (captured by rewriteResponseModel); empty = unknown
 	ModelLogged   atomic.Bool  // Whether the [改写] log line was printed; printed once
 	Stage         atomic.Int32 // Current stage (stage*), shown in the web in-flight "status" column
-	StageStart    atomic.Int64 // When the current light color started (unixnano; the color is stage mapped via stageColor); the web shows this color's duration next to the status light
-	Attempt       atomic.Int32 // Current attempt number (from 1); the web shows [尝试N] when stage=stageAttempt
-	AttemptStart  atomic.Int64 // When the current attempt's upstream request was sent (unixnano): the timing origin of [尝试N:Xs] next to the yellow light; 0 = in retry backoff (next attempt not sent yet)
+	StageStart    atomic.Int64 // When the current light color started (unixnano; the color is stage mapped via stageColor); the origin of StageMs
+	Attempt       atomic.Int32 // Current attempt number (from 1); the web's 结束 column shows it as [尝试N] until a byte is returned
+	AttemptStart  atomic.Int64 // When the current attempt's upstream request was sent (unixnano): the origin of AttemptMs; 0 = in retry backoff (next attempt not sent yet)
 	RouteReason   atomic.Int32 // Route reason for this request (route*), shown appended in the web "status" column
 	Delivered     atomic.Bool  // Response fully delivered downstream (pass-through saw a clean upstream EOF / assembled JSON written in one shot / synthesized stream reached message_stop); 499 re-marking only applies to incomplete streams — clients often disconnect right after receiving the full stream (Codex especially), which is not an interruption
 	ContentMu     sync.Mutex
@@ -278,12 +278,12 @@ func (f *Flight) SetStage(s int32) {
 	f.Stage.Store(s)
 }
 
-// stageMs returns how many milliseconds the current light color has lasted, shown next to the web status light.
+// stageMs returns how many milliseconds the current light color has lasted.
 func (f *Flight) StageMs() int64 {
 	return time.Since(time.Unix(0, f.StageStart.Load())).Milliseconds()
 }
 
-// attemptMs returns how many milliseconds the current attempt has awaited the first byte (the web's [尝试N:Xs] next to the yellow light);
+// attemptMs returns how many milliseconds the current attempt has awaited the first byte;
 // returns -1 when attemptStart=0 (in retry backoff, next attempt not sent yet).
 func (f *Flight) AttemptMs() int64 {
 	t := f.AttemptStart.Load()

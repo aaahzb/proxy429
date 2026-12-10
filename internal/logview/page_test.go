@@ -138,7 +138,7 @@ func TestMergedStreamTable(t *testing.T) {
 		`</span></th><th>token 入/出<span class="thq"`,
 		`</span></th><th>总时间<span class="thq"`,
 		`</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄`,
-		`<th>首字</th><th>tok/s</th><th>结束</th>`,
+		`<th>首字</th><th>tok/s</th><th>结束<span class="thq"`,
 	} {
 		if !strings.Contains(logViewerHTML, want) {
 			t.Errorf("merged table is missing %q", want)
@@ -148,22 +148,25 @@ func TestMergedStreamTable(t *testing.T) {
 	if !strings.Contains(logViewerHTML, `var slot = '<span style="display:inline-block;width:16px">'`) {
 		t.Error("the status light should ride inside the # cell in a fixed 16px slot")
 	}
-	// 总时间 doubles as the in-flight stopwatch.
-	if !strings.Contains(logViewerHTML, "function timeCell(f, live){") {
-		t.Error("the 总时间 column needs a shared renderer for the in-flight and finished forms")
+	// 总时间 carries only the total: the finished total, or the live elapsed total for in-flight rows.
+	if !strings.Contains(logViewerHTML, "function timeCell(f){") {
+		t.Error("the 总时间 column needs a single renderer")
 	}
+	if !strings.Contains(logViewerHTML, `return '<td>' + (f.total || '-') + '</td>';`) {
+		t.Error("the 总时间 column must show only the total")
+	}
+	if strings.Contains(logViewerHTML, "fmtStageDur") {
+		t.Error("the stage stopwatch must be gone from the table")
+	}
+	// The 结束 column carries the in-flight state: the current attempt number until a byte is returned, then [在途].
 	for _, want := range []string{
-		`'<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>'`,
-		`'<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>'`,
-		`return '<td>' + fmtStageDur(f.stageMs) + '</td>';`,
+		`if(f.bytes > 0){`,
+		`cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';`,
+		`cells += '<td><span style="color:#d7ba7d">[尝试' + (f.attempt||1) + ']</span></td>';`,
 	} {
 		if !strings.Contains(logViewerHTML, want) {
-			t.Errorf("in-flight 总时间 form is missing: %q", want)
+			t.Errorf("the 结束 column's in-flight form is missing: %q", want)
 		}
-	}
-	// In-flight rows end with the amber marker instead of a timestamp.
-	if !strings.Contains(logViewerHTML, `cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';`) {
-		t.Error("in-flight rows should end with the amber [在途] marker")
 	}
 	// The merged renderer sorts both sides by descending id so running streams stay on top.
 	if !strings.Contains(logViewerHTML, "function renderStreams(live, done){") {

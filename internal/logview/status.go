@@ -21,8 +21,8 @@ type flightInfo struct {
 	Bytes        int64  `json:"bytes"`                 // Forwarded bytes
 	Status       int    `json:"status"`                // HTTP status code (shown when stage=stageForward)
 	Stage        int32  `json:"stage"`                 // Current stage: 0=request 1=routing 2=attemptN 3=forwarding (shows status code)
-	Attempt      int32  `json:"attempt"`               // Current attempt number (from 1); 「尝试N」 is shown when stage=2
-	AttemptMs    int64  `json:"attemptMs"`             // Milliseconds the current attempt has awaited the first byte ([尝试N:Xs] next to the yellow light); -1=in retry backoff (shows [退避中])
+	Attempt      int32  `json:"attempt"`               // Current attempt number (from 1); the 结束 column shows [尝试N] while no byte has reached the client
+	AttemptMs    int64  `json:"attemptMs"`             // Milliseconds the current attempt has awaited the first byte; -1=in retry backoff (no attempt in flight)
 	RouteReason  int32  `json:"routeReason"`           // Route reason: 0=passthrough 1=pattern 2=classifier 3=fast 4=multimodal 5=search
 	Translated   string `json:"translated"`            // Translation-port origin ("responses"=translated / "chat"=Chat Completions lane / "responses-raw"=native passthrough [implemented, not field-tested, undocumented]); the API column shows [translate]/[chat]/[Response]
 	CountTokens  bool   `json:"countTokens,omitempty"` // count_tokens probe stream; the model column shows a [count_tokens] prefix
@@ -35,7 +35,7 @@ type flightInfo struct {
 	ThinkTo      string `json:"thinkTo,omitempty"`      // Rewrite target level (empty = none; the API column shows [from->to])
 	ReqTrunc     bool   `json:"reqTrunc,omitempty"`     // Request body truncated to just the head 256KB (download button greyed out)
 	HasFull      bool   `json:"hasFull,omitempty"`      // Full output copy still held (download output available; interactive JSON prefers it when present)
-	StageMs      int64  `json:"stageMs"`                // Milliseconds the current light color has lasted (shown next to the status light; only resets on color change)
+	StageMs      int64  `json:"stageMs"`                // Milliseconds the current light color has lasted (only resets on color change)
 	Tools        string `json:"tools,omitempty"`        // Tool-call tag ("[Read*1][Edit*3]", omitted when no tools; accumulates live during forwarding)
 	Stripped     int    `json:"stripped,omitempty"`     // Total replayed search blocks stripped (conversation watermark + 400 fallback; 0 is omitted); the model column shows a red [剥N]
 	Think        string `json:"think,omitempty"`        // Shortest form of the thinking config actually sent upstream ("off"/"on N"/"adaptive"/effort word; which API family is carried by the column color); empty = no thinking field (column shows -)
@@ -45,6 +45,7 @@ type flightInfo struct {
 	HasFullDown  bool   `json:"hasFullDown,omitempty"`  // Downstream-side full output copy still held (the downstream side's download output; interactive JSON prefers it when present)
 	Last         uint64 `json:"last,omitempty"`         // Lineage parent flight id (same-session message-hash prefix chain); omitted when none — the # column shows 「#N<-M」 when present
 	Tokens       string `json:"tokens"`                 // Live total input / output tokens ("107k/4"; "-" for a side not received yet, bare "-" when neither), shown between API and bytes
+	Total        string `json:"total"`                  // Live elapsed time since the downstream request arrived (same "1.50s" form as the finished list's total), the 总时间 column for in-flight rows
 }
 
 // logData is the JSON returned by /__logs/data: recent logs + full status counters + the in-flight stream list.
@@ -127,6 +128,12 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 	// In-flight stream list: sorted by ID (snapshot is already sorted), showing model and forwarding progress.
 	for _, f := range recorder.Flights.Snapshot() {
 		model := f.ModelDisplay()
+		// A live row's 总时间 is the elapsed time since the downstream request arrived (the finished list's
+		// total is measured to the final byte); a zero Start (test fixtures) renders "-".
+		totalMs := int64(0)
+		if !f.Start.IsZero() {
+			totalMs = time.Since(f.Start).Milliseconds()
+		}
 		d.Flights = append(d.Flights, flightInfo{
 			ID:           f.ID,
 			Model:        model,
@@ -158,6 +165,7 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 			Think:        f.Think,
 			Last:         f.LastFlight,
 			Tokens:       recorder.FmtTokens(f.LiveTokens()),
+			Total:        recorder.FmtMs(totalMs),
 		})
 	}
 	if d.Flights == nil {

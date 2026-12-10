@@ -191,7 +191,7 @@ const logViewerHTML = `<!DOCTYPE html>
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
-    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：黄灯重试中显示 [尝试N: 本次尝试已等首字节] 加黄灯总时长；其余阶段显示当前灯色已持续多久">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，方括号内是刷新那一刻的年龄；该流完成后恢复递增（新锚）。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束</th></tr></thead><tbody></tbody></table></div>
+    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，方括号内是刷新那一刻的年龄；该流完成后恢复递增（新锚）。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -680,9 +680,6 @@ function flightDot(f){
   if(f.stage>=1) return '🟡';
   return '⚪';
 }
-// 状态灯的持续时长：当前灯色已点亮的秒数（服务端 stageMs，随 500ms 轮询走动）。
-// 在途行的它显示在「总时间」列（完成行那一列放总耗时），重试时前面还带本次尝试的等待时长。
-function fmtStageDur(ms){ return (ms/1000).toFixed(1)+'s'; }
 // 转义 & < >，innerHTML 安全插入用户内容（tool input/搜索结果可能含 <>）。
 function esc(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -1144,7 +1141,7 @@ function selectFlight(id){
 // 「状态码」列的在途形态：转发阶段显示状态码，其余阶段显示中文进度。
 // 路由原因（pattern / 分类器 / fast / 多模态 / 搜索）不在这里重复：命中哪个路由规则已经由
 // model 列前面的 [Pattern] / [分类器] 前缀标出，这里再跟一个 ·pattern 只是噪音。
-// 尝试次数与计时读在「总时间」列，这里同样不重复。
+// 尝试次数读在「结束」列，这里同样不重复。
 // stage: 0=请求 1=路由 2=尝试N(等待首字节) 3=转发(显示状态码)
 function flightStatus(f){
   if(f.stage===3) return f.status?f.status:'响应';
@@ -1152,35 +1149,34 @@ function flightStatus(f){
   if(f.stage===1) return '路由';
   return '请求';
 }
-// 合并「流」表的一行。live=true 是还没结束的在途流：状态灯折进 # 列、尝试计时进「总时间」列、
-// token 与字节实时，结束列显示琥珀色 [在途]；live=false 是已完成流：各列就是原来的完成表。
+// 合并「流」表的一行。live=true 是还没结束的在途流：状态灯折进 # 列、token 与字节实时，
+// 「总时间」是到现在的累计耗时，结束列显示 [尝试N]（还没有字节返回）或琥珀色 [在途]；
+// live=false 是已完成流：各列就是原来的完成表。
 // 两态共用同一套 11 列，所以行在两种形态之间切换时列宽不会跳动。
 // 状态灯用固定 16px 的槽位，所以在途行的灯和完成行的空位都占同样宽度，# 数字始终左对齐。
 function lampCell(f, live){
   var slot = '<span style="display:inline-block;width:16px">' + (live ? flightDot(f) : '') + '</span>';
   return '<td>' + slot + '#' + f.id + lastTag(f) + '</td>';
 }
-// 「总时间」列：完成行是总耗时；在途行借这一列显示当前阶段的计时（黄灯重试时带本次尝试的等待）。
-function timeCell(f, live){
-  if(!live) return '<td>' + (f.total || '-') + '</td>';
-  if(f.stage === 2 && f.attemptMs != null && f.attemptMs >= 0){
-    return '<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';
-  }
-  if(f.stage === 2 && f.attemptMs != null && f.attemptMs < 0){
-    return '<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>';
-  }
-  return '<td>' + fmtStageDur(f.stageMs) + '</td>';
+// 「总时间」列：完成的流是总耗时，在途的流是从收到请求到现在的累计耗时（都由服务端格式化）。
+function timeCell(f){
+  return '<td>' + (f.total || '-') + '</td>';
 }
 function streamRow(f, live){
   var cells = lampCell(f, live);
   cells += live ? modelCell(f) : modelCell(Object.assign({}, f, {stripped:0}));
   cells += apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo);
   cells += tokensCell(f.tokens, f.bytes);
-  cells += timeCell(f, live);
+  cells += timeCell(f);
   if(live){
     cells += '<td>'+flightStatus(f)+'</td>';
     cells += '<td>-</td><td>-</td><td>-</td><td>-</td>';
-    cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';
+    // 结束列：还没有任何字节发回客户端时显示当前归属的尝试次数；有一个字返回后就是 [在途]。
+    if(f.bytes > 0){
+      cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';
+    } else {
+      cells += '<td><span style="color:#d7ba7d">[尝试' + (f.attempt||1) + ']</span></td>';
+    }
   } else {
     cells += '<td>'+(f.gaveUp?'[重试尽]':(f.status?(f.status===200?'200':'['+f.status+']'):'-'))
       + (f.attempts>1?'<span style="color:#d7ba7d">[重试'+(f.attempts-1)+'次]</span>':'')
@@ -2316,12 +2312,12 @@ var enHTMLRepl = [][2]string{
 	{`预览最多 `, `Preview at most `},
 	{` 个</label>`, `</label>`},
 	{`<th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th>`, `<th>token in/out<span class="thq" title="This stream's total input / output tokens (input = input + cache read + cache write); the parentheses carry that stream's byte count. In flight it shows what the head/tail has delivered so far and is exact only once finished; a side never received shows - (e.g. 107k/- for a stream cancelled by the downstream)">?</span></th>`},
-	{`<th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：黄灯重试中显示 [尝试N: 本次尝试已等首字节] 加黄灯总时长；其余阶段显示当前灯色已持续多久">?</span></th>`, `<th>Total<span class="thq" title="Finished streams: the time from receiving the downstream request to sending the whole response back. In-flight streams: while retrying on the yellow light it shows [attempt N: how long this attempt has awaited the first byte] plus the yellow light's total; other stages show how long the current light color has lasted">?</span></th>`},
+	{`<th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th>`, `<th>Total<span class="thq" title="Finished streams: the time from receiving the downstream request to sending the whole response back. In-flight streams: the elapsed time from receiving the downstream request until now">?</span></th>`},
 	{`<th>状态码</th>`, `<th>HTTP</th>`},
 	{`<th>缓存命中</th>`, `<th>Cache hit</th>`},
 	{`<th>缓存年龄`, `<th>Cache age`},
 	{`<th>首字</th>`, `<th>TTFT</th>`},
-	{`<th>结束</th>`, `<th>End</th>`},
+	{`<th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th>`, `<th>End<span class="thq" title="Finished streams show the finish time. In-flight streams: until any byte reaches the client, the attempt number the stream currently belongs to shows as [attempt N]; once one byte is returned it becomes [in flight]">?</span></th>`},
 	{`<span id="flightViewKind">输出</span>`, `<span id="flightViewKind">Output</span>`},
 	{`<span id="flightViewTitle">输出查看</span>`, `<span id="flightViewTitle">Output viewer</span>`},
 	{`>看请求体</button>`, `>Request body</button>`},
@@ -2439,8 +2435,7 @@ var enHTMLRepl = [][2]string{
 	{`return '路由';`, `return 'Routing';`},
 	{`return '请求';`, `return 'Request';`},
 	{`var tags = ['','[Pattern]','[分类器]','[Fast]','[多模态]','[搜索]'];`, `var tags = ['','[Pattern]','[Classifier]','[Fast]','[Multimodal]','[Search]'];`},
-	{`return '<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';`, `return '<td>[attempt ' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';`},
-	{`return '<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>';`, `return '<td>[backing off] ' + fmtStageDur(f.stageMs) + '</td>';`},
+	{`'<td><span style="color:#d7ba7d">[尝试' + (f.attempt||1) + ']</span></td>'`, `'<td><span style="color:#d7ba7d">[attempt ' + (f.attempt||1) + ']</span></td>'`},
 	{`'<span style="color:#f48771">[剥' + f.stripped + ']</span>'`, `'<span style="color:#f48771">[strip ' + f.stripped + ']</span>'`},
 	{`'<span style="color:#f48771">[剥'+f.stripped+']</span>'`, `'<span style="color:#f48771">[strip '+f.stripped+']</span>'`},
 	{`(f.gaveUp?'[重试尽]':`, `(f.gaveUp?'[retries exhausted]':`},

@@ -665,7 +665,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		recorder.Stats.Waiting++
 		recorder.Stats.Mu.Unlock()
 		tSend := time.Now()                    // Request send time, for first-byte latency
-		f.AttemptStart.Store(tSend.UnixNano()) // [尝试N:Xs] times from this send moment (re-stamped here after backoff zeroed it)
+		f.AttemptStart.Store(tSend.UnixNano()) // attemptMs times from this send moment (re-stamped here after backoff zeroed it)
 		resp, err := recorder.Client.Do(upReq)
 		// Leave the waiting stage as soon as a response (or timeout/error) arrives.
 		recorder.Stats.Mu.Lock()
@@ -690,7 +690,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 					recorder.Stats.StatusRetries.Add(1) // Live status row count: retries (network error/timeout)
 					recorder.Stats.AddModelRetry(f.RealModel())
 					f.Attempt.Store(int32(attempt + 2)) // Advance the attempt number to the next try during backoff
-					f.AttemptStart.Store(0)             // In backoff: no attempt in flight; the yellow light shows [退避中]
+					f.AttemptStart.Store(0)             // In backoff: no attempt in flight (attemptMs reads -1)
 					if !headersSent && !convertToStream {
 						// A convertToStream client expects a non-streaming response; SSE keepalives would pollute it, so wait silently.
 						flusher = startSSEKeepalive(w, f, "network error")
@@ -724,7 +724,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 					recorder.Stats.StatusRetries.Add(1) // Live status row count: retries (status code)
 					recorder.Stats.AddModelRetry(f.RealModel())
 					f.Attempt.Store(int32(attempt + 2)) // Advance the attempt number to the next try during backoff
-					f.AttemptStart.Store(0)             // In backoff: no attempt in flight; the yellow light shows [退避中]
+					f.AttemptStart.Store(0)             // In backoff: no attempt in flight (attemptMs reads -1)
 					resp.Body.Close()
 					if !headersSent && !convertToStream {
 						// A convertToStream client expects a non-streaming response; SSE keepalives would pollute it, so wait silently.
@@ -862,7 +862,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 					recorder.Stats.StatusRetries.Add(1) // Live status row count: retries (in-body error on 200)
 					recorder.Stats.AddModelRetry(f.RealModel())
 					f.Attempt.Store(int32(attempt + 2)) // Advance the attempt number to the next try during backoff
-					f.AttemptStart.Store(0)             // In backoff: no attempt in flight; the yellow light shows [退避中]
+					f.AttemptStart.Store(0)             // In backoff: no attempt in flight (attemptMs reads -1)
 					resp.Body.Close()
 					if !headersSent && !convertToStream {
 						// A convertToStream client expects a non-streaming response; SSE keepalives would pollute it, so wait silently.
@@ -936,7 +936,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 				wait := computeBackoff(resp, attempt)
 				if !time.Now().Add(wait).After(deadline) {
 					f.Attempt.Store(int32(attempt + 2))
-					f.AttemptStart.Store(0) // In backoff: no attempt in flight; the yellow light shows [退避中]
+					f.AttemptStart.Store(0) // In backoff: no attempt in flight (attemptMs reads -1)
 					if !sleepWithPing(ctx, w, flusher, wait, pingInterval, f) {
 						return // Client disconnected; stop retrying
 					}

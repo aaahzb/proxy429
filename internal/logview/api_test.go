@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"proxy429/internal/config"
 	"proxy429/internal/recorder"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,49 @@ func TestLogDataFlightTokens(t *testing.T) {
 	}
 	if got := d.Flights[1]; got.ID != 8 || got.Tokens != "-" {
 		t.Errorf("stream without usage = %+v, want tokens -", got)
+	}
+}
+
+// TestLogDataFlightTotal verifies a live row's 总时间 is the elapsed time since the downstream request
+// arrived (the 总时间 column shows the total for in-flight rows too, nothing else), and that a zero
+// Start (test fixture without one) renders "-" instead of a 50-year stopwatch.
+func TestLogDataFlightTotal(t *testing.T) {
+	resetStats()
+	oldM := recorder.Flights.M
+	defer func() {
+		recorder.Flights.Mu.Lock()
+		recorder.Flights.M = oldM
+		recorder.Flights.Mu.Unlock()
+	}()
+	running := &recorder.Flight{ID: 9, Start: time.Now().Add(-1500 * time.Millisecond)}
+	blank := &recorder.Flight{ID: 10}
+	recorder.Flights.Mu.Lock()
+	recorder.Flights.M = map[uint64]*recorder.Flight{9: running, 10: blank}
+	recorder.Flights.Mu.Unlock()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/__logs/data", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // isLocalRequest gate
+	logDataHandler(rec, req)
+	var d struct {
+		Flights []struct {
+			ID    uint64 `json:"id"`
+			Total string `json:"total"`
+		} `json:"flights"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("响应非 JSON: %v", err)
+	}
+	if len(d.Flights) != 2 {
+		t.Fatalf("在途流应有 2 行，实际 %s", rec.Body.String())
+	}
+	if got := d.Flights[0]; got.ID != 9 || !strings.HasSuffix(got.Total, "s") {
+		t.Errorf("running stream total = %+v, want a seconds string", got)
+	} else if secs, err := strconv.ParseFloat(strings.TrimSuffix(got.Total, "s"), 64); err != nil || secs < 1.4 || secs > 60 {
+		t.Errorf("running stream total = %q, want ≈1.5s", got.Total)
+	}
+	if got := d.Flights[1]; got.ID != 10 || got.Total != "-" {
+		t.Errorf("stream without Start = %+v, want total -", got)
 	}
 }
 
