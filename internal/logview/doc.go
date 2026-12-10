@@ -31,14 +31,27 @@ Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / 兜底 
 
     <section class="docSec" id="doc-install" data-group="开始使用">
       <h3>安装编程工具</h3>
-      <p>代理只负责转发，三个客户端要各自安装。Claude Code 和 Codex CLI 用 npm 装（需要先有 Node.js，安装包自带 npm）：</p>
+      <p>代理只负责转发，三个客户端要各自安装。Claude Code 和 Codex CLI 通过 npm 分发，先装 Node.js（自带 npm），三个系统各有各的装法：</p>
+      <ul>
+        <li><b>Windows</b>：<code>winget install OpenJS.NodeJS.LTS</code>，或到 <code>nodejs.org</code> 下载 LTS 安装包。</li>
+        <li><b>macOS</b>：<code>brew install node</code>；没装 Homebrew 就先按 <code>brew.sh</code> 的说明装好。</li>
+        <li><b>Linux</b>：用发行版的包管理器，如 <code>sudo apt install nodejs npm</code>。</li>
+      </ul>
+      <p>然后在任意终端装这两个客户端（三个系统命令相同），装完各跑一次版本号确认：</p>
       <pre data-copy="复制" data-done="已复制">npm install -g @anthropic-ai/claude-code
-npm install -g @openai/codex</pre>
-      <p>Grok Build 用官方安装脚本。Windows PowerShell 里执行下面三行，<code>GROK_CHANNEL=stable</code> 固定稳定渠道，能打印出版本号就说明装好了：</p>
+npm install -g @openai/codex
+claude --version
+codex --version</pre>
+      <p>Linux 上 npm 提示权限不足时，前两行前面加 <code>sudo</code>。</p>
+      <p>Grok Build 用 x.ai 官方安装脚本，按系统分两段。<b>Windows PowerShell</b>：</p>
       <pre data-copy="复制" data-done="已复制">$env:GROK_CHANNEL = "stable"
 irm https://x.ai/cli/unified/install.ps1 | iex
 grok --version</pre>
-      <p>macOS/Linux 用 x.ai 官方的 shell 安装脚本，同样先设 <code>GROK_CHANNEL=stable</code>，装完运行 <code>grok --version</code> 验证。装好后回到「快速上手」把客户端接到代理；升级客户端后重跑一次一键配置，新版本新增的内置模型才会拿到窗口设置。</p>
+      <p><b>macOS / Linux 终端</b>（含 WSL）：</p>
+      <pre data-copy="复制" data-done="已复制">export GROK_CHANNEL=stable
+curl -fsSL https://x.ai/cli/unified/install.sh | bash
+grok --version</pre>
+      <p><code>GROK_CHANNEL=stable</code> 固定稳定渠道，能打印出版本号就说明装好了。装好后回到「快速上手」把客户端接到代理；升级客户端后重跑一次一键配置，新版本新增的内置模型才会拿到窗口设置。</p>
     </section>
 
     <section class="docSec" id="doc-quickstart" data-group="开始使用">
@@ -525,14 +538,27 @@ Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / fallbac
 
     <section class="docSec" id="doc-install" data-group="Getting Started">
       <h3>Installing the coding tools</h3>
-      <p>The proxy only forwards traffic; each of the three clients is installed separately. Claude Code and Codex CLI come from npm (this needs Node.js, which ships with npm):</p>
+      <p>The proxy only forwards traffic; each of the three clients is installed separately. Claude Code and Codex CLI ship on npm, so install Node.js first (it bundles npm). Per platform:</p>
+      <ul>
+        <li><b>Windows</b>: <code>winget install OpenJS.NodeJS.LTS</code>, or grab the LTS installer from <code>nodejs.org</code>.</li>
+        <li><b>macOS</b>: <code>brew install node</code>; if Homebrew is missing, install it from <code>brew.sh</code> first.</li>
+        <li><b>Linux</b>: use your distribution's package manager, e.g. <code>sudo apt install nodejs npm</code>.</li>
+      </ul>
+      <p>Then install both clients from any terminal (the same commands work on all three systems) and print each version to confirm:</p>
       <pre data-copy="Copy" data-done="Copied">npm install -g @anthropic-ai/claude-code
-npm install -g @openai/codex</pre>
-      <p>Grok Build uses its official installer. Run these three lines in Windows PowerShell — <code>GROK_CHANNEL=stable</code> pins the stable channel, and a printed version number means the install worked:</p>
+npm install -g @openai/codex
+claude --version
+codex --version</pre>
+      <p>If npm reports a permission error on Linux, prefix the install lines with <code>sudo</code>.</p>
+      <p>Grok Build uses x.ai's official installer, one block per platform. <b>Windows PowerShell</b>:</p>
       <pre data-copy="Copy" data-done="Copied">$env:GROK_CHANNEL = "stable"
 irm https://x.ai/cli/unified/install.ps1 | iex
 grok --version</pre>
-      <p>On macOS/Linux, run x.ai's official shell installer with <code>GROK_CHANNEL=stable</code> set first, then verify with <code>grok --version</code>. Once installed, go back to "Quick start" to wire the client to the proxy; after a client upgrade, re-run the one-click setup so newly added built-in models get the window settings.</p>
+      <p><b>macOS / Linux terminal</b> (WSL included):</p>
+      <pre data-copy="Copy" data-done="Copied">export GROK_CHANNEL=stable
+curl -fsSL https://x.ai/cli/unified/install.sh | bash
+grok --version</pre>
+      <p><code>GROK_CHANNEL=stable</code> pins the stable channel; a printed version number means the install worked. Once installed, go back to "Quick start" to wire the client to the proxy; after a client upgrade, re-run the one-click setup so newly added built-in models get the window settings.</p>
     </section>
 
     <section class="docSec" id="doc-quickstart" data-group="Getting Started">
