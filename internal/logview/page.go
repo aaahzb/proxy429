@@ -24,15 +24,27 @@ const logViewerHTML = `<!DOCTYPE html>
   .pane { display:none; padding:10px 14px; }
   .pane.active { display:block; }
   /* 状态页两段常驻：输出查看固定在表格上方（永远占位，未选中时给提示），
-     流表格吃掉剩余全部高度并在内部滚动。整页锁一屏，行数增减不会推动任何东西。
-     窗口太矮时（min-height 撑不住）退回整页滚动。 */
-  #pane-status.active { display:flex; flex-direction:column; min-height:560px; }
+     流表格吃掉剩余全部高度并在内部滚动。整页锁一屏并且不许整页滚动——页面自己再出一根滚动条
+     就是第二根，所以面板固定为 viewport 高度、overflow 裁掉，所有滚动都交给各区域自己。
+     窗口过矮时各区域先压缩（查看区最低 110px、表格最低 100px）。 */
+  #pane-status.active { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
   #pane-status.active > * { flex:0 0 auto; }
   #pane-status.active > #streamsBox { flex:1 1 auto; }
-  .secHead { line-height:20px; height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #viewerBox { display:flex; flex-direction:column; flex:0 0 auto; height:calc(28px + var(--viewerH, 200px)); margin-bottom:8px; min-height:120px; }
+  .secHead { line-height:20px; min-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #viewerBox { display:flex; flex-direction:column; flex:0 0 auto; height:calc(38px + var(--viewerH, 200px)); margin-bottom:8px; min-height:110px; }
+  /* 工具栏式标题行：里面的按钮是 32px 高，行高固定 38px（32 + 6px 下间距），内容框因此与按钮留出间隔。
+     min-height 就取 38px，所以「选中某条流」（按钮出现）与「未选中」（按钮隐藏）两种状态下高度完全一样，
+     下方内容既不会贴住按钮，也不会随选中/取消跳 4px。窗口太窄时按钮换行，该行会变高、内容区相应变矮，
+     但查看区总高不变，所以下面的流表格依然不动。 */
+  #flightViewHead { display:flex; align-items:center; flex-wrap:wrap; gap:2px 4px; min-height:38px; padding:0 0 6px; overflow:visible; }
+  /* 单流模式：整个输出区只有这一个滚动条。 */
   #flightView { flex:1 1 auto; min-height:0; overflow:auto; background:#1e1e1e; border:1px solid #333; padding:8px; }
-  #streamsBox { display:flex; flex-direction:column; flex:1 1 auto; min-height:160px; }
+  /* 多流预览：外框固定不滚，每个格子自己滚（每格一根，绝不出现外框+格子嵌套的两根）。
+     格子高度就取查看区高度，所以内容再长也不会把外框撑出滚动条。 */
+  #flightView.gridMode { display:grid; gap:4px; grid-template-rows:100%; overflow:hidden; white-space:normal; word-break:normal; }
+  #flightView.gridMode > div { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  #flightView.gridMode .cellPre { flex:1 1 auto; min-height:0; overflow:auto; margin:0; background:#1a1a1a; border:1px solid #333; padding:6px; white-space:pre-wrap; word-break:break-all; font:inherit; }
+  #streamsBox { display:flex; flex-direction:column; flex:1 1 auto; min-height:100px; }
   #streamsScroll { flex:1 1 auto; min-height:0; overflow:auto; }
   #flights thead th { position:sticky; top:0; background:#1e1e1e; z-index:1; }
   #flightView .ss-placeholder { color:#777; }
@@ -171,7 +183,7 @@ const logViewerHTML = `<!DOCTYPE html>
   <div class="cards" id="cards"></div>
   <div id="viewerBox">
     <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
-    <div id="flightView" style="overflow:auto;background:#1e1e1e;border:1px solid #333;padding:8px"></div>
+    <div id="flightView"></div>
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
@@ -366,16 +378,17 @@ const statusSlot = (() => {
 })();
 stEl.style.width = statusSlot;
 // 状态页两段常驻布局的高度规划：
-//   输出查看 = clamp(180, 26% 屏高, 320)，永远占位（未选中时显示占位提示），固定在表格上方
+//   输出查看 = clamp(110, 26% 面板高, 320)，永远占位（未选中时显示占位提示），固定在表格上方
 //   流表格   = 剩余全部高度（flex:1），表头 sticky、内部滚动
-// 整页高度锁成「视口 − 页签栏」，于是两块的 y 坐标在任何流量状态下都恒定。
+// 面板高度锁成「视口 − 页签栏」并且不再设 min-height：页面自己不出滚动条（那会变成第二根），
+// 窗口矮就压缩各区域；因此两块的 y 坐标在任何流量状态下都恒定。
 function fitStatusLayout(){
   const bar = document.getElementById('bar');
   const pane = document.getElementById('pane-status');
   if(!bar || !pane) return;
-  const paneH = Math.max(560, window.innerHeight - bar.getBoundingClientRect().height);
+  const paneH = Math.max(0, window.innerHeight - bar.getBoundingClientRect().height);
   pane.style.height = paneH + 'px';
-  pane.style.setProperty('--viewerH', Math.round(Math.min(320, Math.max(180, window.innerHeight*0.26))) + 'px');
+  pane.style.setProperty('--viewerH', Math.round(Math.min(320, Math.max(110, paneH*0.26))) + 'px');
 }
 const cardsEl = document.getElementById('cards');
 const flightsBody = document.querySelector('#flights tbody');
@@ -915,9 +928,9 @@ function viewerIdle(title, msg){
   document.getElementById('flightViewId').textContent = '';
   document.getElementById('flightViewKind').textContent = '输出';
   var fv = document.getElementById('flightView');
+  fv.classList.remove('gridMode');
   fv.style.display = 'block';
   fv.style.gridTemplateColumns = '';
-  fv.style.gap = '';
   fv.style.whiteSpace = 'pre-wrap';
   fv.style.wordBreak = 'break-all';
   fv.innerHTML = '<span class="ss-placeholder">'+msg+'</span>';
@@ -1113,6 +1126,7 @@ function selectFlight(id){
   flightViewTreeManual = false;
   document.getElementById('flightViewSideNote').textContent = '';
   var fv = document.getElementById('flightView');
+  fv.classList.remove('gridMode');
   fv.innerHTML = '';
   fv.style.display = 'block';
   fv.style.gridTemplateColumns = '';
@@ -1123,17 +1137,16 @@ function selectFlight(id){
   document.getElementById('flightViewId').textContent = '#'+id + (flightFlags[id]&&flightFlags[id].lst?'<-'+flightFlags[id].lst:'');
   updateFlightViewChrome();
 }
-// 「状态码」列的在途形态：转发阶段显示状态码，其余阶段显示中文进度；
-// 尝试及以后附加路由原因（如「200·搜索」）。尝试次数与计时读在「总时间」列，这里不重复。
-// stage: 0=请求 1=路由 2=尝试N 3=转发(显示状态码)
+// 「状态码」列的在途形态：转发阶段显示状态码，其余阶段显示中文进度。
+// 路由原因（pattern / 分类器 / fast / 多模态 / 搜索）不在这里重复：命中哪个路由规则已经由
+// model 列前面的 [Pattern] / [分类器] 前缀标出，这里再跟一个 ·pattern 只是噪音。
+// 尝试次数与计时读在「总时间」列，这里同样不重复。
+// stage: 0=请求 1=路由 2=尝试N(等待首字节) 3=转发(显示状态码)
 function flightStatus(f){
-  var s;
-  if(f.stage===3) s = f.status?f.status:'响应';
-  else if(f.stage===2) s = '等待';
-  else if(f.stage===1) s = '路由';
-  else s = '请求';
-  if(f.stage>=2) s += '·' + routeLabel(f.routeReason);
-  return s;
+  if(f.stage===3) return f.status?f.status:'响应';
+  if(f.stage===2) return '等待';
+  if(f.stage===1) return '路由';
+  return '请求';
 }
 // 合并「流」表的一行。live=true 是还没结束的在途流：状态灯折进 # 列、尝试计时进「总时间」列、
 // token 与字节实时，结束列显示琥珀色 [在途]；live=false 是已完成流：各列就是原来的完成表。
@@ -1186,12 +1199,11 @@ function renderStreams(live, done){
   done.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, false)); });
   flightsBody.innerHTML = rows.join('');
   var sc = document.getElementById('streamsCount');
-  if(sc) sc.textContent = '('+live.length+' 在途 / '+done.length+' 完成)';
+  // 计数写在表格标题上（标题在滚动区外，永远可见）：分别给出在途/完成，再给出合计，
+  // 避免只看得到一屏行数时误以为「保留完成流 N」把在途也算进了额度。
+  if(sc) sc.textContent = '· 在途 ' + live.length + ' · 完成 ' + done.length + ' · 共 ' + (live.length + done.length) + ' 行';
 }
-// 路由原因 -> 中文标签（与 main.go route* 枚举对齐：0透传 1pattern 2分类器 3fast 4多模态 5搜索）。
-function routeLabel(r){
-  return ['透传','pattern','分类器','fast','多模态','搜索'][r] || '透传';
-}
+// 路由原因的中文标签已不再用于「状态码」列（只保留 model 列的 [Pattern] 等前缀，见 routeTag）。
 function fmtNum(n){
   if(n<1000) return ''+n;
   if(n<1000000) return (n/1000).toFixed(1)+'k';
@@ -1272,6 +1284,7 @@ async function poll(){
       // 手选单流模式（点表格行触发，优先于自动跟踪；autoTrack 勾选状态保持）
       document.getElementById('flightViewTitle').textContent = '输出查看';
       document.getElementById('flightViewId').textContent = '#'+selectedFlight + (flightFlags[selectedFlight]&&flightFlags[selectedFlight].lst?'<-'+flightFlags[selectedFlight].lst:'');
+      fv.classList.remove('gridMode');
       fv.style.display = 'block';
       fv.style.gridTemplateColumns = '';
       fv.style.whiteSpace = 'pre-wrap';
@@ -1312,10 +1325,11 @@ async function poll(){
       if(show.length > 0){
         document.getElementById('flightViewTitle').textContent = '在途流预览';
         document.getElementById('flightViewId').textContent = show.length+' 个在途流';
+        // gridMode 让外框不滚、每格自己滚：整个输出区最多每格一根滚动条，不会出现外框+格子的嵌套两根。
+        fv.classList.add('gridMode');
         fv.style.display = 'grid';
         fv.style.gridTemplateColumns = 'repeat('+show.length+', 1fr)';
-        fv.style.gap = '4px';
-        fv.style.whiteSpace = '';
+        fv.style.whiteSpace = ''; // 清掉单流模式留下的 pre-wrap，格子的换行由 .cellPre 自己管
         fv.style.wordBreak = '';
         // 移除不在显示范围内的 cell（已结束或超出最多个数）
         Array.from(fv.children).forEach(function(cell){
@@ -1329,7 +1343,8 @@ async function poll(){
           if(!fv.querySelector('[data-id="'+f.id+'"]')){
             var cell = document.createElement('div');
             cell.dataset.id = f.id;
-            cell.innerHTML = '<div style="color:#9a9a9a;margin-bottom:2px">流 #'+f.id+lastTag(f)+' '+(f.model||'')+'</div><pre class="cellPre" style="max-height:240px;overflow:auto;background:#1a1a1a;border:1px solid #333;padding:6px;white-space:pre-wrap;word-break:break-all;margin:0;font:inherit">加载中…</pre>';
+            // 格子高度由 gridMode 撑满查看区，cellPre 高度自适应并自己滚动（样式在 CSS 里，不写 max-height）。
+            cell.innerHTML = '<div style="color:#9a9a9a;margin-bottom:2px;flex:0 0 auto">流 #'+f.id+lastTag(f)+' '+(f.model||'')+'</div><pre class="cellPre">加载中…</pre>';
             fv.appendChild(cell);
             var np = cell.querySelector('.cellPre');
             np.dataset.stick = '1'; // 默认跟踪底部；用户手动上滚后才停止跟随
@@ -1864,6 +1879,7 @@ document.getElementById('flightViewClose').onclick = () => {
   flightViewTree = false;
   flightViewTreeManual = false;
   var fv = document.getElementById('flightView');
+  fv.classList.remove('gridMode');
   fv.innerHTML = '';
   fv.style.gridTemplateColumns = '';
   updateFlightViewChrome();
@@ -2311,8 +2327,10 @@ var enHTMLRepl = [][2]string{
 	{`>交互式JSON</button>`, `>Interactive JSON</button>`},
 	{`>关闭</button>`, `>Close</button>`},
 	{`>[在途]</span>`, `>[in flight]</span>`},
-	{`' 在途 / '`, `' running / '`},
-	{`' 完成)'`, `' finished)'`},
+	{`· 在途 `, `· running `},
+	{`· 完成 `, `· finished `},
+	{`· 共 `, `· `},
+	{` 行'`, ` rows'`},
 	{`'在途流预览'`, `'In-flight preview'`},
 	{`'暂无在途流。'`, `'No streams in flight.'`},
 	{`'点击上方任意一行查看该流的内容。'`, `'Click any row below to inspect that stream.'`},
@@ -2412,11 +2430,10 @@ var enHTMLRepl = [][2]string{
 	{`<div class="k">重试</div>`, `<div class="k">Retries</div>`},
 	{`<div class="k">分类器</div>`, `<div class="k">Classifier</div>`},
 	{`card('首字', (d.avgFirstByte/1000).toFixed(2)+'s')`, `card('TTFT', (d.avgFirstByte/1000).toFixed(2)+'s')`},
-	{`s = f.status?f.status:'响应';`, `s = f.status?f.status:'Response';`},
-	{`s = '等待';`, `s = 'Waiting';`},
-	{`s = '路由';`, `s = 'Routing';`},
-	{`else s = '请求';`, `else s = 'Request';`},
-	{`return ['透传','pattern','分类器','fast','多模态','搜索'][r] || '透传';`, `return ['direct','pattern','classifier','fast','multimodal','search'][r] || 'direct';`},
+	{`return f.status?f.status:'响应';`, `return f.status?f.status:'Response';`},
+	{`return '等待';`, `return 'Waiting';`},
+	{`return '路由';`, `return 'Routing';`},
+	{`return '请求';`, `return 'Request';`},
 	{`var tags = ['','[Pattern]','[分类器]','[Fast]','[多模态]','[搜索]'];`, `var tags = ['','[Pattern]','[Classifier]','[Fast]','[Multimodal]','[Search]'];`},
 	{`return '<td>[尝试' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';`, `return '<td>[attempt ' + (f.attempt||1) + ': ' + fmtStageDur(f.attemptMs) + '] ' + fmtStageDur(f.stageMs) + '</td>';`},
 	{`return '<td>[退避中] ' + fmtStageDur(f.stageMs) + '</td>';`, `return '<td>[backing off] ' + fmtStageDur(f.stageMs) + '</td>';`},
@@ -2432,7 +2449,8 @@ var enHTMLRepl = [][2]string{
 	{`>加载中…</pre>`, `>Loading…</pre>`},
 	{`'（该流无透传内容：失败/重试用尽/非流式）'`, `'(No proxied content for this stream: failed / retries exhausted / non-streaming)'`},
 	{`'-- 流已结束 --'`, `'-- stream ended --'`},
-	{`show.length+' 个在途流'`, `show.length+' in-flight stream(s)'`},
+	{`+' 个在途流'`, `+' in-flight stream(s)'`},
+	{`margin-bottom:2px;flex:0 0 auto">流 #`, `margin-bottom:2px;flex:0 0 auto">Stream #`},
 	{`'（请求体拉取失败）'`, `'(failed to fetch the request body)'`},
 	{`'（该流请求体只剩截断版（前 256KB），不是完整 JSON，无法交互查看）'`, `'(Only a truncated copy (first 256KB) of this stream request body remains — not complete JSON, cannot browse interactively)'`},
 	{`'（该流未记录请求体，可点「看输出[渲染]」再点回重试）'`, `'(No request body recorded for this stream; click Output [rendered] then back to retry)'`},

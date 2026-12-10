@@ -300,6 +300,9 @@ func TestTrimFinishedLocked(t *testing.T) {
 			t.Fatalf("应留 id 2、3，实际 %+v", recorder.Finished)
 		}
 	})
+
+	// The cap counts finished streams only. That contract is covered where the in-flight registry is
+	// reachable: internal/recorder's TestFinishedCapExcludesInFlight.
 }
 
 // TestObsKeyOf verifies the observed cache-lifetime pairing key: an empty convID or upstreamKey on either side returns empty (no observation);

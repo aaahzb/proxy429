@@ -178,6 +178,38 @@ func TestMergedStreamTable(t *testing.T) {
 	}
 }
 
+// TestSingleScrollRegion pins the "at most one scrollbar per region" rule:
+//   - the viewer's grid mode must not scroll itself while its cells each scroll (that nesting was
+//     what produced two bars next to each other), and cells must fill the viewer instead of being
+//     capped by a fixed max-height that pushed the outer box into scrolling too
+//   - the status pane never scrolls the page: its height is the viewport minus the tab bar and it
+//     clips, so the only bars left are the ones inside the regions
+func TestSingleScrollRegion(t *testing.T) {
+	for _, want := range []string{
+		`#flightView.gridMode { display:grid; gap:4px; grid-template-rows:100%; overflow:hidden; white-space:normal; word-break:normal; }`,
+		`#flightView.gridMode > div { display:flex; flex-direction:column; min-height:0; overflow:hidden; }`,
+		`#flightView.gridMode .cellPre { flex:1 1 auto; min-height:0; overflow:auto;`,
+		`#pane-status.active { display:flex; flex-direction:column; min-height:0; overflow:hidden; }`,
+		`const paneH = Math.max(0, window.innerHeight - bar.getBoundingClientRect().height);`,
+	} {
+		if !strings.Contains(logViewerHTML, want) {
+			t.Errorf("single-scroll-region rule is missing: %q", want)
+		}
+	}
+	// The old fixed cap is what made the outer box scroll on top of each cell's own bar.
+	if strings.Contains(logViewerHTML, "max-height:240px;overflow:auto") {
+		t.Error("preview cells must not carry a fixed max-height: it forced the outer viewer to scroll as well")
+	}
+	// Every mode switch clears the grid class, otherwise a later single stream would inherit
+	// overflow:hidden and lose its scrollbar entirely.
+	if n := strings.Count(logViewerHTML, "classList.remove('gridMode')"); n < 3 {
+		t.Errorf("every viewer mode switch should clear gridMode, found %d", n)
+	}
+	if !strings.Contains(logViewerHTML, "fv.classList.add('gridMode');") {
+		t.Error("the multi-stream preview should enter gridMode")
+	}
+}
+
 func TestCompactionConsoleBadge(t *testing.T) {
 	if !strings.Contains(logViewerHTML, "f.compaction") || !strings.Contains(logViewerHTML, "f.compactSavePct") {
 		t.Error("model cell should render the [Compact] badge from f.compaction and fold in the reduction percent from f.compactSavePct")

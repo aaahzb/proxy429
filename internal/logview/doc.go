@@ -421,7 +421,7 @@ context_window = 500000</pre>
     <section class="docSec" id="doc-status" data-group="控制台参考">
       <h3>状态页与统计</h3>
       <p>状态页顶部是统计卡片：活跃/等待、发给上游、上游返回、缓存命中、输入（未命中）、输出、重试、分类器、首字、tok/s。下面是「输出查看」和一个合并的「流」表：在途的流和已完成的流在同一张表里，按编号倒序排列，在途的排在最上面，结束列显示琥珀色 <code>[在途]</code>，流一结束就换成时间戳。点任意一行在「输出查看」里看它的内容。</p>
-      <p>版面固定占一屏：「输出查看」始终占着表格上方的一块固定高度（没选中流时显示一句提示，不会消失），「流」表吃掉剩余高度并自己滚动（表头固定）。所以在途流来去、预览面板开关都不会推动别的区域。窗口太矮时退回整页滚动。</p>
+      <p>版面固定占一屏：「输出查看」始终占着表格上方的一块固定高度（没选中流时显示一句提示，不会消失），「流」表吃掉剩余高度并自己滚动（表头固定）。所以在途流来去、预览面板开关都不会推动别的区域。页面本身不滚动——滚动只发生在各区域内部，整页再出一根就是多余的第二根。输出查看里也是每处最多一根：单流时整个输出区一根；多流预览时外框不滚、每个预览格各自一根，不会出现外框和格子叠在一起的两根。</p>
       <p>系统代理开着但 <code>NO_PROXY</code> 未排除回环地址时（且配置了 <code>responses_listen</code>），状态页工具行下方会出现一行黄色小字，写明系统代理地址，并提示 Codex 可能报 503（Claude Code 和 Grok Build 直接连回环，不受影响）。它不上托盘、不改图标颜色；点右侧 × 后本次运行内不再出现（只在内存里记一笔，不写文件），重启代理会重新检测。到配置页底部重跑 Codex 一键命令可修好 <code>NO_PROXY</code>。</p>
       <h4>指标定义</h4>
       <ul>
@@ -437,7 +437,7 @@ context_window = 500000</pre>
       <p>点击「缓存命中」卡片，弹窗按真实上游模型拆分明细。底部「实测缓存时间」表按 URL 和模型归组，给出缓存存活时间的下界（≥）、上界（&lt;）、各界的形成时间和观测次数。输入不足 1024 token 的流不参与观测。</p>
       <p>点击「分类器」卡片看命中与改写明细，按 Claude Code 和 Codex 分列。</p>
       <p>「活跃度」打开最近 48 小时的热图，每格 15 分钟，可以切换按请求次数、输入+输出或输出着色。热图保存在配置文件旁的 <code>heatmap.dat</code>，重启不丢。</p>
-      <p>「清空统计」清空累计统计、最近完成流和活跃度热图，不清在途流和编号，也不清日志。「保留完成流」控制列表行数，默认 15，最大 200。</p>
+      <p>「清空统计」清空累计统计、最近完成流和活跃度热图，不清在途流和编号，也不清日志。「保留完成流」只控制已完成的流保留多少行，默认 15，最大 200；在途的流不算在这个额度里（列表标题会写明「在途 N · 完成 M · 共 X 行」），所以有 3 条在途时应看到 15 条完成、共 18 行。表格区域高度固定并内部滚动，一屏能看到的行数少于总行数时请滚动查看。</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="控制台参考">
@@ -929,7 +929,7 @@ context_window = 500000</pre>
     <section class="docSec" id="doc-status" data-group="Console Reference">
       <h3>Status tab &amp; stats</h3>
       <p>The Status tab opens with stat cards: Active/Waiting, To upstream, From upstream, Cache hit, Input (uncached), Output, Retries, Classifier, TTFT, tok/s. Below them sit the output viewer and one merged streams table: in-flight and finished streams share the same table, sorted by descending id, so running streams stay on top; their End column shows an amber <code>[in flight]</code> marker that turns into a timestamp the moment the stream finishes. Click any row to inspect that stream in the viewer.</p>
-      <p>The layout fills exactly one screen: the viewer always keeps its reserved block above the table (showing a hint instead of disappearing when nothing is selected), and the stream table absorbs the remaining height and scrolls internally with a sticky header. Streams arriving or finishing therefore never move anything else. On a very short window the page falls back to normal scrolling.</p>
+      <p>The layout fills exactly one screen: the viewer always keeps its reserved block above the table (showing a hint instead of disappearing when nothing is selected), and the stream table absorbs the remaining height and scrolls internally with a sticky header. Streams arriving or finishing therefore never move anything else. The page itself never scrolls — scrolling happens inside the regions only, since a page-level bar would be a redundant second one. Inside the viewer there is at most one bar per place: one for the whole viewer in single-stream mode, and one per preview pane in the multi-stream grid while the frame stays fixed, so bars never nest.</p>
       <p>When a system proxy is enabled and <code>NO_PROXY</code> does not exclude loopback (and <code>responses_listen</code> is configured), a small amber line appears just under the toolbar, naming the system proxy address and warning that Codex may report 503 (Claude Code and Grok Build reach loopback directly and are unaffected). It never touches the tray icon; clicking its × hides it for the current proxy run (an in-memory flag, nothing written to disk), and a restart re-checks. Re-run the Codex one-line setup command at the bottom of the Config tab to repair <code>NO_PROXY</code>.</p>
       <h4>Metric definitions</h4>
       <ul>
@@ -945,7 +945,7 @@ context_window = 500000</pre>
       <p>Clicking the Cache hit card opens a per-real-upstream-model breakdown. The "Measured cache lifetime" table at the bottom groups by URL and model and gives the lower bound (≥), upper bound (&lt;), how long each bound has stood, and observation counts. Streams with under 1024 input tokens are not sampled.</p>
       <p>Clicking the Classifier card shows hits and rewrite details, split by Claude Code and Codex.</p>
       <p>Activity opens a heatmap of the last 48 hours, one cell per 15 minutes, colorable by request count, input+output, or output. It is stored in <code>heatmap.dat</code> next to the config file and survives restarts.</p>
-      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Keep finished" controls the list length, default 15, maximum 200.</p>
+      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Keep finished" caps only how many <em>finished</em> streams stay in the list — default 15, maximum 200 — and running streams never consume that quota (the section header spells it out as "running N · finished M · total X rows"), so with 3 running you should see 15 finished rows, 18 in total. The table area has a fixed height and scrolls internally, so when it cannot show every row at once, scroll to see the rest.</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="Console Reference">
