@@ -78,11 +78,14 @@
 # the script also rewrites [compaction.pruning] retained = "after_request" in
 # place when the table exists and appends the table otherwise. That setting stops
 # requests below half the context window from replacing old tool results, so
-# their cached prompt prefix survives across turns. Without the option the table
-# is left untouched. A config that already defines compaction.pruning implicitly
-# (a top-level dotted key naming the table itself, or an inline table) cannot
-# take an explicit table header; the script warns and skips that one edit instead
-# of writing invalid TOML.
+# their cached prompt prefix survives across turns. Baking 0 (the console's box
+# unchecked) does the reverse: the retained this script writes is removed, and
+# the table is dropped when nothing else is left in it - a retained value of the
+# user's own, other keys and comments keep the table. With no baked value at all
+# (a link from an older console) the table is left untouched. A config that
+# already defines compaction.pruning implicitly (a top-level dotted key naming
+# the table itself, or an inline table) cannot take an explicit table header; the
+# script warns and skips that one edit instead of writing invalid TOML.
 
 set -uo pipefail
 
@@ -133,6 +136,11 @@ MODEL_COUNT=0
 
 CACHE_FRIENDLY=0
 [ "$BAKED_CACHE_FRIENDLY" = '1' ] && CACHE_FRIENDLY=1
+# cache=0 (the console's checkbox was unchecked): remove the retained this script writes, and drop
+# the table when nothing else is left in it. An empty anchor (a link baked by an older console) still
+# leaves the whole table untouched.
+CACHE_OFF=0
+[ "$BAKED_CACHE_FRIENDLY" = '0' ] && CACHE_OFF=1
 
 # ---------------------------------------------------------------- output helpers
 
@@ -1194,6 +1202,82 @@ do_install() {
 
   flush_section_keys
 
+  # cache=0: undo the cache-friendly edit a previous run made. Only the value this script writes is
+  # touched (a user's own retained survives), and the header goes only when the table would be left
+  # with nothing but blank lines - any other key or comment keeps it.
+  CACHE_REMOVED=''   # '' / 'key' / 'table' (for the closing summary)
+  if [ "$CACHE_OFF" -eq 1 ]; then
+    _hidx=-1
+    _i=0
+    while [ "$_i" -lt "$NOUT" ]; do
+      _t=$(_trim "${OUT[$_i]}")
+      case "$_t" in
+        '['*)
+          _t="${_t%%]*}"
+          while [ "${_t#[}" != "$_t" ]; do _t="${_t#[}"; done
+          _t=$(_trim "$_t")
+          _t=$(printf '%s' "$_t" | tr -d '"'"'" | tr -d '[:space:]')
+          if [ "$_t" = 'compaction.pruning' ]; then _hidx=$_i; break; fi
+          ;;
+      esac
+      _i=$((_i+1))
+    done
+    if [ "$_hidx" -ge 0 ]; then
+      _end=$NOUT
+      _i=$((_hidx+1))
+      while [ "$_i" -lt "$NOUT" ]; do
+        case "$(_trim "${OUT[$_i]}")" in '['*) _end=$_i; break ;; esac
+        _i=$((_i+1))
+      done
+      _drop=' '
+      _others=0
+      _i=$((_hidx+1))
+      while [ "$_i" -lt "$_end" ]; do
+        _t=$(_trim "${OUT[$_i]}")
+        if [ -n "$_t" ]; then
+          _k=$(_key_of "${OUT[$_i]}")
+          _v=''
+          [ "$_k" = 'retained' ] && _v=$(_val_of "$_t")
+          if [ "$_v" = '"after_request"' ] || [ "$_v" = "'after_request'" ]; then
+            _drop="$_drop$_i "
+          else
+            _others=$((_others+1))
+          fi
+        fi
+        _i=$((_i+1))
+      done
+      if [ "$_drop" != ' ' ]; then
+        # keep the blank line that separated the table from the previous section (it becomes the
+        # separator below); a table that was the last thing in the file leaves a trailing blank
+        _hstart=$_hidx
+        # delete from the end so the indices still pending stay valid (bash 3.2 has no portable array rebuild here)
+        _i=$((NOUT-1))
+        while [ "$_i" -ge 0 ]; do
+          _should=0
+          if [ "$_others" -eq 0 ]; then
+            if [ "$_i" -ge "$_hstart" ] && [ "$_i" -lt "$_end" ]; then _should=1; fi
+          else
+            case "$_drop" in *" $_i "*) _should=1 ;; esac
+          fi
+          if [ "$_should" -eq 1 ]; then
+            _j=$_i
+            while [ "$_j" -lt "$((NOUT-1))" ]; do OUT[$_j]="${OUT[$((_j+1))]}"; _j=$((_j+1)); done
+            NOUT=$((NOUT-1))
+          fi
+          _i=$((_i-1))
+        done
+        if [ "$_others" -eq 0 ]; then
+          while [ "$NOUT" -gt 0 ] && [ -z "$(_trim "${OUT[$((NOUT-1))]}")" ]; do NOUT=$((NOUT-1)); done
+          CACHE_REMOVED='table'
+          rep_add 'Removed [compaction.pruning] (cache-friendly off; the table held only retained)'
+        else
+          CACHE_REMOVED='key'
+          rep_add 'Removed compaction.pruning.retained (cache-friendly off; other keys kept)'
+        fi
+      fi
+    fi
+  fi
+
   # No [endpoints] table at all: append one. xai_api_base_url alone redirects both the
   # chat lane and the built-in web-search sub-client (measured with Grok Build 1.0.100:
   # every native model config follows it). models_base_url is deliberately not written:
@@ -1307,6 +1391,13 @@ do_install() {
   dim '  [features] remote_fetch = false (Grok keeps its own model catalog; the /model picker shows native grok ids)'
   if [ "$CACHE_FRIENDLY" -eq 1 ] && { [ "$PRUNING_FOUND" -eq 1 ] || [ -z "$PRUNING_CONFLICT" ]; }; then
     dim '  [compaction.pruning] retained = "after_request" (cache-friendly: prompts below half the context window keep their cached prefix)'
+  fi
+  if [ "$CACHE_REMOVED" = 'table' ]; then
+    dim '  [compaction.pruning] removed (cache-friendly off; the table held only retained)'
+  elif [ "$CACHE_REMOVED" = 'key' ]; then
+    dim '  [compaction.pruning] retained removed (cache-friendly off; other keys kept)'
+  elif [ "$CACHE_OFF" -eq 1 ]; then
+    dim '  [compaction.pruning] already clean (cache-friendly off; nothing to remove)'
   fi
   if [ "$SESSION_FOUND" -eq 1 ] || [ -z "$SESSION_CONFLICT" ]; then
     dim "  [session] auto_compact_threshold_percent = $COMPACT_PERCENT (compact at this percentage of a model's context window)"

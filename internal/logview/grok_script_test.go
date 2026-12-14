@@ -45,8 +45,11 @@ var grokScriptVariants = []grokScriptVariant{
 type grokScriptCase struct {
 	name  string
 	query string
-	seed  map[string]string // files written into GROK_HOME before the first run (subdirs are created)
-	runs  int               // sequential runs with the same baked script; 0 = 1
+	// queries, when non-empty, bakes a different script per run (run i uses queries[min(i, last)]);
+	// query is then unused. For transitions between two console states (cache on -> off).
+	queries []string
+	seed    map[string]string // files written into GROK_HOME before the first run (subdirs are created)
+	runs    int               // sequential runs; 0 = 1
 	// ctxWin / compact override the baked window values the case's query carries; 0 = 500000 / 95.
 	ctxWin  int
 	compact int
@@ -63,11 +66,14 @@ type grokScriptCase struct {
 // TestGrokScriptCacheFriendlyMerge runs the baked scripts to prove the cache-friendly edit
 // ([compaction.pruning] retained) only does what it should: append the table when absent
 // (idempotent on re-run), rewrite the key in place, insert a missing key into an existing table,
-// stay away entirely when the option is off, and skip only the conflicting edit (with a warning,
-// exit 0) when the config defines the table implicitly and an explicit table would be invalid TOML.
+// and skip only the conflicting edit (with a warning, exit 0) when the config defines the table
+// implicitly and an explicit table would be invalid TOML. cache=0 is the explicit off switch: it
+// removes only the value this script writes and drops the table when nothing else is left in it;
+// a link baked by an older console carries no cache parameter and still leaves the table alone.
 func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 	const q = "?base=http://127.0.0.1:8081/v1"
 	cacheQ, plainQ := q+"&cache=1", q
+	offQ := q + "&cache=0"
 	cases := []grokScriptCase{
 		{
 			// Address-only install into a brand-new GROK_HOME: only xai_api_base_url and
@@ -383,6 +389,77 @@ func TestGrokScriptCacheFriendlyMerge(t *testing.T) {
 			forbidden: []string{`"every_prompt"`},
 			wantOut:   []string{"Rewrote compaction.pruning.retained"},
 		},
+		{
+			// The console always bakes cache=1 or cache=0: unchecking must undo the edit a checked run
+			// made. Nothing else lives in the table, so it disappears entirely and the sections around
+			// it keep their blank separators (no blank-line pile-up, no fused tables).
+			name:    "cache-off-removes-table",
+			queries: []string{cacheQ, offQ},
+			seed:    map[string]string{"config.toml": "[features]\nremote_fetch = false\n"},
+			want: map[string]int{
+				"[compaction.pruning]":       0,
+				`retained = "after_request"`: 0,
+				"remote_fetch = false":       1,
+			},
+			forbidden: []string{"after_request"},
+			wantOut:   []string{"Removed [compaction.pruning] (cache-friendly off"},
+		},
+		{
+			// The switch is repeatable in both directions: off -> on -> off ends in the same shape.
+			name:    "cache-off-on-off-round-trip",
+			queries: []string{offQ, cacheQ, offQ},
+			seed:    map[string]string{"config.toml": "[features]\nremote_fetch = false\n"},
+			want: map[string]int{
+				"[compaction.pruning]":       0,
+				`retained = "after_request"`: 0,
+			},
+			forbidden: []string{"after_request"},
+			wantOut:   []string{"Removed [compaction.pruning] (cache-friendly off", "Added [compaction.pruning] retained"},
+		},
+		{
+			// Only the value this script writes is removed: the table stays for its other keys.
+			name:    "cache-off-keeps-sibling-keys",
+			queries: []string{cacheQ, offQ},
+			seed:    map[string]string{"config.toml": "[compaction.pruning]\nenabled = true\n"},
+			want: map[string]int{
+				"[compaction.pruning]":       1,
+				"enabled = true":             1,
+				`retained = "after_request"`: 0,
+			},
+			wantOut: []string{"Removed compaction.pruning.retained (cache-friendly off; other keys kept)"},
+		},
+		{
+			// A value the user set is never touched: cache=0 removes only "after_request".
+			name:    "cache-off-leaves-user-value",
+			queries: []string{offQ},
+			seed:    map[string]string{"config.toml": "[compaction.pruning]\nretained = \"every_prompt\"\n"},
+			want: map[string]int{
+				"[compaction.pruning]":      1,
+				`retained = "every_prompt"`: 1,
+			},
+			forbidden: []string{"after_request"},
+		},
+		{
+			// A comment owns the table visually; removing the key must not orphan the comment.
+			name:    "cache-off-keeps-commented-table",
+			queries: []string{cacheQ, offQ},
+			seed:    map[string]string{"config.toml": "[compaction.pruning]\n# tuned by hand\n"},
+			want: map[string]int{
+				"[compaction.pruning]": 1,
+				"# tuned by hand":      1,
+			},
+			forbidden: []string{"after_request"},
+		},
+		{
+			// A link baked by an older console carries no cache parameter at all; that state keeps the
+			// old meaning (leave the table untouched) instead of silently deleting the setting.
+			name:    "cache-unspecified-leaves-table",
+			queries: []string{cacheQ, plainQ},
+			want: map[string]int{
+				"[compaction.pruning]":       1,
+				`retained = "after_request"`: 1,
+			},
+		},
 	}
 	for _, v := range grokScriptVariants {
 		v := v
@@ -479,22 +556,32 @@ func runGrokScriptCase(t *testing.T, v grokScriptVariant, shell string, c grokSc
 			t.Fatalf("写入种子文件 %s 失败: %v", name, err)
 		}
 	}
-	// Bake through the real handler, exactly like the one-line command the console hands out.
-	code, body := serveCodexScript(t, grokScriptHandler(v.tpl, v.anchors, !v.ps1), v.endpoint+c.query)
-	if code != http.StatusOK {
-		t.Fatalf("烤制 %s 状态码 = %d（应为 200）", v.file, code)
-	}
-	scriptPath := filepath.Join(dir, v.file)
-	if err := os.WriteFile(scriptPath, body, 0o755); err != nil {
-		t.Fatalf("写入脚本失败: %v", err)
-	}
-
 	runs := c.runs
 	if runs == 0 {
 		runs = 1
+		if len(c.queries) > 0 {
+			runs = len(c.queries) // one run per baked command, in order
+		}
 	}
 	var allOut strings.Builder
+	scriptPath := filepath.Join(dir, v.file)
 	for i := 0; i < runs; i++ {
+		// Bake through the real handler, exactly like the one-line command the console hands out;
+		// a multi-query case re-bakes for every run (on -> off has to fetch the other command).
+		query := c.query
+		if len(c.queries) > 0 {
+			query = c.queries[len(c.queries)-1]
+			if i < len(c.queries) {
+				query = c.queries[i]
+			}
+		}
+		code, body := serveCodexScript(t, grokScriptHandler(v.tpl, v.anchors, !v.ps1), v.endpoint+query)
+		if code != http.StatusOK {
+			t.Fatalf("烤制 %s 状态码 = %d（应为 200）", v.file, code)
+		}
+		if err := os.WriteFile(scriptPath, body, 0o755); err != nil {
+			t.Fatalf("写入脚本失败: %v", err)
+		}
 		allOut.WriteString(execGrokScript(t, shell, scriptPath, home, v.ps1, stubNative, stubMSYS))
 	}
 

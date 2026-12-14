@@ -37,8 +37,9 @@ var grokSHAnchors = [5]string{"BAKED_BASE_URL=''", "BAKED_CONTEXT_WINDOW=''", "B
 //	?base=<url>     Responses listener address (empty = the script asks or uses its default)
 //	?ctx=500000     context window written to every built-in model's [model."<id>"] table (empty = 500000; range 4096..2000000)
 //	?compact=95     auto-compact trigger percentage, written to [session] auto_compact_threshold_percent (empty = 95; range 1..99)
-//	?cache=1        cache-friendly run: the script also sets [compaction.pruning] retained = "after_request";
-//	                empty = leave the table untouched; only the literal value 1 is accepted
+//	?cache=1|0       cache-friendly on/off: 1 sets [compaction.pruning] retained = "after_request", 0 removes
+//	                the retained this script writes (and drops the table when nothing else is left in it);
+//	                empty = leave the table untouched (links from older consoles keep their old meaning)
 //	?action=restore restore the pre-install backup directly (empty = install; the only other legal value)
 //
 // The script writes the proxy address, the compaction/window settings and never a default model name; legacy query
@@ -68,9 +69,10 @@ func grokScriptHandler(tpl []byte, anchors [5]string, isSH bool) http.HandlerFun
 			http.Error(w, msg, http.StatusBadRequest)
 			return
 		}
-		// cache is a boolean switch; only the literal 1 bakes a non-empty anchor
-		if cache != "" && cache != "1" {
-			http.Error(w, "cache parameter must be 1", http.StatusBadRequest)
+		// cache is a three-state switch: 1 = on, 0 = explicitly off (remove what an earlier run wrote),
+		// empty = leave the table alone (a link baked by an older console never carried the parameter)
+		if cache != "" && cache != "1" && cache != "0" {
+			http.Error(w, "cache parameter must be 0 or 1", http.StatusBadRequest)
 			return
 		}
 		out := tpl

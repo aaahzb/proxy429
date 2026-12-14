@@ -62,11 +62,14 @@ With the web console's "cache-friendly" option baked in (BAKED_CACHE_FRIENDLY=1)
 the script also rewrites [compaction.pruning] retained = "after_request" in
 place when the table exists and appends the table otherwise. That setting stops
 requests below half the context window from replacing old tool results, so
-their cached prompt prefix survives across turns. Without the option the table
-is left untouched. A config that already defines compaction.pruning implicitly
-(a top-level dotted key naming the table itself, or an inline table) cannot
-take an explicit table header; the script warns and skips that one edit instead
-of writing invalid TOML.
+their cached prompt prefix survives across turns. Baking 0 (the console's box
+unchecked) does the reverse: the retained this script writes is removed, and
+the table is dropped when nothing else is left in it - a retained value of the
+user's own, other keys and comments keep the table. With no baked value at all
+(a link from an older console) the table is left untouched. A config that
+already defines compaction.pruning implicitly (a top-level dotted key naming
+the table itself, or an inline table) cannot take an explicit table header; the
+script warns and skips that one edit instead of writing invalid TOML.
 #>
 
 # ============================================================================
@@ -107,6 +110,10 @@ $BAKED_CACHE_FRIENDLY = ''
 $BAKED_ACTION = ''
 
 $CacheFriendly = ($BAKED_CACHE_FRIENDLY -eq '1')
+# cache=0 (the console's checkbox was unchecked): remove the retained this script writes, and drop
+# the table when nothing else is left in it. An empty anchor (a link baked by an older console that
+# never carried the parameter) still leaves the whole table untouched.
+$CacheOff = ($BAKED_CACHE_FRIENDLY -eq '0')
 
 $ABORT_SENTINEL = '__PROXY429_SETUP_ABORT__'
 
@@ -894,6 +901,58 @@ function Invoke-Proxy429Install {
 
     if ($inEndpoints -or $inFeatures -or $inPruning -or $inSession -or $inModelWindow -ne '') { Flush-SectionKeys }
 
+    # cache=0: undo the cache-friendly edit a previous run made. Only the value this script writes is
+    # touched (a user's own retained survives), and the header goes only when the table would be left
+    # with nothing but blank lines — any other key or comment keeps it.
+    $CacheRemoved = ''      # '' / 'key' / 'table' (for the closing summary)
+    if ($CacheOff) {
+        $hdrIdx = -1
+        for ($i = 0; $i -lt $Out.Count; $i++) {
+            $t = $Out[$i].Trim()
+            if (-not $t.StartsWith('[')) { continue }
+            if (($ci = $t.IndexOf(']')) -gt 0) { $t = $t.Substring(0, $ci + 1) }
+            $t = ($t.TrimStart('[').TrimEnd(']').Trim().Replace('"','').Replace("'",'') -replace '\s','')
+            if ($t -ceq 'compaction.pruning') { $hdrIdx = $i; break }
+        }
+        if ($hdrIdx -ge 0) {
+            $endIdx = $Out.Count
+            for ($i = $hdrIdx + 1; $i -lt $Out.Count; $i++) {
+                if ($Out[$i].Trim().StartsWith('[')) { $endIdx = $i; break }
+            }
+            $drop = New-Object System.Collections.Generic.List[int]
+            $others = 0
+            for ($i = $hdrIdx + 1; $i -lt $endIdx; $i++) {
+                $t = $Out[$i].Trim()
+                if ($t -eq '') { continue }
+                $k = ''
+                $v = ''
+                if (-not $t.StartsWith('#')) {
+                    $eq = $t.IndexOf('=')
+                    if ($eq -gt 0) {
+                        $k = $t.Substring(0, $eq).Trim().Replace('"','').Replace("'",'').Trim()
+                        $v = $t.Substring($eq + 1).Trim()
+                    }
+                }
+                if ($k -ceq 'retained' -and ($v -ceq '"after_request"' -or $v -ceq "'after_request'")) { $drop.Add($i); continue }
+                $others++
+            }
+            if ($drop.Count -gt 0) {
+                if ($others -eq 0) {
+                    # Keep the blank line that separated the table from the previous section (it becomes
+                    # the separator below); a table that was the last thing in the file leaves a trailing blank.
+                    for ($i = $endIdx - 1; $i -ge $hdrIdx; $i--) { $Out.RemoveAt($i) }
+                    while ($Out.Count -gt 0 -and $Out[$Out.Count - 1].Trim() -eq '') { $Out.RemoveAt($Out.Count - 1) }
+                    $CacheRemoved = 'table'
+                    $Report.Add('Removed [compaction.pruning] (cache-friendly off; the table held only retained)')
+                } else {
+                    for ($i = $drop.Count - 1; $i -ge 0; $i--) { $Out.RemoveAt($drop[$i]) }
+                    $CacheRemoved = 'key'
+                    $Report.Add('Removed compaction.pruning.retained (cache-friendly off; other keys kept)')
+                }
+            }
+        }
+    }
+
     # No [endpoints] table at all: append one. xai_api_base_url alone redirects both the
     # chat lane and the built-in web-search sub-client (measured with Grok Build 1.0.100:
     # every native model config follows it). models_base_url is deliberately not written:
@@ -1002,6 +1061,13 @@ function Invoke-Proxy429Install {
     }
     if ($sessionFound -or $sessionConflict -eq '') {
         Write-Dim  "  [session] auto_compact_threshold_percent = $($script:CompactPercent) (compact at this percentage of a model's context window)"
+    }
+    if ($CacheRemoved -eq 'table') {
+        Write-Dim  '  [compaction.pruning] removed (cache-friendly off; the table held only retained)'
+    } elseif ($CacheRemoved -eq 'key') {
+        Write-Dim  '  [compaction.pruning] retained removed (cache-friendly off; other keys kept)'
+    } elseif ($CacheOff) {
+        Write-Dim  '  [compaction.pruning] already clean (cache-friendly off; nothing to remove)'
     }
     if ($ModelIds.Count -gt 0) {
         $AppliedIds = @()

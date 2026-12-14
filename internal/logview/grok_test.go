@@ -224,6 +224,26 @@ func TestGrokScriptHandlerBake(t *testing.T) {
 			t.Errorf("旧参数不应再被烤进脚本（发现 %s）", banned)
 		}
 	}
+
+	// cache=0 is the explicit "off" state (the console always sends one of the two): baked verbatim,
+	// so an unchecked box produces the command that removes what the checked one wrote.
+	for _, c := range []struct {
+		name string
+		h    http.HandlerFunc
+		path string
+		want string
+	}{
+		{"ps1 cache off", grokScriptHandler(grokSetupPS1, grokPS1Anchors, false), "/__groksetup.ps1?cache=0", "$BAKED_CACHE_FRIENDLY = '0'"},
+		{"sh cache off", grokScriptHandler(grokSetupSH, grokSHAnchors, true), "/__groksetup.sh?cache=0", "BAKED_CACHE_FRIENDLY='0'"},
+	} {
+		code, body := serveCodexScript(t, c.h, c.path)
+		if code != http.StatusOK {
+			t.Fatalf("%s 状态码 = %d（应为 200）", c.name, code)
+		}
+		if !bytes.Contains(body, []byte(c.want)) {
+			t.Errorf("%s 烤制结果缺少 %q", c.name, c.want)
+		}
+	}
 }
 
 // TestGrokScriptHandlerValidation verifies the query whitelist validation and the action parameter.
@@ -234,7 +254,8 @@ func TestGrokScriptHandlerValidation(t *testing.T) {
 		"base 含单引号":      "/__groksetup.ps1?base=http://x%27y",
 		"base 含空格":       "/__groksetup.ps1?base=http://x%20y",
 		"base 超长":        "/__groksetup.ps1?base=http://" + strings.Repeat("a", 200),
-		"cache 非 1":      "/__groksetup.ps1?cache=2",
+		"cache 非 0/1":    "/__groksetup.ps1?cache=2",
+		"cache 空串外值":     "/__groksetup.ps1?cache=yes",
 		"ctx 非数字":        "/__groksetup.ps1?ctx=abc",
 		"ctx 越界":         "/__groksetup.ps1?ctx=4095",
 		"compact 越界":     "/__groksetup.ps1?compact=100",
@@ -315,7 +336,7 @@ func TestGrokScriptHandlerLocalOnly(t *testing.T) {
 func TestLogViewerGrokCacheToggle(t *testing.T) {
 	for _, want := range []string{
 		`id="grokCache"`,
-		`if(document.getElementById('grokCache').checked) qs += '&cache=1';`,
+		`qs += '&cache=' + (document.getElementById('grokCache').checked ? '1' : '0');`,
 		`document.getElementById('grokCache').addEventListener('change', genGrokCmds);`,
 	} {
 		if !strings.Contains(logViewerHTML, want) {

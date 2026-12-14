@@ -766,10 +766,15 @@ code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18
 [ "$code" = "400" ] || { echo "GROKSETUP BAD-CTX NOT 400 (got $code)"; grokgui=0; }
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?action=keep")
 [ "$code" = "400" ] || { echo "GROKSETUP BAD-ACTION NOT 400 (got $code)"; grokgui=0; }
-# The cache-friendly checkbox bakes cache=1; any other value is rejected.
+# The cache-friendly checkbox bakes cache=1 (on) or cache=0 (unchecked: undo the edit); any other value is rejected.
 code=$(curl -s -o "$OUT/groksetup-cache.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?base=http://127.0.0.1:18084/v1&ctx=131072&compact=90&cache=1")
 [ "$code" = "200" ] || { echo "GROKSETUP CACHE BAKE HTTP $code"; grokgui=0; }
 grep -qF "BAKED_CACHE_FRIENDLY='1'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE NOT BAKED"; grokgui=0; }
+code=$(curl -s -o "$OUT/groksetup-cacheoff.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__groksetup.sh?base=http://127.0.0.1:18084/v1&ctx=131072&compact=90&cache=0")
+[ "$code" = "200" ] || { echo "GROKSETUP CACHE-OFF BAKE HTTP $code"; grokgui=0; }
+grep -qF "BAKED_CACHE_FRIENDLY='0'" "$OUT/groksetup-cacheoff.sh" || { echo "GROKSETUP CACHE-OFF NOT BAKED"; grokgui=0; }
+grep -qF 'Removed [compaction.pruning] (cache-friendly off' "$OUT/groksetup-cacheoff.sh" || { echo "GROKSETUP CACHE-OFF SCRIPT LACKS THE REMOVAL BRANCH"; grokgui=0; }
+grep -qF "'&cache=' + (document.getElementById('grokCache').checked ? '1' : '0')" "$OUT/page.html" || { echo "GROK CACHE TOGGLE NO LONGER SENDS 0/1"; grokgui=0; }
 grep -qF "BAKED_CONTEXT_WINDOW='131072'" "$OUT/groksetup-cache.sh" || { echo "GROKSETUP CACHE VARIANT LOST THE WINDOW"; grokgui=0; }
 # The cache-friendly branch must carry the pruning.retained edit (the title_refresh rewrite was
 # removed in 1.5.0: the proxy now restores the parent chain's tools on the refresh instead).
@@ -943,6 +948,18 @@ grep -qF 'every_prompt' "$GC/config.toml" && { echo "GROK SCRIPT: old retained v
 PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; tail -5 "$OUT/grok-cache-install2.log"; grokscript=0; }
 [ "$(grep -cF '[compaction.pruning]' "$GC/config.toml")" = 1 ] && [ "$(grep -cF 'retained = "after_request"' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache edit not idempotent"; grokscript=0; }
 [ "$(grep -cF 'context_window = 131072' "$GC/config.toml")" = 2 ] || { echo "GROK SCRIPT: cache rerun changed the window tables"; grokscript=0; }
+# Unchecking (cache=0) removes the retained the checked run wrote: the table stays for its other keys.
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cacheoff.sh" >"$OUT/grok-cacheoff.log" 2>&1 || { echo "GROK SCRIPT CACHE-OFF RUN FAILED"; tail -5 "$OUT/grok-cacheoff.log"; grokscript=0; }
+grep -qF 'retained = "after_request"' "$GC/config.toml" && { echo "GROK SCRIPT: cache=0 left the retained behind"; grokscript=0; }
+[ "$(grep -cF 'enabled = true' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache=0 dropped the table's other keys"; grokscript=0; }
+grep -qF 'cache-friendly off' "$OUT/grok-cacheoff.log" || { echo "GROK SCRIPT: cache=0 did not report the removal"; grokscript=0; }
+# A pruning-only table disappears with its header (no empty table left behind).
+GO="$OUT/grokh-cacheoff"; rm -rf "$GO"; mkdir -p "$GO"
+printf '[features]\nremote_fetch = false\n' > "$GO/config.toml"
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GO" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cacheon.log" 2>&1 || { echo "GROK SCRIPT CACHE ON (pruning-only) FAILED"; tail -5 "$OUT/grok-cacheon.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GO" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cacheoff.sh" >"$OUT/grok-cacheoff2.log" 2>&1 || { echo "GROK SCRIPT CACHE OFF (pruning-only) FAILED"; tail -5 "$OUT/grok-cacheoff2.log"; grokscript=0; }
+grep -qF '[compaction.pruning]' "$GO/config.toml" && { echo "GROK SCRIPT: cache=0 left an empty pruning table"; grokscript=0; }
+grep -qF 'remote_fetch = false' "$GO/config.toml" || { echo "GROK SCRIPT: cache=0 lost the features table"; grokscript=0; }
 
 # The restore action (piped stdin answers the confirmation - no pty in CI) brings the backup bytes back and
 # removes the backup directory.
