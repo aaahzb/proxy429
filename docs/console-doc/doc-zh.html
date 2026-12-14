@@ -48,6 +48,16 @@ grok --version</pre>
       <p><code>GROK_CHANNEL=stable</code> 固定稳定渠道，能打印出版本号就说明装好了。装好后回到「快速上手」把客户端接到代理；升级客户端后重跑一次一键配置，新版本新增的内置模型才会拿到窗口设置。</p>
     </section>
 
+    <section class="docSec" id="doc-dsh" data-group="开始使用">
+      <h3>DSH 设置提示</h3>
+      <p>DSH 在 GUI 里配好 Anthropic 口（base URL、协议、模型、Reasoning levels）之后，请求仍可能不带 adaptive 思考：DSH 默认不会给自定义的 Anthropic 兼容上游开 adaptive，GUI 没有这个开关，环境变量和单次请求参数也覆盖不了。想让上游收到 <code>thinking.type: adaptive</code> 加 <code>output_config.effort</code>，唯一的位置是 profile 的 patch 层文件 <code>cordis.patch.yml</code>：在 <code>llm-pi-ai → providers.&lt;提供商名&gt;.models[0]</code> 下加 <code>compat.forceAdaptiveThinking: true</code>。</p>
+      <pre data-copy="复制" data-done="已复制">            compat:
+              forceAdaptiveThinking: true</pre>
+      <p><code>providers</code> 下面那一层是加提供商时自己起的名字，本教程用 <code>proxy429</code> 举例，别人叫什么都行——先看 <code>cordis.patch.yml</code> 的 <code>providers:</code> 段里有几个键，指向本代理地址的那个就是。<code>models[0]</code> 同理是模型条目在数组里的位置，条目顺序变了要跟着改。</p>
+      <p>依据 pi-ai 的 compat 说明：该字段表示「无论模型 ID 是什么都强制 adaptive 思考（<code>thinking.type: adaptive</code> 加 <code>output_config.effort</code>）；自定义的 Anthropic 兼容上游，只要某个模型需要 adaptive 格式，就应设为 true」（<code>compat-schema.js</code>）。内置目录里走 Anthropic Messages 的条目也有这样标的，行为一致。</p>
+      <p>改完重启 DSH 发一条请求，控制台的 API 列出现 <code>adaptive</code>（或档位词）就是生效了。整节连同文件路径复制给 AI，就能让它替你改。</p>
+    </section>
+
     <section class="docSec" id="doc-quickstart" data-group="开始使用">
       <h3>快速上手</h3>
       <ol class="docSteps">

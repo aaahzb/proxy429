@@ -48,6 +48,16 @@ grok --version</pre>
       <p><code>GROK_CHANNEL=stable</code> pins the stable channel; a printed version number means the install worked. Once installed, go back to "Quick start" to wire the client to the proxy; after a client upgrade, re-run the one-click setup so newly added built-in models get the window settings.</p>
     </section>
 
+    <section class="docSec" id="doc-dsh" data-group="Getting Started">
+      <h3>DSH setup tip</h3>
+      <p>After DSH is pointed at the Anthropic port through its GUI (base URL, protocol, model, reasoning levels), its requests may still arrive without adaptive thinking: DSH does not enable adaptive for a custom Anthropic-compatible upstream by default, the GUI has no switch for it, and neither environment variables nor per-request parameters can override it. To make the upstream receive <code>thinking.type: adaptive</code> plus <code>output_config.effort</code>, the only place is the profile's patch-layer file <code>cordis.patch.yml</code>: under <code>llm-pi-ai → providers.&lt;provider name&gt;.models[0]</code> add <code>compat.forceAdaptiveThinking: true</code>.</p>
+      <pre data-copy="Copy" data-done="Copied">            compat:
+              forceAdaptiveThinking: true</pre>
+      <p>The level under <code>providers</code> is the name you gave the provider when adding it — this guide uses <code>proxy429</code> as the example, and any other name works. Check the <code>providers:</code> block of <code>cordis.patch.yml</code>: the key whose base URL points at this proxy is the one to edit. Likewise <code>models[0]</code> is the model entry's position in the array, so it shifts if the entry order changes.</p>
+      <p>This follows pi-ai's compat description: the field means "Whether to force adaptive thinking (thinking.type: adaptive plus output_config.effort) regardless of model ID… Custom Anthropic-compatible providers can set this to true for any model whose upstream requires the adaptive format" (<code>compat-schema.js</code>). Built-in catalog entries that speak Anthropic Messages are flagged the same way.</p>
+      <p>Restart DSH and send one request; the console's API column showing <code>adaptive</code> (or an effort word) means it took effect. Paste this whole section, file path included, into an AI and it can make the edit for you.</p>
+    </section>
+
     <section class="docSec" id="doc-quickstart" data-group="Getting Started">
       <h3>Quick start</h3>
       <ol class="docSteps">
