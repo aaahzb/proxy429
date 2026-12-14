@@ -463,7 +463,7 @@ context_window = 500000</pre>
       <h3>Stream viewer</h3>
       <p>Clicking any in-flight or finished row opens the stream viewer below. The content button cycles four states: Request body → Output [rendered] → Output [raw stream] → Output [non-stream].</p>
       <ul>
-        <li><b>Rendered</b>: the SSE event stream parsed into readable text.</li>
+        <li><b>Rendered</b>: the SSE event stream parsed into readable text. Non-streaming JSON responses (the path standalone search sub-agents usually take) render the same way: thinking, the server-side search call with its query, the result source list and the answer, in arrival order; a search that failed shows its error code.</li>
         <li><b>Raw stream</b>: the verbatim SSE bytes.</li>
         <li><b>Non-stream</b>: the events assembled into the final JSON. An incomplete stream is labeled as a partial snapshot. In this state Interactive JSON builds its tree directly from the assembled object.</li>
         <li><b>Request body</b>: the request that produced this stream, pretty-printed JSON.</li>

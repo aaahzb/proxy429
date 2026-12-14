@@ -469,7 +469,7 @@ context_window = 500000</pre>
       <h3>流查看器</h3>
       <p>点击在途流或最近完成流的任意一行，下方打开流查看器。内容按钮循环四种状态：请求体 → 输出[渲染] → 输出[流式原始] → 输出[非流式]。</p>
       <ul>
-        <li><b>渲染</b>：把 SSE 事件流解析成可读文本。</li>
+        <li><b>渲染</b>：把 SSE 事件流解析成可读文本。非流式的 JSON 响应（独立搜索子代理常走这条路）同样渲染：思考、服务端搜索调用（含查询词）、搜索结果来源列表、正文按出现顺序排开；搜索本身失败时显示错误码。</li>
         <li><b>流式原始</b>：逐字显示 SSE 原文。</li>
         <li><b>非流式</b>：把事件流拼成最终 JSON。流没完整到达时会注明是部分快照。此状态下「交互式JSON」直接对拼好的对象成树。</li>
         <li><b>请求体</b>：复现产生这条流的请求。JSON 自动美化。</li>
@@ -977,7 +977,7 @@ context_window = 500000</pre>
       <h3>Stream viewer</h3>
       <p>Clicking any in-flight or finished row opens the stream viewer below. The content button cycles four states: Request body → Output [rendered] → Output [raw stream] → Output [non-stream].</p>
       <ul>
-        <li><b>Rendered</b>: the SSE event stream parsed into readable text.</li>
+        <li><b>Rendered</b>: the SSE event stream parsed into readable text. Non-streaming JSON responses (the path standalone search sub-agents usually take) render the same way: thinking, the server-side search call with its query, the result source list and the answer, in arrival order; a search that failed shows its error code.</li>
         <li><b>Raw stream</b>: the verbatim SSE bytes.</li>
         <li><b>Non-stream</b>: the events assembled into the final JSON. An incomplete stream is labeled as a partial snapshot. In this state Interactive JSON builds its tree directly from the assembled object.</li>
         <li><b>Request body</b>: the request that produced this stream, pretty-printed JSON.</li>

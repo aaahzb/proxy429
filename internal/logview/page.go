@@ -697,6 +697,13 @@ function parseSSEHTML(raw){
   var curText = null, curThink = null;
   function textBlock(){ if(!curText){ curText = {type:'text', text:''}; blocks.push(curText); } return curText; }
   function thinkBlock(){ if(!curThink){ curThink = {type:'think', text:''}; blocks.push(curThink); } return curThink; }
+  // web_search_tool_result 的 content 正常是 web_search_result 数组；上游出错时给的是
+  // {type:'web_search_tool_result_error', error_code} 对象，照错误块渲染，不能把它当数组用。
+  function searchBlock(content){
+    if(Array.isArray(content)) return {type:'search', results: content};
+    var ec = (content && (content.error_code || content.type)) || '';
+    return {type:'error', msg: 'web_search_tool_result ' + ec};
+  }
   // Responses output 数组 → blocks（response.completed 兜底与非流式 response 对象共用）：
   // message→text、reasoning→think、function_call/custom_tool_call→tool、web_search_call→search。
   function renderResponsesOutput(output){
@@ -713,7 +720,7 @@ function parseSSEHTML(raw){
         blocks.push({type:'tool', name: it.name || it.type, input: it.arguments || it.input || ''});
       } else if(it.type === 'web_search_call'){
         var act = it.action || {};
-        var srcs = (act.sources || []).map(function(s){ return {title:'', url: (s && s.url) || s || ''}; });
+        var srcs = Array.isArray(act.sources) ? act.sources.map(function(s){ return {title:'', url: (s && s.url) || s || ''}; }) : [];
         blocks.push({type:'search', query: act.query || '', results: srcs});
       }
     });
@@ -756,7 +763,7 @@ function parseSSEHTML(raw){
         if(!rsb){ rsb = {type:'search', query:'', results:[]}; blocks.push(rsb); if(it.id) rIdx[it.id] = rsb; curText = null; curThink = null; }
         var act = it.action || {};
         if(act.query && !rsb.query) rsb.query = act.query;
-        if(act.sources && rsb.results.length === 0){
+        if(Array.isArray(act.sources) && rsb.results.length === 0){
           rsb.results = act.sources.map(function(s){ return {title:'', url: (s && s.url) || s || ''}; });
         }
       } else if(it.type === 'reasoning' && Array.isArray(it.summary)){
@@ -786,7 +793,7 @@ function parseSSEHTML(raw){
         var tb = {type:'tool', name: cb.name || cb.type, input: ''};
         blocks.push(tb); idx[j.index] = tb; curText = null; curThink = null;
       } else if(cb.type === 'web_search_tool_result'){
-        var sb = {type:'search', results: cb.content || []};
+        var sb = searchBlock(cb.content);
         blocks.push(sb); idx[j.index] = sb; curText = null; curThink = null;
       } else if(cb.type === 'redacted_thinking'){
         blocks.push({type:'think', text: '[已编辑思考（加密）]'});
@@ -842,11 +849,13 @@ function parseSSEHTML(raw){
     try {
       var nj = JSON.parse(raw.trim());
       if(Array.isArray(nj.content)){
-        // Anthropic 非流式：{content:[{type:'text'|'thinking'|'tool_use'|'redacted_thinking'}]}
+        // Anthropic 非流式：{content:[{type:'text'|'thinking'|'tool_use'|'server_tool_use'|'web_search_tool_result'|'redacted_thinking'}]}
+        // 独立搜索子代理常走非流式（stream:false），服务端工具块必须和流式一样渲染，否则搜索内容整块消失。
         nj.content.forEach(function(c){
           if(c.type === 'text' && c.text) blocks.push({type:'text', text:c.text});
           else if(c.type === 'thinking' && c.thinking) blocks.push({type:'think', text:c.thinking});
-          else if(c.type === 'tool_use') blocks.push({type:'tool', name:c.name||'tool_use', input: JSON.stringify(c.input||{})});
+          else if(c.type === 'tool_use' || c.type === 'server_tool_use') blocks.push({type:'tool', name:c.name||c.type, input: JSON.stringify(c.input||{})});
+          else if(c.type === 'web_search_tool_result') blocks.push(searchBlock(c.content));
           else if(c.type === 'redacted_thinking') blocks.push({type:'think', text:'[已编辑思考（加密）]'});
         });
       } else if(nj.choices && nj.choices[0] && nj.choices[0].message){
@@ -870,9 +879,10 @@ function parseSSEHTML(raw){
     else if(b.type === 'tool') html += '<div class="ss-tool">🔧 <b>'+esc(b.name)+'</b> <code>'+esc(b.input)+'</code></div>';
     else if(b.type === 'error') html += '<div class="ss-error">⛔ <b>错误</b> '+esc(b.msg)+'</div>';
     else if(b.type === 'search'){
+      var rs = Array.isArray(b.results) ? b.results : [];
       var q = b.query ? ' <code>'+esc(b.query)+'</code>' : ''; // Responses web_search_call 带查询词
-      var items = (b.results||[]).map(function(r){ return '<div>· '+esc(r.title||'')+' <span class="ss-url">'+esc(r.url||'')+'</span></div>'; }).join('');
-      html += '<div class="ss-search">🔍 搜索结果'+q+' ('+(b.results||[]).length+')'+items+'</div>';
+      var items = rs.map(function(r){ return '<div>· '+esc(r.title||'')+' <span class="ss-url">'+esc(r.url||'')+'</span></div>'; }).join('');
+      html += '<div class="ss-search">🔍 搜索结果'+q+' ('+rs.length+')'+items+'</div>';
     }
   });
   return html;
