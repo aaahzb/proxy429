@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"proxy429/internal/logview"
 	"proxy429/internal/recorder"
@@ -171,6 +172,106 @@ func TestRecentFlightsCacheRefreshed(t *testing.T) {
 	recorder.Flights.Unregister(92)
 	if got := call(); !strings.Contains(got, ":") {
 		t.Errorf("在途流结束后应恢复实时递增，实际 %q", got)
+	}
+}
+
+// TestRecentFlightsCacheAgeSupersededBracket verifies superseded finished rows keep the final cache age they
+// reached when the next same-key stream refreshed the cache: the same [m:ss] bracket the row showed while that
+// stream was in flight, now permanent instead of "-". Session-less rows still show "-", and the newest row of a
+// key keeps counting.
+func TestRecentFlightsCacheAgeSupersededBracket(t *testing.T) {
+	resetStats()
+	oldFinished := recorder.Finished
+	defer func() { recorder.Finished = oldFinished }()
+
+	t0 := time.Now()
+	// Chain of three same-key rows: #1 at -10min, #2 at -6min, #3 (newest) at -2min.
+	recorder.Finished = []recorder.FinishedFlight{
+		{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-10 * time.Minute)},
+		{ID: 2, ConvKey: "s1|route:a", Start: t0.Add(-6 * time.Minute)},
+		{ID: 3, ConvKey: "s1|route:a", Start: t0.Add(-2 * time.Minute)},
+		{ID: 4, ConvKey: "", Start: t0.Add(-1 * time.Minute)},
+	}
+	req := httptest.NewRequest("GET", "/__recentflights", nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	rec := httptest.NewRecorder()
+	logview.RecentFlightsHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var d struct {
+		List []struct {
+			ID       uint64 `json:"id"`
+			CacheAge string `json:"cacheAge"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("响应非 JSON: %v", err)
+	}
+	ages := map[uint64]string{}
+	for _, r := range d.List {
+		ages[r.ID] = r.CacheAge
+	}
+	if ages[1] != "[4:00]" {
+		t.Errorf("#1 被取代行应显示 [4:00]（#2 开始时缓存年龄），实际 %q", ages[1])
+	}
+	if ages[2] != "[4:00]" {
+		t.Errorf("#2 被取代行应显示 [4:00]（#3 开始时缓存年龄），实际 %q", ages[2])
+	}
+	if !strings.Contains(ages[3], ":") || strings.Contains(ages[3], "[") {
+		t.Errorf("#3 最新行应继续实时递增（无方括号），实际 %q", ages[3])
+	}
+	if ages[4] != "-" {
+		t.Errorf("无会话标识行应显示 -，实际 %q", ages[4])
+	}
+}
+
+// TestRecentFlightsCacheAgeBracketContinuity pins that a row's bracket does not change when the in-flight
+// stream that refreshed its cache finishes: the frozen value during flight equals the permanent superseded value.
+func TestRecentFlightsCacheAgeBracketContinuity(t *testing.T) {
+	resetStats()
+	oldFinished := recorder.Finished
+	defer func() { recorder.Finished = oldFinished }()
+
+	t0 := time.Now()
+	recorder.Finished = []recorder.FinishedFlight{
+		{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-3 * time.Minute)},
+	}
+	// Same-key stream in flight, started 40s after #1 → frozen [0:40].
+	f := &recorder.Flight{ID: 2, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-3*time.Minute + 40*time.Second)}
+	f.Stage.Store(3)
+	recorder.Flights.Register(f)
+
+	call := func() string {
+		req := httptest.NewRequest("GET", "/__recentflights", nil)
+		req.RemoteAddr = "127.0.0.1:1"
+		rec := httptest.NewRecorder()
+		logview.RecentFlightsHandler(rec, req)
+		var d struct {
+			List []struct {
+				ID       uint64 `json:"id"`
+				CacheAge string `json:"cacheAge"`
+			} `json:"list"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+			t.Fatalf("响应非 JSON: %v", err)
+		}
+		for _, r := range d.List {
+			if r.ID == 1 {
+				return r.CacheAge
+			}
+		}
+		t.Fatalf("response missing row #1: %+v", d.List)
+		return ""
+	}
+	if got := call(); got != "[0:40]" {
+		t.Fatalf("在途时 #1 应冻结为 [0:40]，实际 %q", got)
+	}
+	// The in-flight stream finishes and archives as #2 with the same start: #1 stays [0:40].
+	recorder.Flights.Unregister(2)
+	recorder.Finished = append(recorder.Finished, recorder.FinishedFlight{ID: 2, ConvKey: "s1|route:a", Start: f.Start})
+	if got := call(); got != "[0:40]" {
+		t.Errorf("在途流完成后 #1 应保持 [0:40]，实际 %q", got)
 	}
 }
 

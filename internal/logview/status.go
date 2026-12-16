@@ -349,8 +349,10 @@ func FlightReqHandler(w http.ResponseWriter, r *http.Request) {
 
 // RecentFlightsHandler returns the recently finished streams list (summary, no content), newest first. Localhost only.
 // The cacheAge column's semantics: each anchor key's (session+route) newest row shows the cache age (time since the cache was created, counting up);
-// older rows superseded by a newer same-key row and rows without a session identifier (count_tokens/bare API) show "-";
-// while a same-key in-flight stream is streaming, the display freezes as [m:ss] (the old anchor's age at the in-flight stream's start; the number doesn't change).
+// a superseded row (an older finished row of the same key) keeps the final age its cache reached — frozen as [m:ss] at the start of the next
+// same-key stream that refreshed the cache (the same bracket it showed while that stream was in flight); rows without a session identifier
+// (count_tokens/bare API) show "-"; while a same-key in-flight stream is streaming, the newest row freezes as [m:ss] (the old anchor's age at
+// the in-flight stream's start; the number doesn't change).
 func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 	if !platform.IsLocalRequest(r) {
 		http.Error(w, "forbidden (local only)", http.StatusForbidden)
@@ -381,16 +383,25 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 			latest[recorder.Finished[i].ConvKey] = i
 		}
 	}
+	// nextStart[key] tracks the start of the nearest newer same-key row while walking newest→oldest: a superseded row's
+	// cache age stopped counting at that start (the moment the next stream refreshed the cache), so it keeps that final
+	// [m:ss] value permanently — the same frozen bracket it showed while that stream was in flight.
+	nextStart := make(map[string]time.Time)
 	out := make([]map[string]any, 0, len(recorder.Finished))
 	for i := len(recorder.Finished) - 1; i >= 0; i-- {
 		ff := recorder.Finished[i]
 		cacheAge := "-"
-		if ff.ConvKey != "" && latest[ff.ConvKey] == i {
-			if ts, ok := streaming[ff.ConvKey]; ok && ts.After(ff.Start) {
+		if ff.ConvKey != "" {
+			if latest[ff.ConvKey] == i {
+				if ts, ok := streaming[ff.ConvKey]; ok && ts.After(ff.Start) {
+					cacheAge = "[" + recorder.FmtCacheAge(ts.Sub(ff.Start)) + "]"
+				} else {
+					cacheAge = recorder.FmtCacheAge(now.Sub(ff.Start))
+				}
+			} else if ts, ok := nextStart[ff.ConvKey]; ok && ts.After(ff.Start) {
 				cacheAge = "[" + recorder.FmtCacheAge(ts.Sub(ff.Start)) + "]"
-			} else {
-				cacheAge = recorder.FmtCacheAge(now.Sub(ff.Start))
 			}
+			nextStart[ff.ConvKey] = ff.Start
 		}
 		compactPct, compactSave := "", ""
 		if ff.Compaction {
