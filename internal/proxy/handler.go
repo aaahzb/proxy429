@@ -156,7 +156,13 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	}
 	// Conversation lineage: hash this request's message array and link the flight to its parent
 	// (same session, longest fully-contained prefix), powering the web 「#N<-M」 tag.
-	recorder.ComputeLineage(f, body)
+	// deepseek-harness's pi-ai lane sends no session identifier on the wire, so its requests fall back to a
+	// content-inferred anonymous session (lineage.go) instead of staying parentless and cache-ageless.
+	if f.ConvID == "" && isDeepSeekHarnessUA(r.UserAgent()) {
+		recorder.ComputeAnonymousLineage(f, body)
+	} else {
+		recorder.ComputeLineage(f, body)
+	}
 
 	if c.LogRequestDetail {
 		logRequestDetail(r, body)

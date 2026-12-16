@@ -8,6 +8,11 @@ package proxy
 // that split is what makes sub-agent branches and rewinds visible instead of faking one sticky timeline.
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"proxy429/internal/config"
 	"proxy429/internal/recorder"
 	"strings"
 	"testing"
@@ -69,6 +74,15 @@ func regLineageFlight(t *testing.T, id uint64, convID string, body []byte) *reco
 	f := &recorder.Flight{ID: id, ConvID: convID, Start: time.Now()}
 	recorder.Flights.Register(f)
 	recorder.ComputeLineage(f, body)
+	return f
+}
+
+// regAnonLineageFlight is the deepseek-harness path: no client session id, content-inferred anonymous session.
+func regAnonLineageFlight(t *testing.T, id uint64, body []byte) *recorder.Flight {
+	t.Helper()
+	f := &recorder.Flight{ID: id, Start: time.Now()}
+	recorder.Flights.Register(f)
+	recorder.ComputeAnonymousLineage(f, body)
 	return f
 }
 
@@ -242,5 +256,293 @@ func TestLineageShapePrefixNotEnough(t *testing.T) {
 	f2 := regLineageFlight(t, 2, "s", anthLineageBody("B"))
 	if f2.LastFlight != 0 {
 		t.Errorf("仅有 JSON 外壳字节相同不应定父：#2 last=%d 应=0", f2.LastFlight)
+	}
+}
+
+func TestAnonymousLineageChain(t *testing.T) {
+	// deepseek-harness's pi-ai lane sends no session id: the first request mints an anonymous session id and
+	// later prefix-sharing turns inherit it, so both the 「#N<-M」 tag and the cache-age anchor work.
+	setupLineageTest(t)
+	f1 := regAnonLineageFlight(t, 1, anthLineageBody("A"))
+	if f1.LastFlight != 0 {
+		t.Errorf("匿名首请求 last=%d 应=0", f1.LastFlight)
+	}
+	if !strings.HasPrefix(f1.ConvID, "anon:") {
+		t.Fatalf("匿名首请求应铸出 anon: id，实际 %q", f1.ConvID)
+	}
+	f2 := regAnonLineageFlight(t, 2, anthLineageBody("A", "asst1", "B"))
+	if f2.LastFlight != 1 || f2.ConvID != f1.ConvID {
+		t.Errorf("匿名第 2 轮应继承首轮 id：last=%d conv=%q，want 1/%q", f2.LastFlight, f2.ConvID, f1.ConvID)
+	}
+	if got := recorder.ConvKeyOf(f2); got != f1.ConvID+"|" {
+		t.Errorf("匿名会话的缓存年龄锚键 = %q，want %q", got, f1.ConvID+"|")
+	}
+	f3 := regAnonLineageFlight(t, 3, anthLineageBody("A", "asst1", "B", "asst2", "C"))
+	if f3.LastFlight != 2 || f3.ConvID != f1.ConvID {
+		t.Errorf("匿名第 3 轮应链向第 2 轮：last=%d conv=%q，want 2/%q", f3.LastFlight, f3.ConvID, f1.ConvID)
+	}
+}
+
+func TestAnonymousLineageSeparateConversations(t *testing.T) {
+	setupLineageTest(t)
+	a1 := regAnonLineageFlight(t, 1, anthLineageBody("A"))
+	b1 := regAnonLineageFlight(t, 2, anthLineageBody("P")) // unrelated opening: its own anonymous session
+	if b1.LastFlight != 0 || b1.ConvID == a1.ConvID {
+		t.Errorf("无关开头应另起匿名会话：last=%d conv=%q（a=%q）", b1.LastFlight, b1.ConvID, a1.ConvID)
+	}
+	b2 := regAnonLineageFlight(t, 3, anthLineageBody("P", "sub1"))
+	if b2.LastFlight != 2 || b2.ConvID != b1.ConvID {
+		t.Errorf("B 会话续轮应链向 B 首轮：last=%d conv=%q，want 2/%q", b2.LastFlight, b2.ConvID, b1.ConvID)
+	}
+	a2 := regAnonLineageFlight(t, 4, anthLineageBody("A", "asst1", "B"))
+	if a2.LastFlight != 1 || a2.ConvID != a1.ConvID {
+		t.Errorf("A 会话续轮应链回 A 首轮（跨过 B）：last=%d conv=%q，want 1/%q", a2.LastFlight, a2.ConvID, a1.ConvID)
+	}
+}
+
+func TestAnonymousLineageIgnoresExplicitSessions(t *testing.T) {
+	// A request carrying a real client session id must never be picked as the parent of an anonymous one,
+	// and the anonymous fallback must not disturb the explicit-id partition.
+	setupLineageTest(t)
+	regLineageFlight(t, 1, "claude-sess", anthLineageBody("A"))
+	f2 := regAnonLineageFlight(t, 2, anthLineageBody("A", "B"))
+	if f2.LastFlight != 0 {
+		t.Errorf("匿名请求不应链向带显式会话 id 的流：last=%d 应=0", f2.LastFlight)
+	}
+	// Reverse direction: an explicit-session request must not link to an anonymous flight either.
+	f3 := regLineageFlight(t, 3, "other-sess", anthLineageBody("A", "B"))
+	if f3.LastFlight != 0 {
+		t.Errorf("显式会话请求不应链向匿名流：last=%d 应=0", f3.LastFlight)
+	}
+}
+
+// sseWithSignature builds an Anthropic SSE chunk carrying one thinking signature_delta.
+func sseWithSignature(sig string) []byte {
+	return []byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"" + sig + "\"}}\n\n")
+}
+
+// archLineageFlight archives an active flight through the real AddFinished hook (also computing ReplySigs).
+func archLineageFlight(f *recorder.Flight) {
+	f.Status = 200
+	recorder.Flights.Unregister(f.ID)
+	recorder.AddFinished(f)
+}
+
+func TestAnonymousLineageIdenticalOpeningsSeparate(t *testing.T) {
+	// Two new conversations opening with the very same message: the second must start its own anonymous
+	// session (not link to the first), and their follow-ups must chain to their own opening by matching the
+	// assistant thinking signature replayed after the shared prefix.
+	setupLineageTest(t)
+	hello := anthLineageBody("hello")
+	f1 := regAnonLineageFlight(t, 1, hello)
+	f2 := regAnonLineageFlight(t, 2, hello)
+	if f2.LastFlight != 0 || f2.ConvID == f1.ConvID {
+		t.Fatalf("同开头的新会话应另起匿名会话：last=%d conv=%q（首会话=%q）", f2.LastFlight, f2.ConvID, f1.ConvID)
+	}
+	f1.AppendContent(sseWithSignature("sig-A"))
+	f2.AppendContent(sseWithSignature("sig-B"))
+	archLineageFlight(f1)
+	archLineageFlight(f2)
+
+	followBody := func(sig, next string) []byte {
+		return anthRawBody(
+			`{"role":"user","content":"hello"}`,
+			`{"role":"assistant","content":[{"type":"thinking","thinking":"t","signature":"`+sig+`"},{"type":"text","text":"reply"}]}`,
+			`{"role":"user","content":"`+next+`"}`,
+		)
+	}
+	f3 := regAnonLineageFlight(t, 3, followBody("sig-A", "A2"))
+	if f3.LastFlight != 1 || f3.ConvID != f1.ConvID {
+		t.Errorf("A 的续轮应链向 A 首轮：last=%d conv=%q，want 1/%q", f3.LastFlight, f3.ConvID, f1.ConvID)
+	}
+	f4 := regAnonLineageFlight(t, 4, followBody("sig-B", "B2"))
+	if f4.LastFlight != 2 || f4.ConvID != f2.ConvID {
+		t.Errorf("B 的续轮应链向 B 首轮：last=%d conv=%q，want 2/%q", f4.LastFlight, f4.ConvID, f2.ConvID)
+	}
+}
+
+func TestAnonymousLineageStrictExtension(t *testing.T) {
+	// A new conversation that merely shares an opening (or opening preamble) with an older, longer
+	// conversation is shorter / diverges before that conversation's end: it must not attach to it.
+	setupLineageTest(t)
+	old := regAnonLineageFlight(t, 1, anthRawBody(
+		`{"role":"user","content":"hello"}`,
+		`{"role":"user","content":"<system-reminder>time T1</system-reminder>"}`,
+		`{"role":"assistant","content":"reply"}`,
+	))
+	if old.ConvID == "" {
+		t.Fatal("旧会话应有匿名 id")
+	}
+	// Shorter opening sharing element 0 with a longer candidate: not an extension.
+	f2 := regAnonLineageFlight(t, 2, anthRawBody(
+		`{"role":"user","content":"hello"}`,
+		`{"role":"user","content":"<system-reminder>time T2</system-reminder>"}`,
+	))
+	if f2.LastFlight != 0 || f2.ConvID == old.ConvID {
+		t.Errorf("仅共享开头的新会话不应链向旧会话：last=%d conv=%q", f2.LastFlight, f2.ConvID)
+	}
+	// Longer body that shares a two-element prefix but diverges at the candidate's last element: not an extension.
+	f3 := regAnonLineageFlight(t, 3, anthRawBody(
+		`{"role":"user","content":"hello"}`,
+		`{"role":"user","content":"<system-reminder>time T1</system-reminder>"}`,
+		`{"role":"assistant","content":"other"}`,
+		`{"role":"user","content":"more"}`,
+	))
+	if f3.LastFlight != 0 || f3.ConvID == old.ConvID || f3.ConvID == f2.ConvID {
+		t.Errorf("分叉的不同会话不应链向旧会话：last=%d conv=%q", f3.LastFlight, f3.ConvID)
+	}
+	// Proper continuation (old's full chain is a strict prefix): links.
+	f4 := regAnonLineageFlight(t, 4, anthRawBody(
+		`{"role":"user","content":"hello"}`,
+		`{"role":"user","content":"<system-reminder>time T1</system-reminder>"}`,
+		`{"role":"assistant","content":"reply"}`,
+		`{"role":"user","content":"next"}`,
+	))
+	if f4.LastFlight != 1 || f4.ConvID != old.ConvID {
+		t.Errorf("严格前缀延续应链向旧会话：last=%d conv=%q，want 1/%q", f4.LastFlight, f4.ConvID, old.ConvID)
+	}
+}
+
+func TestAnonymousLineageRetrySameBodyNewRoot(t *testing.T) {
+	// An identical body is never treated as a child (it could be another new conversation); both flights
+	// keep separate anonymous sessions.
+	setupLineageTest(t)
+	body := anthLineageBody("same")
+	f1 := regAnonLineageFlight(t, 1, body)
+	f2 := regAnonLineageFlight(t, 2, body)
+	if f1.LastFlight != 0 || f2.LastFlight != 0 || f1.ConvID == f2.ConvID {
+		t.Errorf("相同 body 不应互链：last=%d/%d conv=%q/%q", f1.LastFlight, f2.LastFlight, f1.ConvID, f2.ConvID)
+	}
+}
+
+func TestDeepSeekHarnessUADetection(t *testing.T) {
+	yes := []string{
+		"deepseek-harness/0.2.3 (+https://github.com/deepseek-ai/deepseek-harness)",
+		"deepseek-harness/0.2.3-rc.4 (+https://github.com/deepseek-ai/deepseek-harness) dsh-profile/web",
+		"DEEPSEEK-HARNESS/1.0",
+	}
+	no := []string{"", "claude-cli/2.0.0 (external, cli)", "pi/1.0 (win32; node/v22; x64)", "curl/8.0"}
+	for _, ua := range yes {
+		if !isDeepSeekHarnessUA(ua) {
+			t.Errorf("isDeepSeekHarnessUA(%q) = false, want true", ua)
+		}
+	}
+	for _, ua := range no {
+		if isDeepSeekHarnessUA(ua) {
+			t.Errorf("isDeepSeekHarnessUA(%q) = true, want false", ua)
+		}
+	}
+}
+
+// TestAnonymousLineageEndToEnd drives deepseek-harness-shaped requests through the real handler: with the
+// harness User-Agent and no metadata, the second turn must archive with last=#1 and a counting cacheAge
+// (instead of a bare #N and "-"), while an identical pair without that User-Agent stays parentless.
+func TestAnonymousLineageEndToEnd(t *testing.T) {
+	resetStats()
+	oldCfg := config.Current()
+	defer config.Store(oldCfg)
+	oldFinished := recorder.Finished
+	defer func() {
+		recorder.FinishedMu.Lock()
+		recorder.Finished = oldFinished
+		recorder.FinishedMu.Unlock()
+	}()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, compactionUpstreamSSE)
+	}))
+	defer upstream.Close()
+	config.Store(&config.Config{Upstream: upstream.URL, MaxRetries: 0, TotalBudgetSec: 10, RecentSampleWindow: 5})
+
+	proxySrv := httptest.NewServer(http.HandlerFunc(handler))
+	defer proxySrv.Close()
+	console := compactionConsoleServer(t)
+
+	post := func(body, ua string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, proxySrv.URL+"/v1/messages", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST /v1/messages: %v", err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	const dshUA = "deepseek-harness/0.2.3 (+https://github.com/deepseek-ai/deepseek-harness)"
+	post(`{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"A"}]}`, dshUA)
+	post(`{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"A"},{"role":"assistant","content":"a1"},{"role":"user","content":"B"}]}`, dshUA)
+
+	type row struct {
+		ID         uint64 `json:"id"`
+		Last       uint64 `json:"last"`
+		CacheAge   string `json:"cacheAge"`
+		CacheRead  int64  `json:"cacheRead"`
+		CacheCount int64  `json:"cacheCreation"`
+	}
+	readRows := func() []row {
+		t.Helper()
+		resp, err := http.Get(console.URL + "/__recentflights")
+		if err != nil {
+			t.Fatalf("GET /__recentflights: %v", err)
+		}
+		defer resp.Body.Close()
+		var d struct {
+			List []row `json:"list"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&d); err != nil {
+			t.Fatalf("decode /__recentflights: %v", err)
+		}
+		return d.List
+	}
+	waitRow := func(id uint64, ok func(row) bool) row {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			for _, r := range readRows() {
+				if r.ID == id {
+					if ok(r) {
+						return r
+					}
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("stream #%d did not archive with the expected lineage/cacheAge; recent=%+v", id, readRows())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	r1 := waitRow(1, func(r row) bool { return r.ID == 1 })
+	if r1.Last != 0 {
+		t.Errorf("DSH 首轮 last=%d 应=0", r1.Last)
+	}
+	r2 := waitRow(2, func(r row) bool { return r.ID == 2 && r.CacheAge != "-" })
+	if r2.Last != 1 {
+		t.Errorf("DSH 第 2 轮 last=%d 应=1（#2<-1）", r2.Last)
+	}
+	if !strings.Contains(r2.CacheAge, ":") {
+		t.Errorf("DSH 第 2 轮 cacheAge = %q，应为计时的 m:ss", r2.CacheAge)
+	}
+
+	// Negative control: the same two bodies without the harness User-Agent stay parentless and cacheAge-less.
+	post(`{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"C"}]}`, "")
+	post(`{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"C"},{"role":"assistant","content":"c1"},{"role":"user","content":"D"}]}`, "")
+	r3 := waitRow(3, func(r row) bool { return r.ID == 3 })
+	r4 := waitRow(4, func(r row) bool { return r.ID == 4 })
+	if r3.Last != 0 || r4.Last != 0 {
+		t.Errorf("非 DSH 无会话标识仍不应定父：last=%d/%d", r3.Last, r4.Last)
+	}
+	if r3.CacheAge != "-" || r4.CacheAge != "-" {
+		t.Errorf("非 DSH 无会话标识 cacheAge 应为 -：%q/%q", r3.CacheAge, r4.CacheAge)
 	}
 }

@@ -619,6 +619,14 @@ func extractModel(body []byte) string {
 	return v
 }
 
+// isDeepSeekHarnessUA reports whether the client is DeepSeek Harness (DSH). DSH's pi-ai lane identifies itself
+// only through the harness User-Agent (deepseek-harness/<version> (+https://github.com/deepseek-ai/deepseek-harness))
+// and sends no session identifier in headers or body, so this UA is the signal to fall back to content-inferred
+// anonymous lineage for it; other clients without metadata keep the existing parentless behavior.
+func isDeepSeekHarnessUA(ua string) bool {
+	return strings.Contains(strings.ToLower(ua), "deepseek-harness/")
+}
+
 // extractConvID extracts the session identifier of an Anthropic-port request body, anchoring the status page's "缓存年龄" column per session.
 // Claude Code always carries a top-level metadata.user_id whose value is a JSON string
 // ({"device_id":"...","account_uuid":"...","session_id":"<uuid>"}); the session_id inside is used.

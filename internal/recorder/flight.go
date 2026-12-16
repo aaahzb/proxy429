@@ -608,6 +608,7 @@ type FinishedFlight struct {
 	// Lineage fields: kept after archival so the finished ring still answers parent lookups and shows the 「#N<-M」 tag.
 	ConvID     string   // Session identifier (copied from the flight; finishedFlight otherwise only carries convKey)
 	MsgHashes  []uint64 // Per-element content hashes of the request's normalized message array (see flight.msgHashes)
+	ReplySigs  []string // Upstream thinking-block signatures of this flight's response (anonymous DSH sessions only): tie-break for identical openings
 	msgTail    []byte   // Normalized last chain element, capped (see flight.msgTail)
 	LastFlight uint64   // Resolved lineage parent flight id (0 = none)
 }
@@ -680,6 +681,15 @@ func AddFinished(f *Flight) {
 	now := time.Now()
 	convKey := ConvKeyOf(f)
 	obsKey := ObsKeyOf(f)
+	fullContent := f.SnapshotFullContent()
+	var replySigs []string
+	if strings.HasPrefix(f.ConvID, anonConvPrefix) {
+		src := fullContent
+		if len(src) == 0 {
+			src = content
+		}
+		replySigs = extractReplySignatures(src)
+	}
 	// A 499 from a downstream disconnect during yellow light (awaiting first byte, stage<3): the upstream may not have processed the input and written the cache, so conservatively don't refresh the anchor —
 	// treat as anchorless (this row shows "-", the key's anchor stays on the previous same-key stream). A 499 during green light (stage=3 forwarding):
 	// the upstream streaming output proves the input was processed and the cache written, so refresh the anchor as usual.
@@ -703,7 +713,7 @@ func AddFinished(f *Flight) {
 		TotalMs:          now.Sub(f.Start).Milliseconds(),
 		Content:          content,
 		ReqBody:          f.SnapshotReqBody(),
-		FullContent:      f.SnapshotFullContent(),
+		FullContent:      fullContent,
 		ReqTruncated:     f.ReqTrunc(),
 		ReqDown:          f.SnapshotReqDown(),
 		ReqDownTruncated: f.ReqDownTrunc(),
@@ -737,6 +747,7 @@ func AddFinished(f *Flight) {
 		Think:            f.Think,
 		ConvID:           f.ConvID,
 		MsgHashes:        f.MsgHashes,
+		ReplySigs:        replySigs,
 		msgTail:          f.msgTail,
 		LastFlight:       f.LastFlight,
 	}
