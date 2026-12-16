@@ -55,7 +55,17 @@ grok --version</pre>
               forceAdaptiveThinking: true</pre>
       <p>The level under <code>providers</code> is the name you gave the provider when adding it — this guide uses <code>proxy429</code> as the example, and any other name works. Check the <code>providers:</code> block of <code>cordis.patch.yml</code>: the key whose base URL points at this proxy is the one to edit. Likewise <code>models[0]</code> is the model entry's position in the array, so it shifts if the entry order changes.</p>
       <p>This follows pi-ai's compat description: the field means "Whether to force adaptive thinking (thinking.type: adaptive plus output_config.effort) regardless of model ID… Custom Anthropic-compatible providers can set this to true for any model whose upstream requires the adaptive format" (<code>compat-schema.js</code>). Built-in catalog entries that speak Anthropic Messages are flagged the same way.</p>
-      <p>Restart DSH and send one request; the console's API column showing <code>adaptive</code> (or an effort word) means it took effect. Paste this whole section, file path included, into an AI and it can make the edit for you.</p>
+      <p>Restart DSH and send one request; the console's API column showing <code>adaptive</code> (or an effort word) means it took effect.</p>
+      <h4>Web search Base URL carries /v1</h4>
+      <p>DSH's web search uses its own endpoint setting, independent of the <code>llm-pi-ai</code> provider address above. When the search provider is DeepSeek server-side search (<code>deepseek-official</code>, the built-in plugin <code>@deepseek-ai/dsh-web-search-deepseek</code>), its <code>baseURL</code> is an Anthropic-compatible base and the plugin appends <code>/messages</code> directly; the default <code>https://api.deepseek.com/anthropic/v1</code> already ends in <code>/v1</code>. Pointed at this proxy it must read <code>http://127.0.0.1:8080/v1</code>. The chat provider's <code>baseURL</code> works the other way and carries no <code>/v1</code>; the two conventions differ and are easy to mix up.</p>
+      <p>In DSH, open Plugins → Built-in plugin settings → Web search and fetch, pick DeepSeek server-side search under Search, edit its Base URL and save; or set <code>config.baseURL</code> on the <code>id: web-search-deepseek</code> entry in <code>cordis.patch.yml</code> (the environment variable <code>DEEPSEEK_SEARCH_BASE_URL</code> is an independent fallback, separate from <code>DEEPSEEK_BASE_URL</code>):</p>
+      <pre data-copy="Copy" data-done="Copied">- id: web-search-deepseek
+  name: "@deepseek-ai/dsh-web-search-deepseek"
+  config:
+    apiKeyEnv: DEEPSEEK_API_KEY
+    baseURL: http://127.0.0.1:8080/v1</pre>
+      <p>Without <code>/v1</code> the search request goes out as <code>POST /messages</code>. The proxy still forwards it and search works, but capabilities that only recognize <code>/v1/messages</code> do not apply: <code>convertAlltoStream</code> does not turn this non-streaming search request into a stream (no tok/s for that row in the stream table), and the <code>convertOff2Low: "all"</code> quiet upgrade for thinking-off does not hit it. A <code>[request]</code> line in the Logs tab showing <code>POST /messages</code> is this case.</p>
+      <p>Paste this whole section, file path included, into an AI and it can make the edits for you.</p>
     </section>
 
     <section class="docSec" id="doc-quickstart" data-group="Getting Started">
