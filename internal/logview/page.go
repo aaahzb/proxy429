@@ -191,7 +191,7 @@ const logViewerHTML = `<!DOCTYPE html>
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
-    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，最新完成行冻结在刷新那一刻的年龄，该流完成后新行接替递增（新锚）；已被取代的完成行永久保留方括号，数字是它被下一条同键流刷新时的最终缓存年龄。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
+    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，最新完成行冻结在刷新那一刻的年龄，该在途行开始转发后（返回第一个字）也显示这个冻结的方括号；该流完成后新行接替递增（新锚）；已被取代的完成行永久保留方括号（显示为灰色），数字是它被下一条同键流刷新时的最终缓存年龄。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -1180,7 +1180,7 @@ function streamRow(f, live){
   cells += timeCell(f);
   if(live){
     cells += '<td>'+flightStatus(f)+'</td>';
-    cells += '<td>-</td><td>-</td><td>-</td><td>-</td>';
+    cells += '<td>-</td><td>'+(f.cacheAge||'-')+'</td><td>-</td><td>-</td>';
     // 结束列：还没有任何字节发回客户端时显示当前归属的尝试次数；有一个字返回后就是 [在途]。
     if(f.bytes > 0){
       cells += '<td><span style="color:#d7ba7d">[在途]</span></td>';
@@ -1193,7 +1193,7 @@ function streamRow(f, live){
       + (f.noStop?'<span style="color:#f48771">[无stop]</span>':'')
       + (f.searchGuard?'<span style="color:#f48771">[空搜]</span>':'')+'</td>';
     cells += '<td>'+(f.hitRate||'-')+(f.stripped>0?'<span style="color:#f48771">[剥'+f.stripped+']</span>':'')+'</td>';
-    cells += '<td>'+(f.cacheAge||'-')+'</td>';
+    cells += '<td>'+(f.cacheAge ? (f.cacheAgeFinal ? '<span style="color:#777">'+f.cacheAge+'</span>' : f.cacheAge) : '-')+'</td>';
     cells += '<td>'+(f.firstByte||'-')+'</td>';
     cells += '<td>'+(f.tps||'-')+'</td>';
     cells += '<td>'+f.ended+'</td>';
@@ -2396,7 +2396,7 @@ var enHTMLRepl = [][2]string{
 	{`>取消</button>`, `>Cancel</button>`},
 	{`>确认删除</button>`, `>Confirm delete</button>`},
 	{`协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段`, `Protocol: orange [Anthropic] = native Anthropic-port traffic, purple [translate] = Responses port translated to Anthropic, amber [chat] = Chat Completions port translated to Anthropic. The [value] after the name = shortest form of the thinking config actually sent upstream; its color = vocabulary (thinking targets the upstream: upstreams always receive Anthropic format) — orange = Anthropic thinking (direct or translated). Values: off = thinking off or effort none/off; on N = enabled+budget_tokens N; adaptive = adaptive without level; low/high/max etc = effort of adaptive; no [value] = request carried no thinking field`},
-	{`该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，最新完成行冻结在刷新那一刻的年龄，该流完成后新行接替递增（新锚）；已被取代的完成行永久保留方括号，数字是它被下一条同键流刷新时的最终缓存年龄。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照`, `Time since the most recent cache write for this session+route (m:ss, counting up). Brackets with a frozen number (e.g. [4:32]): while a stream of the same session+route is in flight it has just refreshed the cache, so the newest finished row freezes at the age at that refresh moment and counting resumes (new anchor) once the stream finishes; finished rows already superseded keep their bracket permanently, showing the final cache age they reached when the next same-key stream refreshed the cache. Real upstream cache lifetime is dynamic — click the Cache-hit card for measured lifetimes per upstream (grouped by URL+model)`},
+	{`该会话+路由最近一次缓存写入距现在的时长（m:ss 递增）。显示方括号且数字冻结（如 [4:32]）时：同会话同路由有一条正在进行的流刚刷新了缓存，最新完成行冻结在刷新那一刻的年龄，该在途行开始转发后（返回第一个字）也显示这个冻结的方括号；该流完成后新行接替递增（新锚）；已被取代的完成行永久保留方括号（显示为灰色），数字是它被下一条同键流刷新时的最终缓存年龄。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照`, `Time since the most recent cache write for this session+route (m:ss, counting up). Brackets with a frozen number (e.g. [4:32]): while a stream of the same session+route is in flight it has just refreshed the cache, so the newest finished row freezes at the age at that refresh moment and the in-flight row shows the same frozen bracket once forwarding starts (first byte returned); counting resumes (new anchor) once the stream finishes; finished rows already superseded keep their bracket permanently (shown in grey), showing the final cache age they reached when the next same-key stream refreshed the cache. Real upstream cache lifetime is dynamic — click the Cache-hit card for measured lifetimes per upstream (grouped by URL+model)`},
 	{`全局流式化 convertAlltoStream`, `Global stream-ification: convertAlltoStream`},
 	{`Responses API 监听口 responses_listen`, `Responses API listener: responses_listen`},
 	{`路由与能力兜底`, `Routing & capability fallbacks`},

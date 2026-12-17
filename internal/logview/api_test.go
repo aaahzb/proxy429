@@ -275,6 +275,80 @@ func TestLogDataFlightTotal(t *testing.T) {
 	}
 }
 
+// TestLogDataFlightCacheAgeFreeze pins the in-flight row's frozen cache age: once a same-key stream is forwarding
+// (stage=3) it shows [m:ss], the previous anchor's age at this stream's start — the same frozen bracket the
+// newest finished row shows through /__recentflights; before forwarding starts (stage<3), without a previous
+// same-key row, or without a session key the cell stays empty (rendered as "-").
+func TestLogDataFlightCacheAgeFreeze(t *testing.T) {
+	resetStats()
+	oldFinished := recorder.Finished
+	defer func() { recorder.Finished = oldFinished }()
+	oldM := recorder.Flights.M
+	defer func() {
+		recorder.Flights.Mu.Lock()
+		recorder.Flights.M = oldM
+		recorder.Flights.Mu.Unlock()
+	}()
+
+	t0 := time.Now()
+	recorder.Finished = []recorder.FinishedFlight{{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-3 * time.Minute)}}
+
+	fwd := &recorder.Flight{ID: 2, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-40 * time.Second)}
+	fwd.Stage.Store(recorder.StageForward)
+	waiting := &recorder.Flight{ID: 3, ConvID: "s2", ConvAnchor: "route:a", Start: t0.Add(-20 * time.Second)}
+	waiting.Stage.Store(recorder.StageAttempt)
+	noPrev := &recorder.Flight{ID: 4, ConvID: "s3", ConvAnchor: "route:a", Start: t0.Add(-10 * time.Second)}
+	noPrev.Stage.Store(recorder.StageForward)
+	recorder.Flights.Mu.Lock()
+	recorder.Flights.M = map[uint64]*recorder.Flight{2: fwd, 3: waiting, 4: noPrev}
+	recorder.Flights.Mu.Unlock()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/__logs/data", nil)
+	req.RemoteAddr = "127.0.0.1:1234" // isLocalRequest gate
+	logDataHandler(rec, req)
+	var d struct {
+		Flights []struct {
+			ID       uint64 `json:"id"`
+			CacheAge string `json:"cacheAge"`
+		} `json:"flights"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("响应非 JSON: %v", err)
+	}
+	got := map[uint64]string{}
+	for _, f := range d.Flights {
+		got[f.ID] = f.CacheAge
+	}
+	if got[2] != "[2:20]" {
+		t.Errorf("在途行开始转发后应显示冻结的旧锚年龄 [2:20]，实际 %q", got[2])
+	}
+	// The newest finished row freezes to the same value through /__recentflights.
+	rf := httptest.NewRecorder()
+	rreq := httptest.NewRequest("GET", "/__recentflights", nil)
+	rreq.RemoteAddr = "127.0.0.1:1"
+	RecentFlightsHandler(rf, rreq)
+	var rd struct {
+		List []struct {
+			ID            uint64 `json:"id"`
+			CacheAge      string `json:"cacheAge"`
+			CacheAgeFinal bool   `json:"cacheAgeFinal"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(rf.Body.Bytes(), &rd); err != nil {
+		t.Fatalf("recentflights 非 JSON: %v", err)
+	}
+	if len(rd.List) != 1 || rd.List[0].CacheAge != got[2] || rd.List[0].CacheAgeFinal {
+		t.Errorf("完成行冻结值应与在途行一致且不是灰色永久行：%+v vs %q", rd.List, got[2])
+	}
+	if got[3] != "" {
+		t.Errorf("尚未开始转发的在途行不应显示缓存年龄，实际 %q", got[3])
+	}
+	if got[4] != "" {
+		t.Errorf("无同键上一条完成行的在途行不应显示缓存年龄，实际 %q", got[4])
+	}
+}
+
 // TestLogDataConfigError pins the banner contract: when the config file is not in effect, /__logs/data carries the
 // reason so the Status tab can show it and link to the Config tab; a healthy file leaves the field out entirely.
 func TestLogDataConfigError(t *testing.T) {

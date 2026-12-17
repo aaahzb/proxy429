@@ -201,16 +201,19 @@ func TestRecentFlightsCacheAgeSupersededBracket(t *testing.T) {
 	}
 	var d struct {
 		List []struct {
-			ID       uint64 `json:"id"`
-			CacheAge string `json:"cacheAge"`
+			ID            uint64 `json:"id"`
+			CacheAge      string `json:"cacheAge"`
+			CacheAgeFinal bool   `json:"cacheAgeFinal"`
 		} `json:"list"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
 		t.Fatalf("响应非 JSON: %v", err)
 	}
 	ages := map[uint64]string{}
+	finals := map[uint64]bool{}
 	for _, r := range d.List {
 		ages[r.ID] = r.CacheAge
+		finals[r.ID] = r.CacheAgeFinal
 	}
 	if ages[1] != "[4:00]" {
 		t.Errorf("#1 被取代行应显示 [4:00]（#2 开始时缓存年龄），实际 %q", ages[1])
@@ -218,8 +221,14 @@ func TestRecentFlightsCacheAgeSupersededBracket(t *testing.T) {
 	if ages[2] != "[4:00]" {
 		t.Errorf("#2 被取代行应显示 [4:00]（#3 开始时缓存年龄），实际 %q", ages[2])
 	}
+	if !finals[1] || !finals[2] {
+		t.Errorf("被取代完成行的方括号应标 cacheAgeFinal=true（页面显示灰色），实际 #1=%v #2=%v", finals[1], finals[2])
+	}
 	if !strings.Contains(ages[3], ":") || strings.Contains(ages[3], "[") {
 		t.Errorf("#3 最新行应继续实时递增（无方括号），实际 %q", ages[3])
+	}
+	if finals[3] || finals[4] {
+		t.Errorf("最新行与无会话标识行都不应标 cacheAgeFinal，实际 #3=%v #4=%v", finals[3], finals[4])
 	}
 	if ages[4] != "-" {
 		t.Errorf("无会话标识行应显示 -，实际 %q", ages[4])
@@ -242,15 +251,16 @@ func TestRecentFlightsCacheAgeBracketContinuity(t *testing.T) {
 	f.Stage.Store(3)
 	recorder.Flights.Register(f)
 
-	call := func() string {
+	call := func() (string, bool) {
 		req := httptest.NewRequest("GET", "/__recentflights", nil)
 		req.RemoteAddr = "127.0.0.1:1"
 		rec := httptest.NewRecorder()
 		logview.RecentFlightsHandler(rec, req)
 		var d struct {
 			List []struct {
-				ID       uint64 `json:"id"`
-				CacheAge string `json:"cacheAge"`
+				ID            uint64 `json:"id"`
+				CacheAge      string `json:"cacheAge"`
+				CacheAgeFinal bool   `json:"cacheAgeFinal"`
 			} `json:"list"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
@@ -258,20 +268,20 @@ func TestRecentFlightsCacheAgeBracketContinuity(t *testing.T) {
 		}
 		for _, r := range d.List {
 			if r.ID == 1 {
-				return r.CacheAge
+				return r.CacheAge, r.CacheAgeFinal
 			}
 		}
 		t.Fatalf("response missing row #1: %+v", d.List)
-		return ""
+		return "", false
 	}
-	if got := call(); got != "[0:40]" {
-		t.Fatalf("在途时 #1 应冻结为 [0:40]，实际 %q", got)
+	if got, final := call(); got != "[0:40]" || final {
+		t.Fatalf("在途时 #1 应冻结为 [0:40] 且保持正常颜色（cacheAgeFinal=false），实际 %q final=%v", got, final)
 	}
-	// The in-flight stream finishes and archives as #2 with the same start: #1 stays [0:40].
+	// The in-flight stream finishes and archives as #2 with the same start: #1 stays [0:40] and turns grey (permanent).
 	recorder.Flights.Unregister(2)
 	recorder.Finished = append(recorder.Finished, recorder.FinishedFlight{ID: 2, ConvKey: "s1|route:a", Start: f.Start})
-	if got := call(); got != "[0:40]" {
-		t.Errorf("在途流完成后 #1 应保持 [0:40]，实际 %q", got)
+	if got, final := call(); got != "[0:40]" || !final {
+		t.Errorf("在途流完成后 #1 应保持 [0:40] 并转灰（cacheAgeFinal=true），实际 %q final=%v", got, final)
 	}
 }
 

@@ -46,6 +46,7 @@ type flightInfo struct {
 	Last         uint64 `json:"last,omitempty"`         // Lineage parent flight id (same-session message-hash prefix chain); omitted when none — the # column shows 「#N<-M」 when present
 	Tokens       string `json:"tokens"`                 // Live total input / output tokens ("107k/4"; "-" for a side not received yet, bare "-" when neither), shown between API and bytes
 	Total        string `json:"total"`                  // Live elapsed time since the downstream request arrived (same "1.50s" form as the finished list's total), the 总时间 column for in-flight rows
+	CacheAge     string `json:"cacheAge,omitempty"`     // Frozen cache age ("[m:ss]") of the same-key previous cache anchor once forwarding starts (stage=3): the age that anchor had when this stream started — the same frozen bracket the newest finished row shows; empty renders as "-"
 }
 
 // logData is the JSON returned by /__logs/data: recent logs + full status counters + the in-flight stream list.
@@ -126,6 +127,17 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 	d.AvgFirstByte, d.Tps = recorder.Stats.RecentLatency()
 
 	// In-flight stream list: sorted by ID (snapshot is already sorted), showing model and forwarding progress.
+	// Latest finished row per anchor key lets an in-flight stream show the frozen age of the cache it refreshed:
+	// once it has received the response (stage=3) its cache age is the previous anchor's age at this stream's start,
+	// the same bracket the newest finished row freezes to while this stream is forwarding.
+	latestFinished := make(map[string]recorder.FinishedFlight)
+	recorder.FinishedMu.Lock()
+	for i := range recorder.Finished {
+		if ff := recorder.Finished[i]; ff.ConvKey != "" {
+			latestFinished[ff.ConvKey] = ff
+		}
+	}
+	recorder.FinishedMu.Unlock()
 	for _, f := range recorder.Flights.Snapshot() {
 		model := f.ModelDisplay()
 		// A live row's 总时间 is the elapsed time since the downstream request arrived (the finished list's
@@ -134,13 +146,22 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 		if !f.Start.IsZero() {
 			totalMs = time.Since(f.Start).Milliseconds()
 		}
+		stage := f.Stage.Load()
+		cacheAge := ""
+		if stage == recorder.StageForward && !f.Start.IsZero() {
+			if k := recorder.ConvKeyOf(f); k != "" {
+				if prev, ok := latestFinished[k]; ok && f.Start.After(prev.Start) {
+					cacheAge = "[" + recorder.FmtCacheAge(f.Start.Sub(prev.Start)) + "]"
+				}
+			}
+		}
 		d.Flights = append(d.Flights, flightInfo{
 			ID:           f.ID,
 			Model:        model,
 			Phase:        int(f.Phase.Load()),
 			Bytes:        f.Bytes.Load(),
 			Status:       f.Status,
-			Stage:        f.Stage.Load(),
+			Stage:        stage,
 			Attempt:      f.Attempt.Load(),
 			AttemptMs:    f.AttemptMs(),
 			RouteReason:  f.RouteReason.Load(),
@@ -166,6 +187,7 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 			Last:         f.LastFlight,
 			Tokens:       recorder.FmtTokens(f.LiveTokens()),
 			Total:        recorder.FmtMs(totalMs),
+			CacheAge:     cacheAge,
 		})
 	}
 	if d.Flights == nil {
@@ -350,9 +372,10 @@ func FlightReqHandler(w http.ResponseWriter, r *http.Request) {
 // RecentFlightsHandler returns the recently finished streams list (summary, no content), newest first. Localhost only.
 // The cacheAge column's semantics: each anchor key's (session+route) newest row shows the cache age (time since the cache was created, counting up);
 // a superseded row (an older finished row of the same key) keeps the final age its cache reached — frozen as [m:ss] at the start of the next
-// same-key stream that refreshed the cache (the same bracket it showed while that stream was in flight); rows without a session identifier
-// (count_tokens/bare API) show "-"; while a same-key in-flight stream is streaming, the newest row freezes as [m:ss] (the old anchor's age at
-// the in-flight stream's start; the number doesn't change).
+// same-key stream that refreshed the cache (the same bracket it showed while that stream was in flight), flagged cacheAgeFinal so the page
+// renders it grey to stand apart from the live in-flight freeze; rows without a session identifier (count_tokens/bare API) show "-"; while a
+// same-key in-flight stream is streaming, the newest row freezes as [m:ss] (the old anchor's age at the in-flight stream's start; the number
+// doesn't change) in the normal color.
 func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 	if !platform.IsLocalRequest(r) {
 		http.Error(w, "forbidden (local only)", http.StatusForbidden)
@@ -391,6 +414,7 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 	for i := len(recorder.Finished) - 1; i >= 0; i-- {
 		ff := recorder.Finished[i]
 		cacheAge := "-"
+		cacheAgeFinal := false
 		if ff.ConvKey != "" {
 			if latest[ff.ConvKey] == i {
 				if ts, ok := streaming[ff.ConvKey]; ok && ts.After(ff.Start) {
@@ -400,6 +424,7 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			} else if ts, ok := nextStart[ff.ConvKey]; ok && ts.After(ff.Start) {
 				cacheAge = "[" + recorder.FmtCacheAge(ts.Sub(ff.Start)) + "]"
+				cacheAgeFinal = true
 			}
 			nextStart[ff.ConvKey] = ff.Start
 		}
@@ -427,6 +452,7 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 			"ended":          ff.Ended.Format("15:04:05"),
 			"hitRate":        recorder.CacheHitRate(ff.CacheRead, ff.InTokens, ff.CacheCreation),
 			"cacheAge":       cacheAge,
+			"cacheAgeFinal":  cacheAgeFinal,
 			"cacheRead":      ff.CacheRead,
 			"cacheCreation":  ff.CacheCreation,
 			"inTokens":       ff.InTokens,
