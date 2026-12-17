@@ -46,7 +46,7 @@ type flightInfo struct {
 	Last         uint64 `json:"last,omitempty"`         // Lineage parent flight id (same-session message-hash prefix chain); omitted when none — the # column shows 「#N<-M」 when present
 	Tokens       string `json:"tokens"`                 // Live total input / output tokens ("107k/4"; "-" for a side not received yet, bare "-" when neither), shown between API and bytes
 	Total        string `json:"total"`                  // Live elapsed time since the downstream request arrived (same "1.50s" form as the finished list's total), the 总时间 column for in-flight rows
-	CacheAge     string `json:"cacheAge,omitempty"`     // Frozen cache age ("[m:ss]") of the same-key previous cache anchor once forwarding starts (stage=3): the age that anchor had when this stream started — the same frozen bracket the newest finished row shows; empty renders as "-"
+	CacheAge     string `json:"cacheAge,omitempty"`     // Frozen cache age ("[m:ss]") once forwarding starts (stage=3): the age of this stream's lineage parent (same session+route key) at this stream's start — the same bracket the parent's finished row freezes to; empty renders as "-"
 }
 
 // logData is the JSON returned by /__logs/data: recent logs + full status counters + the in-flight stream list.
@@ -127,18 +127,21 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 	d.AvgFirstByte, d.Tps = recorder.Stats.RecentLatency()
 
 	// In-flight stream list: sorted by ID (snapshot is already sorted), showing model and forwarding progress.
-	// Latest finished row per anchor key lets an in-flight stream show the frozen age of the cache it refreshed:
-	// once it has received the response (stage=3) its cache age is the previous anchor's age at this stream's start,
-	// the same bracket the newest finished row freezes to while this stream is forwarding.
-	latestFinished := make(map[string]recorder.FinishedFlight)
+	// Once a stream is forwarding (stage=3), its frozen cache age is the age of its lineage parent's cache at this
+	// stream's start: the bracket equals the value the parent's finished row freezes to while this stream is in flight.
+	// Only a lineage parent on the same session+route key qualifies; side calls that merely share the key don't count.
+	flights := recorder.Flights.Snapshot()
+	activeByID := make(map[uint64]*recorder.Flight, len(flights))
+	for _, f := range flights {
+		activeByID[f.ID] = f
+	}
+	finishedByID := make(map[uint64]recorder.FinishedFlight)
 	recorder.FinishedMu.Lock()
-	for i := range recorder.Finished {
-		if ff := recorder.Finished[i]; ff.ConvKey != "" {
-			latestFinished[ff.ConvKey] = ff
-		}
+	for _, ff := range recorder.Finished {
+		finishedByID[ff.ID] = ff
 	}
 	recorder.FinishedMu.Unlock()
-	for _, f := range recorder.Flights.Snapshot() {
+	for _, f := range flights {
 		model := f.ModelDisplay()
 		// A live row's 总时间 is the elapsed time since the downstream request arrived (the finished list's
 		// total is measured to the final byte); a zero Start (test fixtures) renders "-".
@@ -148,10 +151,21 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		stage := f.Stage.Load()
 		cacheAge := ""
-		if stage == recorder.StageForward && !f.Start.IsZero() {
+		if stage == recorder.StageForward && !f.Start.IsZero() && f.LastFlight != 0 && !isCacheSideFlight(f) {
 			if k := recorder.ConvKeyOf(f); k != "" {
-				if prev, ok := latestFinished[k]; ok && f.Start.After(prev.Start) {
-					cacheAge = "[" + recorder.FmtCacheAge(f.Start.Sub(prev.Start)) + "]"
+				var pStart time.Time
+				ok := false
+				if p, found := activeByID[f.LastFlight]; found {
+					if pk := recorder.ConvKeyOf(p); pk != "" && pk == k && !p.Start.IsZero() && p.Start.Before(f.Start) {
+						pStart, ok = p.Start, true
+					}
+				} else if p, found := finishedByID[f.LastFlight]; found {
+					if p.ConvKey != "" && p.ConvKey == k && !p.Start.IsZero() && p.Start.Before(f.Start) {
+						pStart, ok = p.Start, true
+					}
+				}
+				if ok {
+					cacheAge = "[" + recorder.FmtCacheAge(f.Start.Sub(pStart)) + "]"
 				}
 			}
 		}
@@ -369,64 +383,96 @@ func FlightReqHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
+// isCacheSideFlight reports whether an in-flight stream is a recognized side call (title refresh, context compaction,
+// count_tokens probe, standalone search sub-agent): it shares the session+route key but is not a turn of the
+// conversation's message chain, so it neither shows a cache age nor freezes/supersedes the chain's rows.
+func isCacheSideFlight(f *recorder.Flight) bool {
+	return f.TitleRefresh.Load() || f.Compaction.Load() || f.CountTokens || f.SearchMarker
+}
+
+// isCacheSideRow is isCacheSideFlight for an archived row.
+func isCacheSideRow(ff recorder.FinishedFlight) bool {
+	return ff.TitleRefresh || ff.Compaction || ff.CountTokens || ff.SearchMarker
+}
+
+// cacheAgeChild is the earliest-starting lineage successor (same-key stream whose LastFlight is the row) that stops
+// the row's cache age: finalized=false while that successor is still in flight (live freeze, normal color);
+// finalized=true once it has archived (the row's bracket becomes permanent and grey).
+type cacheAgeChild struct {
+	start     time.Time
+	finalized bool
+}
+
 // RecentFlightsHandler returns the recently finished streams list (summary, no content), newest first. Localhost only.
-// The cacheAge column's semantics: each anchor key's (session+route) newest row shows the cache age (time since the cache was created, counting up);
-// a superseded row (an older finished row of the same key) keeps the final age its cache reached — frozen as [m:ss] at the start of the next
-// same-key stream that refreshed the cache (the same bracket it showed while that stream was in flight), flagged cacheAgeFinal so the page
-// renders it grey to stand apart from the live in-flight freeze; rows without a session identifier (count_tokens/bare API) show "-"; while a
-// same-key in-flight stream is streaming, the newest row freezes as [m:ss] (the old anchor's age at the in-flight stream's start; the number
-// doesn't change) in the normal color.
+// The cacheAge column follows the conversation's message lineage (the #N<-M predecessor chain) within a session+route
+// key: a finished row's cache age stops when its lineage successor starts — frozen as [m:ss] at that start, in normal
+// color while the successor is forwarding (stage=3) and grey (cacheAgeFinal, permanent) once the successor has archived;
+// a row that no stream descends from keeps counting live (normal color), because nothing refreshed its cache yet. Side
+// calls sharing the key without continuing the message chain ([Title], [Compact], [Search], count_tokens) show "-" and
+// never freeze another row; rows without a session identifier show "-" too.
 func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 	if !platform.IsLocalRequest(r) {
 		http.Error(w, "forbidden (local only)", http.StatusForbidden)
 		return
 	}
-	// While a same-key in-flight stream is streaming (stage=3 forwarding), that key's cache was actually just refreshed by the upstream — the previous finished row
-	// freezes showing the old anchor's age at the moment the refresh happened (the in-flight stream's start), like [4:32]; the new anchor officially takes effect
-	// once that in-flight stream finishes archiving. With multiple concurrent same-key streaming streams, the earliest-started one wins (the first refresh moment).
-	// Exception: an in-flight stream that started BEFORE the newest finished row (concurrent same-key streams) does not freeze the row —
-	// the finished row is already the newer refresh, so plain counting age shows (freezing would print a negative bracket like [-9:00]).
-	streaming := make(map[string]time.Time)
-	for _, f := range recorder.Flights.Snapshot() {
-		if f.Stage.Load() == 3 {
-			if k := recorder.ConvKeyOf(f); k != "" {
-				if ts, ok := streaming[k]; !ok || f.Start.Before(ts) {
-					streaming[k] = f.Start
-				}
-			}
-		}
-	}
+	active := recorder.Flights.Snapshot()
 	recorder.FinishedMu.Lock()
 	now := time.Now()
-	// Index of each key's newest row (finished is ascending; later entries overwrite earlier ones). After eviction an old row may get "promoted" to visible-newest,
-	// showing its own age — lifetimes are dynamic, and a large age only means the session hasn't written cache in a long time.
-	latest := make(map[string]int)
+	// Index the finished chain rows by id (side calls and keyless rows stay out of the cache-age chain).
+	byID := make(map[uint64]int, len(recorder.Finished))
 	for i := range recorder.Finished {
-		if recorder.Finished[i].ConvKey != "" {
-			latest[recorder.Finished[i].ConvKey] = i
+		ff := recorder.Finished[i]
+		if ff.ConvKey != "" && !isCacheSideRow(ff) {
+			byID[ff.ID] = i
 		}
 	}
-	// nextStart[key] tracks the start of the nearest newer same-key row while walking newest→oldest: a superseded row's
-	// cache age stopped counting at that start (the moment the next stream refreshed the cache), so it keeps that final
-	// [m:ss] value permanently — the same frozen bracket it showed while that stream was in flight.
-	nextStart := make(map[string]time.Time)
+	successor := make(map[uint64]cacheAgeChild)
+	consider := func(parentIdx int, childStart time.Time, finalized bool) {
+		p := recorder.Finished[parentIdx]
+		if p.ConvKey == "" || childStart.IsZero() || !childStart.After(p.Start) {
+			return
+		}
+		if cur, ok := successor[p.ID]; !ok || childStart.Before(cur.start) {
+			successor[p.ID] = cacheAgeChild{start: childStart, finalized: finalized}
+		}
+	}
+	// Finished lineage successors: a later row whose parent (LastFlight) is this row on the same session+route key.
+	for j := range recorder.Finished {
+		c := recorder.Finished[j]
+		if c.LastFlight == 0 || c.ConvKey == "" || isCacheSideRow(c) {
+			continue
+		}
+		pIdx, ok := byID[c.LastFlight]
+		if !ok || recorder.Finished[pIdx].ConvKey != c.ConvKey {
+			continue
+		}
+		consider(pIdx, c.Start, true)
+	}
+	// In-flight lineage successors: forwarding (stage=3) already proves the upstream processed the input and
+	// refreshed the cache; the parent row freezes in normal color until this stream archives.
+	for _, f := range active {
+		if f.Stage.Load() != recorder.StageForward || f.LastFlight == 0 || isCacheSideFlight(f) {
+			continue
+		}
+		ck := recorder.ConvKeyOf(f)
+		pIdx, ok := byID[f.LastFlight]
+		if ck == "" || !ok || recorder.Finished[pIdx].ConvKey != ck {
+			continue
+		}
+		consider(pIdx, f.Start, false)
+	}
 	out := make([]map[string]any, 0, len(recorder.Finished))
 	for i := len(recorder.Finished) - 1; i >= 0; i-- {
 		ff := recorder.Finished[i]
 		cacheAge := "-"
 		cacheAgeFinal := false
-		if ff.ConvKey != "" {
-			if latest[ff.ConvKey] == i {
-				if ts, ok := streaming[ff.ConvKey]; ok && ts.After(ff.Start) {
-					cacheAge = "[" + recorder.FmtCacheAge(ts.Sub(ff.Start)) + "]"
-				} else {
-					cacheAge = recorder.FmtCacheAge(now.Sub(ff.Start))
-				}
-			} else if ts, ok := nextStart[ff.ConvKey]; ok && ts.After(ff.Start) {
-				cacheAge = "[" + recorder.FmtCacheAge(ts.Sub(ff.Start)) + "]"
-				cacheAgeFinal = true
+		if ff.ConvKey != "" && !isCacheSideRow(ff) {
+			if succ, ok := successor[ff.ID]; ok {
+				cacheAge = "[" + recorder.FmtCacheAge(succ.start.Sub(ff.Start)) + "]"
+				cacheAgeFinal = succ.finalized
+			} else {
+				cacheAge = recorder.FmtCacheAge(now.Sub(ff.Start))
 			}
-			nextStart[ff.ConvKey] = ff.Start
 		}
 		compactPct, compactSave := "", ""
 		if ff.Compaction {

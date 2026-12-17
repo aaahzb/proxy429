@@ -144,8 +144,8 @@ func TestRecentFlightsCacheRefreshed(t *testing.T) {
 		}
 		return d.List[0].CacheAge
 	}
-	register := func(id uint64, convID, anchor string, stage int32, start time.Time) {
-		f := &recorder.Flight{ID: id, ConvID: convID, ConvAnchor: anchor, Start: start}
+	register := func(id uint64, convID, anchor string, stage int32, start time.Time, parent uint64) {
+		f := &recorder.Flight{ID: id, ConvID: convID, ConvAnchor: anchor, Start: start, LastFlight: parent}
 		f.Stage.Store(stage)
 		recorder.Flights.Register(f)
 	}
@@ -156,16 +156,16 @@ func TestRecentFlightsCacheRefreshed(t *testing.T) {
 	if got := call(); !strings.Contains(got, ":") {
 		t.Errorf("无在途流应为实时年龄（约 3:0x），实际 %q", got)
 	}
-	register(90, "s1", "route:a", 2, t0) // Yellow-light in-flight (awaiting first byte): does not trigger
+	register(90, "s1", "route:a", 2, t0, 1) // Yellow-light in-flight (awaiting first byte): does not trigger
 	if got := call(); !strings.Contains(got, ":") {
 		t.Errorf("黄灯在途流不应触发冻结显示，实际 %q", got)
 	}
-	register(91, "other", "route:a", 3, t0) // Green light but different key: does not trigger
+	register(91, "other", "route:a", 3, t0, 1) // Green light but different key: does not trigger
 	if got := call(); !strings.Contains(got, ":") {
 		t.Errorf("异键绿灯在途流不应触发冻结显示，实际 %q", got)
 	}
-	// Same-key green light (forwarding/streaming): frozen display of the old anchor's age at the in-flight stream's start = 3min-40s = "2:20"
-	register(92, "s1", "route:a", 3, t0.Add(-40*time.Second))
+	// Same-key green light (forwarding/streaming) whose lineage parent is #1: frozen display of the old anchor's age at the in-flight stream's start = 3min-40s = "2:20"
+	register(92, "s1", "route:a", 3, t0.Add(-40*time.Second), 1)
 	if got := call(); got != "[2:20]" {
 		t.Errorf("同键绿灯在途流应冻结显示 [2:20]，实际 %q", got)
 	}
@@ -185,11 +185,11 @@ func TestRecentFlightsCacheAgeSupersededBracket(t *testing.T) {
 	defer func() { recorder.Finished = oldFinished }()
 
 	t0 := time.Now()
-	// Chain of three same-key rows: #1 at -10min, #2 at -6min, #3 (newest) at -2min.
+	// Lineage chain of three same-key rows: #1 at -10min, #2 (predecessor #1) at -6min, #3 (predecessor #2) at -2min.
 	recorder.Finished = []recorder.FinishedFlight{
 		{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-10 * time.Minute)},
-		{ID: 2, ConvKey: "s1|route:a", Start: t0.Add(-6 * time.Minute)},
-		{ID: 3, ConvKey: "s1|route:a", Start: t0.Add(-2 * time.Minute)},
+		{ID: 2, ConvKey: "s1|route:a", Start: t0.Add(-6 * time.Minute), LastFlight: 1},
+		{ID: 3, ConvKey: "s1|route:a", Start: t0.Add(-2 * time.Minute), LastFlight: 2},
 		{ID: 4, ConvKey: "", Start: t0.Add(-1 * time.Minute)},
 	}
 	req := httptest.NewRequest("GET", "/__recentflights", nil)
@@ -235,6 +235,60 @@ func TestRecentFlightsCacheAgeSupersededBracket(t *testing.T) {
 	}
 }
 
+// TestRecentFlightsCacheAgeFollowsLineage covers streams sharing a session+route key without sharing the message
+// chain (Grok Build's [Title] side calls, which carry the same prompt_cache_key): #1 (main) is continued by #3
+// (#3<-1) with #2 [Title] in between, and #4 [Title] follows #3. #1's bracket must come from its lineage successor
+// #3 (not from #2's start), #3 is nobody's predecessor so it keeps counting in normal color (not grey), and the
+// [Title] rows show "-" without disturbing the chain.
+func TestRecentFlightsCacheAgeFollowsLineage(t *testing.T) {
+	resetStats()
+	oldFinished := recorder.Finished
+	defer func() { recorder.Finished = oldFinished }()
+
+	t0 := time.Now()
+	recorder.Finished = []recorder.FinishedFlight{
+		{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-19 * time.Second)},
+		{ID: 2, ConvKey: "s1|route:a", TitleRefresh: true, Start: t0.Add(-18 * time.Second)},
+		{ID: 3, ConvKey: "s1|route:a", LastFlight: 1, Start: t0.Add(-1 * time.Second)},
+		{ID: 4, ConvKey: "s1|route:a", TitleRefresh: true, Start: t0.Add(-500 * time.Millisecond)},
+	}
+	req := httptest.NewRequest("GET", "/__recentflights", nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	rec := httptest.NewRecorder()
+	logview.RecentFlightsHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var d struct {
+		List []struct {
+			ID            uint64 `json:"id"`
+			CacheAge      string `json:"cacheAge"`
+			CacheAgeFinal bool   `json:"cacheAgeFinal"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("响应非 JSON: %v", err)
+	}
+	ages := map[uint64]string{}
+	finals := map[uint64]bool{}
+	for _, r := range d.List {
+		ages[r.ID] = r.CacheAge
+		finals[r.ID] = r.CacheAgeFinal
+	}
+	if ages[1] != "[0:18]" || !finals[1] {
+		t.Errorf("#1 的方括号应按其沿链后继 #3 的开始计算为灰色 [0:18]（不是被 #2 截断的 [0:01]），实际 %q final=%v", ages[1], finals[1])
+	}
+	if ages[2] != "-" || finals[2] {
+		t.Errorf("[Title] 旁路请求 #2 不参与缓存年龄，应显示 -，实际 %q final=%v", ages[2], finals[2])
+	}
+	if !strings.Contains(ages[3], ":") || strings.Contains(ages[3], "[") || finals[3] {
+		t.Errorf("#3 尚无任何流接续（没有成为前置），应继续正常颜色递增而不是灰色，实际 %q final=%v", ages[3], finals[3])
+	}
+	if ages[4] != "-" || finals[4] {
+		t.Errorf("[Title] 旁路请求 #4 不参与缓存年龄，应显示 -，实际 %q final=%v", ages[4], finals[4])
+	}
+}
+
 // TestRecentFlightsCacheAgeBracketContinuity pins that a row's bracket does not change when the in-flight
 // stream that refreshed its cache finishes: the frozen value during flight equals the permanent superseded value.
 func TestRecentFlightsCacheAgeBracketContinuity(t *testing.T) {
@@ -246,8 +300,8 @@ func TestRecentFlightsCacheAgeBracketContinuity(t *testing.T) {
 	recorder.Finished = []recorder.FinishedFlight{
 		{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-3 * time.Minute)},
 	}
-	// Same-key stream in flight, started 40s after #1 → frozen [0:40].
-	f := &recorder.Flight{ID: 2, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-3*time.Minute + 40*time.Second)}
+	// Lineage child in flight, started 40s after #1 → frozen [0:40].
+	f := &recorder.Flight{ID: 2, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-3*time.Minute + 40*time.Second), LastFlight: 1}
 	f.Stage.Store(3)
 	recorder.Flights.Register(f)
 
@@ -279,7 +333,7 @@ func TestRecentFlightsCacheAgeBracketContinuity(t *testing.T) {
 	}
 	// The in-flight stream finishes and archives as #2 with the same start: #1 stays [0:40] and turns grey (permanent).
 	recorder.Flights.Unregister(2)
-	recorder.Finished = append(recorder.Finished, recorder.FinishedFlight{ID: 2, ConvKey: "s1|route:a", Start: f.Start})
+	recorder.Finished = append(recorder.Finished, recorder.FinishedFlight{ID: 2, ConvKey: "s1|route:a", Start: f.Start, LastFlight: 1})
 	if got, final := call(); got != "[0:40]" || !final {
 		t.Errorf("在途流完成后 #1 应保持 [0:40] 并转灰（cacheAgeFinal=true），实际 %q final=%v", got, final)
 	}
@@ -296,8 +350,9 @@ func TestRecentFlightsCacheAgeNoNegative(t *testing.T) {
 
 	t0 := time.Now()
 	recorder.Finished = []recorder.FinishedFlight{{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-1 * time.Minute)}}
-	// An older same-key stream is still forwarding (started 10 minutes ago, long response).
-	f := &recorder.Flight{ID: 93, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-10 * time.Minute)}
+	// An older stream that is still forwarding (started 10 minutes ago, long response) names #1 as its parent, but its
+	// start precedes #1's: a successor must start after its parent, so the row must not freeze (nor go negative).
+	f := &recorder.Flight{ID: 93, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-10 * time.Minute), LastFlight: 1}
 	f.Stage.Store(3)
 	recorder.Flights.Register(f)
 	defer recorder.Flights.Unregister(93)

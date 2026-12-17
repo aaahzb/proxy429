@@ -293,7 +293,7 @@ func TestLogDataFlightCacheAgeFreeze(t *testing.T) {
 	t0 := time.Now()
 	recorder.Finished = []recorder.FinishedFlight{{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-3 * time.Minute)}}
 
-	fwd := &recorder.Flight{ID: 2, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-40 * time.Second)}
+	fwd := &recorder.Flight{ID: 2, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-40 * time.Second), LastFlight: 1}
 	fwd.Stage.Store(recorder.StageForward)
 	waiting := &recorder.Flight{ID: 3, ConvID: "s2", ConvAnchor: "route:a", Start: t0.Add(-20 * time.Second)}
 	waiting.Stage.Store(recorder.StageAttempt)
@@ -346,6 +346,59 @@ func TestLogDataFlightCacheAgeFreeze(t *testing.T) {
 	}
 	if got[4] != "" {
 		t.Errorf("无同键上一条完成行的在途行不应显示缓存年龄，实际 %q", got[4])
+	}
+}
+
+// TestLogDataFlightCacheAgeLineageParent pins the lineage anchor of an in-flight row: its frozen bracket comes from
+// its predecessor (LastFlight) on the same session+route key, not from a newer same-key row such as a [Title] side
+// call; side-call rows themselves show no cache age.
+func TestLogDataFlightCacheAgeLineageParent(t *testing.T) {
+	resetStats()
+	oldFinished := recorder.Finished
+	defer func() { recorder.Finished = oldFinished }()
+	oldM := recorder.Flights.M
+	defer func() {
+		recorder.Flights.Mu.Lock()
+		recorder.Flights.M = oldM
+		recorder.Flights.Mu.Unlock()
+	}()
+
+	t0 := time.Now()
+	recorder.Finished = []recorder.FinishedFlight{
+		{ID: 1, ConvKey: "s1|route:a", Start: t0.Add(-3 * time.Minute)},
+		{ID: 2, ConvKey: "s1|route:a", TitleRefresh: true, Start: t0.Add(-1 * time.Minute)},
+	}
+	fwd := &recorder.Flight{ID: 3, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-10 * time.Second), LastFlight: 1}
+	fwd.Stage.Store(recorder.StageForward)
+	titleLive := &recorder.Flight{ID: 4, ConvID: "s1", ConvAnchor: "route:a", Start: t0.Add(-5 * time.Second)}
+	titleLive.TitleRefresh.Store(true)
+	titleLive.Stage.Store(recorder.StageForward)
+	recorder.Flights.Mu.Lock()
+	recorder.Flights.M = map[uint64]*recorder.Flight{3: fwd, 4: titleLive}
+	recorder.Flights.Mu.Unlock()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/__logs/data", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	logDataHandler(rec, req)
+	var d struct {
+		Flights []struct {
+			ID       uint64 `json:"id"`
+			CacheAge string `json:"cacheAge"`
+		} `json:"flights"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("响应非 JSON: %v", err)
+	}
+	got := map[uint64]string{}
+	for _, f := range d.Flights {
+		got[f.ID] = f.CacheAge
+	}
+	if got[3] != "[2:50]" {
+		t.Errorf("在途行应按前置 #1 的开始显示冻结年龄 [2:50]（不被更新的同键 [Title] #2 干扰），实际 %q", got[3])
+	}
+	if got[4] != "" {
+		t.Errorf("[Title] 在途旁路请求不显示缓存年龄，实际 %q", got[4])
 	}
 }
 
