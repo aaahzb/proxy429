@@ -36,6 +36,67 @@ func TestTrayState(t *testing.T) {
 	}
 }
 
+// TestTrayKickOnStatsChange verifies the status light is woken the instant the stream counters change instead of
+// waiting for the 200ms tick: AddWaiting/AddActive notify StatsChanged (the tray's kick), the kick coalesces
+// bursts (buffered 1) and never blocks even while one is still pending. This is what keeps the brief yellow
+// "awaiting first byte" phase visible on macOS, where a background menu-bar app's timers can be delayed.
+func TestTrayKickOnStatsChange(t *testing.T) {
+	resetStats()
+	prev := recorder.StatsChanged.Load()
+	recorder.StatsChanged.Store(&trayStatsObserver)
+	defer recorder.StatsChanged.Store(prev)
+	for { // Drain any leftover kick from another test.
+		select {
+		case <-trayKick:
+		default:
+			goto drained
+		}
+	}
+drained:
+
+	recorder.Stats.AddWaiting(1)
+	select {
+	case <-trayKick:
+	default:
+		t.Fatal("Waiting++ 应立即唤醒托盘")
+	}
+	if s := trayState(); s != 1 {
+		t.Errorf("waiting 时状态应为 1（黄），实际 %d", s)
+	}
+
+	recorder.Stats.AddWaiting(-1)
+	select {
+	case <-trayKick:
+	default:
+		t.Fatal("Waiting-- 应立即唤醒托盘")
+	}
+
+	recorder.Stats.AddActive(1)
+	select {
+	case <-trayKick:
+	default:
+		t.Fatal("Active++ 应立即唤醒托盘")
+	}
+	// Burst coalescing: while a kick is still pending, further changes must not block.
+	recorder.Stats.AddActive(1)
+	recorder.Stats.AddActive(-1)
+	recorder.Stats.AddActive(-1)
+	select {
+	case <-trayKick:
+	default:
+		t.Error("合并后的唤醒应仍在通道里")
+	}
+	// After draining, two rapid changes coalesce into a single pending wake-up.
+	recorder.Stats.AddWaiting(1)
+	recorder.Stats.AddWaiting(-1)
+	<-trayKick
+	select {
+	case <-trayKick:
+		t.Error("缓冲 1 应把两次变化合并成一次唤醒")
+	default:
+	}
+}
+
 // TestTrayTip verifies the multi-line tooltip: idle / single state / both states coexisting, plus the
 // config-problem lines (removed keys, or a config that failed to load) prepended before the activity lines. The
 // loopback-hijack trap is deliberately absent from the tray: it only shows as a note on the Status tab.

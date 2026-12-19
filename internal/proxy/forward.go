@@ -274,9 +274,7 @@ func forward(w http.ResponseWriter, resp *http.Response, head []byte, br *bufio.
 	f.SetStage(recorder.StageForward) // The web 「状态」 column switches to showing the status code
 
 	// Counted into active streams; the exit defer subtracts one.
-	recorder.Stats.Mu.Lock()
-	recorder.Stats.Active++
-	recorder.Stats.Mu.Unlock()
+	recorder.Stats.AddActive(1)
 
 	var lastOutput int64                          // This stream's cumulative output_tokens, for computing deltas
 	var lastInput int64                           // This stream's cumulative input_tokens
@@ -336,9 +334,7 @@ func forward(w http.ResponseWriter, resp *http.Response, head []byte, br *bufio.
 		} else {
 			log.Printf("[done] #%d response status %d size %s cache-hit %s", f.ID, f.Status, recorder.HumanBytes(f.Bytes.Load()), recorder.CacheHitRate(f.CacheRead, f.InTokens, f.CacheCreation))
 		}
-		recorder.Stats.Mu.Lock()
-		recorder.Stats.Active--
-		recorder.Stats.Mu.Unlock()
+		recorder.Stats.AddActive(-1)
 	}()
 	// writeAndCount forwards a chunk of bytes and parses its data: lines to update stats.
 	// Order: tee the exact upstream bytes to the web upstream side (the full truth, before model write-back and stripping) →
@@ -525,13 +521,9 @@ func collectStreamToJSON(w http.ResponseWriter, resp *http.Response, head []byte
 	f.Phase.Store(1)
 	f.Status = resp.StatusCode
 	f.SetStage(recorder.StageForward)
-	recorder.Stats.Mu.Lock()
-	recorder.Stats.Active++
-	recorder.Stats.Mu.Unlock()
+	recorder.Stats.AddActive(1)
 	defer func() {
-		recorder.Stats.Mu.Lock()
-		recorder.Stats.Active--
-		recorder.Stats.Mu.Unlock()
+		recorder.Stats.AddActive(-1)
 	}()
 
 	var msgObj map[string]interface{}          // message_start's message skeleton

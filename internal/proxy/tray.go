@@ -25,6 +25,22 @@ import (
 // trayStop closes on onExit, telling pollTrayColor to stop updating (avoiding systray API calls after exit).
 var trayStop = make(chan struct{})
 
+// trayKick wakes pollTrayColor the moment Active/Waiting change (buffered 1, non-blocking: bursts coalesce into
+// one wake-up). The 200 ms tick alone is too coarse for the brief yellow "sent upstream, awaiting first byte"
+// phase — and macOS can coalesce or delay a background menu-bar app's timers far past the nominal interval, so
+// polling alone left the yellow state unsampled there (grey and green still showed because they last longer).
+var trayKick = make(chan struct{}, 1)
+
+func kickTray() {
+	select {
+	case trayKick <- struct{}{}:
+	default:
+	}
+}
+
+// trayStatsObserver is the StatsChanged callback installed while the tray runs (a stable address to store).
+var trayStatsObserver = func() { kickTray() }
+
 // trayCfgSwitched is the notification channel for config-list changes (capacity 1, non-blocking send, dropped when full — menu rebuilds
 // are naturally idempotent, merging multiple changes into one): switchConfig (tray click / web switch / create-and-switch),
 // web-side config delete/rename, and save-that-creates-a-file all post via notifyTrayCfgChanged;
@@ -58,12 +74,13 @@ func onReady() {
 	case len(config.GetConfigWarnings()) > 0:
 		cfgState = "warn"
 	}
-	initial := 0
+	state, active, waiting := trayInfo()
 	if cfgState != "" {
-		initial = 3 // Red: config needs attention
+		state = 3 // Red: config needs attention
 	}
-	systray.SetIcon(makeStatusIcon(initial)) // Initial light (grey, or red when something needs attention)
-	systray.SetTooltip(trayTip(0, 0, cfgState))
+	systray.SetIcon(makeStatusIcon(state)) // Initial light (current traffic state, or red when something needs attention)
+	systray.SetTooltip(trayTip(active, waiting, cfgState))
+	recorder.StatsChanged.Store(&trayStatsObserver) // Repaint the instant a stream enters/leaves a phase (see trayKick)
 
 	// 「查看日志」: opens the local console page in the default browser (status/logs/config; closing the tab just hides it, the proxy is unaffected).
 	// Config editing and reload have moved into that web page, so the tray menu keeps only 「查看日志」 and 「退出」, consistent cross-platform.
@@ -141,10 +158,12 @@ func onReady() {
 
 // onExit is the tray-exit callback (triggered after systray.Quit): stops status polling, and Run returns right after.
 func onExit() {
+	recorder.StatsChanged.Store(nil)
 	close(trayStop)
 }
 
-// pollTrayColor checks state every 200ms, updating the icon color and tooltip when state/active/waiting change.
+// pollTrayColor wakes whenever Active/Waiting change (trayKick) and also ticks every 200ms as a safety net, updating
+// the icon color and tooltip when state/active/waiting change.
 // A config problem (removed keys present, or the file failed to load entirely) paints the icon red, overriding the
 // traffic-light colors. The loopback-hijack trap does not touch the tray: it only shows as a dismissible note on the
 // Status tab.
@@ -154,6 +173,7 @@ func pollTrayColor() {
 		select {
 		case <-trayStop:
 			return
+		case <-trayKick:
 		case <-time.After(200 * time.Millisecond):
 		}
 		state, active, waiting := trayInfo()

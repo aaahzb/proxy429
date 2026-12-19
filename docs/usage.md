@@ -10,7 +10,7 @@ A local Anthropic-compatible HTTP proxy: absorbs upstream 429 / 5xx with automat
 **Double-click `Proxy429.app`.** It's a menu-bar app (no Dock icon, no terminal window); closing Finder doesn't affect it.
 
 - **Gatekeeper blocks the first launch**: **right-click -> Open** once in Finder (ad-hoc signature, not a developer certificate).
-- After startup a status light appears in the menu bar: ⚪ grey (idle) / 🟡 yellow (sent, awaiting reply) / 🟢 green (streaming).
+- After startup a status light appears in the menu bar: ⚪ grey (idle) / 🟡 yellow (sent, awaiting reply) / 🟢 green (streaming). The icon repaints the instant a request changes state (the yellow phase can be brief).
 - Click the menu-bar icon -> **「查看日志」 (Open console)**: the default browser opens the web console `http://127.0.0.1:8080/__logs`.
 - **Quitting**: menu-bar icon -> **「退出代理」 (Quit proxy)**. Closing the browser tab does **not** quit the proxy (it merely hides the console).
 

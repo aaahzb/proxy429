@@ -104,6 +104,34 @@ type liveStats struct {
 
 var Stats liveStats
 
+// StatsChanged, when set, is called after Active or Waiting changes (the tray's status-light observer). The tray
+// installs it so the icon repaints the moment a stream enters or leaves a phase instead of waiting for its polling
+// tick: the yellow awaiting-first-byte window is often shorter than one tick, and macOS can coalesce or delay a
+// background menu-bar app's timers well past the nominal interval. Called without Stats.Mu held; must not block.
+var StatsChanged atomic.Pointer[func()]
+
+func notifyStatsChanged() {
+	if p := StatsChanged.Load(); p != nil {
+		(*p)()
+	}
+}
+
+// AddActive adjusts the forwarding-stream count (Active) and wakes StatsChanged.
+func (s *liveStats) AddActive(delta int) {
+	s.Mu.Lock()
+	s.Active += delta
+	s.Mu.Unlock()
+	notifyStatsChanged()
+}
+
+// AddWaiting adjusts the awaiting-first-byte count (Waiting) and wakes StatsChanged.
+func (s *liveStats) AddWaiting(delta int) {
+	s.Mu.Lock()
+	s.Waiting += delta
+	s.Mu.Unlock()
+	notifyStatsChanged()
+}
+
 // resetSampleCap resets the sliding-window capacity and clears existing samples. Shared by main startup and reload:
 // capacity follows the config, so ring-buffer indices must reset in sync.
 func (s *liveStats) ResetSampleCap(cap int) {

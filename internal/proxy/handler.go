@@ -667,16 +667,12 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Sent upstream, entering the "awaiting first byte" stage: the status light turns yellow (waiting++).
-		recorder.Stats.Mu.Lock()
-		recorder.Stats.Waiting++
-		recorder.Stats.Mu.Unlock()
+		recorder.Stats.AddWaiting(1)
 		tSend := time.Now()                    // Request send time, for first-byte latency
 		f.AttemptStart.Store(tSend.UnixNano()) // attemptMs times from this send moment (re-stamped here after backoff zeroed it)
 		resp, err := recorder.Client.Do(upReq)
 		// Leave the waiting stage as soon as a response (or timeout/error) arrives.
-		recorder.Stats.Mu.Lock()
-		recorder.Stats.Waiting--
-		recorder.Stats.Mu.Unlock()
+		recorder.Stats.AddWaiting(-1)
 
 		// Case 0: network-layer error.
 		if err != nil {
