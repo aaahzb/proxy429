@@ -2,6 +2,7 @@ package logview
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"proxy429/internal/config"
 	"proxy429/internal/recorder"
@@ -478,6 +479,108 @@ func TestStreamLineageCacheFields(t *testing.T) {
 	}
 }
 
+// TestLineageHandlerSumsWholeSeries verifies GET /__lineage aggregates a chain far beyond the finished-list cap:
+// the lineage archive supplies usage of rows already trimmed out of Finished, an in-flight member contributes its
+// live usage (uncached input = total input − cache read − cache write), models are summed, and a chain reaching
+// past the archive reports partial with the missing parent id.
+func TestLineageHandlerSumsWholeSeries(t *testing.T) {
+	resetStats()
+	oldFinished, oldArchive := recorder.Finished, recorder.LineageArchive
+	defer func() {
+		recorder.FinishedMu.Lock()
+		recorder.Finished = oldFinished
+		recorder.LineageArchive = oldArchive
+		recorder.FinishedMu.Unlock()
+	}()
+	oldM := recorder.Flights.M
+	defer func() {
+		recorder.Flights.Mu.Lock()
+		recorder.Flights.M = oldM
+		recorder.Flights.Mu.Unlock()
+	}()
+
+	recorder.FinishedMu.Lock()
+	recorder.Finished = nil // every finished row has been trimmed out of the kept list
+	recorder.LineageArchive = nil
+	for i := uint64(1); i <= 30; i++ {
+		recorder.LineageArchive = append(recorder.LineageArchive, recorder.ArchivedLineage{
+			ID: i, LastFlight: i - 1, RealModel: "deepseek-flash",
+			CacheRead: int64(i), CacheCreation: 1, InTokens: 2, OutTokens: 3,
+		})
+	}
+	recorder.FinishedMu.Unlock()
+	live := &recorder.Flight{ID: 31, OrigModel: "grok-4.6", TargetModel: "deepseek-flash", LastFlight: 30}
+	live.NoteLiveUsage(5, 100, 10, 7, true) // total input 115 = uncached 5 + cache read 100 + cache write 10
+	recorder.Flights.Mu.Lock()
+	recorder.Flights.M = map[uint64]*recorder.Flight{31: live}
+	recorder.Flights.Mu.Unlock()
+
+	type modelTotal struct {
+		Model         string `json:"model"`
+		CacheRead     int64  `json:"cacheRead"`
+		CacheCreation int64  `json:"cacheCreation"`
+		Input         int64  `json:"input"`
+		Output        int64  `json:"output"`
+	}
+	type lineageResp struct {
+		ID      uint64       `json:"id"`
+		IDs     []uint64     `json:"ids"`
+		Count   int          `json:"count"`
+		Partial bool         `json:"partial"`
+		Missing uint64       `json:"missing"`
+		Models  []modelTotal `json:"models"`
+	}
+	call := func(id string) (int, lineageResp) {
+		req := httptest.NewRequest("GET", "/__lineage?id="+id, nil)
+		req.RemoteAddr = "127.0.0.1:1234" // isLocalRequest gate
+		rec := httptest.NewRecorder()
+		LineageHandler(rec, req)
+		var d lineageResp
+		if rec.Code == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+				t.Fatalf("lineage 非 JSON: %v", err)
+			}
+		}
+		return rec.Code, d
+	}
+
+	if code, d := call("31"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	} else {
+		if d.ID != 31 || d.Count != 31 || len(d.IDs) != 31 || d.IDs[0] != 1 || d.IDs[30] != 31 {
+			t.Errorf("整条链应含 #1..#31（归档 30 条 + 在途 1 条）：ids=%v count=%d", d.IDs, d.Count)
+		}
+		if d.Partial || d.Missing != 0 {
+			t.Errorf("完整链不应标 partial/missing：partial=%v missing=%d", d.Partial, d.Missing)
+		}
+		want := modelTotal{Model: "deepseek-flash", CacheRead: 565, CacheCreation: 40, Input: 65, Output: 97}
+		if len(d.Models) != 1 || d.Models[0] != want {
+			t.Errorf("按模型汇总不对: got %+v want %+v", d.Models, want)
+		}
+	}
+
+	// Root row: its own series only, no partial flag.
+	if code, d := call("1"); code != http.StatusOK || d.Count != 1 || d.Partial || d.IDs[0] != 1 {
+		t.Errorf("根行 #1 系列应为 [1] 且完整，实际 code=%d %+v", code, d)
+	}
+
+	// A chain link missing from both the ring and the archive: ids up to the gap, partial names the gap.
+	recorder.FinishedMu.Lock()
+	recorder.LineageArchive = append(recorder.LineageArchive, recorder.ArchivedLineage{ID: 500, LastFlight: 499, RealModel: "m"})
+	recorder.FinishedMu.Unlock()
+	if code, d := call("500"); code != http.StatusOK || !d.Partial || d.Missing != 499 || d.Count != 1 || d.IDs[0] != 500 {
+		t.Errorf("断链应标 partial 并给出缺失前置 #499，实际 code=%d %+v", code, d)
+	}
+
+	// Unknown id: empty chain, partial with the requested id as missing.
+	if code, d := call("9999"); code != http.StatusOK || !d.Partial || d.Missing != 9999 || len(d.IDs) != 0 || len(d.Models) != 0 {
+		t.Errorf("未知流应返回空链并标 missing=9999，实际 code=%d %+v", code, d)
+	}
+	if code, _ := call("abc"); code != http.StatusBadRequest {
+		t.Errorf("非法 id 应 400，实际 %d", code)
+	}
+}
+
 // TestLogDataConfigError pins the banner contract: when the config file is not in effect, /__logs/data carries the
 // reason so the Status tab can show it and link to the Config tab; a healthy file leaves the field out entirely.
 func TestLogDataConfigError(t *testing.T) {
@@ -544,6 +647,7 @@ func resetStats() {
 
 	recorder.FinishedMu.Lock()
 	recorder.Finished = nil
+	recorder.LineageArchive = nil
 	recorder.CacheObsMap = map[string]*recorder.CacheObsEntry{}
 	recorder.FinishedMu.Unlock()
 }

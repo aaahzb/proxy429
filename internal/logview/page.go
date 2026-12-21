@@ -412,7 +412,6 @@ let lastReqRaw = ''; // 当前选中流当前链路侧的请求体缓存（切�
 let flightViewSide = 'up'; // 查看链路侧：'up'=代理↔上游（默认观测面），'down'=下游↔代理；请求体/输出共用，点「链路」按钮切换
 let fullStoreOn = false; // 储存完整结构体恒为开启（以服务端下发为准）：true=可下载完整请求体/输出
 let flightFlags = {}; // 流 id -> {rt: 请求体被截断, hf: 仍持有完整输出}，poll 时在途/完成两表下发，用于置灰下载按钮
-let latestLiveRows = [], latestDoneRows = []; // 最近一轮 poll 的在途/完成行（流编号点击的流系列缓存命中弹窗按这两份走 last 链）
 let flightViewTree = false; // 单流交互式 JSON 树视图：true=查看区显示可折叠树（点击时的静态快照，poll 不刷新）
 let flightViewTreeManual = false; // 用户本次选择内手动点过「交互式JSON/退出交互」：钉住其选择，自动成树不再介入（重选流时复位）
 let lastRaw = ''; // 单流模式：最后一次拉到的 raw SSE（模式切换重渲染 + 流结束后保留）
@@ -1208,7 +1207,6 @@ function streamRow(f, live){
 // 服务端两个列表各自已是「最新在前」的语义，这里按 id 倒序统一排序，保证在途行永远浮在最上面
 // （在途流的 id 一定比已完成的大），流一结束就滑到完成区的位置，行不会突然消失。
 function renderStreams(live, done){
-  latestLiveRows = live; latestDoneRows = done; // 流数字点击（流系列缓存命中弹窗）按这两份快照走 last 链
   var rows = [];
   live.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, true)); });
   done.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, false)); });
@@ -1398,8 +1396,10 @@ async function poll(){
         renderStreams(fs, []);
       }
     }catch(e){ renderStreams(fs, []); }
-    // 缓存命中弹窗打开时随轮询实时刷新（必须在上面取回 /__recentflights 并 renderStreams 之后：流系列弹窗要用最新行数据）
-    if(document.getElementById('cacheModal').style.display !== 'none') refreshCacheModal();
+    // 缓存命中弹窗打开时随轮询实时刷新：全局弹窗重算累计；流系列弹窗重新拉 /__lineage（在途流用量随之更新）
+    if(document.getElementById('cacheModal').style.display !== 'none'){
+      if(cacheModalMode === 'lineage') fetchLineage(cacheModalLineageId); else refreshCacheModal();
+    }
     // 回填保留个数（用户正在输入时不覆盖）
     var fcInp = document.getElementById('finishedCapInput');
     if(document.activeElement !== fcInp) fcInp.value = d.finishedCap;
@@ -2139,64 +2139,69 @@ function cacheTableHTML(rows, big){
 }
 function cacheRowsHTML(big){ return cacheTableHTML(latestModelStats, big); }
 function refreshCacheTip(){ document.getElementById('cacheTip').innerHTML = '<div style="color:#9a9a9a;margin-bottom:4px">缓存命中明细（按上游模型）</div>' + cacheRowsHTML(false); }
-// 流系列缓存命中弹窗：点击「流」表的流编号打开；沿前置链（last）走回所有历史流，按真实上游模型求和展示。
+// 流系列缓存命中弹窗：点击「流」表的流编号打开；服务端 /__lineage?id=N 沿前置链（last）把整条系列按真实上游
+// 模型汇总。服务端另有独立于「保留完成流」的轻量归档（ArchivedLineage，4096 条），系列几百个也能完整求和；
+// 万一归档也滚过去了，响应带 partial/missing 注明缺失的前置未计入。长链标题压缩成首尾各三个编号加总数。
 var cacheModalMode = 'all'; // 'all' = 点击缓存命中卡片（全局）；'lineage' = 点击流编号（该流及其所有前置流）
 var cacheModalLineageId = 0;
-var cacheModalLineageCache = null; // 最近一次成功的链路快照（行被清理出保留列表时兜底）
+var cacheModalLineageCache = null; // 最近一次成功的 /__lineage 结果（id 相同才复用）
+var cacheModalLineageReq = 0; // 请求序号：晚到的旧响应丢弃
+var cacheModalLineageError = '';
 var cacheModalTitleAll = document.getElementById('cacheModalTitle').textContent;
-function lineageOf(id){
-  var byId = {};
-  latestDoneRows.forEach(function(r){ byId[r.id] = r; });
-  latestLiveRows.forEach(function(r){ byId[r.id] = r; });
-  var chain = [], seen = {}, cur = id, missing = 0, guard = 0;
-  while(cur && guard++ < 1000){
-    if(seen[cur]) break;
-    var r = byId[cur];
-    if(!r){ missing = cur; break; }
-    seen[cur] = 1; chain.push(r);
-    cur = r.last || 0;
-  }
-  chain.reverse(); // 最早 → 最新
-  return {chain: chain, missing: missing};
+function lineageTitle(ids){
+  if(ids.length <= 8) return ids.map(function(i){ return '#'+i; }).join(' → ');
+  var head = ids.slice(0,3).map(function(i){ return '#'+i; }).join(' → ');
+  var tail = ids.slice(-3).map(function(i){ return '#'+i; }).join(' → ');
+  return head + ' → … → ' + tail + '（共 ' + ids.length + ' 个流）';
 }
-function lineageStats(chain){
-  var byModel = {}, order = [];
-  chain.forEach(function(r){
-    var m = r.realModel || r.model || '-';
-    var s = byModel[m];
-    if(!s){ s = {model:m, cacheRead:0, cacheCreation:0, input:0, output:0}; byModel[m] = s; order.push(m); }
-    s.cacheRead += (r.cacheRead||0);
-    s.cacheCreation += (r.cacheCreation||0);
-    s.input += (r.inTokens||0);
-    s.output += (r.outTokens||0);
+function fetchLineage(id){
+  var req = ++cacheModalLineageReq;
+  cacheModalLineageError = '';
+  fetch('/__lineage?id='+id,{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.json();
+  }).then(function(res){
+    if(req !== cacheModalLineageReq || cacheModalMode !== 'lineage' || cacheModalLineageId !== id) return;
+    if(cacheModalLineageCache && cacheModalLineageCache.id === id && JSON.stringify(cacheModalLineageCache) === JSON.stringify(res)) return;
+    cacheModalLineageCache = res;
+    refreshCacheModal();
+  }).catch(function(e){
+    if(req !== cacheModalLineageReq || cacheModalMode !== 'lineage' || cacheModalLineageId !== id) return;
+    cacheModalLineageError = String((e && e.message) || e);
+    refreshCacheModal();
   });
-  return order.map(function(m){ return byModel[m]; });
 }
 function showLineageModal(id){
   cacheModalMode = 'lineage';
   cacheModalLineageId = id;
   cacheModalLineageCache = null;
+  cacheModalLineageError = '';
   refreshCacheModal();
   document.getElementById('cacheModal').style.display = 'flex';
+  fetchLineage(id);
 }
 function refreshCacheModal(){
   var titleEl = document.getElementById('cacheModalTitle');
   if(cacheModalMode === 'lineage'){
-    var lr = lineageOf(cacheModalLineageId);
-    if(lr.chain.length){ lr.id = cacheModalLineageId; cacheModalLineageCache = lr; }
-    else if(cacheModalLineageCache && cacheModalLineageCache.id === cacheModalLineageId){ lr = cacheModalLineageCache; }
-    if(!lr.chain.length){
+    var res = cacheModalLineageCache;
+    if(!res || res.id !== cacheModalLineageId){
+      titleEl.textContent = cacheModalTitleAll;
+      document.getElementById('cacheModalTotal').textContent = '';
+      document.getElementById('cacheModalBody').innerHTML = cacheModalLineageError ? '<div style="color:#888">加载失败: '+esc(cacheModalLineageError)+'</div>' : '<div style="color:#888">加载中…</div>';
+      return;
+    }
+    if(!res.ids || !res.ids.length){
       titleEl.textContent = cacheModalTitleAll;
       document.getElementById('cacheModalTotal').textContent = '';
       document.getElementById('cacheModalBody').innerHTML = '<div style="color:#888">该流已不在保留列表中</div>';
       return;
     }
-    var stats = lineageStats(lr.chain);
-    titleEl.textContent = '缓存命中明细 · 流系列 ' + lr.chain.map(function(r){ return '#'+r.id; }).join(' → ');
+    var stats = res.models || [];
+    titleEl.textContent = '缓存命中明细 · 流系列 ' + lineageTitle(res.ids);
     var tCr=0, tIn=0, tCc=0;
     stats.forEach(function(m){ tCr+=m.cacheRead; tIn+=m.input; tCc+=(m.cacheCreation||0); });
     document.getElementById('cacheModalTotal').textContent = '总计 '+cacheHitPct(tCr, tIn, tCc);
-    var note = lr.missing ? '<div style="color:#888;margin-top:10px">更早的 #'+lr.missing+' 已不在保留列表中，未计入</div>' : '';
+    var note = res.partial ? '<div style="color:#888;margin-top:10px">更早的 #'+res.missing+' 已不在保留列表中，未计入</div>' : '';
     document.getElementById('cacheModalBody').innerHTML = cacheTableHTML(stats, true) + note;
     return;
   }
@@ -2419,6 +2424,10 @@ var enHTMLRepl = [][2]string{
 	{`>清空日志</button>`, `>Clear logs</button>`},
 	{`缓存命中明细（按真实上游模型）`, `Cache-hit details (by real upstream model)`},
 	{`'缓存命中明细 · 流系列 '`, `'Cache-hit details · stream series '`},
+	{`'（共 '`, `' ('`},
+	{`' 个流）'`, `' streams)'`},
+	{`'<div style="color:#888">加载中…</div>'`, `'<div style="color:#888">Loading…</div>'`},
+	{`'<div style="color:#888">加载失败: '`, `'<div style="color:#888">Load failed: '`},
 	{`title="点击查看该流系列（含所有前置流）的缓存命中明细"`, `title="Click for the cache-hit details of this stream series (including all predecessors)"`},
 	{`'<div style="color:#888">该流已不在保留列表中</div>'`, `'<div style="color:#888">This stream is no longer in the kept list</div>'`},
 	{`'<div style="color:#888;margin-top:10px">更早的 #'`, `'<div style="color:#888;margin-top:10px">Earlier #'`},

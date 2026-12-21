@@ -94,9 +94,89 @@ func stripCacheControl(b []byte) []byte {
 	return b
 }
 
-// hashLineage normalizes (cache_control markers stripped) and hashes each element of the request's message array
-// (Anthropic "messages" or Responses "input") into the flight's lineage chain (fnv64a per element). Apart from
-// breakpoint migration and interior tail growth (see findLineageParent), clients replay history byte-identically,
+// stripVolatileEnvBlocks blanks the parts of raw message-element bytes that the client regenerates from live
+// environment state even though the conversation itself is unchanged — both would otherwise break the lineage
+// chain on the first element: the "Today's date: ..." stamp in the injected <user_info> preamble (rolls over at
+// midnight), and the body of the injected <git_status> snapshot (re-rendered with the current working-tree
+// status, so any edited file changes it). Tags and keys stay, so the element keeps its shape and only the
+// volatile payload is removed. Both spellings are handled because hashing runs on raw element bytes: literal
+// <...> (the client's downstream Responses body) and the JSON-escaped \u003c...\u003e produced when the
+// Anthropic-bound body is marshalled.
+func stripVolatileEnvBlocks(b []byte) []byte {
+	if !bytes.Contains(b, []byte("git_status")) && !bytes.Contains(b, []byte("Today's date:")) {
+		return b
+	}
+	return stripDateStampValue(stripGitStatusBody(b))
+}
+
+// gitStatusMarks pairs the open and close tag spellings of the injected git-status snapshot.
+var gitStatusMarks = [][2][]byte{
+	{[]byte(`\u003cgit_status\u003e`), []byte(`\u003c/git_status\u003e`)},
+	{[]byte(`<git_status>`), []byte(`</git_status>`)},
+}
+
+// stripGitStatusBody removes whatever sits between a <git_status> open tag and its matching close tag,
+// keeping both tags. Unclosed blocks are left untouched.
+func stripGitStatusBody(b []byte) []byte {
+	var out []byte
+	for i := 0; i < len(b); {
+		openIdx, openLen, closeMark := -1, 0, []byte(nil)
+		for _, m := range gitStatusMarks {
+			if j := bytes.Index(b[i:], m[0]); j >= 0 {
+				if p := i + j; openIdx < 0 || p < openIdx {
+					openIdx, openLen, closeMark = p, len(m[0]), m[1]
+				}
+			}
+		}
+		if openIdx < 0 {
+			out = append(out, b[i:]...)
+			break
+		}
+		bodyStart := openIdx + openLen
+		rel := bytes.Index(b[bodyStart:], closeMark)
+		if rel < 0 {
+			out = append(out, b[i:]...)
+			break
+		}
+		out = append(out, b[i:bodyStart]...)
+		i = bodyStart + rel // keep the close tag and continue after the block
+	}
+	return out
+}
+
+// stripDateStampValue blanks the value of a "Today's date: ..." stamp inside raw message-element bytes: after
+// the key it skips spaces and drops bytes up to the closing quote or the line break (a literal newline, or the
+// backslash that starts a JSON escape such as \n), so the stamp's key stays but the day-dependent text is gone.
+func stripDateStampValue(b []byte) []byte {
+	const key = "Today's date:"
+	if !bytes.Contains(b, []byte(key)) {
+		return b
+	}
+	var out []byte
+	for i := 0; i < len(b); {
+		j := bytes.Index(b[i:], []byte(key))
+		if j < 0 {
+			out = append(out, b[i:]...)
+			break
+		}
+		start := i + j
+		out = append(out, b[i:start+len(key)]...)
+		p := start + len(key)
+		for p < len(b) && (b[p] == ' ' || b[p] == '\t') {
+			p++
+		}
+		for p < len(b) && b[p] != '"' && b[p] != '\\' && b[p] != '\n' && b[p] != '\r' {
+			p++
+		}
+		i = p
+	}
+	return out
+}
+
+// hashLineage normalizes (cache_control markers stripped, volatile environment blocks blanked) and hashes each
+// element of the request's message array (Anthropic "messages" or Responses "input") into the flight's lineage
+// chain (fnv64a per element). Apart from breakpoint migration, the midnight date-stamp rollover, git-status
+// snapshot refreshes, and interior tail growth (see findLineageParent), clients replay history byte-identically,
 // so normalized raw bytes are a stable element identity; the body is never fully decoded. Returns the normalized
 // elements and their hashes (nil for non-JSON bodies or bodies without a message array).
 func hashLineage(body []byte) ([][]byte, []uint64) {
@@ -119,7 +199,7 @@ func hashLineage(body []byte) ([][]byte, []uint64) {
 			if i >= lineageHashCap {
 				break
 			}
-			norm := stripCacheControl(e)
+			norm := stripVolatileEnvBlocks(stripCacheControl(e))
 			h := fnv.New64a()
 			_, _ = h.Write(norm)
 			elems = append(elems, norm)

@@ -38,6 +38,7 @@ const (
 	flightPath         = "/__flight"          // GET an in-flight stream's pass-through content (?id=N; finished streams query this too)
 	flightReqPath      = "/__flightreq"       // GET a stream's downstream request body verbatim (?id=N; in-flight and finished both queryable)
 	RecentFlightsPath  = "/__recentflights"   // GET the recently finished streams list (summary)
+	lineagePath        = "/__lineage"         // GET a stream's whole lineage series aggregated per real upstream model (?id=N; spans beyond the finished-list cap via the lineage archive)
 	finishedCapPath    = "/__finishedcap"     // POST sets how many finished streams to keep, N
 	uiLangPath         = "/__uilang"          // GET the current UI language / POST switches the language (writes program-settings.txt, effective hot)
 	hijackDismissPath  = "/__hijackdismiss"   // POST hides the Status-tab system-proxy note for this run (in-memory; nothing is written)
@@ -117,6 +118,7 @@ func RegisterHandlers() {
 	http.HandleFunc(flightPath, FlightHandler)
 	http.HandleFunc(flightReqPath, FlightReqHandler)
 	http.HandleFunc(RecentFlightsPath, RecentFlightsHandler)
+	http.HandleFunc(lineagePath, LineageHandler)
 	http.HandleFunc(finishedCapPath, finishedCapHandler)
 	http.HandleFunc(uiLangPath, uiLangHandler)
 	http.HandleFunc(hijackDismissPath, hijackDismissHandler)

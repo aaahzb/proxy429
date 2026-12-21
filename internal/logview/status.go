@@ -555,6 +555,126 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"list": out})
 }
 
+// lineageUsageRow is one stream's own usage as seen by LineageHandler (in-flight live, finished, or archived).
+type lineageUsageRow struct {
+	id            uint64
+	last          uint64
+	model         string
+	cacheRead     int64
+	cacheCreation int64
+	inTokens      int64
+	outTokens     int64
+}
+
+// LineageHandler returns one stream's whole lineage series (itself plus every ancestor reachable through the
+// #N<-M parent links), aggregated per real upstream model with the same columns as the Cache-hit card popup.
+// Localhost only. The chain resolves across in-flight streams (live usage), the finished ring, and the lineage
+// archive (compact records kept beyond FinishedCap), so a series spanning hundreds of streams still totals fully
+// — the modal no longer stops at the oldest row still kept in the finished list. Only when the archive itself
+// has rolled past the chain's oldest link does the response report partial with the missing parent id.
+func LineageHandler(w http.ResponseWriter, r *http.Request) {
+	if !platform.IsLocalRequest(r) {
+		http.Error(w, "forbidden (local only)", http.StatusForbidden)
+		return
+	}
+	id, err := strconv.ParseUint(r.URL.Query().Get("id"), 10, 64)
+	if err != nil || id == 0 {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	rows := make(map[uint64]lineageUsageRow)
+	// In-flight rows: live usage split (same reading as /__logs/data; UpstreamModel belongs to the forwarding
+	// goroutine, so the live row names the route target, else the client's original model).
+	for _, f := range recorder.Flights.Snapshot() {
+		totalIn, inSeen, out, outSeen := f.LiveTokens()
+		cr, cc := f.LiveCacheSplit()
+		miss := int64(0)
+		if inSeen && totalIn >= cr+cc {
+			miss = totalIn - cr - cc
+		}
+		if !outSeen {
+			out = 0
+		}
+		model := f.TargetModel
+		if model == "" {
+			model = f.OrigModel
+		}
+		rows[f.ID] = lineageUsageRow{id: f.ID, last: f.LastFlight, model: model, cacheRead: cr, cacheCreation: cc, inTokens: miss, outTokens: out}
+	}
+	recorder.FinishedMu.Lock()
+	for _, ff := range recorder.Finished {
+		if _, ok := rows[ff.ID]; ok {
+			continue
+		}
+		rows[ff.ID] = lineageUsageRow{id: ff.ID, last: ff.LastFlight, model: ff.RealModel, cacheRead: ff.CacheRead, cacheCreation: ff.CacheCreation, inTokens: ff.InTokens, outTokens: ff.OutTokens}
+	}
+	for _, a := range recorder.LineageArchive {
+		if _, ok := rows[a.ID]; ok {
+			continue
+		}
+		rows[a.ID] = lineageUsageRow{id: a.ID, last: a.LastFlight, model: a.RealModel, cacheRead: a.CacheRead, cacheCreation: a.CacheCreation, inTokens: a.InTokens, outTokens: a.OutTokens}
+	}
+	recorder.FinishedMu.Unlock()
+	var chain []uint64
+	missing := uint64(0)
+	seen := make(map[uint64]bool)
+	for cur := id; cur != 0; {
+		if seen[cur] {
+			break
+		}
+		row, ok := rows[cur]
+		if !ok {
+			missing = cur
+			break
+		}
+		seen[cur] = true
+		chain = append(chain, cur)
+		cur = row.last
+	}
+	for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
+		chain[i], chain[j] = chain[j], chain[i]
+	}
+	type lineageModelTotal struct {
+		Model         string `json:"model"`
+		CacheRead     int64  `json:"cacheRead"`
+		CacheCreation int64  `json:"cacheCreation"`
+		Input         int64  `json:"input"`
+		Output        int64  `json:"output"`
+	}
+	byModel := make(map[string]*lineageModelTotal)
+	models := make([]*lineageModelTotal, 0)
+	for _, cid := range chain {
+		row := rows[cid]
+		model := row.model
+		if model == "" {
+			model = "-"
+		}
+		m := byModel[model]
+		if m == nil {
+			m = &lineageModelTotal{Model: model}
+			byModel[model] = m
+			models = append(models, m)
+		}
+		m.CacheRead += row.cacheRead
+		m.CacheCreation += row.cacheCreation
+		m.Input += row.inTokens
+		m.Output += row.outTokens
+	}
+	if chain == nil {
+		chain = []uint64{}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":      id,
+		"ids":     chain,
+		"count":   len(chain),
+		"partial": missing != 0,
+		"missing": missing,
+		"models":  models,
+	})
+}
+
 // finishedCapHandler sets how many finished streams to keep, N (0..200), trimming finished immediately. Localhost only.
 func finishedCapHandler(w http.ResponseWriter, r *http.Request) {
 	if !platform.IsLocalRequest(r) {

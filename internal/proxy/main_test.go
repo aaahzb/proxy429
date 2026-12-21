@@ -86,6 +86,7 @@ func resetStats() {
 
 	recorder.FinishedMu.Lock()
 	recorder.Finished = nil
+	recorder.LineageArchive = nil
 	recorder.CacheObsMap = map[string]*recorder.CacheObsEntry{}
 	recorder.FinishedMu.Unlock()
 }

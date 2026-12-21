@@ -217,6 +217,101 @@ func TestLineageCacheControlMigration(t *testing.T) {
 	}
 }
 
+// TestLineageDateStampRollover covers a conversation continued after midnight: Grok Build stamps
+// "Today's date: ..." into its injected <user_info> preamble (the first user element), so the element's raw
+// bytes changed overnight even though the history is the same. The volatile stamp value is blanked before
+// hashing, so #2 still links to #1 across the day boundary; a real change to the element still does not link.
+func TestLineageDateStampRollover(t *testing.T) {
+	setupLineageTest(t)
+	env := func(date string) string {
+		return `{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: win32\n\nToday's date: ` + date + `\n\nTerminals folder: C:\\\\x\n\u003c/user_info\u003e"}]}`
+	}
+	f1 := regLineageFlight(t, 1, "s", anthRawBody(env("Monday Dec 21, 2026")))
+	if f1.LastFlight != 0 {
+		t.Errorf("首请求 last=%d 应=0", f1.LastFlight)
+	}
+	f2 := regLineageFlight(t, 2, "s", anthRawBody(
+		env("Tuesday Dec 22, 2026"),
+		`{"role":"assistant","content":"a1"}`,
+		`{"role":"user","content":"B"}`,
+	))
+	if f2.LastFlight != 1 {
+		t.Errorf("跨午夜日期戳不应断链：#2 last=%d 应=1", f2.LastFlight)
+	}
+	f3 := regLineageFlight(t, 3, "s", anthRawBody(
+		env("Wednesday Dec 23, 2026"),
+		`{"role":"assistant","content":"a1"}`,
+		`{"role":"user","content":"B"}`,
+		`{"role":"assistant","content":"a2"}`,
+		`{"role":"user","content":"C"}`,
+	))
+	if f3.LastFlight != 2 {
+		t.Errorf("多日续写应逐轮成链：#3 last=%d 应=2", f3.LastFlight)
+	}
+	// The mask only blanks the stamp value: an otherwise-different preamble element still hashes differently
+	// (changing the OS line must not become equal to the env above).
+	f4 := regLineageFlight(t, 4, "s", anthRawBody(
+		`{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: linux\n\nToday's date: Tuesday Dec 22, 2026\n\nTerminals folder: C:\\\\x\n\u003c/user_info\u003e"}]}`,
+	))
+	if f4.LastFlight != 0 {
+		t.Errorf("非日期部分的差异不应被抹平：#4 last=%d 应=0", f4.LastFlight)
+	}
+}
+
+// TestLineageGitStatusRollover covers the injected <git_status> snapshot: Grok Build refreshes that block with
+// the current working-tree status, so a turn sent after editing files carries a different first element even
+// though the conversation continues (production: #46 → #48 broke here, and the upstream prefix cache missed too).
+// The snapshot body is blanked before hashing — literal <git_status> tags on the downstream body and the
+// JSON-escaped \u003c...\u003e spelling on the re-marshalled Anthropic body — so the chain survives; a change
+// outside the block still prevents a link.
+func TestLineageGitStatusRollover(t *testing.T) {
+	setupLineageTest(t)
+	esc := func(status string) string {
+		return `{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: win32\n\u003c/user_info\u003e\n\n\u003cgit_status\u003e\n` + status + `\n\u003c/git_status\u003e\n\n\u003cagent_transcripts\u003e\nstable tail\n\u003c/agent_transcripts\u003e"}]}`
+	}
+	raw := func(status string) string {
+		return `{"role":"user","content":[{"type":"text","text":"<user_info>\nOS Version: win32\n</user_info>\n\n<git_status>\n` + status + `\n</git_status>\n\n<agent_transcripts>\nstable tail\n</agent_transcripts>"}]}`
+	}
+	f1 := regLineageFlight(t, 1, "s", anthRawBody(esc(`## main...origin/main\n?? tmp/`)))
+	if f1.LastFlight != 0 {
+		t.Errorf("首请求 last=%d 应=0", f1.LastFlight)
+	}
+	f2 := regLineageFlight(t, 2, "s", anthRawBody(
+		esc(`## main...origin/main\n M internal/logview/page.go\n?? tmp/`),
+		`{"role":"assistant","content":"a1"}`,
+		`{"role":"user","content":"B"}`,
+	))
+	if f2.LastFlight != 1 {
+		t.Errorf("git_status 快照刷新不应断链（转义标签）：#2 last=%d 应=1", f2.LastFlight)
+	}
+	f3 := regLineageFlight(t, 3, "s", anthRawBody(
+		raw(`## main...origin/main\n M another.go\n?? tmp/`),
+		`{"role":"assistant","content":"a1"}`,
+		`{"role":"user","content":"B"}`,
+	))
+	if f3.LastFlight != 0 {
+		t.Errorf("裸 <git_status> 形式与转义形式来自不同请求体形态，不应互相链上：#3 last=%d 应=0", f3.LastFlight)
+	}
+	f4 := regLineageFlight(t, 4, "s", anthRawBody(
+		raw(`## main...origin/main\n M another.go\n?? tmp/`),
+		`{"role":"assistant","content":"a1"}`,
+		`{"role":"user","content":"B"}`,
+		`{"role":"assistant","content":"a2"}`,
+		`{"role":"user","content":"C"}`,
+	))
+	if f4.LastFlight != 3 {
+		t.Errorf("裸标签形态的续轮应链向 #3：#4 last=%d 应=3", f4.LastFlight)
+	}
+	f5 := regLineageFlight(t, 5, "s", anthRawBody(
+		`{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: linux\n\u003c/user_info\u003e\n\n\u003cgit_status\u003e\nidentical\n\u003c/git_status\u003e\n\n\u003cagent_transcripts\u003e\nstable tail\n\u003c/agent_transcripts\u003e"}]}`,
+		`{"role":"assistant","content":"a1"}`,
+		`{"role":"user","content":"B"}`,
+	))
+	if f5.LastFlight != 0 {
+		t.Errorf("快照块之外的差异不应被抹平：#5 last=%d 应=0", f5.LastFlight)
+	}
+}
+
 func TestLineageTailElementGrowth(t *testing.T) {
 	// Between turns the client grows the LAST message's content array interiorly (new blocks land
 	// before a trailing block, so the grown element is not even a byte prefix extension). The grown

@@ -103,6 +103,7 @@ func clearStats(c *config.Config) {
 	recorder.Stats.ResetSampleCap(c.RecentSampleWindow)
 	recorder.FinishedMu.Lock()
 	recorder.Finished = nil
+	recorder.LineageArchive = nil
 	recorder.CacheObsMap = map[string]*recorder.CacheObsEntry{} // Clear the empirical cache-lifetime observations too
 	recorder.FinishedMu.Unlock()
 	// 清空统计连带清掉活跃度热图，并重写持久化文件为空。

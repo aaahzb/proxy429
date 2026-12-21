@@ -638,6 +638,37 @@ var (
 	FinishedCap atomic.Int32 // How many finished streams to keep; adjustable on the status page; init sets 15
 )
 
+// LineageArchiveCap bounds the lineage archive: a compact record of every archived stream's own usage so the
+// console can still sum a whole lineage series after FinishedCap trimmed its older rows from Finished.
+const LineageArchiveCap = 4096
+
+// ArchivedLineage is one compact per-stream usage record kept for lineage-series aggregation (the `/__lineage`
+// endpoint): the stream id, its lineage parent, the real upstream model that billed it, and its final usage split.
+type ArchivedLineage struct {
+	ID            uint64
+	LastFlight    uint64
+	RealModel     string
+	CacheRead     int64
+	CacheCreation int64
+	InTokens      int64
+	OutTokens     int64
+}
+
+// LineageArchive holds archived stream usage oldest-first, capped at LineageArchiveCap. Guarded by FinishedMu;
+// cleared together with Finished on clear-stats.
+var LineageArchive []ArchivedLineage
+
+// appendLineageArchiveLocked appends one archived record and keeps only the newest LineageArchiveCap entries.
+// Caller must hold FinishedMu.
+func appendLineageArchiveLocked(a ArchivedLineage) {
+	LineageArchive = append(LineageArchive, a)
+	if n := len(LineageArchive) - LineageArchiveCap; n > 0 {
+		copy(LineageArchive, LineageArchive[n:])
+		clear(LineageArchive[len(LineageArchive)-n:])
+		LineageArchive = LineageArchive[:len(LineageArchive)-n]
+	}
+}
+
 // fullStore records full request bodies/output (no 256KB cap) so the flight viewer can offer full
 // downloads; always on (the status-page toggle was removed and the console no longer turns it off).
 var FullStore atomic.Bool
@@ -784,6 +815,17 @@ func AddFinished(f *Flight) {
 			}
 		}
 	}
+	// Lineage archive: one compact usage record per archived stream, independent of FinishedCap's short ring,
+	// so a lineage series stays fully summable however long it grows (oldest records drop past the cap).
+	appendLineageArchiveLocked(ArchivedLineage{
+		ID:            ff.ID,
+		LastFlight:    ff.LastFlight,
+		RealModel:     ff.RealModel,
+		CacheRead:     ff.CacheRead,
+		CacheCreation: ff.CacheCreation,
+		InTokens:      ff.InTokens,
+		OutTokens:     ff.OutTokens,
+	})
 	Finished = append(Finished, ff)
 	TrimFinishedLocked()
 	FinishedMu.Unlock()
