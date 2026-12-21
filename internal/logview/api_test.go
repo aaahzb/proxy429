@@ -402,6 +402,82 @@ func TestLogDataFlightCacheAgeLineageParent(t *testing.T) {
 	}
 }
 
+// TestStreamLineageCacheFields pins the raw per-stream usage fields the stream-number lineage popup sums:
+// an in-flight row carries realModel and the live cache split (cacheRead / cacheCreation, uncached input =
+// total input − cache read − cache write, output) from the last-seen usage event, and a finished row carries
+// realModel and outTokens alongside cacheRead / cacheCreation / inTokens.
+func TestStreamLineageCacheFields(t *testing.T) {
+	resetStats()
+	oldFinished := recorder.Finished
+	defer func() { recorder.Finished = oldFinished }()
+	oldM := recorder.Flights.M
+	defer func() {
+		recorder.Flights.Mu.Lock()
+		recorder.Flights.M = oldM
+		recorder.Flights.Mu.Unlock()
+	}()
+
+	live := &recorder.Flight{ID: 7, OrigModel: "claude-x", TargetModel: "deepseek-flash"}
+	live.NoteLiveUsage(10, 90, 5, 7, true) // input 10 + cacheRead 90 + cacheWrite 5 = total input 105; output 7
+	recorder.Flights.Mu.Lock()
+	recorder.Flights.M = map[uint64]*recorder.Flight{7: live}
+	recorder.Flights.Mu.Unlock()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/__logs/data", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	logDataHandler(rec, req)
+	var d struct {
+		Flights []struct {
+			ID            uint64 `json:"id"`
+			RealModel     string `json:"realModel"`
+			CacheRead     int64  `json:"cacheRead"`
+			CacheCreation int64  `json:"cacheCreation"`
+			InTokens      int64  `json:"inTokens"`
+			OutTokens     int64  `json:"outTokens"`
+		} `json:"flights"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("logData 非 JSON: %v", err)
+	}
+	if len(d.Flights) != 1 {
+		t.Fatalf("在途流应有 1 行，实际 %s", rec.Body.String())
+	}
+	lf := d.Flights[0]
+	if lf.RealModel != "deepseek-flash" || lf.CacheRead != 90 || lf.CacheCreation != 5 || lf.InTokens != 10 || lf.OutTokens != 7 {
+		t.Errorf("在途行分项用量不对: %+v", lf)
+	}
+
+	recorder.Finished = []recorder.FinishedFlight{{
+		ID: 1, ConvKey: "s1|route:a", Start: time.Now(),
+		RealModel: "deepseek-flash", CacheRead: 900, CacheCreation: 100, InTokens: 20, OutTokens: 30,
+	}}
+	rf := httptest.NewRecorder()
+	rreq := httptest.NewRequest("GET", "/__recentflights", nil)
+	rreq.RemoteAddr = "127.0.0.1:1"
+	RecentFlightsHandler(rf, rreq)
+	var rd struct {
+		List []struct {
+			ID            uint64 `json:"id"`
+			RealModel     string `json:"realModel"`
+			CacheRead     int64  `json:"cacheRead"`
+			CacheCreation int64  `json:"cacheCreation"`
+			InTokens      int64  `json:"inTokens"`
+			OutTokens     int64  `json:"outTokens"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(rf.Body.Bytes(), &rd); err != nil {
+		t.Fatalf("recentflights 非 JSON: %v", err)
+	}
+	if len(rd.List) != 1 {
+		t.Fatalf("完成流应有 1 行，实际 %s", rf.Body.String())
+	}
+	ff := rd.List[0]
+	if ff.RealModel != "deepseek-flash" || ff.CacheRead != 900 || ff.CacheCreation != 100 || ff.InTokens != 20 || ff.OutTokens != 30 {
+		t.Errorf("完成行分项用量不对: %+v", ff)
+	}
+}
+
 // TestLogDataConfigError pins the banner contract: when the config file is not in effect, /__logs/data carries the
 // reason so the Status tab can show it and link to the Config tab; a healthy file leaves the field out entirely.
 func TestLogDataConfigError(t *testing.T) {

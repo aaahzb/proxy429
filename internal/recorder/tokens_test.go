@@ -64,3 +64,29 @@ func TestNoteLiveUsage(t *testing.T) {
 		t.Errorf("second attempt = %q, want -/20 (no stale first-attempt input)", got)
 	}
 }
+
+// TestNoteLiveUsageCacheSplit pins the live cache_read/cache_creation split the lineage cache-hit popup reads
+// from in-flight rows: stored together with TokIn from each usage event, zeros until input usage arrives,
+// replaced (not added) by later events, and cleared by ResetLiveUsage for the next attempt.
+func TestNoteLiveUsageCacheSplit(t *testing.T) {
+	var f Flight
+	if cr, cc := f.LiveCacheSplit(); cr != 0 || cc != 0 {
+		t.Fatalf("fresh flight split = %d/%d, want 0/0", cr, cc)
+	}
+	f.NoteLiveUsage(0, 0, 0, 5, false) // all-zero start: still unseen
+	if cr, cc := f.LiveCacheSplit(); cr != 0 || cc != 0 {
+		t.Errorf("all-zero start split = %d/%d, want 0/0", cr, cc)
+	}
+	f.NoteLiveUsage(10, 90, 5, 1, false)
+	if cr, cc := f.LiveCacheSplit(); cr != 90 || cc != 5 {
+		t.Errorf("after start split = %d/%d, want 90/5", cr, cc)
+	}
+	f.NoteLiveUsage(20, 150, 0, 2, true) // cumulative values replace the earlier split
+	if cr, cc := f.LiveCacheSplit(); cr != 150 || cc != 0 {
+		t.Errorf("after update split = %d/%d, want 150/0", cr, cc)
+	}
+	f.ResetLiveUsage()
+	if cr, cc := f.LiveCacheSplit(); cr != 0 || cc != 0 {
+		t.Errorf("after reset split = %d/%d, want 0/0", cr, cc)
+	}
+}

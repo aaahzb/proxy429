@@ -15,38 +15,43 @@ import (
 
 // flightInfo is one in-flight stream's display info (for the web 「状态」 tab's table).
 type flightInfo struct {
-	ID           uint64 `json:"id"`
-	Model        string `json:"model"`
-	Phase        int    `json:"phase"`                 // 0=awaiting response, 1=response received (forwarding started)
-	Bytes        int64  `json:"bytes"`                 // Forwarded bytes
-	Status       int    `json:"status"`                // HTTP status code (shown when stage=stageForward)
-	Stage        int32  `json:"stage"`                 // Current stage: 0=request 1=routing 2=attemptN 3=forwarding (shows status code)
-	Attempt      int32  `json:"attempt"`               // Current attempt number (from 1); the 结束 column shows [尝试N] while no byte has reached the client
-	AttemptMs    int64  `json:"attemptMs"`             // Milliseconds the current attempt has awaited the first byte; -1=in retry backoff (no attempt in flight)
-	RouteReason  int32  `json:"routeReason"`           // Route reason: 0=passthrough 1=pattern 2=classifier 3=fast 4=multimodal 5=search
-	Translated   string `json:"translated"`            // Translation-port origin ("responses"=translated / "chat"=Chat Completions lane / "responses-raw"=native passthrough [implemented, not field-tested, undocumented]); the API column shows [translate]/[chat]/[Response]
-	CountTokens  bool   `json:"countTokens,omitempty"` // count_tokens probe stream; the model column shows a [count_tokens] prefix
-	SearchPrompt string `json:"searchPrompt,omitempty"`
-	SearchMarker bool   `json:"searchMarker,omitempty"` // Standalone search sub-agent hit (Claude Code marker or structural Grok shape); the model column shows [Search]
-	Compaction   bool   `json:"compaction,omitempty"`   // Client context-compaction request; the model column shows [Compact] (the compactEffort level already rides the model string's [level] slot)
-	TitleRefresh bool   `json:"titleRefresh,omitempty"` // Grok Build's title refresh (whole-conversation replay without tools); the model column shows [Title]
-	SearchLevel  string `json:"searchLevel,omitempty"`  // Injected summary level; the badge upgrades to [SearchSummary-<level>]
-	ThinkFrom    string `json:"thinkFrom,omitempty"`    // Thinking value before the last body-side thinking rewrite (empty renders as auto)
-	ThinkTo      string `json:"thinkTo,omitempty"`      // Rewrite target level (empty = none; the API column shows [from->to])
-	ReqTrunc     bool   `json:"reqTrunc,omitempty"`     // Request body truncated to just the head 256KB (download button greyed out)
-	HasFull      bool   `json:"hasFull,omitempty"`      // Full output copy still held (download output available; interactive JSON prefers it when present)
-	StageMs      int64  `json:"stageMs"`                // Milliseconds the current light color has lasted (only resets on color change)
-	Tools        string `json:"tools,omitempty"`        // Tool-call tag ("[Read*1][Edit*3]", omitted when no tools; accumulates live during forwarding)
-	Stripped     int    `json:"stripped,omitempty"`     // Total replayed search blocks stripped (conversation watermark + 400 fallback; 0 is omitted); the model column shows a red [剥N]
-	Think        string `json:"think,omitempty"`        // Shortest form of the thinking config actually sent upstream ("off"/"on N"/"adaptive"/effort word; which API family is carried by the column color); empty = no thinking field (column shows -)
-	ReqDown      bool   `json:"reqDown,omitempty"`      // Downstream-side (downstream→proxy) request body recorded (recorded only when it differs from the upstream side; the viewer can switch link sides)
-	RespDown     bool   `json:"respDown,omitempty"`     // Downstream-side (proxy→downstream) response content recorded (always present for translation streams and rebuilt-JSON streams)
-	ReqDownTrunc bool   `json:"reqDownTrunc,omitempty"` // Downstream-side request body truncated to just the head 256KB (download greyed out after switching to the downstream side)
-	HasFullDown  bool   `json:"hasFullDown,omitempty"`  // Downstream-side full output copy still held (the downstream side's download output; interactive JSON prefers it when present)
-	Last         uint64 `json:"last,omitempty"`         // Lineage parent flight id (same-session message-hash prefix chain); omitted when none — the # column shows 「#N<-M」 when present
-	Tokens       string `json:"tokens"`                 // Live total input / output tokens ("107k/4"; "-" for a side not received yet, bare "-" when neither), shown between API and bytes
-	Total        string `json:"total"`                  // Live elapsed time since the downstream request arrived (same "1.50s" form as the finished list's total), the 总时间 column for in-flight rows
-	CacheAge     string `json:"cacheAge,omitempty"`     // Frozen cache age ("[m:ss]") once forwarding starts (stage=3): the age of this stream's lineage parent (same session+route key) at this stream's start — the same bracket the parent's finished row freezes to; empty renders as "-"
+	ID            uint64 `json:"id"`
+	Model         string `json:"model"`
+	Phase         int    `json:"phase"`                 // 0=awaiting response, 1=response received (forwarding started)
+	Bytes         int64  `json:"bytes"`                 // Forwarded bytes
+	Status        int    `json:"status"`                // HTTP status code (shown when stage=stageForward)
+	Stage         int32  `json:"stage"`                 // Current stage: 0=request 1=routing 2=attemptN 3=forwarding (shows status code)
+	Attempt       int32  `json:"attempt"`               // Current attempt number (from 1); the 结束 column shows [尝试N] while no byte has reached the client
+	AttemptMs     int64  `json:"attemptMs"`             // Milliseconds the current attempt has awaited the first byte; -1=in retry backoff (no attempt in flight)
+	RouteReason   int32  `json:"routeReason"`           // Route reason: 0=passthrough 1=pattern 2=classifier 3=fast 4=multimodal 5=search
+	Translated    string `json:"translated"`            // Translation-port origin ("responses"=translated / "chat"=Chat Completions lane / "responses-raw"=native passthrough [implemented, not field-tested, undocumented]); the API column shows [translate]/[chat]/[Response]
+	CountTokens   bool   `json:"countTokens,omitempty"` // count_tokens probe stream; the model column shows a [count_tokens] prefix
+	SearchPrompt  string `json:"searchPrompt,omitempty"`
+	SearchMarker  bool   `json:"searchMarker,omitempty"` // Standalone search sub-agent hit (Claude Code marker or structural Grok shape); the model column shows [Search]
+	Compaction    bool   `json:"compaction,omitempty"`   // Client context-compaction request; the model column shows [Compact] (the compactEffort level already rides the model string's [level] slot)
+	TitleRefresh  bool   `json:"titleRefresh,omitempty"` // Grok Build's title refresh (whole-conversation replay without tools); the model column shows [Title]
+	SearchLevel   string `json:"searchLevel,omitempty"`  // Injected summary level; the badge upgrades to [SearchSummary-<level>]
+	ThinkFrom     string `json:"thinkFrom,omitempty"`    // Thinking value before the last body-side thinking rewrite (empty renders as auto)
+	ThinkTo       string `json:"thinkTo,omitempty"`      // Rewrite target level (empty = none; the API column shows [from->to])
+	ReqTrunc      bool   `json:"reqTrunc,omitempty"`     // Request body truncated to just the head 256KB (download button greyed out)
+	HasFull       bool   `json:"hasFull,omitempty"`      // Full output copy still held (download output available; interactive JSON prefers it when present)
+	StageMs       int64  `json:"stageMs"`                // Milliseconds the current light color has lasted (only resets on color change)
+	Tools         string `json:"tools,omitempty"`        // Tool-call tag ("[Read*1][Edit*3]", omitted when no tools; accumulates live during forwarding)
+	Stripped      int    `json:"stripped,omitempty"`     // Total replayed search blocks stripped (conversation watermark + 400 fallback; 0 is omitted); the model column shows a red [剥N]
+	Think         string `json:"think,omitempty"`        // Shortest form of the thinking config actually sent upstream ("off"/"on N"/"adaptive"/effort word; which API family is carried by the column color); empty = no thinking field (column shows -)
+	ReqDown       bool   `json:"reqDown,omitempty"`      // Downstream-side (downstream→proxy) request body recorded (recorded only when it differs from the upstream side; the viewer can switch link sides)
+	RespDown      bool   `json:"respDown,omitempty"`     // Downstream-side (proxy→downstream) response content recorded (always present for translation streams and rebuilt-JSON streams)
+	ReqDownTrunc  bool   `json:"reqDownTrunc,omitempty"` // Downstream-side request body truncated to just the head 256KB (download greyed out after switching to the downstream side)
+	HasFullDown   bool   `json:"hasFullDown,omitempty"`  // Downstream-side full output copy still held (the downstream side's download output; interactive JSON prefers it when present)
+	Last          uint64 `json:"last,omitempty"`         // Lineage parent flight id (same-session message-hash prefix chain); omitted when none — the # column shows 「#N<-M」 when present
+	Tokens        string `json:"tokens"`                 // Live total input / output tokens ("107k/4"; "-" for a side not received yet, bare "-" when neither), shown between API and bytes
+	Total         string `json:"total"`                  // Live elapsed time since the downstream request arrived (same "1.50s" form as the finished list's total), the 总时间 column for in-flight rows
+	CacheAge      string `json:"cacheAge,omitempty"`     // Frozen cache age ("[m:ss]") once forwarding starts (stage=3): the age of this stream's lineage parent (same session+route key) at this stream's start — the same bracket the parent's finished row freezes to; empty renders as "-"
+	RealModel     string `json:"realModel,omitempty"`    // Real upstream model (route target, else the client's original model): groups the row in the lineage cache-hit breakdown
+	CacheRead     int64  `json:"cacheRead"`              // Live cache-read tokens of the last-seen usage event (0 until any input usage arrives)
+	CacheCreation int64  `json:"cacheCreation"`          // Live cache-write tokens of the last-seen usage event (0 until any input usage arrives)
+	InTokens      int64  `json:"inTokens"`               // Live uncached input tokens (total input − cache read − cache write; last-seen event)
+	OutTokens     int64  `json:"outTokens"`              // Live output tokens (0 until the terminal usage delta arrives)
 }
 
 // logData is the JSON returned by /__logs/data: recent logs + full status counters + the in-flight stream list.
@@ -150,6 +155,20 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 			totalMs = time.Since(f.Start).Milliseconds()
 		}
 		stage := f.Stage.Load()
+		liveIn, liveInSeen, liveOut, liveOutSeen := f.LiveTokens()
+		liveCR, liveCC := f.LiveCacheSplit()
+		liveMissIn := int64(0)
+		if liveInSeen && liveIn >= liveCR+liveCC {
+			liveMissIn = liveIn - liveCR - liveCC
+		}
+		liveOutTokens := int64(0)
+		if liveOutSeen {
+			liveOutTokens = liveOut
+		}
+		liveRealModel := f.TargetModel
+		if liveRealModel == "" {
+			liveRealModel = f.OrigModel
+		}
 		cacheAge := ""
 		if stage == recorder.StageForward && !f.Start.IsZero() && f.LastFlight != 0 && !isCacheSideFlight(f) {
 			if k := recorder.ConvKeyOf(f); k != "" {
@@ -170,38 +189,43 @@ func logDataHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		d.Flights = append(d.Flights, flightInfo{
-			ID:           f.ID,
-			Model:        model,
-			Phase:        int(f.Phase.Load()),
-			Bytes:        f.Bytes.Load(),
-			Status:       f.Status,
-			Stage:        stage,
-			Attempt:      f.Attempt.Load(),
-			AttemptMs:    f.AttemptMs(),
-			RouteReason:  f.RouteReason.Load(),
-			Translated:   f.Translated,
-			CountTokens:  f.CountTokens,
-			SearchPrompt: f.SearchPrompt,
-			SearchMarker: f.SearchMarker,
-			Compaction:   f.Compaction.Load(),
-			TitleRefresh: f.TitleRefresh.Load(),
-			SearchLevel:  f.SearchLevel,
-			ThinkFrom:    f.ThinkFrom,
-			ThinkTo:      f.ThinkTo,
-			Tools:        f.ToolCallsTag(),             // Tool calls accumulate live; the in-flight model column fills in progressively with the 500ms polls
-			Stripped:     int(f.SearchStripped.Load()), // Watermark strips are booked at stream creation; 400-fallback strips accrue during forwarding
-			ReqTrunc:     f.ReqTrunc(),
-			HasFull:      f.HasFullContent(),
-			ReqDown:      f.HasReqDown(),
-			RespDown:     f.HasContentDown(),
-			ReqDownTrunc: f.ReqDownTrunc(),
-			HasFullDown:  f.HasFullContentDown(),
-			StageMs:      f.StageMs(),
-			Think:        f.Think,
-			Last:         f.LastFlight,
-			Tokens:       recorder.FmtTokens(f.LiveTokens()),
-			Total:        recorder.FmtMs(totalMs),
-			CacheAge:     cacheAge,
+			ID:            f.ID,
+			Model:         model,
+			Phase:         int(f.Phase.Load()),
+			Bytes:         f.Bytes.Load(),
+			Status:        f.Status,
+			Stage:         stage,
+			Attempt:       f.Attempt.Load(),
+			AttemptMs:     f.AttemptMs(),
+			RouteReason:   f.RouteReason.Load(),
+			Translated:    f.Translated,
+			CountTokens:   f.CountTokens,
+			SearchPrompt:  f.SearchPrompt,
+			SearchMarker:  f.SearchMarker,
+			Compaction:    f.Compaction.Load(),
+			TitleRefresh:  f.TitleRefresh.Load(),
+			SearchLevel:   f.SearchLevel,
+			ThinkFrom:     f.ThinkFrom,
+			ThinkTo:       f.ThinkTo,
+			Tools:         f.ToolCallsTag(),             // Tool calls accumulate live; the in-flight model column fills in progressively with the 500ms polls
+			Stripped:      int(f.SearchStripped.Load()), // Watermark strips are booked at stream creation; 400-fallback strips accrue during forwarding
+			ReqTrunc:      f.ReqTrunc(),
+			HasFull:       f.HasFullContent(),
+			ReqDown:       f.HasReqDown(),
+			RespDown:      f.HasContentDown(),
+			ReqDownTrunc:  f.ReqDownTrunc(),
+			HasFullDown:   f.HasFullContentDown(),
+			StageMs:       f.StageMs(),
+			Think:         f.Think,
+			Last:          f.LastFlight,
+			Tokens:        recorder.FmtTokens(f.LiveTokens()),
+			Total:         recorder.FmtMs(totalMs),
+			CacheAge:      cacheAge,
+			RealModel:     liveRealModel,
+			CacheRead:     liveCR,
+			CacheCreation: liveCC,
+			InTokens:      liveMissIn,
+			OutTokens:     liveOutTokens,
 		})
 	}
 	if d.Flights == nil {
@@ -502,6 +526,8 @@ func RecentFlightsHandler(w http.ResponseWriter, r *http.Request) {
 			"cacheRead":      ff.CacheRead,
 			"cacheCreation":  ff.CacheCreation,
 			"inTokens":       ff.InTokens,
+			"outTokens":      ff.OutTokens,
+			"realModel":      ff.RealModel,
 			"firstByte":      recorder.FmtFirstByte(ff.FirstByteMs),
 			"tps":            recorder.FmtTps(ff.TPS),
 			"searchPrompt":   ff.SearchPrompt,

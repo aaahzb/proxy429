@@ -62,9 +62,13 @@ type Flight struct {
 	// count complete responses): TokIn = last-seen total input (input + cache_read + cache_creation),
 	// TokOut = output once the terminal usage delta has arrived. Each side packs its seen flag into
 	// the low bit (value<<1 | seen) so one atomic read yields a consistent pair and the zero value
-	// means "unseen" (a bare &Flight{} needs no init). Atomics because the web console polls them.
+	// means "unseen" (a bare &Flight{} needs no init). TokCacheRead/TokCacheCreation carry the cache
+	// split of the same last-seen usage event (written together with TokIn; live row lineage breakdown).
+	// Atomics because the web console polls them.
 	TokIn            atomic.Int64
 	TokOut           atomic.Int64
+	TokCacheRead     atomic.Int64
+	TokCacheCreation atomic.Int64
 	FirstByteMs      int64                      // This stream's first-byte latency (ms), recorded only on the normal response path
 	TPS              float64                    // This stream's streaming tok/s, recorded only on the normal response path
 	SearchPrompt     string                     // Summary instruction injected into a standalone search sub-agent request (empty when none), shown on the status page via the model cell's hover tooltip
@@ -120,10 +124,22 @@ func (f *Flight) SetCompactEffort(level string) { f.compactEffort.Store(level) }
 func (f *Flight) NoteLiveUsage(in, cacheRead, cacheCreation, out int64, deltaSeen bool) {
 	if total := in + cacheRead + cacheCreation; total > 0 {
 		f.TokIn.Store(total<<1 | 1)
+		f.TokCacheRead.Store(cacheRead)
+		f.TokCacheCreation.Store(cacheCreation)
 	}
 	if deltaSeen {
 		f.TokOut.Store(out<<1 | 1)
 	}
+}
+
+// LiveCacheSplit returns the last-seen cache_read / cache_creation split belonging to the input side of
+// LiveTokens (written together with TokIn from the same usage event). Returns zeros until any input usage has
+// been seen. Safe to call from any goroutine.
+func (f *Flight) LiveCacheSplit() (cacheRead, cacheCreation int64) {
+	if f.TokIn.Load()&1 == 0 {
+		return 0, 0
+	}
+	return f.TokCacheRead.Load(), f.TokCacheCreation.Load()
 }
 
 // LiveTokens returns the console token cell snapshot: total input and output tokens, each with its
@@ -146,6 +162,8 @@ func (f *Flight) LiveTokens() (in int64, inSeen bool, out int64, outSeen bool) {
 func (f *Flight) ResetLiveUsage() {
 	f.TokIn.Store(0)
 	f.TokOut.Store(0)
+	f.TokCacheRead.Store(0)
+	f.TokCacheCreation.Store(0)
 }
 
 // CompactEffortValue returns the stored compactEffort pin; empty = no pin for this flight.
@@ -599,6 +617,7 @@ type FinishedFlight struct {
 	Tools            string  // Tool-call tag ("[Read*1][Edit*3]", empty when no tools), appended in the web model column
 	SearchStripped   int     // Total replayed search blocks stripped (conversation-watermark strip + 400-fallback strip; 0 = none); the web cache-hit column shows a red [剥N]
 	ConvKey          string  // Session cache anchor key (convID|convAnchor); empty = this stream joins neither the "缓存年龄" display nor trim protection
+	RealModel        string  // Real upstream model name (Flight.RealModel at archive time): groups this row in the lineage cache-hit breakdown
 	// start anchors the stream start time: cache writes/refreshes happen when the upstream processes the input (≈stream start); both "缓存年龄" and the trim-protection window anchor to it.
 	Start       time.Time
 	obsKey      string // Observed cache-lifetime pairing key (convID|upstreamKey); empty = no observation (yellow-light 499 / no session / no grouping key)
@@ -741,6 +760,7 @@ func AddFinished(f *Flight) {
 		Tools:            f.ToolCallsTag(),
 		SearchStripped:   int(f.SearchStripped.Load()),
 		ConvKey:          convKey,
+		RealModel:        f.RealModel(),
 		Start:            f.Start,
 		obsKey:           obsKey,
 		upstreamKey:      f.UpstreamKey,

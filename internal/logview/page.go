@@ -54,6 +54,8 @@ const logViewerHTML = `<!DOCTYPE html>
   #flightView .ss-placeholder { color:#777; }
   #flights tr.inflight > td { background:#22292a; }
   #flights tr.inflight:hover > td { background:#283132; }
+  #flights .numlink { cursor:pointer; }
+  #flights .numlink:hover { text-decoration:underline; }
   .st { font-weight:bold; }
   #status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
   .idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }
@@ -205,7 +207,7 @@ const logViewerHTML = `<!DOCTYPE html>
 <div id="cacheModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:40;align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
   <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;max-width:720px;max-height:80vh;overflow:auto;position:relative">
     <button class="ghost" style="position:absolute;top:10px;right:12px" onclick="document.getElementById('cacheModal').style.display='none'">关闭</button>
-    <div style="font-size:15px;margin-bottom:12px;color:#d4d4d4">缓存命中明细（按真实上游模型） <span id="cacheModalTotal" style="color:#888;font-size:12px;margin-left:8px"></span></div>
+    <div style="font-size:15px;margin-bottom:12px;color:#d4d4d4"><span id="cacheModalTitle">缓存命中明细（按真实上游模型）</span> <span id="cacheModalTotal" style="color:#888;font-size:12px;margin-left:8px"></span></div>
     <div id="cacheModalBody"></div>
   </div>
 </div>
@@ -410,6 +412,7 @@ let lastReqRaw = ''; // 当前选中流当前链路侧的请求体缓存（切�
 let flightViewSide = 'up'; // 查看链路侧：'up'=代理↔上游（默认观测面），'down'=下游↔代理；请求体/输出共用，点「链路」按钮切换
 let fullStoreOn = false; // 储存完整结构体恒为开启（以服务端下发为准）：true=可下载完整请求体/输出
 let flightFlags = {}; // 流 id -> {rt: 请求体被截断, hf: 仍持有完整输出}，poll 时在途/完成两表下发，用于置灰下载按钮
+let latestLiveRows = [], latestDoneRows = []; // 最近一轮 poll 的在途/完成行（流编号点击的流系列缓存命中弹窗按这两份走 last 链）
 let flightViewTree = false; // 单流交互式 JSON 树视图：true=查看区显示可折叠树（点击时的静态快照，poll 不刷新）
 let flightViewTreeManual = false; // 用户本次选择内手动点过「交互式JSON/退出交互」：钉住其选择，自动成树不再介入（重选流时复位）
 let lastRaw = ''; // 单流模式：最后一次拉到的 raw SSE（模式切换重渲染 + 流结束后保留）
@@ -1166,7 +1169,8 @@ function flightStatus(f){
 // 状态灯用固定 16px 的槽位，所以在途行的灯和完成行的空位都占同样宽度，# 数字始终左对齐。
 function lampCell(f, live){
   var slot = '<span style="display:inline-block;width:16px">' + (live ? flightDot(f) : '') + '</span>';
-  return '<td>' + slot + '#' + f.id + lastTag(f) + '</td>';
+  var num = '<span class="numlink" title="点击查看该流系列（含所有前置流）的缓存命中明细" onclick="event.stopPropagation();showLineageModal('+f.id+')">#' + f.id + lastTag(f) + '</span>';
+  return '<td>' + slot + num + '</td>';
 }
 // 「总时间」列：完成的流是总耗时，在途的流是从收到请求到现在的累计耗时（都由服务端格式化）。
 function timeCell(f){
@@ -1204,6 +1208,7 @@ function streamRow(f, live){
 // 服务端两个列表各自已是「最新在前」的语义，这里按 id 倒序统一排序，保证在途行永远浮在最上面
 // （在途流的 id 一定比已完成的大），流一结束就滑到完成区的位置，行不会突然消失。
 function renderStreams(live, done){
+  latestLiveRows = live; latestDoneRows = done; // 流数字点击（流系列缓存命中弹窗）按这两份快照走 last 链
   var rows = [];
   live.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, true)); });
   done.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, false)); });
@@ -1279,7 +1284,6 @@ async function poll(){
     latestClsRwCodex = d.classifierRewritesCodex || 0;
     latestClsRwGrok = d.classifierRewritesGrok || 0;
     if(document.getElementById('cacheTip').style.display !== 'none') refreshCacheTip();
-    if(document.getElementById('cacheModal').style.display !== 'none') refreshCacheModal();
     if(document.getElementById('retryTip').style.display !== 'none') refreshRetryTip();
     if(document.getElementById('retryModal').style.display !== 'none') refreshRetryModal();
     if(document.getElementById('clsTip').style.display !== 'none') refreshClsTip();
@@ -1394,6 +1398,8 @@ async function poll(){
         renderStreams(fs, []);
       }
     }catch(e){ renderStreams(fs, []); }
+    // 缓存命中弹窗打开时随轮询实时刷新（必须在上面取回 /__recentflights 并 renderStreams 之后：流系列弹窗要用最新行数据）
+    if(document.getElementById('cacheModal').style.display !== 'none') refreshCacheModal();
     // 回填保留个数（用户正在输入时不覆盖）
     var fcInp = document.getElementById('finishedCapInput');
     if(document.activeElement !== fcInp) fcInp.value = d.finishedCap;
@@ -2113,15 +2119,15 @@ var latestClsNoThink = 0; // 其中实际改写思考配置的次数（classifie
 var latestClsHitsCC = 0, latestClsHitsCodex = 0, latestClsHitsGrok = 0; // 分源命中：Claude Code / Codex / Grok Build
 var latestClsRwCC = 0, latestClsRwCodex = 0, latestClsRwGrok = 0; // 分源思考改写（关思考或降 low）
 function cacheHitPct(cr, input, cc){ const d=input+cr+(cc||0); return d>0 ? (cr*100/d).toFixed(1)+'%' : '-'; }
-// cacheRowsHTML 生成明细表格；big=true 用大字号（弹窗用）
-function cacheRowsHTML(big){
-  if(!latestModelStats.length) return '<div style="color:#888">暂无数据</div>';
+// cacheTableHTML 生成按模型的缓存命中明细表格（全局卡片与流系列弹窗共用）；big=true 用大字号（弹窗用）
+function cacheTableHTML(rows, big){
+  if(!rows.length) return '<div style="color:#888">暂无数据</div>';
   var fs = big ? '14px' : '12px';
   var h = '<table style="border-collapse:collapse;width:100%;font-size:'+fs+'"><thead><tr style="color:#9a9a9a;text-align:left">'+
     '<th style="padding:3px 12px 3px 0">模型</th><th style="padding:3px 12px 3px 0;text-align:right">命中率</th>'+
     '<th style="padding:3px 12px 3px 0;text-align:right">命中token</th><th style="padding:3px 12px 3px 0;text-align:right">写入token</th>'+
     '<th style="padding:3px 12px 3px 0;text-align:right">未命中token</th><th style="padding:3px 0;text-align:right">输出token</th></tr></thead><tbody>';
-  latestModelStats.forEach(function(m){
+  rows.forEach(function(m){
     h += '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">'+esc(m.model)+'</td>'+
       '<td style="padding:3px 12px 3px 0;text-align:right">'+cacheHitPct(m.cacheRead, m.input, m.cacheCreation)+'</td>'+
       '<td style="padding:3px 12px 3px 0;text-align:right">'+fmtNum(m.cacheRead)+'</td>'+
@@ -2131,10 +2137,72 @@ function cacheRowsHTML(big){
   });
   return h + '</tbody></table>';
 }
+function cacheRowsHTML(big){ return cacheTableHTML(latestModelStats, big); }
 function refreshCacheTip(){ document.getElementById('cacheTip').innerHTML = '<div style="color:#9a9a9a;margin-bottom:4px">缓存命中明细（按上游模型）</div>' + cacheRowsHTML(false); }
+// 流系列缓存命中弹窗：点击「流」表的流编号打开；沿前置链（last）走回所有历史流，按真实上游模型求和展示。
+var cacheModalMode = 'all'; // 'all' = 点击缓存命中卡片（全局）；'lineage' = 点击流编号（该流及其所有前置流）
+var cacheModalLineageId = 0;
+var cacheModalLineageCache = null; // 最近一次成功的链路快照（行被清理出保留列表时兜底）
+var cacheModalTitleAll = document.getElementById('cacheModalTitle').textContent;
+function lineageOf(id){
+  var byId = {};
+  latestDoneRows.forEach(function(r){ byId[r.id] = r; });
+  latestLiveRows.forEach(function(r){ byId[r.id] = r; });
+  var chain = [], seen = {}, cur = id, missing = 0, guard = 0;
+  while(cur && guard++ < 1000){
+    if(seen[cur]) break;
+    var r = byId[cur];
+    if(!r){ missing = cur; break; }
+    seen[cur] = 1; chain.push(r);
+    cur = r.last || 0;
+  }
+  chain.reverse(); // 最早 → 最新
+  return {chain: chain, missing: missing};
+}
+function lineageStats(chain){
+  var byModel = {}, order = [];
+  chain.forEach(function(r){
+    var m = r.realModel || r.model || '-';
+    var s = byModel[m];
+    if(!s){ s = {model:m, cacheRead:0, cacheCreation:0, input:0, output:0}; byModel[m] = s; order.push(m); }
+    s.cacheRead += (r.cacheRead||0);
+    s.cacheCreation += (r.cacheCreation||0);
+    s.input += (r.inTokens||0);
+    s.output += (r.outTokens||0);
+  });
+  return order.map(function(m){ return byModel[m]; });
+}
+function showLineageModal(id){
+  cacheModalMode = 'lineage';
+  cacheModalLineageId = id;
+  cacheModalLineageCache = null;
+  refreshCacheModal();
+  document.getElementById('cacheModal').style.display = 'flex';
+}
 function refreshCacheModal(){
+  var titleEl = document.getElementById('cacheModalTitle');
+  if(cacheModalMode === 'lineage'){
+    var lr = lineageOf(cacheModalLineageId);
+    if(lr.chain.length){ lr.id = cacheModalLineageId; cacheModalLineageCache = lr; }
+    else if(cacheModalLineageCache && cacheModalLineageCache.id === cacheModalLineageId){ lr = cacheModalLineageCache; }
+    if(!lr.chain.length){
+      titleEl.textContent = cacheModalTitleAll;
+      document.getElementById('cacheModalTotal').textContent = '';
+      document.getElementById('cacheModalBody').innerHTML = '<div style="color:#888">该流已不在保留列表中</div>';
+      return;
+    }
+    var stats = lineageStats(lr.chain);
+    titleEl.textContent = '缓存命中明细 · 流系列 ' + lr.chain.map(function(r){ return '#'+r.id; }).join(' → ');
+    var tCr=0, tIn=0, tCc=0;
+    stats.forEach(function(m){ tCr+=m.cacheRead; tIn+=m.input; tCc+=(m.cacheCreation||0); });
+    document.getElementById('cacheModalTotal').textContent = '总计 '+cacheHitPct(tCr, tIn, tCc);
+    var note = lr.missing ? '<div style="color:#888;margin-top:10px">更早的 #'+lr.missing+' 已不在保留列表中，未计入</div>' : '';
+    document.getElementById('cacheModalBody').innerHTML = cacheTableHTML(stats, true) + note;
+    return;
+  }
   var tCr=0, tIn=0, tCc=0;
   latestModelStats.forEach(function(m){ tCr+=m.cacheRead; tIn+=m.input; tCc+=(m.cacheCreation||0); });
+  titleEl.textContent = cacheModalTitleAll;
   document.getElementById('cacheModalTotal').textContent = '总计 '+cacheHitPct(tCr, tIn, tCc);
   document.getElementById('cacheModalBody').innerHTML = cacheRowsHTML(true) + cacheObsHTML();
 }
@@ -2208,7 +2276,7 @@ function cacheObsHTML(){
 // 事件委托到卡片容器：hover 显示 tooltip，click 打开放大弹窗
 cardsEl.addEventListener('mouseover', function(e){ if(e.target.closest('#cacheCard')){ refreshCacheTip(); document.getElementById('cacheTip').style.display='block'; } });
 cardsEl.addEventListener('mouseout', function(e){ if(e.target.closest('#cacheCard')){ document.getElementById('cacheTip').style.display='none'; } });
-cardsEl.addEventListener('click', function(e){ if(e.target.closest('#cacheCard')){ refreshCacheModal(); document.getElementById('cacheModal').style.display='flex'; } });
+cardsEl.addEventListener('click', function(e){ if(e.target.closest('#cacheCard')){ cacheModalMode = 'all'; refreshCacheModal(); document.getElementById('cacheModal').style.display='flex'; } });
 // tooltip 跟随鼠标定位
 document.addEventListener('mousemove', function(e){
   var tip = document.getElementById('cacheTip');
@@ -2350,6 +2418,11 @@ var enHTMLRepl = [][2]string{
 	{`（内存仅留最近 500 行，新的覆盖旧的；不会随时间堆积。落盘日志另看 log_file）`, `(memory keeps only the latest 500 lines, new overwrites old; no unbounded growth. On-disk logs: see log_file)`},
 	{`>清空日志</button>`, `>Clear logs</button>`},
 	{`缓存命中明细（按真实上游模型）`, `Cache-hit details (by real upstream model)`},
+	{`'缓存命中明细 · 流系列 '`, `'Cache-hit details · stream series '`},
+	{`title="点击查看该流系列（含所有前置流）的缓存命中明细"`, `title="Click for the cache-hit details of this stream series (including all predecessors)"`},
+	{`'<div style="color:#888">该流已不在保留列表中</div>'`, `'<div style="color:#888">This stream is no longer in the kept list</div>'`},
+	{`'<div style="color:#888;margin-top:10px">更早的 #'`, `'<div style="color:#888;margin-top:10px">Earlier #'`},
+	{`' 已不在保留列表中，未计入</div>'`, `' is no longer in the kept list and is not counted</div>'`},
 	{`重试明细（按路由目标模型）`, `Retry details (by routed target model)`},
 	{`>分类器明细 <span`, `>Classifier details <span`},
 	{`配置文件: `, `Config file: `},
