@@ -46,7 +46,9 @@ def main():
                 "go_package": pkg,
                 "go_test": t,
                 "go_subtests": subs,
+                "go_baseline_skipped": t in info.get("skipped_top_level", []),
                 "rust_tests": old.get("rust_tests", []),
+                "subtest_map": old.get("subtest_map", {}),
                 "status": old.get("status", "pending"),
                 "notes": old.get("notes", ""),
             })

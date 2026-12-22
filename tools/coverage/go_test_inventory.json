@@ -105,7 +105,8 @@
         "TestSalvageConfigKeepsTheConsoleReachable",
         "TestValidateCompactEffortEnum",
         "TestValidateRouteEffortEnum"
-      ]
+      ],
+      "skipped_top_level": []
     },
     "internal/docgen": {
       "tests": [
@@ -114,7 +115,8 @@
       "subtests": [],
       "passed_top_level": [
         "TestGeneratedDocInSync"
-      ]
+      ],
+      "skipped_top_level": []
     },
     "internal/jsonutil": {
       "tests": [
@@ -138,7 +140,8 @@
       "passed_top_level": [
         "TestMapAccessors",
         "TestSetTopLevelJSONValue"
-      ]
+      ],
+      "skipped_top_level": []
     },
     "internal/logview": {
       "tests": [
@@ -334,6 +337,10 @@
         "TestTitleRefreshConsoleBadge",
         "TestTokensColumn",
         "TestUILangHandlerWritesProgramSettings"
+      ],
+      "skipped_top_level": [
+        "TestClaudeScriptSHLifecycle",
+        "TestGrokScriptSHXaiApiKeyLifecycle"
       ]
     },
     "internal/platform": {
@@ -359,7 +366,8 @@
         "TestProxyOverrideCoversLoopback",
         "TestRegQueryValueData",
         "TestScutilProxyEnabled"
-      ]
+      ],
+      "skipped_top_level": []
     },
     "internal/proxy": {
       "tests": [
@@ -1152,7 +1160,8 @@
         "TestWriteSSEErrorGaveUp",
         "TestWriteSSEErrorRawShape",
         "TestWriteSSEPingRawShape"
-      ]
+      ],
+      "skipped_top_level": []
     },
     "internal/recorder": {
       "tests": [
@@ -1197,7 +1206,8 @@
         "TestLineageArchiveKeepsBeyondFinishedCap",
         "TestNoteLiveUsage",
         "TestNoteLiveUsageCacheSplit"
-      ]
+      ],
+      "skipped_top_level": []
     },
     "internal/translate": {
       "tests": [
@@ -1512,7 +1522,8 @@
         "TestUpgradeOffToLowShapes",
         "TestUpgradeOffToLowThinkStyleOverride",
         "TestUsageCacheWriteTokens"
-      ]
+      ],
+      "skipped_top_level": []
     }
   }
 }

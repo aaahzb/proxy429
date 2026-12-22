@@ -36,33 +36,23 @@ for fl in files:
         func_to_pkg[name] = pkg
 
 # 2. Run `go test ./... -count=1 -v` into a file (avoid PowerShell redirection encoding).
-test_log_path = OUT / "last_go_baseline.log"
-import os
-
 env = dict(os.environ, GOPROXY="https://goproxy.cn,direct")
-with test_log_path.open("wb") as fh:
-    proc = subprocess.run(
-        ["go", "test", "./...", "-count=1", "-v"],
-        cwd=str(GO_REPO),
-        stdout=fh,
-        stderr=subprocess.STDOUT,
-        env=env,
-    )
-test_log_path.unlink(missing_ok=True)
-if proc.returncode != 0:
-    print("WARNING: Go baseline tests exited non-zero:", proc.returncode, file=sys.stderr)
 
-# Re-run `go test -json` is cleaner: structured events with Package/Test/Action.
 import subprocess as sp
 
-run_out = sp.check_output(
+run_proc = sp.run(
     ["go", "test", "./...", "-count=1", "-json"],
     cwd=str(GO_REPO),
     env=env,
-).decode("utf-8", errors="replace")
+    capture_output=True,
+)
+run_out = run_proc.stdout.decode("utf-8", errors="replace")
+if run_proc.returncode != 0:
+    print("WARNING: Go baseline tests exited non-zero:", run_proc.returncode, file=sys.stderr)
 
 pkg_subtests = {}
 pkg_passed_tests = set()
+pkg_skipped_tests = set()
 for line in run_out.splitlines():
     try:
         ev = json.loads(line)
@@ -73,19 +63,15 @@ for line in run_out.splitlines():
     action = ev.get("Action")
     if not test_name:
         continue
+    pkg_path = pkg_imp.replace("proxy429/", "")
     if "/" in test_name:
-        top = test_name.split("/", 1)[0]
-        pkg_path = pkg_imp.replace("proxy429/", "")
         if action == "run":
             pkg_subtests.setdefault(pkg_path, set()).add(test_name)
     else:
         if action == "pass":
-            pkg_path = pkg_imp.replace("proxy429/", "")
             pkg_passed_tests.add(f"{pkg_path}::{test_name}")
-
-# Normalize package path keys to repo-relative dir form (e.g. internal/config).
-def norm_pkg(p: str) -> str:
-    return p
+        elif action == "skip":
+            pkg_skipped_tests.add(f"{pkg_path}::{test_name}")
 
 snapshot = {
     "go_repo_head": sp.check_output(
@@ -93,8 +79,6 @@ snapshot = {
     ).strip(),
     "packages": {},
 }
-all_pkgs = sorted(set(pkg_tests.keys()) | {p for p in [""] if False})
-# Collect package dirs from pkg_tests
 for pkg in sorted(pkg_tests.keys()):
     names = sorted(set(pkg_tests[pkg]))
     subs = sorted(pkg_subtests.get(pkg, set()))
@@ -102,6 +86,7 @@ for pkg in sorted(pkg_tests.keys()):
         "tests": names,
         "subtests": subs,
         "passed_top_level": [t for t in names if f"{pkg}::{t}" in pkg_passed_tests],
+        "skipped_top_level": [t for t in names if f"{pkg}::{t}" in pkg_skipped_tests],
     }
 
 # Verify counts match our known baseline.

@@ -106,8 +106,10 @@ def main() -> int:
         print("PASS: assets match pinned hashes")
         return 0
 
-    # 2 & 3. Manifest coverage
-    manifest = json.loads((COV_DIR / "manifest.json").read_text(encoding="utf-8"))
+    # 2 & 3. Manifest coverage (merge per-slice fragments from tools/coverage/maps/)
+    sys.path.insert(0, str(COV_DIR))
+    import merge_maps
+    manifest = merge_maps.merged_entries()
     by_id = {e["id"]: e for e in manifest}
     snap = json.loads((COV_DIR / "go_test_inventory.json").read_text(encoding="utf-8"))
     expected_ids = set()
@@ -141,8 +143,23 @@ def main() -> int:
             mapped_rust_tests.add(rt)
             if not resolve_test(rt, names, raw_names):
                 failures.append(f"{eid}: mapped rust test '{rt}' does not exist in compiled tests")
-        if status == "verified_skip" and not e.get("notes"):
-            failures.append(f"{eid}: verified_skip requires a justification note in notes")
+        # Subtest completeness: every observed Go subtest must be mapped to existing Rust test(s).
+        sub_map = e.get("subtest_map", {})
+        for sub in e.get("go_subtests", []):
+            mapped = sub_map.get(sub)
+            if not mapped:
+                failures.append(f"{eid}: Go subtest '{sub}' has no entry in subtest_map")
+                continue
+            mlist = mapped if isinstance(mapped, list) else [mapped]
+            for m in mlist:
+                mapped_rust_tests.add(m)
+                if not resolve_test(m, names, raw_names):
+                    failures.append(f"{eid}: subtest '{sub}' mapped rust test '{m}' does not exist")
+        if status == "verified_skip":
+            if not e.get("notes"):
+                failures.append(f"{eid}: verified_skip requires a justification note in notes")
+            if e.get("kind") == "go_test" and not e.get("go_baseline_skipped"):
+                failures.append(f"{eid}: verified_skip not allowed (Go baseline did not skip this test)")
         verified_count += 1
 
     print(f"[manifest] {verified_count}/{len(manifest)} entries mapped to existing Rust tests ({pending_count} pending)")

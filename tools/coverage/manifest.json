@@ -5,7 +5,9 @@
     "go_package": "internal/config",
     "go_test": "TestClassifierConvertOff2Low",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -15,7 +17,9 @@
     "go_package": "internal/config",
     "go_test": "TestConfigCoversAllStructFields",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -25,7 +29,9 @@
     "go_package": "internal/config",
     "go_test": "TestConfigExampleMatchesStruct",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -35,7 +41,9 @@
     "go_package": "internal/config",
     "go_test": "TestConfigJSONSchemaStable",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -45,7 +53,9 @@
     "go_package": "internal/config",
     "go_test": "TestConfigLoadErrorRoundTrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -55,7 +65,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyConnectionCaseVariantKeys",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -65,7 +77,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyConnectionDefaults",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -75,7 +89,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyConnectionGoLiteral",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -85,7 +101,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyConnectionNoDefaults",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -95,7 +113,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyConnectionPatternArray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -105,7 +125,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyEffectiveClassifier",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -115,7 +137,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyEffectiveDirectSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -125,7 +149,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyEffectiveFallbackSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -135,7 +161,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyEffectiveFallbackThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -153,7 +181,9 @@
       "TestLazyApplyEffectiveGuard/route_local_false_beats_all",
       "TestLazyApplyEffectiveGuard/route_noLazyApply_exposes_fallback_local_false"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -163,7 +193,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyEffectiveRouteFields",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -173,7 +205,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyGoLiteralPresenceFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -183,7 +217,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyPatternArrayAndVars",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -193,7 +229,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyPresence",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -203,7 +241,9 @@
     "go_package": "internal/config",
     "go_test": "TestLazyApplyRejectsPresenceMetadata",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -221,7 +261,9 @@
       "TestLazyApplyStrictDecodeAndValidation/null_and_absent_mean_no_defaults",
       "TestLazyApplyStrictDecodeAndValidation/unsupported_connection_and_unknown_fields_rejected"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -231,7 +273,9 @@
     "go_package": "internal/config",
     "go_test": "TestLegacyAndCurrentKeyTogether",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -241,7 +285,9 @@
     "go_package": "internal/config",
     "go_test": "TestLegacyGuardKeyExplicitFalse",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -251,7 +297,9 @@
     "go_package": "internal/config",
     "go_test": "TestLegacyGuardKeyStillLoads",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -261,7 +309,9 @@
     "go_package": "internal/config",
     "go_test": "TestLegacyKeyInStringValueUntouched",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -271,7 +321,9 @@
     "go_package": "internal/config",
     "go_test": "TestLoadConfigUILangIgnored",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -281,7 +333,9 @@
     "go_package": "internal/config",
     "go_test": "TestMatchModel",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -291,7 +345,9 @@
     "go_package": "internal/config",
     "go_test": "TestMatchRouteRule",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -301,7 +357,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApply",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -311,7 +369,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyBehaviorEquivalence",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -321,7 +381,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyCaseVariants",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -331,7 +393,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyCompactObjects",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -341,7 +405,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyConnections",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -351,7 +417,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyLeavesUnchangedConfigAlone",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -361,7 +429,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyOnlySupportedFields",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -371,7 +441,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyPreservesLayout",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -381,7 +453,9 @@
     "go_package": "internal/config",
     "go_test": "TestMaterializeLazyApplyTemplate",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -391,7 +465,9 @@
     "go_package": "internal/config",
     "go_test": "TestProgramSettingsRoundTrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -401,7 +477,9 @@
     "go_package": "internal/config",
     "go_test": "TestSalvageConfigFallsBackToATemplateAddress",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -411,7 +489,9 @@
     "go_package": "internal/config",
     "go_test": "TestSalvageConfigKeepsTheConsoleReachable",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -421,7 +501,9 @@
     "go_package": "internal/config",
     "go_test": "TestValidateCompactEffortEnum",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -431,7 +513,9 @@
     "go_package": "internal/config",
     "go_test": "TestValidateRouteEffortEnum",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -441,7 +525,9 @@
     "go_package": "internal/docgen",
     "go_test": "TestGeneratedDocInSync",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -451,7 +537,9 @@
     "go_package": "internal/jsonutil",
     "go_test": "TestMapAccessors",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -474,7 +562,9 @@
       "TestSetTopLevelJSONValue/追加-多行",
       "TestSetTopLevelJSONValue/追加-空对象"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -484,7 +574,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptHandlerBake",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -494,7 +586,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptHandlerByteHygiene",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -504,7 +598,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptHandlerLocalOnly",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -514,7 +610,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptHandlerValidation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -524,7 +622,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptPS1LegacyV1Upgrade",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -534,7 +634,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptPS1Lifecycle",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -544,7 +646,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptPS1RestoreLeavesEditedValue",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -554,7 +658,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeScriptSHLifecycle",
     "go_subtests": [],
+    "go_baseline_skipped": true,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -564,7 +670,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeSetupPS1Markers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -574,7 +682,9 @@
     "go_package": "internal/logview",
     "go_test": "TestClaudeSetupSHMarkers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -584,7 +694,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptDuplicateKeyPS1",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -594,7 +706,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptFreshMachinePS1",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -604,7 +718,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptHandlerBake",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -614,7 +730,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptHandlerLocalOnly",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -624,7 +742,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptHandlerValidation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -634,7 +754,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptLeavesUserCatalogPS1",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -644,7 +766,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptLegacyCatalogCleanupPS1",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -657,7 +781,9 @@
       "TestCodexScriptMenuBomAndCommentPS1/double-quoted",
       "TestCodexScriptMenuBomAndCommentPS1/single-quoted"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -667,7 +793,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptNeverTouchesUserModelsPS1",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -677,7 +805,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexScriptWindowLifecyclePS1",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -687,7 +817,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexSetupPS1Markers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -697,7 +829,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexSetupSHMarkers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -707,7 +841,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCodexSetupWritesNoModelName",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -717,7 +853,9 @@
     "go_package": "internal/logview",
     "go_test": "TestCompactionConsoleBadge",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -727,7 +865,9 @@
     "go_package": "internal/logview",
     "go_test": "TestConfigErrorBanner",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -737,7 +877,9 @@
     "go_package": "internal/logview",
     "go_test": "TestDocBrowserChrome",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -747,7 +889,9 @@
     "go_package": "internal/logview",
     "go_test": "TestDocCoversConfigExampleKeys",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -757,7 +901,9 @@
     "go_package": "internal/logview",
     "go_test": "TestDocEnglishHasNoHan",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -767,7 +913,9 @@
     "go_package": "internal/logview",
     "go_test": "TestDocSectionParity",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -777,7 +925,9 @@
     "go_package": "internal/logview",
     "go_test": "TestFlightInfoCompactionJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -787,7 +937,9 @@
     "go_package": "internal/logview",
     "go_test": "TestFlightInfoLastJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -797,7 +949,9 @@
     "go_package": "internal/logview",
     "go_test": "TestFlightInfoTitleRefreshJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -838,7 +992,9 @@
       "TestGrokScriptCacheFriendlyMerge/ps1/v1-migration-rerun-keeps-user-content",
       "TestGrokScriptCacheFriendlyMerge/sh"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -848,7 +1004,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokScriptHandlerBake",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -858,7 +1016,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokScriptHandlerIgnoresOldParams",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -868,7 +1028,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokScriptHandlerLocalOnly",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -878,7 +1040,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokScriptHandlerValidation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -888,7 +1052,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokScriptSHXaiApiKeyLifecycle",
     "go_subtests": [],
+    "go_baseline_skipped": true,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -898,7 +1064,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokSetupPS1Markers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -908,7 +1076,9 @@
     "go_package": "internal/logview",
     "go_test": "TestGrokSetupSHMarkers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -918,7 +1088,9 @@
     "go_package": "internal/logview",
     "go_test": "TestHijackDismissHandlerRefusesWithoutRisk",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -928,7 +1100,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLazyApplyPreviewHandler",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -938,7 +1112,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLineageHandlerSumsWholeSeries",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -948,7 +1124,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataClassifierSplit",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -958,7 +1136,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataConfigError",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -968,7 +1148,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataFlightCacheAgeFreeze",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -978,7 +1160,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataFlightCacheAgeLineageParent",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -988,7 +1172,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataFlightTokens",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -998,7 +1184,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataFlightTotal",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1008,7 +1196,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogDataHeat",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1018,7 +1208,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerGrokCacheToggle",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1028,7 +1220,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerHandlerZHDocBody",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1038,7 +1232,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerHeatmap",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1048,7 +1244,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerInflightCardMerged",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1058,7 +1256,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerInputCardUncached",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1068,7 +1268,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerLineageLastTag",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1078,7 +1280,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerParserCoversSearchBlocks",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1088,7 +1292,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerSetupClientSwitch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1098,7 +1304,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerSharedWindowRow",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1108,7 +1316,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerTreeExpandsFirstLevel",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1118,7 +1328,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerTreeFallsBackToOnscreen",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1128,7 +1340,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerUpstreamByteCards",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1138,7 +1352,9 @@
     "go_package": "internal/logview",
     "go_test": "TestLogViewerVersionBadge",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1148,7 +1364,9 @@
     "go_package": "internal/logview",
     "go_test": "TestMergedStreamTable",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1158,7 +1376,9 @@
     "go_package": "internal/logview",
     "go_test": "TestParseSSEHTMLRendersSearchBlocks",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1168,7 +1388,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRecentFlightsCompactionFields",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1178,7 +1400,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRecentFlightsNoStopField",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1188,7 +1412,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRecentFlightsTokensField",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1198,7 +1424,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRenderLogViewerEN",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1208,7 +1436,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRenderLogViewerENJSQuoteSafety",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1218,7 +1448,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRenderLogViewerENJSSyntax",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1228,7 +1460,9 @@
     "go_package": "internal/logview",
     "go_test": "TestRenderLogViewerENNoChinese",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1238,7 +1472,9 @@
     "go_package": "internal/logview",
     "go_test": "TestSearchGuardConsoleBadge",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1248,7 +1484,9 @@
     "go_package": "internal/logview",
     "go_test": "TestSingleScrollRegion",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1258,7 +1496,9 @@
     "go_package": "internal/logview",
     "go_test": "TestStatusLampFixedSlot",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1268,7 +1508,9 @@
     "go_package": "internal/logview",
     "go_test": "TestStreamLineageCacheFields",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1278,7 +1520,9 @@
     "go_package": "internal/logview",
     "go_test": "TestTitleRefreshConsoleBadge",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1288,7 +1532,9 @@
     "go_package": "internal/logview",
     "go_test": "TestTokensColumn",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1298,7 +1544,9 @@
     "go_package": "internal/logview",
     "go_test": "TestUILangHandlerWritesProgramSettings",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1308,7 +1556,9 @@
     "go_package": "internal/platform",
     "go_test": "TestApplyUILangFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1318,7 +1568,9 @@
     "go_package": "internal/platform",
     "go_test": "TestDetectHijackRiskGatedWithoutResponsesListen",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1328,7 +1580,9 @@
     "go_package": "internal/platform",
     "go_test": "TestIsLocalRequest",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1338,7 +1592,9 @@
     "go_package": "internal/platform",
     "go_test": "TestNoProxyCoversLoopback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1348,7 +1604,9 @@
     "go_package": "internal/platform",
     "go_test": "TestProxyHijackDetailEmptyByDefault",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1358,7 +1616,9 @@
     "go_package": "internal/platform",
     "go_test": "TestProxyHijackDismissalIsRunScoped",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1368,7 +1628,9 @@
     "go_package": "internal/platform",
     "go_test": "TestProxyOverrideCoversLoopback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1378,7 +1640,9 @@
     "go_package": "internal/platform",
     "go_test": "TestRegQueryValueData",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1388,7 +1652,9 @@
     "go_package": "internal/platform",
     "go_test": "TestScutilProxyEnabled",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1398,7 +1664,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAddFinished499Anchor",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1408,7 +1676,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAddFinishedAttempts",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1418,7 +1688,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAddFinishedTotalMs",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1428,7 +1700,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAddModelUsage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1438,7 +1712,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAllowNoThinkBlockDefaultEndToEnd",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1448,7 +1724,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAllowNoThinkBlockFalseEndToEnd",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1458,7 +1736,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageChain",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1468,7 +1748,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageEndToEnd",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1478,7 +1760,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageIdenticalOpeningsSeparate",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1488,7 +1772,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageIgnoresExplicitSessions",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1498,7 +1784,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageRetrySameBodyNewRoot",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1508,7 +1796,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageSeparateConversations",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1518,7 +1808,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAnonymousLineageStrictExtension",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1528,7 +1820,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestAppendContentAlignsToEventBoundary",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1538,7 +1832,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCacheHitRate",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1565,7 +1861,9 @@
       "TestClassifierAlreadyTargetPassThrough/off_policy,_no_thinking_fields_at_all_(adaptive_default_thinks)",
       "TestClassifierAlreadyTargetPassThrough/off_policy,_off_word_but_thinking_absent_(not_enforceably_off)"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1575,7 +1873,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierHitCounting",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1585,7 +1885,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritDeclaredAdaptiveShape",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1595,7 +1897,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritDeclaredBudgetShape",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1605,7 +1909,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritGrokPreservesShapedRequest",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1615,7 +1921,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritKeepsClientShape",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1625,7 +1933,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritResponsesOffKeepsClientUnaware",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1635,7 +1945,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritResponsesPreservesShapedRequest",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1645,7 +1957,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritTakesConvertOff2Low",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1655,7 +1969,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierInheritTinyCeilingStaysOff",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1669,7 +1985,9 @@
       "TestClassifierLocalConvertOff2LowWins/local_off_beats_lazyApply_all",
       "TestClassifierLocalConvertOff2LowWins/low_policy_always_upgrades"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1686,7 +2004,9 @@
       "TestClassifierLowOffThenUpgrade/budget_model:_upgraded_to_enabled_2048_and_stripped",
       "TestClassifierLowOffThenUpgrade/tiny_ceiling:_upgrade_abandoned,_max_tokens_untouched,_stays_thinking-off"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1696,7 +2016,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierRouteFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1706,7 +2028,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierRouteHit",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1716,7 +2040,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierRouteNotClassifier",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1730,7 +2056,9 @@
       "TestClassifierThinkingPerSource/codex-only_policy_leaves_cc_untouched",
       "TestClassifierThinkingPerSource/empty_override_falls_back_to_shared,_not_to_empty"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1740,7 +2068,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifierUnsetStaysOutOfConvertOff2Low",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1750,7 +2080,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClassifyCacheObservation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1760,7 +2092,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClearStatsFinished",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1770,7 +2104,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClearStatsHeat",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1780,7 +2116,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestClearStatsUpstreamBytes",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1790,7 +2128,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAlphaSearchEffortDirectRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1800,7 +2140,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAlphaSearchEffortSearchFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1810,7 +2152,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAlphaSearchGuardKeepsRealResults",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1820,7 +2164,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAlphaSearchGuardLeavesDirectCommandsAlone",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1830,7 +2176,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAlphaSearchGuardReplacesEmptySearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1840,7 +2188,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAlphaSearchWithoutThinkingConfig",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1850,7 +2200,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexAsyncReviewRealBodyRewritten",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1860,7 +2212,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexGuardianRealBodyRewritten",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1870,7 +2224,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCodexTurnNotTreatedAsGrokSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1880,7 +2236,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCollectStreamToJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1890,7 +2248,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCollectStreamToJSONAllBlocks",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1900,7 +2260,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCollectStreamToJSONInterrupted",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1910,7 +2272,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortBeatsRouteEffortE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1920,7 +2284,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortLeavesNormalRequestsAloneE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1930,7 +2296,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortMidUsesWireMediumE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1940,7 +2308,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortNoRouteE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1950,7 +2320,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortNonAdaptiveCompactDisplayOnlyE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1960,7 +2332,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortUnsetKeepsRoutePinE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1970,7 +2344,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactEffortWithoutRouteEffortE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1980,7 +2356,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCompactionBadgeEndToEnd",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -1990,7 +2368,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestConfigPostRemovedKeysRejected",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2000,7 +2380,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestConvKeyOf",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2010,7 +2392,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestCountTokensFlightTag",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2020,7 +2404,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDeepSeekHarnessUADetection",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2030,7 +2416,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDegradedReloadRecovers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2040,7 +2428,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDelConfigNotifiesTray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2050,7 +2440,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDeleteFieldSpanWhitespace",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2060,7 +2452,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDetectClassifierSource",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2075,7 +2469,9 @@
       "TestDisableThinkingInBody/紧凑-改值加删尾键",
       "TestDisableThinkingInBody/非对象"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2085,7 +2481,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDualSideDirectFlow",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2095,7 +2493,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDualSideModelWriteBack",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2105,7 +2505,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestDualSideTranslatedFlow",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2123,7 +2525,9 @@
       "TestEffectiveSearchGuardBaseRule/route_on_direct",
       "TestEffectiveSearchGuardBaseRule/route_on_overrides_fallback_off"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2133,7 +2537,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestEnhanceSearchRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2143,7 +2549,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestExtractConvID",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2162,7 +2570,9 @@
       "TestExtractModel/正常",
       "TestExtractModel/转义引号不提前终止"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2183,7 +2593,9 @@
       "TestExtractThinkMode/未知_type_原样",
       "TestExtractThinkMode/非_JSON"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2193,7 +2605,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFastFailAfterKeepaliveRecordsUpstreamStatus",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2203,7 +2617,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFastRouteBodyWhitespace",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2213,7 +2629,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFastRouteClassifierPriority",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2223,7 +2641,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFastRouteHeaderOnly",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2233,7 +2653,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFastRouteHit",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2243,7 +2665,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFastRouteNotConfigured",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2253,7 +2677,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFlightAttemptMs",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2263,7 +2689,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFlightReqHandler",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2279,7 +2707,9 @@
       "TestFlightSideEndpoints/双侧-up",
       "TestFlightSideEndpoints/双侧-缺省为up"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2289,7 +2719,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFlightSideFullDownload",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2315,7 +2747,9 @@
       "TestForceAdaptiveEffort/stray_adaptive_string_inside_a_budget_thinking_object_is_not_adaptive",
       "TestForceAdaptiveEffort/unknown_level_never_touches_the_body"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2325,7 +2759,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestForceStreamTrue",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2335,7 +2771,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestForwardDeliveredOnMessageStop",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2345,7 +2783,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestForwardNoStopBadge",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2355,7 +2795,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestForwardSearchGuardAfterKeepalive",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2369,7 +2811,9 @@
       "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/Responses_translation",
       "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/non_200"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2379,7 +2823,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestForwardToolCallCount",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2389,7 +2835,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFullStoreAlwaysOn",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2399,7 +2847,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestFullStoreMidStreamToggleNotFull",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2409,7 +2859,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestGrok20TitleSideCalls",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2419,7 +2871,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestGrokAutoModeClassifierRewritten",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2429,7 +2883,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestGrokCompactionBadgeResponsesLane",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2439,7 +2895,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestGrokOrdinaryChatNotClassifier",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2449,7 +2907,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestGrokSearchEffortResponsesLane",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2459,7 +2919,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHandlerConvertAllToStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2469,7 +2931,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHandlerConvertAllToStreamDisabled",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2479,7 +2943,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHandlerLatencySampling",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2489,7 +2955,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHasCatchAllRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2499,7 +2967,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHasImage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2509,7 +2979,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHasSearchSubagentMarker",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2519,7 +2991,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHasWebSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2529,7 +3003,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHeatLegacyJSONMigration",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2539,7 +3015,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHeatPathUsesDatName",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2549,7 +3027,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHeatPersistenceRoundTrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2559,7 +3039,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHeatSlotRotation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2569,7 +3051,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHumanBytes",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2579,7 +3063,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestHumanNum",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2589,7 +3075,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestImageFallbackNoImage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2599,7 +3087,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestImageFallbackNotConfigured",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2609,7 +3099,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestImageFallbackNotTextOnly",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2619,7 +3111,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestImageFallbackRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2629,7 +3123,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestInjectAfterMarkerBlockForm",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2639,7 +3135,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestInjectAfterMarkerNoMarker",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2649,7 +3147,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestInjectAfterMarkerSkipsHistoryQuote",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2659,7 +3159,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestInjectAfterMarkerStringForm",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2694,7 +3196,9 @@
       "TestIsCompactionRequest/responses_plain-string_input",
       "TestIsCompactionRequest/summary_request_tag_in_a_quoted_turn"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2704,7 +3208,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestIsLegacyTitleRefreshRequest",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2714,7 +3220,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestIsStandaloneSearchRequest",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2744,7 +3252,9 @@
       "TestIsTitleRefreshRequest/title_system_prompt_quoted_in_a_normal_turn",
       "TestIsTitleRefreshRequest/user_query_turn_without_the_title_system_prompt"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2759,7 +3269,9 @@
       "TestLazyApplyClassifierE2E/lazy_per-source_beats_lazy_shared",
       "TestLazyApplyClassifierE2E/noLazyApply_disables_inheritance"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2769,7 +3281,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLazyApplyConnectionE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2779,7 +3293,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLazyApplyDirectSearchE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2789,7 +3305,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLazyApplyEmptyConnectionURLE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2799,7 +3317,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLazyApplyFallbackSearchE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2814,7 +3334,9 @@
       "TestLazyApplyGuardE2E/lazy_arms_the_route_guard",
       "TestLazyApplyGuardE2E/route_noLazyApply_disarms_the_guard"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2824,7 +3346,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLazyApplyNoSearchFallbackE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2840,7 +3364,9 @@
       "TestLazyApplyResponsesConvertOff2LowE2E/route_inherits_lazy_translate",
       "TestLazyApplyResponsesConvertOff2LowE2E/route_noLazyApply_keeps_off"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2856,7 +3382,9 @@
       "TestLazyApplyResponsesFallbackThinkingE2E/no_diversion_keeps_the_route_shape",
       "TestLazyApplyResponsesFallbackThinkingE2E/search-capable_route_keeps_the_route_shape"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2871,7 +3399,9 @@
       "TestLazyApplyResponsesThinkingE2E/local_auto_beats_lazy_budget",
       "TestLazyApplyResponsesThinkingE2E/route_noLazyApply_restores_auto"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2885,7 +3415,9 @@
       "TestLazyApplyTextOnlyMultimodalE2E/local_false_stops_inheritance",
       "TestLazyApplyTextOnlyMultimodalE2E/noLazyApply_stops_inheritance"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2895,7 +3427,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageCacheControlMigration",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2905,7 +3439,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageCrossSessionSameContent",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2915,7 +3451,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageDateStampRollover",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2925,7 +3463,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageDegenerateBodies",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2935,7 +3475,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageGitStatusRollover",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2945,7 +3487,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageLinearChain",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2955,7 +3499,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageNoSession",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2965,7 +3511,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageParentAlreadyFinished",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2975,7 +3523,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageResponsesInputArray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2985,7 +3535,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageRetryIdenticalBody",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -2995,7 +3547,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageRewindPrefersContainedAncestor",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3005,7 +3559,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageShapePrefixNotEnough",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3015,7 +3571,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageSubagentBranchSameSession",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3025,7 +3583,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLineageTailElementGrowth",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3035,7 +3595,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLoadConfigEnumValidation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3045,7 +3607,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLoadConfigRemovedKeys",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3055,7 +3619,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLoadConfigSearchFallbackThinkingValidation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3065,7 +3631,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLoadConfigThinkingValidation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3075,7 +3643,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestLoadStartupConfigDegradesInsteadOfFailing",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3085,7 +3655,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMarkClientGone499",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3095,7 +3667,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMatchPassthroughResponsesRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3105,7 +3679,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMaybeRewriteClassifierArray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3115,7 +3691,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMaybeRewriteClassifierDisabled",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3129,7 +3707,9 @@
       "TestMaybeRewriteClassifierLow/already-off_and_already-low_pass_through;_only_a_bare_body_is_normalized",
       "TestMaybeRewriteClassifierLow/codex_adaptive_gets_off_fields_appended"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3139,7 +3719,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMaybeRewriteClassifierNonClassifier",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3149,7 +3731,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMaybeRewriteClassifierPreservesOrder",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3159,7 +3743,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMaybeRewriteClassifierString",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3169,7 +3755,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestMidStreamDisconnectPropagates499",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3179,7 +3767,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNoRouteFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3189,7 +3779,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNoTrayFlagRegistered",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3199,7 +3791,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNonRetryableStatusDoesNotBurnBudget",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3209,7 +3803,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNone2LowAllAlsoTranslates",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3219,7 +3815,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNone2LowFallbackOn400",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3229,7 +3827,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNone2LowFallbackRetry",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3239,7 +3839,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNone2LowFastRouteFlag",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3249,7 +3851,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNone2LowOffByDefault",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3259,7 +3863,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestNone2LowTryOnNoStrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3269,7 +3875,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestObsKeyOf",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3291,7 +3899,9 @@
       "TestOnlyEmptySearchResults/object_is_not_an_empty_array",
       "TestOnlyEmptySearchResults/one_empty"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3301,7 +3911,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestOverloaded529ErrorBodyStillRetried",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3320,7 +3932,9 @@
       "TestParseConfigPatternArray/single_missing_and_null_patterns_untouched",
       "TestParseConfigPatternArray/vars_inside_pattern_array_resolved_before_expansion"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3339,7 +3953,9 @@
       "TestParseConfigVars/undefined_variable_names_the_path",
       "TestParseConfigVars/vars_absent_leaves_values_alone"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3349,7 +3965,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseNonStreamUsage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3359,7 +3977,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseNonStreamUsageResponses",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3369,7 +3989,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseResponsesStreamStats",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3379,7 +4001,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseResponsesToolName",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3389,7 +4013,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsDeltaUsageMarker",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3399,7 +4025,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsIgnoresNonData",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3409,7 +4037,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsMessageStart",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3419,7 +4049,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsMultiStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3429,7 +4061,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsOutputDelta",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3439,7 +4073,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsUsageMissingField",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3449,7 +4085,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseSSEStatsUsageNoDoubleCount",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3459,7 +4097,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseToolCallName",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3469,7 +4109,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestParseToolEmptySignals",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3479,7 +4121,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestPostDeliveryDisconnectDrainsUpstream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3489,7 +4133,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentFlightsCacheAgeBracketContinuity",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3499,7 +4145,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentFlightsCacheAgeFollowsLineage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3509,7 +4157,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentFlightsCacheAgeNoNegative",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3519,7 +4169,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentFlightsCacheAgeSupersededBracket",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3529,7 +4181,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentFlightsCacheRefreshed",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3539,7 +4193,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentLatency",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3549,7 +4205,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentLatencyEmpty",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3559,7 +4217,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecentLatencyRingOverwrite",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3569,7 +4229,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRecordCacheObsLocked",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3579,7 +4241,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRenameConfigNotifiesTray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3589,7 +4253,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestReplaceModelValue",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3599,7 +4265,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestReservedRoutePattern",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3609,7 +4277,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResolveProgramUILangMigration",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3619,7 +4289,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResolveSearchBehavior",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3629,7 +4301,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesAPIPath",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3639,7 +4313,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesEffortEchoAbsent",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3649,7 +4325,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesEffortEchoClearedByThinkingOffFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3659,7 +4337,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesEffortEchoNoPin",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3669,7 +4349,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesEffortEchoPinnedAlreadyAtLevel",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3679,7 +4361,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesEffortEchoPinnedUpstream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3689,7 +4373,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesFastRouteEntry",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3699,7 +4385,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesHandlerEndToEnd",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3709,7 +4397,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesHandlerRecoversDSMLToolCall",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3719,7 +4409,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesHandlerTranslatesAdditionalTools",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3729,7 +4421,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesRawPassthrough",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3739,7 +4433,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesRawPassthroughNonStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3749,7 +4445,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesRawRouteLost",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3759,7 +4457,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesSearchGuardIgnoresOrdinaryTurn",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3769,7 +4469,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesSearchGuardKeepsRealResults",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3779,7 +4481,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesSearchGuardNeedsSearchEvidence",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3789,7 +4493,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesSearchGuardOffByDefault",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3799,7 +4505,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesSearchGuardReplacesEmptyGrokSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3809,7 +4517,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestResponsesSearchGuardSkipsStreamingClient",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3819,7 +4529,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRestoreTitleTools",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3829,7 +4541,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRetryBackoffCancellable",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3839,7 +4553,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRetryExhaustedSSEError",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3849,7 +4565,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRetryPingKeepalive",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3859,7 +4577,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRetryableStatusStillRetries",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3876,7 +4596,9 @@
       "TestRewriteResponseModel/已等于原模型",
       "TestRewriteResponseModel/非data行原样"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3886,7 +4608,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRewriteSearchThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3896,7 +4620,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRollbackUsageStats",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3906,7 +4632,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteEffortForcesAdaptiveE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3916,7 +4644,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteEffortLeavesBudgetShapeAloneE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3926,7 +4656,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteEffortNotAppliedAfterSearchFallbackE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3939,7 +4671,9 @@
       "TestRouteEffortShownInModelColumnE2E/model_kept_but_pin_configured_still_shows_the_level",
       "TestRouteEffortShownInModelColumnE2E/rewritten_model_carries_the_level_before_the_target"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3949,7 +4683,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteEffortSkipsStealthUpgradeE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3959,7 +4695,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteHandler",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3969,7 +4707,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteSearchFieldsBeatEnhanceLegacy",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3979,7 +4719,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteSearchFieldsOnSearchCapableRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3989,7 +4731,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteSearchFieldsOverrideSearchFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -3999,7 +4743,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteSearchFieldsPartialOverride",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4009,7 +4755,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestRouteWithoutEffortLeavesBodyAloneE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4019,7 +4767,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSaveConfigCreateNotifiesTray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4029,7 +4779,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchEnvelopeCutoffLearning",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4039,7 +4791,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchEnvelopeFailSoftRetry",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4049,7 +4803,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchEnvelopeThinkingMaskFailSoft",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4059,7 +4815,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchEnvelopeThinkingMaskN2LRescueNoWatermark",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4069,7 +4827,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchEnvelopeThinkingMaskNoWatermark",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4079,7 +4839,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchEnvelopeThinkingMaskWatermark",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4089,7 +4851,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackClaudeSearchFields",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4099,7 +4863,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackHistoryQuoteNoMarker",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4109,7 +4875,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackLegacySummaryThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4119,7 +4887,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackNoForce",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4129,7 +4899,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackNoMarkerNoInjection",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4139,7 +4911,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackNoSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4149,7 +4923,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackNotConfigured",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4159,7 +4935,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackNotNoSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4169,7 +4947,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackRoute",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4179,7 +4959,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackSummarySingleRequest",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4189,7 +4971,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackWithImage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4199,7 +4983,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchFallbackWithImageSfSupports",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4209,7 +4995,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardDisabledPassesEmptyResponse",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4219,7 +5007,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardFallbackKeepsRequestBody",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4233,7 +5023,9 @@
       "TestSearchGuardFallbackResolutionEndToEnd/explicit_route_on_beats_fallback_off",
       "TestSearchGuardFallbackResolutionEndToEnd/inherit_fallback_on"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4243,7 +5035,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardFromLegacyConfigFile",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4253,7 +5047,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardJSONOptionName",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4263,7 +5059,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardLeavesSummaryInjectionAlone",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4273,7 +5071,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardMarkerBodyByteIdentical",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4283,7 +5083,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardMarkerKeepsRequestBody",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4293,7 +5095,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardNoMarkerAndNonSSEPassThrough",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4303,7 +5107,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardNoMarkerLeavesBodyAlone",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4313,7 +5119,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardNonEmptyMatchesUnguarded",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4323,7 +5131,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchGuardReplacesEmptyResponse",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4333,7 +5143,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchMarkerQuery",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4343,7 +5155,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchRewriteKeepsThinkingForThinkingClient",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4353,7 +5167,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchRewriteStripsThinkingForOffClient",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4363,7 +5179,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSearchRewriteWinsOverRouteEffortE2E",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4373,7 +5191,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSetReqBodyTruncation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4383,7 +5203,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSetStageColorDuration",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4393,7 +5215,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSnapshotCacheObs",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4403,7 +5227,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSummaryLevelConfig",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4413,7 +5239,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSwitchConfigNotifiesTray",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4423,7 +5251,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestSynthesizeSearchGuardSSE",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4433,7 +5263,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTitleRefreshRestoreDisabled",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4443,7 +5275,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTitleRefreshToolsRestoreEndToEnd",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4453,7 +5287,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestToolCallsTag",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4463,7 +5299,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTrafficRTCountsUpstreamBytes",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4473,7 +5311,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTransient429ErrorBodyRetriedWithoutStatusList",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4483,7 +5323,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTrayKickOnStatsChange",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4493,7 +5335,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTrayState",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4503,7 +5347,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestTrayTip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4520,7 +5366,9 @@
       "TestTrimFinishedLocked/行数不超_cap_时不动作",
       "TestTrimFinishedLocked/裁员窗口内全是无键/超窗口行时退化为纯_FIFO"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4530,7 +5378,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestValidateRouteClaudeSearchEnums",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4540,7 +5390,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestWriteSSEErrorGaveUp",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4550,7 +5402,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestWriteSSEErrorRawShape",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4560,7 +5414,9 @@
     "go_package": "internal/proxy",
     "go_test": "TestWriteSSEPingRawShape",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4570,7 +5426,9 @@
     "go_package": "internal/recorder",
     "go_test": "TestAppendLineageArchiveLockedCaps",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4590,7 +5448,9 @@
       "TestCompactResult/ten_thousands_without_decimals",
       "TestCompactResult/thousands_with_one_decimal"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4604,7 +5464,9 @@
       "TestFinishedCapExcludesInFlight/在途流归档后才进入完成额度",
       "TestFinishedCapExcludesInFlight/新流开始不裁剪完成列表"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4626,7 +5488,9 @@
       "TestFmtTokens/ten-thousand_boundary_drops_decimals",
       "TestFmtTokens/ten_thousands_drop_decimals"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4636,7 +5500,9 @@
     "go_package": "internal/recorder",
     "go_test": "TestLineageArchiveKeepsBeyondFinishedCap",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4646,7 +5512,9 @@
     "go_package": "internal/recorder",
     "go_test": "TestNoteLiveUsage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4656,7 +5524,9 @@
     "go_package": "internal/recorder",
     "go_test": "TestNoteLiveUsageCacheSplit",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4666,7 +5536,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAdaptiveThinkingDefaultModel",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4676,7 +5548,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAdaptiveThinkingEffortMapping",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4686,7 +5560,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAdaptiveThinkingExplicitNone",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4696,7 +5572,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAllowNoThinkBlock4Anthropic",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4706,7 +5584,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAllowNoThinkBlock4AnthropicConfigDefault",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4716,7 +5596,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAlphaSearchExecutesQueriesThroughPipeline",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4726,7 +5608,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAlphaSearchGuards",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4736,7 +5620,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAlphaSearchOpenAndFindLiteralURLs",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4746,7 +5632,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAlphaSearchRejectsEmptyCommands",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4756,7 +5644,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAlphaSearchUnresolvableRef",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4766,7 +5656,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAlphaTimeAt",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4776,7 +5668,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamAllBlocks",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4786,7 +5680,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamDropsEmptySearchTriplet",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4796,7 +5692,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamDropsSearchQueryEcho",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4806,7 +5704,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamSearchEnvelope",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4816,7 +5716,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamSearchStreamedQuery",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4826,7 +5728,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamStripThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4836,7 +5740,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthToRespStreamStripsRepeatedPreamble",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4854,7 +5760,9 @@
       "TestAnthropicSearchEvidence/search_use_only",
       "TestAnthropicSearchEvidence/two_sources_one_blank"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4864,7 +5772,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthropicToResponsesObject",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4874,7 +5784,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthropicToResponsesObjectDropsEmptySearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4884,7 +5796,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthropicToResponsesObjectKeepsRealSearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4894,7 +5808,9 @@
     "go_package": "internal/translate",
     "go_test": "TestAnthropicToResponsesObjectStripThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4904,7 +5820,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatImageContent",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4914,7 +5832,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatToAnthropicToolLoop",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4924,7 +5844,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatToolChoiceKeywords",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4934,7 +5856,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatTranslatingWriterBufferedError",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4944,7 +5868,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatTranslatingWriterBufferedJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4954,7 +5880,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatTranslatingWriterInterrupted",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4964,7 +5892,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatTranslatingWriterNonStreamClient",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4974,7 +5904,9 @@
     "go_package": "internal/translate",
     "go_test": "TestChatTranslatingWriterStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4984,7 +5916,9 @@
     "go_package": "internal/translate",
     "go_test": "TestCodexEffortToAnthropic",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -4994,7 +5928,9 @@
     "go_package": "internal/translate",
     "go_test": "TestConvertInputDropsSearchQueryEcho",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5004,7 +5940,9 @@
     "go_package": "internal/translate",
     "go_test": "TestConvertInputKeepsNonEmptySearch",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5014,7 +5952,9 @@
     "go_package": "internal/translate",
     "go_test": "TestConvertInputMediaFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5024,7 +5964,9 @@
     "go_package": "internal/translate",
     "go_test": "TestConvertInputSearchEnvelopeRestore",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5034,7 +5976,9 @@
     "go_package": "internal/translate",
     "go_test": "TestConvertInputSearchEnvelopeWaterLevel",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5044,7 +5988,9 @@
     "go_package": "internal/translate",
     "go_test": "TestConvertInputSearchResultTrailsSiblings",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5054,7 +6000,9 @@
     "go_package": "internal/translate",
     "go_test": "TestCustomToolCallReplay",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5064,7 +6012,9 @@
     "go_package": "internal/translate",
     "go_test": "TestCustomToolInputUnwrap",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5074,7 +6024,9 @@
     "go_package": "internal/translate",
     "go_test": "TestCustomToolWrappedAndChoicePreserved",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5084,7 +6036,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLBufferedConversion",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5094,7 +6048,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLOfficialAndHalfwidthVariants",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5104,7 +6060,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLParallelCallsAndTrailingText",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5114,7 +6072,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLPlainTextUnchanged",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5124,7 +6084,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLRecoversLeakedEnvelope",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5134,7 +6096,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLScannerChunkBoundaries",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5144,7 +6108,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLStreamingEvents",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5154,7 +6120,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLTruncatedEnvelopeRecoversCompleteCall",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5164,7 +6132,9 @@
     "go_package": "internal/translate",
     "go_test": "TestDSMLTruncatedInvokeDropped",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5174,7 +6144,9 @@
     "go_package": "internal/translate",
     "go_test": "TestEmptySearchRequiresBothHalves",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5184,7 +6156,9 @@
     "go_package": "internal/translate",
     "go_test": "TestFlattenNamespaceToolNameTruncation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5194,7 +6168,9 @@
     "go_package": "internal/translate",
     "go_test": "TestForcedToolChoiceThinkingConflict",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5204,7 +6180,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokCitationDedupeAcrossResultBlocks",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5214,7 +6192,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokResultItemCarriesPairedQuery",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5224,7 +6204,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokResultItemQueryFallback",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5234,7 +6216,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokStreamResultItemCarriesPairedQuery",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5244,7 +6228,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokStreamUrlCitationAnnotations",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5254,7 +6240,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokUnknownHostedToolDropped",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5264,7 +6252,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokUrlCitationAnnotations",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5274,7 +6264,9 @@
     "go_package": "internal/translate",
     "go_test": "TestGrokWebSearchFiltersMapping",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5284,7 +6276,9 @@
     "go_package": "internal/translate",
     "go_test": "TestIncompleteCustomToolCallDropped",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5294,7 +6288,9 @@
     "go_package": "internal/translate",
     "go_test": "TestInputFileToDocument",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5304,7 +6300,9 @@
     "go_package": "internal/translate",
     "go_test": "TestJSONStringNestedToolImage",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5314,7 +6312,9 @@
     "go_package": "internal/translate",
     "go_test": "TestKeepMidConversationDeveloperDemotesInPlace",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5324,7 +6324,9 @@
     "go_package": "internal/translate",
     "go_test": "TestKeepMidConversationDeveloperDemotesStringContent",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5334,7 +6336,9 @@
     "go_package": "internal/translate",
     "go_test": "TestKeepMidConversationDeveloperKeepsPromptPrefixStable",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5344,7 +6348,9 @@
     "go_package": "internal/translate",
     "go_test": "TestKeepMidConversationDeveloperLeavesLeadingOnlyRequestsAlone",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5354,7 +6360,9 @@
     "go_package": "internal/translate",
     "go_test": "TestLowThinkingBudget",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5364,7 +6372,9 @@
     "go_package": "internal/translate",
     "go_test": "TestMCPToolImageNotStringified",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5374,7 +6384,9 @@
     "go_package": "internal/translate",
     "go_test": "TestMidConversationDeveloperHoistedByDefault",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5384,7 +6396,9 @@
     "go_package": "internal/translate",
     "go_test": "TestNamespaceCustomToolRegistryAndReplay",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5394,7 +6408,9 @@
     "go_package": "internal/translate",
     "go_test": "TestNamespaceToolRoundTrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5404,7 +6420,9 @@
     "go_package": "internal/translate",
     "go_test": "TestNone2LowToolChoiceConflict",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5414,7 +6432,9 @@
     "go_package": "internal/translate",
     "go_test": "TestNone2LowTryOnInvalidHistory",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5424,7 +6444,9 @@
     "go_package": "internal/translate",
     "go_test": "TestNone2LowUpgradeShapes",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5434,7 +6456,9 @@
     "go_package": "internal/translate",
     "go_test": "TestNone2LowUpgradeToolContinuation",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5444,7 +6468,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReadToolPagesSanitize",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5454,7 +6480,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReasoningEchoBufferedJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5464,7 +6492,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReasoningEchoNonStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5474,7 +6504,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReasoningEchoStreaming",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5484,7 +6516,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReasoningEffortOverride",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5494,7 +6528,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReasoningEffortOverrideCreatesEcho",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5504,7 +6540,9 @@
     "go_package": "internal/translate",
     "go_test": "TestReconcileResponsesServer",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5514,7 +6552,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesHasWebSearchFromAdditionalTools",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5531,7 +6571,9 @@
       "TestResponsesReasoningEchoFiltering/non-string_effort",
       "TestResponsesReasoningEchoFiltering/null"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5541,7 +6583,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesStreamFailedErrorObject",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5551,7 +6595,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesStreamSequenceNumbers",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5561,7 +6607,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesStreamSequenceNumbersBackfill",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5571,7 +6619,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesStreamSequenceNumbersInterrupted",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5589,7 +6639,9 @@
       "TestResponsesThinkMode/无_effort",
       "TestResponsesThinkMode/无_reasoning_字段"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5599,7 +6651,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicFunctionCallMerging",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5609,7 +6663,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicIncompleteToolTurnDropped",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5619,7 +6675,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicLeadingUserInserted",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5629,7 +6687,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicOrphanOutputDropped",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5639,7 +6699,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicSimple",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5649,7 +6711,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicThinkStyleOverride",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5659,7 +6723,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicThinkingBudget",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5669,7 +6735,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToAnthropicToolChoiceAndTools",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5679,7 +6747,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToolsDedupesAdditionalAgainstTopLevel",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5689,7 +6759,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesToolsMergesAdditionalTools",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5699,7 +6771,9 @@
     "go_package": "internal/translate",
     "go_test": "TestResponsesTranslationSendsAdditionalTools",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5709,7 +6783,9 @@
     "go_package": "internal/translate",
     "go_test": "TestSearchEnvelopeCodec",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5719,7 +6795,9 @@
     "go_package": "internal/translate",
     "go_test": "TestServeChatCompletionsTranslatesBody",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5729,7 +6807,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStreamCustomToolCall",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5739,7 +6819,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStreamNamespaceToolCall",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5749,7 +6831,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStreamReadToolSanitize",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5759,7 +6843,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStringToolBecomesCustom",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5769,7 +6855,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripRepeatedPreamble",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5779,7 +6867,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripSearchBlocksInBody",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5789,7 +6879,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripSearchQueryEcho",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5799,7 +6891,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripperJSON",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5809,7 +6903,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripperJSONPassthrough",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5819,7 +6915,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripperSSEByteExactNoThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5829,7 +6927,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripperSSEChunkSplit",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5839,7 +6939,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripperSSEDropAndRenumber",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5849,7 +6951,9 @@
     "go_package": "internal/translate",
     "go_test": "TestStripperSSERedacted",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5859,7 +6963,9 @@
     "go_package": "internal/translate",
     "go_test": "TestThinkingEnvelopeRoundTrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5869,7 +6975,9 @@
     "go_package": "internal/translate",
     "go_test": "TestThinkingHistoryInvalid",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5879,7 +6987,9 @@
     "go_package": "internal/translate",
     "go_test": "TestThinkingHistoryValidWithEnvelope",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5889,7 +6999,9 @@
     "go_package": "internal/translate",
     "go_test": "TestThinkingModelClassification",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5899,7 +7011,9 @@
     "go_package": "internal/translate",
     "go_test": "TestToolChoiceNamespaceAndUnknown",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5909,7 +7023,9 @@
     "go_package": "internal/translate",
     "go_test": "TestToolResultErrorMarker",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5919,7 +7035,9 @@
     "go_package": "internal/translate",
     "go_test": "TestToolSearchRoundTrip",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5929,7 +7047,9 @@
     "go_package": "internal/translate",
     "go_test": "TestTrailingTurnSupportsThinking",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5939,7 +7059,9 @@
     "go_package": "internal/translate",
     "go_test": "TestTranslatingWriterDownTap",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5949,7 +7071,9 @@
     "go_package": "internal/translate",
     "go_test": "TestTranslatingWriterNonStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5959,7 +7083,9 @@
     "go_package": "internal/translate",
     "go_test": "TestTranslatingWriterStreamSplitWrite",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5969,7 +7095,9 @@
     "go_package": "internal/translate",
     "go_test": "TestTranslatingWriterStripThinkingNonStream",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5989,7 +7117,9 @@
       "TestUpgradeOffToLowDetection/thinking_在则不看_effort",
       "TestUpgradeOffToLowDetection/无思考字段不动"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -5999,7 +7129,9 @@
     "go_package": "internal/translate",
     "go_test": "TestUpgradeOffToLowEffortOnlyOff",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -6014,7 +7146,9 @@
       "TestUpgradeOffToLowGuard/budget_1500_放弃",
       "TestUpgradeOffToLowGuard/budget_64_放弃"
     ],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -6024,7 +7158,9 @@
     "go_package": "internal/translate",
     "go_test": "TestUpgradeOffToLowKeyOrder",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -6034,7 +7170,9 @@
     "go_package": "internal/translate",
     "go_test": "TestUpgradeOffToLowNeverRaisesMaxTokens",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -6044,7 +7182,9 @@
     "go_package": "internal/translate",
     "go_test": "TestUpgradeOffToLowShapes",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -6054,7 +7194,9 @@
     "go_package": "internal/translate",
     "go_test": "TestUpgradeOffToLowThinkStyleOverride",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
@@ -6064,7 +7206,9 @@
     "go_package": "internal/translate",
     "go_test": "TestUsageCacheWriteTokens",
     "go_subtests": [],
+    "go_baseline_skipped": false,
     "rust_tests": [],
+    "subtest_map": {},
     "status": "pending",
     "notes": ""
   },
