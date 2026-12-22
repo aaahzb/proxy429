@@ -1,0 +1,444 @@
+{
+  "internal/proxy::TestAnonymousLineageChain": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_chain"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAnonymousLineageEndToEnd": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_end_to_end"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAnonymousLineageIdenticalOpeningsSeparate": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_identical_openings_separate"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAnonymousLineageIgnoresExplicitSessions": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_ignores_explicit_sessions"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAnonymousLineageRetrySameBodyNewRoot": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_retry_same_body_new_root"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAnonymousLineageSeparateConversations": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_separate_conversations"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAnonymousLineageStrictExtension": {
+    "rust_tests": [
+      "lineage::test_anonymous_lineage_strict_extension"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCodexTurnNotTreatedAsGrokSearch": {
+    "rust_tests": [
+      "search_structural::test_codex_turn_not_treated_as_grok_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCollectStreamToJSON": {
+    "rust_tests": [
+      "convert_stream::test_collect_stream_to_json"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCollectStreamToJSONInterrupted": {
+    "rust_tests": [
+      "convert_stream::test_collect_stream_to_json_interrupted"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortBeatsRouteEffortE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_beats_route_effort_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortLeavesNormalRequestsAloneE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_leaves_normal_requests_alone_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortMidUsesWireMediumE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_mid_uses_wire_medium_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortNoRouteE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_no_route_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortNonAdaptiveCompactDisplayOnlyE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_non_adaptive_compact_display_only_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortUnsetKeepsRoutePinE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_unset_keeps_route_pin_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCompactEffortWithoutRouteEffortE2E": {
+    "rust_tests": [
+      "compact_effort::test_compact_effort_without_route_effort_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestDeepSeekHarnessUADetection": {
+    "rust_tests": [
+      "lineage::test_deepseek_harness_ua_detection"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestForceStreamTrue": {
+    "rust_tests": [
+      "convert_stream::test_force_stream_true"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestGrokSearchEffortResponsesLane": {
+    "rust_tests": [
+      "search_structural::test_grok_search_effort_responses_lane"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHandlerConvertAllToStream": {
+    "rust_tests": [
+      "convert_stream::test_handler_convert_all_to_stream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHandlerConvertAllToStreamDisabled": {
+    "rust_tests": [
+      "convert_stream::test_handler_convert_all_to_stream_disabled"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestIsStandaloneSearchRequest": {
+    "rust_tests": [
+      "search_structural::test_is_standalone_search_request"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyClassifierE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_classifier_e2e_cc_inherits_lazy_off",
+      "lazy_apply::test_lazy_apply_classifier_e2e_explicit_empty_cc_blocks_lazy_cc_and_falls_back_to_shared",
+      "lazy_apply::test_lazy_apply_classifier_e2e_lazy_per_source_beats_lazy_shared",
+      "lazy_apply::test_lazy_apply_classifier_e2e_no_lazy_apply_disables_inheritance"
+    ],
+    "subtest_map": {
+      "TestLazyApplyClassifierE2E/cc_inherits_lazy_off": "lazy_apply::test_lazy_apply_classifier_e2e_cc_inherits_lazy_off",
+      "TestLazyApplyClassifierE2E/explicit_empty_cc_blocks_lazy_cc_and_falls_back_to_shared": "lazy_apply::test_lazy_apply_classifier_e2e_explicit_empty_cc_blocks_lazy_cc_and_falls_back_to_shared",
+      "TestLazyApplyClassifierE2E/lazy_per-source_beats_lazy_shared": "lazy_apply::test_lazy_apply_classifier_e2e_lazy_per_source_beats_lazy_shared",
+      "TestLazyApplyClassifierE2E/noLazyApply_disables_inheritance": "lazy_apply::test_lazy_apply_classifier_e2e_no_lazy_apply_disables_inheritance"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyConnectionE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_connection_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyDirectSearchE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_direct_search_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyEmptyConnectionURLE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_empty_connection_url_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyFallbackSearchE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_fallback_search_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyGuardE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_guard_e2e_explicit_local_false_beats_lazy",
+      "lazy_apply::test_lazy_apply_guard_e2e_fallback_lazy_layer_arms_the_fallback_lane",
+      "lazy_apply::test_lazy_apply_guard_e2e_lazy_arms_the_route_guard",
+      "lazy_apply::test_lazy_apply_guard_e2e_route_no_lazy_apply_disarms_the_guard"
+    ],
+    "subtest_map": {
+      "TestLazyApplyGuardE2E/explicit_local_false_beats_lazy": "lazy_apply::test_lazy_apply_guard_e2e_explicit_local_false_beats_lazy",
+      "TestLazyApplyGuardE2E/fallback_lazy_layer_arms_the_fallback_lane": "lazy_apply::test_lazy_apply_guard_e2e_fallback_lazy_layer_arms_the_fallback_lane",
+      "TestLazyApplyGuardE2E/lazy_arms_the_route_guard": "lazy_apply::test_lazy_apply_guard_e2e_lazy_arms_the_route_guard",
+      "TestLazyApplyGuardE2E/route_noLazyApply_disarms_the_guard": "lazy_apply::test_lazy_apply_guard_e2e_route_no_lazy_apply_disarms_the_guard"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyNoSearchFallbackE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_no_search_fallback_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyResponsesConvertOff2LowE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_client_off_stays_off",
+      "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_fast_route_inherits_lazy_translate",
+      "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_fast_route_no_lazy_apply_keeps_off",
+      "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_route_inherits_lazy_translate",
+      "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_route_no_lazy_apply_keeps_off"
+    ],
+    "subtest_map": {
+      "TestLazyApplyResponsesConvertOff2LowE2E/client_off_stays_off": "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_client_off_stays_off",
+      "TestLazyApplyResponsesConvertOff2LowE2E/fast_route_inherits_lazy_translate": "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_fast_route_inherits_lazy_translate",
+      "TestLazyApplyResponsesConvertOff2LowE2E/fast_route_noLazyApply_keeps_off": "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_fast_route_no_lazy_apply_keeps_off",
+      "TestLazyApplyResponsesConvertOff2LowE2E/route_inherits_lazy_translate": "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_route_inherits_lazy_translate",
+      "TestLazyApplyResponsesConvertOff2LowE2E/route_noLazyApply_keeps_off": "lazy_apply::test_lazy_apply_responses_convert_off2low_e2e_route_no_lazy_apply_keeps_off"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyResponsesFallbackThinkingE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_fallback_inherits_lazy",
+      "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_fallback_local_beats_lazy",
+      "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_fallback_thinking_beats_the_hit_routes",
+      "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_no_diversion_keeps_the_route_shape",
+      "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_search_capable_route_keeps_the_route_shape"
+    ],
+    "subtest_map": {
+      "TestLazyApplyResponsesFallbackThinkingE2E/fallback_inherits_lazy": "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_fallback_inherits_lazy",
+      "TestLazyApplyResponsesFallbackThinkingE2E/fallback_local_beats_lazy": "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_fallback_local_beats_lazy",
+      "TestLazyApplyResponsesFallbackThinkingE2E/fallback_thinking_beats_the_hit_route's": "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_fallback_thinking_beats_the_hit_routes",
+      "TestLazyApplyResponsesFallbackThinkingE2E/no_diversion_keeps_the_route_shape": "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_no_diversion_keeps_the_route_shape",
+      "TestLazyApplyResponsesFallbackThinkingE2E/search-capable_route_keeps_the_route_shape": "lazy_apply::test_lazy_apply_responses_fallback_thinking_e2e_search_capable_route_keeps_the_route_shape"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyResponsesThinkingE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_responses_thinking_e2e_auto_default_stays_adaptive",
+      "lazy_apply::test_lazy_apply_responses_thinking_e2e_lazy_budget_forces_enabled",
+      "lazy_apply::test_lazy_apply_responses_thinking_e2e_local_auto_beats_lazy_budget",
+      "lazy_apply::test_lazy_apply_responses_thinking_e2e_route_no_lazy_apply_restores_auto"
+    ],
+    "subtest_map": {
+      "TestLazyApplyResponsesThinkingE2E/auto_default_stays_adaptive": "lazy_apply::test_lazy_apply_responses_thinking_e2e_auto_default_stays_adaptive",
+      "TestLazyApplyResponsesThinkingE2E/lazy_budget_forces_enabled": "lazy_apply::test_lazy_apply_responses_thinking_e2e_lazy_budget_forces_enabled",
+      "TestLazyApplyResponsesThinkingE2E/local_auto_beats_lazy_budget": "lazy_apply::test_lazy_apply_responses_thinking_e2e_local_auto_beats_lazy_budget",
+      "TestLazyApplyResponsesThinkingE2E/route_noLazyApply_restores_auto": "lazy_apply::test_lazy_apply_responses_thinking_e2e_route_no_lazy_apply_restores_auto"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLazyApplyTextOnlyMultimodalE2E": {
+    "rust_tests": [
+      "lazy_apply::test_lazy_apply_text_only_multimodal_e2e_lazy_text_only_diverts",
+      "lazy_apply::test_lazy_apply_text_only_multimodal_e2e_local_false_stops_inheritance",
+      "lazy_apply::test_lazy_apply_text_only_multimodal_e2e_no_lazy_apply_stops_inheritance"
+    ],
+    "subtest_map": {
+      "TestLazyApplyTextOnlyMultimodalE2E/lazy_text_only_diverts": "lazy_apply::test_lazy_apply_text_only_multimodal_e2e_lazy_text_only_diverts",
+      "TestLazyApplyTextOnlyMultimodalE2E/local_false_stops_inheritance": "lazy_apply::test_lazy_apply_text_only_multimodal_e2e_local_false_stops_inheritance",
+      "TestLazyApplyTextOnlyMultimodalE2E/noLazyApply_stops_inheritance": "lazy_apply::test_lazy_apply_text_only_multimodal_e2e_no_lazy_apply_stops_inheritance"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageCacheControlMigration": {
+    "rust_tests": [
+      "lineage::test_lineage_cache_control_migration"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageCrossSessionSameContent": {
+    "rust_tests": [
+      "lineage::test_lineage_cross_session_same_content"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageDateStampRollover": {
+    "rust_tests": [
+      "lineage::test_lineage_date_stamp_rollover"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageDegenerateBodies": {
+    "rust_tests": [
+      "lineage::test_lineage_degenerate_bodies"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageGitStatusRollover": {
+    "rust_tests": [
+      "lineage::test_lineage_git_status_rollover"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageLinearChain": {
+    "rust_tests": [
+      "lineage::test_lineage_linear_chain"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageNoSession": {
+    "rust_tests": [
+      "lineage::test_lineage_no_session"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageParentAlreadyFinished": {
+    "rust_tests": [
+      "lineage::test_lineage_parent_already_finished"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageResponsesInputArray": {
+    "rust_tests": [
+      "lineage::test_lineage_responses_input_array"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageRetryIdenticalBody": {
+    "rust_tests": [
+      "lineage::test_lineage_retry_identical_body"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageRewindPrefersContainedAncestor": {
+    "rust_tests": [
+      "lineage::test_lineage_rewind_prefers_contained_ancestor"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageShapePrefixNotEnough": {
+    "rust_tests": [
+      "lineage::test_lineage_shape_prefix_not_enough"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageSubagentBranchSameSession": {
+    "rust_tests": [
+      "lineage::test_lineage_subagent_branch_same_session"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLineageTailElementGrowth": {
+    "rust_tests": [
+      "lineage::test_lineage_tail_element_growth"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestResponsesHandlerTranslatesAdditionalTools": {
+    "rust_tests": [
+      "responses_tools::test_responses_handler_translates_additional_tools"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  }
+}
