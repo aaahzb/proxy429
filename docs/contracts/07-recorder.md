@@ -189,7 +189,7 @@ impl RecorderState {
     pub fn new_flight(&self) -> Arc<Flight>; // next_id + Weak<FinishedStore> wired
     pub fn add_finished(&self, f: &Flight); pub fn refresh_archived_down(&self, f: &Flight);
     pub fn find_req_body(&self, id: u64) -> Option<(Vec<u8>, String)>; // in-flight first, else finished newest-first; returns (req_body, translated) ("" tag or Some)
-    pub fn snapshot_cache_obs(&self) -> Vec<CacheObsRow>; pub fn clear_stats(&self, cfg: &p429_config::Config); // CAN add `p429-config` dep? Avoid: take `recent_sample_window: i64` instead: `clear_stats(&self, recent_sample_window: i64)` (clears stats tokens/model/bytes/retries/classifier, model stats, sample cap reset, finished+archive+cache_obs, heat zeroed + heat.save() — active/waiting/flight IDs/in-flight untouched like Go main.go clearStats)
+    pub fn snapshot_cache_obs(&self) -> Vec<CacheObsRow>; pub fn clear_stats(&self, recent_sample_window: i64); // `clear_stats(recent_sample_window)` clears stats tokens/model/bytes/retries/classifier, model stats, sample cap reset, finished+archive+cache_obs, heat zeroed + heat.save() — active/waiting/flight IDs/in-flight untouched like Go main.go clearStats
     pub fn set_heat_dir_from_config_path(&self, cfg_path: &std::path::Path); // sets heat.file_path = cfg_path.parent()/heatmap.dat (None if parent None)
     pub fn log_line(&self, msg: &str); // formats `YYYY/MM/DD HH:MM:SS <msg>\n`, logs.append(line), writes to stderr AND log_file if Some; `set_log_file(&self, path: &std::path::Path)`
     pub fn reset_all_for_test(&self); // tests calling recorder.reset_all_for_test() get pristine state (replaces Go resetStats())
