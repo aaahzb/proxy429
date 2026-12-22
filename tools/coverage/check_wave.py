@@ -62,7 +62,8 @@ def locate_crate_dir(crate_name):
     raise SystemExit(f"cannot locate crate directory for {crate_name}")
 
 
-def git_changed_paths():
+def git_changed_entries():
+    """Return list of (status_xy, normalized_rel_path) from `git status --porcelain -z`."""
     proc = subprocess.run(
         ["git", "status", "--porcelain", "-z", "--untracked-files=all"],
         cwd=str(ROOT),
@@ -73,11 +74,37 @@ def git_changed_paths():
     for e in raw.split("\x00"):
         if not e or len(e) < 4:
             continue
+        xy = e[:2]
         path = e[3:]
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
-        out.append(norm_rel(path))
-    return sorted(set(out))
+        out.append((xy, norm_rel(path)))
+    return out
+
+
+def git_changed_paths():
+    return sorted({p for _, p in git_changed_entries()})
+
+
+def is_sibling_test_artifact(xy, path, crate_rel):
+    """Only UNTRACKED (??) sibling test files/fragments qualify; tracked files and src/ never qualify."""
+    if xy != "??":
+        return False
+    maps_prefix = "tools/coverage/maps/"
+    if path.startswith(maps_prefix) and path.endswith(".json") and "/" not in path[len(maps_prefix):]:
+        return True
+    tests_prefix = f"{crate_rel}/tests/"
+    if not path.startswith(tests_prefix) or not path.endswith(".rs"):
+        return False
+    rel = path[len(tests_prefix):]
+    parts = rel.split("/")
+    # tests/<group>.rs (exact top-level group file, not support_smoke.rs or golden_*.rs which belong to src/ owner)
+    if len(parts) == 1:
+        return rel not in ("support_smoke.rs",) and not rel.startswith("golden_") and rel != "support.rs"
+    # tests/<group>/<...>.rs — group subdirectory, never tests/support/ or tests/fixtures/
+    if len(parts) >= 2 and parts[0] not in ("support", "fixtures") and not parts[0].startswith("golden_"):
+        return True
+    return False
 
 
 def main():
@@ -91,6 +118,8 @@ def main():
     ap.add_argument("--allow-src", action="store_true", help="allow changes under crate src/ and tests/support/")
     ap.add_argument("--allow-ignored", action="store_true")
     ap.add_argument("--skip-git-scope", action="store_true")
+    ap.add_argument("--allow-sibling-test-artifacts", action="store_true",
+                    help="ignore untracked sibling tests/<group>.rs, tests/<group>/*.rs and maps/*.json in git scope check (tracked files still strictly checked)")
     args = ap.parse_args()
 
     failures = []
@@ -108,7 +137,14 @@ def main():
         protected_prefixes.append(f"{crate_rel}/tests/support/")
 
     if not args.skip_git_scope:
-        changed = git_changed_paths()
+        entries = git_changed_entries()
+        changed = []
+        ignored_siblings = 0
+        for xy, path in entries:
+            if args.allow_sibling_test_artifacts and is_sibling_test_artifact(xy, path, crate_rel):
+                ignored_siblings += 1
+                continue
+            changed.append(path)
         for path in changed:
             if path in protected_files:
                 failures.append(f"protected file modified: {path}")
@@ -124,7 +160,7 @@ def main():
             if any(path.startswith(d) for d in allow_dirs) or path in allow_files:
                 continue
             failures.append(f"git scope escape: {path}")
-        print(f"[git] {len(changed)} changed path entries checked; protected prefixes enforced")
+        print(f"[git] {len(changed)} changed path entries checked ({ignored_siblings} untracked sibling test artifacts ignored); protected prefixes enforced")
 
     if crate_dir_path.exists():
         for p in crate_dir_path.rglob("*"):
