@@ -1,5 +1,6 @@
 param(
     [switch]$Tray,
+    [switch]$NoTray,
     [switch]$Check
 )
 $ErrorActionPreference = "Stop"
@@ -34,10 +35,13 @@ if (-not $version) { $version = "dev" }
 $env:PROXY429_VERSION = $version
 New-Item -ItemType Directory -Force -Path release | Out-Null
 
-if ($Tray) { $env:P429_GUI_SUBSYSTEM = "1" } else { $env:P429_GUI_SUBSYSTEM = "0" }
+# Match the Go build (-H=windowsgui + systray): the default release is a windowless tray app.
+# -NoTray builds the headless console variant instead; -Tray is accepted for backwards compatibility.
+$trayBuild = -not $NoTray
+if ($trayBuild) { $env:P429_GUI_SUBSYSTEM = "1" } else { $env:P429_GUI_SUBSYSTEM = "0" }
 
 $proxyArgs = @("build", "--release", "--locked", "-p", "p429-proxy", "--bin", "proxy429")
-if ($Tray) { $proxyArgs += @("--features", "tray") }
+if ($trayBuild) { $proxyArgs += @("--features", "tray") }
 & cargo @proxyArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 cargo build --release --locked -p p429-mock429 --bin mock429

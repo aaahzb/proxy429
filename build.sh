@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build release binaries into release/ with version stamp matching Go build.sh conventions.
-# Usage: bash build.sh [--tray]
+# Windows release matches the Go build (-H=windowsgui + systray): tray app without a console window.
+# Usage: bash build.sh [--tray] [--no-tray]
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -12,10 +13,11 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-tray=0
+tray=1
 for arg in "$@"; do
   case "$arg" in
     --tray) tray=1 ;;
+    --no-tray) tray=0 ;;
     *) echo "error: unknown argument $arg" >&2; exit 1 ;;
   esac
 done
