@@ -5,6 +5,7 @@ Run once (or when upstream Go reference changes) to refresh the committed
 metadata under tools/coverage/. Never writes to the Go repo.
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
