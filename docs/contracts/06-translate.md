@@ -43,7 +43,7 @@ pub fn responses_router(state: Arc<TranslateState>, next: NextHandler) -> axum::
 pub struct ToolRegistry { /* map chat_name -> ToolSpec { kind: ToolKind, name, namespace, anth_tool: Map }, order */ }
 impl ToolRegistry { pub fn lookup(&self, chat_name: &str) -> Option<&ToolSpec> { unimplemented!() } pub fn is_custom_tool(&self, chat_name: &str) -> bool { unimplemented!() } pub fn chat_name_for_function(&self, name: &str, namespace: &str) -> String { unimplemented!() } }
 #[derive(Clone, Debug)] pub struct ToolSpec { pub kind: ToolKind, pub name: String, pub namespace: String, pub chat_name: String, pub anth_tool: Map }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[repr(i32)] pub enum ToolKind { /* exact discriminants from Go toolKind iota in responses_tools.go — read source and assign explicit integer discriminants, golden saw 0,1,2 */ Function = 0, Custom = 1, Namespace = 2, ToolSearch = 3, WebSearch = 4 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[repr(i32)] pub enum ToolKind { /* exact discriminants from Go toolKind iota in responses_tools.go:114-119 — VERIFIED: tkFunction=0, tkNamespace=1, tkCustom=2, tkToolSearch=3 */ Function = 0, Namespace = 1, Custom = 2, ToolSearch = 3, WebSearch = 4 }
 
 pub fn responses_to_anthropic(body: &Map) -> Result<(Map, ToolRegistry), TranslateError> { unimplemented!() } // calls triple with defaults (thinkStyle="", none2Low=false, allowNoThink=true, keepMidDev=false)
 #[allow(clippy::too_many_arguments)]
@@ -203,8 +203,8 @@ Also re-export them and private helpers needed by Go's 137 package-internal test
      - `want["split"]`: array from `split_dsml_text(&text)` mapped via `dsml_ev_json` — compare with `json_eq_go` against `want["split"]`.
      - `want["stream"]`: object with EXACT keys `"1"`, `"4"`, `"32"` (`tRun` uses `[]int{1,4,32}` — not `"1","4","32"` from anything else): for each step in `[1usize, 4, 32]`, collect `let chars: Vec<char> = text.chars().collect()`, feed chunks of `step` chars (Rust `.chars()` equals Go `[]rune(text)` — note Go `[]rune` vs UTF-16 surrogate pairs: Go runes == Rust `char` Unicode scalar values, except Go replaces invalid UTF-8 with U+FFFD and Rust input is valid UTF-8 — exact match) into `DsmlScanner::new()` (`sc.feed(&chunk_str)` for each chunk, concatenating returned `Vec<DsmlEvent>`), then append `sc.flush()`, map with `dsml_ev_json`, compare with `want["stream"][step_str]` via `json_eq_go`.
 
-  7. `translate__search_envelope.jsonl` — **160 rows** — TWO row shapes (discriminate by `"triple_idx"` presence):
-     - Shape A (`triple_idx` present, 12 rows): row keys `triple_idx` (0 or 1), `pair` (`"basic"`/`"empty_query"`/`"same_id"`), `use` (Map), `res_blk` (Map), `ts` (int64 1700000000), `want`, `strip_body_b64`, `strip_want`.
+  7. `translate__search_envelope.jsonl` — **160 rows** — TWO row shapes by presence of `"triple_idx"` (verified by Stage A from generator `translate_golden_test.go:354-415` and `.jsonl`: **6 Shape A** (`2 triples x 3 pairs`) + **154 Shape B** = 160, NOT `12 + 148`):
+     - Shape A (`triple_idx` present, 6 rows): row keys `triple_idx` (0 or 1), `pair` (`"basic"`/`"empty_query"`/`"same_id"` — 3 pairs so 2 x 3 = 6 Shape A rows), `use` (Map), `res_blk` (Map), `ts` (int64 1700000000), `want`, `strip_body_b64`, `strip_want`. On Shape A, 4 rows have `dec_ok == true` with `dec_ts == 1700000000` and 2 have `dec_ok == false` with `dec_ts == -62135596800` and `dec_t`/`dec_blocks` `null` (`want` values vary — read `want` keys per row as instructed below, never hardcode row indices!).
        - Triples exact (`translate_golden_test.go:336-339`):
          index 0: `SearchTriple::new("https://api.kimi.com/coding/v1", "kimi-k2", "sk-key-alpha")`,
          index 1: `SearchTriple::new("https://ark.cn-beijing.volces.com/api/v3", "glm-4.7", "ark-key-2")`.
@@ -214,7 +214,7 @@ Also re-export them and private helpers needed by Go's 137 package-internal test
          - On `None` (verify ALL `dec_ok == false` rows in golden return `None` — check `want["dec_ok"]` bool on every row!): assert `want["dec_ok"] == false`, `want["dec_t"].is_null()`, `want["dec_blocks"].is_null()` (verified null in golden!), and `want["dec_ts"].as_i64() == Some(-62135596800)` (Go zero `time.Time{}.Unix()` = -62135596800, verified in golden!). Do NOT convert `None` into `0` or empty Vec!
        - Wrong-mask check: `decode_search_envelope(&env, b"wrong-mask-wrong-mask-123456").is_some()` == `want["wrong_mask_ok"]` (`false` on all rows — even when `env == ""` or decode fails, assert `.is_some()` matches `want["wrong_mask_ok"]`).
        - Strip with envelope injected: `sb = b64_decode(row["strip_body_b64"])` -> `let (nb, n, ok) = strip_search_blocks_in_body(&sb);` compare `b64_encode(&nb)` == `strip_want["nb_b64"]`, `n as u64` == `strip_want["n"]`, `ok` == `strip_want["ok"]`.
-     - Shape B (`strip_only_body_b64` present, 148 rows): row keys `strip_only_body_b64`, `strip_want` ONLY. `let (nb, n, ok) = strip_search_blocks_in_body(&b64_decode(&row["strip_only_body_b64"]))`; compare against `strip_want` (`nb_b64`, `n`, `ok`) with the exact same checks.
+     - Shape B (`strip_only_body_b64` present, 154 rows): row keys `strip_only_body_b64`, `strip_want` ONLY. `let (nb, n, ok) = strip_search_blocks_in_body(&b64_decode(&row["strip_only_body_b64"]))`; compare against `strip_want` (`nb_b64`, `n`, `ok`) with the exact same checks. (Total 6 + 154 = 160 — Stage A `golden_translate_search_envelope` passes with asserted shape counts 6 and 154.)
 
   8. `translate__model_thinking.jsonl` — **134 rows** — THREE row shapes by `row["kind"]` string:
      - `"model"`: keys `kind`, `model` (string), `norm`, `adaptive`, `adaptive_default`, `cannot_disable`.
