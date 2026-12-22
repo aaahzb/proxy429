@@ -1,0 +1,432 @@
+{
+  "internal/proxy::TestAddFinished499Anchor": {
+    "rust_tests": [
+      "test_add_finished_499_anchor"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAllowNoThinkBlockDefaultEndToEnd": {
+    "rust_tests": [
+      "test_allow_no_think_block_default_end_to_end"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestAllowNoThinkBlockFalseEndToEnd": {
+    "rust_tests": [
+      "test_allow_no_think_block_false_end_to_end"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritDeclaredAdaptiveShape": {
+    "rust_tests": [
+      "test_classifier_inherit_declared_adaptive_shape"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritDeclaredBudgetShape": {
+    "rust_tests": [
+      "test_classifier_inherit_declared_budget_shape"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritGrokPreservesShapedRequest": {
+    "rust_tests": [
+      "test_classifier_inherit_grok_preserves_shaped_request"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritKeepsClientShape": {
+    "rust_tests": [
+      "test_classifier_inherit_keeps_client_shape"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritResponsesOffKeepsClientUnaware": {
+    "rust_tests": [
+      "test_classifier_inherit_responses_off_keeps_client_unaware"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritResponsesPreservesShapedRequest": {
+    "rust_tests": [
+      "test_classifier_inherit_responses_preserves_shaped_request"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritTakesConvertOff2Low": {
+    "rust_tests": [
+      "test_classifier_inherit_takes_convert_off2low"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierInheritTinyCeilingStaysOff": {
+    "rust_tests": [
+      "test_classifier_inherit_tiny_ceiling_stays_off"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifierLocalConvertOff2LowWins": {
+    "rust_tests": [
+      "test_classifier_local_convert_off2low_wins_local_off_beats_lazy_apply_all",
+      "test_classifier_local_convert_off2low_wins_local_all_beats_lazy_apply_translate",
+      "test_classifier_local_convert_off2low_wins_low_policy_always_upgrades"
+    ],
+    "subtest_map": {
+      "TestClassifierLocalConvertOff2LowWins/local_all_beats_lazyApply_translate": "test_classifier_local_convert_off2low_wins_local_all_beats_lazy_apply_translate",
+      "TestClassifierLocalConvertOff2LowWins/local_off_beats_lazyApply_all": "test_classifier_local_convert_off2low_wins_local_off_beats_lazy_apply_all",
+      "TestClassifierLocalConvertOff2LowWins/low_policy_always_upgrades": "test_classifier_local_convert_off2low_wins_low_policy_always_upgrades"
+    },
+    "status": "verified",
+    "notes": "One Rust test per Go t.Run subtest; E2E through real Translate/Proxy handlers against a mock upstream."
+  },
+  "internal/proxy::TestClassifierUnsetStaysOutOfConvertOff2Low": {
+    "rust_tests": [
+      "test_classifier_unset_stays_out_of_convert_off2low"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestClassifyCacheObservation": {
+    "rust_tests": [
+      "test_classify_cache_observation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCodexAsyncReviewRealBodyRewritten": {
+    "rust_tests": [
+      "test_codex_async_review_real_body_rewritten"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestCodexGuardianRealBodyRewritten": {
+    "rust_tests": [
+      "test_codex_guardian_real_body_rewritten"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestConvKeyOf": {
+    "rust_tests": [
+      "test_conv_key_of"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestDisableThinkingInBody": {
+    "rust_tests": [
+      "test_disable_thinking_in_body_compact_change_value_delete_tail_key",
+      "test_disable_thinking_in_body_multiline_delete_middle_key",
+      "test_disable_thinking_in_body_no_output_config",
+      "test_disable_thinking_in_body_non_object"
+    ],
+    "subtest_map": {
+      "TestDisableThinkingInBody/多行-删中间键": "test_disable_thinking_in_body_multiline_delete_middle_key",
+      "TestDisableThinkingInBody/无_output_config": "test_disable_thinking_in_body_no_output_config",
+      "TestDisableThinkingInBody/紧凑-改值加删尾键": "test_disable_thinking_in_body_compact_change_value_delete_tail_key",
+      "TestDisableThinkingInBody/非对象": "test_disable_thinking_in_body_non_object"
+    },
+    "status": "verified",
+    "notes": "One Rust test per Go t.Run table row, asserting exact bytes plus JSON-validity probe on object rows."
+  },
+  "internal/proxy::TestExtractConvID": {
+    "rust_tests": [
+      "test_extract_conv_id"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestFastFailAfterKeepaliveRecordsUpstreamStatus": {
+    "rust_tests": [
+      "test_fast_fail_after_keepalive_records_upstream_status"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Polls /__recentflights via recent_flights_json like Go recentRowWithModel."
+  },
+  "internal/proxy::TestForwardSearchGuardAfterKeepalive": {
+    "rust_tests": [
+      "test_forward_search_guard_after_keepalive"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Uses forward_to_sink with a pre-written keepalive ping BufferSink and headers_sent=true."
+  },
+  "internal/proxy::TestForwardSearchGuardSkipsNon200AndResponsesOrigin": {
+    "rust_tests": [
+      "test_forward_search_guard_skips_non200_and_responses_origin_non_200",
+      "test_forward_search_guard_skips_non200_and_responses_origin_responses_translation",
+      "test_forward_search_guard_skips_non200_and_responses_origin_responses_native"
+    ],
+    "subtest_map": {
+      "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/Responses_native": "test_forward_search_guard_skips_non200_and_responses_origin_responses_native",
+      "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/Responses_translation": "test_forward_search_guard_skips_non200_and_responses_origin_responses_translation",
+      "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/non_200": "test_forward_search_guard_skips_non200_and_responses_origin_non_200"
+    },
+    "status": "verified",
+    "notes": "One Rust test per Go t.Run subtest; direct forward_collect like Go forward(rec, resp, nil, br, f, false)."
+  },
+  "internal/proxy::TestGrokAutoModeClassifierRewritten": {
+    "rust_tests": [
+      "test_grok_auto_mode_classifier_rewritten"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestGrokOrdinaryChatNotClassifier": {
+    "rust_tests": [
+      "test_grok_ordinary_chat_not_classifier"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNonRetryableStatusDoesNotBurnBudget": {
+    "rust_tests": [
+      "test_non_retryable_status_does_not_burn_budget"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNone2LowAllAlsoTranslates": {
+    "rust_tests": [
+      "test_none2low_all_also_translates"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNone2LowFallbackOn400": {
+    "rust_tests": [
+      "test_none2low_fallback_on_400"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNone2LowFallbackRetry": {
+    "rust_tests": [
+      "test_none2low_fallback_retry"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNone2LowFastRouteFlag": {
+    "rust_tests": [
+      "test_none2low_fast_route_flag"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNone2LowOffByDefault": {
+    "rust_tests": [
+      "test_none2low_off_by_default"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNone2LowTryOnNoStrip": {
+    "rust_tests": [
+      "test_none2low_try_on_no_strip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestObsKeyOf": {
+    "rust_tests": [
+      "test_obs_key_of"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestOverloaded529ErrorBodyStillRetried": {
+    "rust_tests": [
+      "test_overloaded_529_error_body_still_retried"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRecentFlightsCacheAgeBracketContinuity": {
+    "rust_tests": [
+      "test_recent_flights_cache_age_bracket_continuity"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRecentFlightsCacheAgeFollowsLineage": {
+    "rust_tests": [
+      "test_recent_flights_cache_age_follows_lineage"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRecentFlightsCacheAgeNoNegative": {
+    "rust_tests": [
+      "test_recent_flights_cache_age_no_negative"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRecentFlightsCacheAgeSupersededBracket": {
+    "rust_tests": [
+      "test_recent_flights_cache_age_superseded_bracket"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRecentFlightsCacheRefreshed": {
+    "rust_tests": [
+      "test_recent_flights_cache_refreshed"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRecordCacheObsLocked": {
+    "rust_tests": [
+      "test_record_cache_obs_locked"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestResponsesHandlerRecoversDSMLToolCall": {
+    "rust_tests": [
+      "test_responses_handler_recovers_dsml_tool_call"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRetryableStatusStillRetries": {
+    "rust_tests": [
+      "test_retryable_status_still_retries"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchGuardDisabledPassesEmptyResponse": {
+    "rust_tests": [
+      "test_search_guard_disabled_passes_empty_response"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchGuardFallbackResolutionEndToEnd": {
+    "rust_tests": [
+      "test_search_guard_fallback_resolution_inherit_fallback_on",
+      "test_search_guard_fallback_resolution_explicit_route_off_beats_fallback_on",
+      "test_search_guard_fallback_resolution_explicit_route_on_beats_fallback_off"
+    ],
+    "subtest_map": {
+      "TestSearchGuardFallbackResolutionEndToEnd/explicit_route_off_beats_fallback_on": "test_search_guard_fallback_resolution_explicit_route_off_beats_fallback_on",
+      "TestSearchGuardFallbackResolutionEndToEnd/explicit_route_on_beats_fallback_off": "test_search_guard_fallback_resolution_explicit_route_on_beats_fallback_off",
+      "TestSearchGuardFallbackResolutionEndToEnd/inherit_fallback_on": "test_search_guard_fallback_resolution_inherit_fallback_on"
+    },
+    "status": "verified",
+    "notes": "One Rust test per Go t.Run subtest; uses run_search_guard_e2e from support::fixtures."
+  },
+  "internal/proxy::TestSearchGuardNoMarkerAndNonSSEPassThrough": {
+    "rust_tests": [
+      "test_search_guard_no_marker_and_non_sse_pass_through"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchGuardNonEmptyMatchesUnguarded": {
+    "rust_tests": [
+      "test_search_guard_non_empty_matches_unguarded"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchGuardReplacesEmptyResponse": {
+    "rust_tests": [
+      "test_search_guard_replaces_empty_response"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSnapshotCacheObs": {
+    "rust_tests": [
+      "test_snapshot_cache_obs"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestTransient429ErrorBodyRetriedWithoutStatusList": {
+    "rust_tests": [
+      "test_transient_429_error_body_retried_without_status_list"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestTrimFinishedLocked": {
+    "rust_tests": [
+      "test_trim_finished_locked_user_example_14_keep_10_protect_s2_11_rows",
+      "test_trim_finished_locked_refreshed_row_not_protected",
+      "test_trim_finished_locked_outside_window_not_protected",
+      "test_trim_finished_locked_keyless_row_not_protected",
+      "test_trim_finished_locked_under_cap_is_noop",
+      "test_trim_finished_locked_all_unprotected_falls_back_to_fifo"
+    ],
+    "subtest_map": {
+      "TestTrimFinishedLocked/用户例子：14_行留_10，最旧_1_行窗口内_S2_受保护，留_11_行": "test_trim_finished_locked_user_example_14_keep_10_protect_s2_11_rows",
+      "TestTrimFinishedLocked/窗口内被同键更新行刷新的行不保护": "test_trim_finished_locked_refreshed_row_not_protected",
+      "TestTrimFinishedLocked/出保护窗口的行不保护": "test_trim_finished_locked_outside_window_not_protected",
+      "TestTrimFinishedLocked/无键行不保护": "test_trim_finished_locked_keyless_row_not_protected",
+      "TestTrimFinishedLocked/行数不超_cap_时不动作": "test_trim_finished_locked_under_cap_is_noop",
+      "TestTrimFinishedLocked/裁员窗口内全是无键/超窗口行时退化为纯_FIFO": "test_trim_finished_locked_all_unprotected_falls_back_to_fifo"
+    },
+    "status": "verified",
+    "notes": "One Rust test per Go t.Run subtest; uses per-rig FinishedStore fakes/trim_finished_locked."
+  }
+}
