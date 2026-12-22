@@ -8,7 +8,6 @@ license.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-thiserror.workspace = true
 log.workspace = true
 axum.workspace = true
 http.workspace = true
