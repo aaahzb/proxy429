@@ -1,0 +1,268 @@
+{
+  "endpoint::POST /alpha/search": {
+    "notes": "Endpoint contract verified on both /alpha/search and /v1/alpha/search via endpoint_post_alpha_search_contract (tower oneshot with local/remote ConnectInfo and reqwest HTTP against reconcile_responses_server on 127.0.0.1:0) and contracts::test_contract_alpha_endpoint_http_matrix. Asserts POST 200 application/json (time direct command results:null, literal open array exact, model path via mocked next), HEAD 200, non-POST 405 only POST is supported\\n, non-local 403, missing model 400 model is required\\n, invalid JSON 400, 413 oversized, 502 upstream failure, 404 on unknown router paths.",
+    "rust_tests": [
+      "endpoint_post_alpha_search_contract",
+      "contracts::test_contract_alpha_endpoint_http_matrix"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "endpoint::POST /v1/alpha/search": {
+    "notes": "Endpoint contract verified on both /alpha/search and /v1/alpha/search via endpoint_post_v1_alpha_search_contract (tower oneshot with local/remote ConnectInfo and reqwest HTTP against reconcile_responses_server on 127.0.0.1:0) and contracts::test_contract_alpha_endpoint_http_matrix. Asserts POST 200 application/json (time direct command results:null, literal open array exact, model path via mocked next), HEAD 200, non-POST 405 only POST is supported\\n, non-local 403, missing model 400 model is required\\n, invalid JSON 400, 413 oversized, 502 upstream failure, 404 on unknown router paths.",
+    "rust_tests": [
+      "endpoint_post_v1_alpha_search_contract",
+      "contracts::test_contract_alpha_endpoint_http_matrix"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAlphaSearchExecutesQueriesThroughPipeline": {
+    "notes": "alphaSearchTestConfig global config.Store replaced by fresh support::test_translate_state() (Config::default on fresh ConfigState). Runs real HTTP on 127.0.0.1:0 to alpha_search_handler with mock NextHandler returning testSSEAllBlocks. Also cross-checked by support_smoke::alpha_search_query_pipeline_matches_go_test and golden_translate_stream_traces.",
+    "rust_tests": [
+      "endpoint::test_alpha_search_executes_queries_through_pipeline",
+      "contracts::test_contract_alpha_pure_helpers_and_model_queries"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAlphaSearchGuards": {
+    "notes": "Faithful 1:1 port of TestAlphaSearchGuards (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "endpoint::test_alpha_search_guards",
+      "contracts::test_contract_alpha_endpoint_http_matrix"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAlphaSearchOpenAndFindLiteralURLs": {
+    "notes": "Serves fixture HTML on ephemeral 127.0.0.1:0 via support::spawn_local_http; asserts literal open/find never call model next and dedupe results. Also cross-checked by support_smoke::alpha_literal_open_find_matches_go_test.",
+    "rust_tests": [
+      "endpoint::test_alpha_search_open_and_find_literal_urls",
+      "contracts::test_contract_alpha_direct_commands_local_fetch"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAlphaSearchRejectsEmptyCommands": {
+    "notes": "Faithful 1:1 port of TestAlphaSearchRejectsEmptyCommands (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "endpoint::test_alpha_search_rejects_empty_commands"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAlphaSearchUnresolvableRef": {
+    "notes": "Faithful 1:1 port of TestAlphaSearchUnresolvableRef (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "endpoint::test_alpha_search_unresolvable_ref"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAlphaTimeAt": {
+    "notes": "Faithful 1:1 port of TestAlphaTimeAt (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "endpoint::test_alpha_time_at",
+      "contracts::test_contract_alpha_pure_helpers_and_model_queries"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAnthToRespStreamSearchEnvelope": {
+    "notes": "Faithful 1:1 port of TestAnthToRespStreamSearchEnvelope (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "envelope::test_anth_to_resp_stream_search_envelope"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestAnthToRespStreamSearchStreamedQuery": {
+    "notes": "Faithful 1:1 port of TestAnthToRespStreamSearchStreamedQuery (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "envelope::test_anth_to_resp_stream_search_streamed_query"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestConvertInputSearchEnvelopeRestore": {
+    "notes": "predict_search_triple / match_search_triple_for_request prediction rules (default upstream, fast_route, route wildcard/model/url fallback, empty upstream -> None) are covered by contracts::test_contract_predict_and_match_search_triple in the same target.",
+    "rust_tests": [
+      "envelope::test_convert_input_search_envelope_restore",
+      "contracts::test_contract_predict_and_match_search_triple"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestConvertInputSearchEnvelopeWaterLevel": {
+    "notes": "Uses per-test test_internals::SearchCutoffMap + convert_input_to_messages_with_cutoff_map instead of Go's process-global searchCutoff map (parallel-safe; API_SURFACE.md Recipe 4). Also verified by golden_translate_search_envelope.",
+    "rust_tests": [
+      "envelope::test_convert_input_search_envelope_water_level",
+      "contracts::test_contract_watermark_monotonic_and_state_isolation"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestConvertInputSearchResultTrailsSiblings": {
+    "notes": "Faithful 1:1 port of TestConvertInputSearchResultTrailsSiblings (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "envelope::test_convert_input_search_result_trails_siblings"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLBufferedConversion": {
+    "notes": "Faithful 1:1 port of TestDSMLBufferedConversion (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_buffered_conversion"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLOfficialAndHalfwidthVariants": {
+    "notes": "Faithful 1:1 port of TestDSMLOfficialAndHalfwidthVariants (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_official_and_halfwidth_variants"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLParallelCallsAndTrailingText": {
+    "notes": "Faithful 1:1 port of TestDSMLParallelCallsAndTrailingText (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_parallel_calls_and_trailing_text"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLPlainTextUnchanged": {
+    "notes": "Faithful 1:1 port of TestDSMLPlainTextUnchanged (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_plain_text_unchanged"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLRecoversLeakedEnvelope": {
+    "notes": "Faithful 1:1 port of TestDSMLRecoversLeakedEnvelope (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_recovers_leaked_envelope"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLScannerChunkBoundaries": {
+    "notes": "Faithful 1:1 port of TestDSMLScannerChunkBoundaries (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_scanner_chunk_boundaries"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLStreamingEvents": {
+    "notes": "Faithful 1:1 port of TestDSMLStreamingEvents (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_streaming_events"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLTruncatedEnvelopeRecoversCompleteCall": {
+    "notes": "Faithful 1:1 port of TestDSMLTruncatedEnvelopeRecoversCompleteCall (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_truncated_envelope_recovers_complete_call"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestDSMLTruncatedInvokeDropped": {
+    "notes": "Faithful 1:1 port of TestDSMLTruncatedInvokeDropped (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "dsml::test_dsml_truncated_invoke_dropped"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokCitationDedupeAcrossResultBlocks": {
+    "notes": "Faithful 1:1 port of TestGrokCitationDedupeAcrossResultBlocks (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_citation_dedupe_across_result_blocks"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokResultItemCarriesPairedQuery": {
+    "notes": "Faithful 1:1 port of TestGrokResultItemCarriesPairedQuery (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_result_item_carries_paired_query"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokResultItemQueryFallback": {
+    "notes": "Faithful 1:1 port of TestGrokResultItemQueryFallback (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_result_item_query_fallback"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokStreamResultItemCarriesPairedQuery": {
+    "notes": "Faithful 1:1 port of TestGrokStreamResultItemCarriesPairedQuery (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_stream_result_item_carries_paired_query"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokStreamUrlCitationAnnotations": {
+    "notes": "Faithful 1:1 port of TestGrokStreamUrlCitationAnnotations (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_stream_url_citation_annotations"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokUnknownHostedToolDropped": {
+    "notes": "Faithful 1:1 port of TestGrokUnknownHostedToolDropped (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_unknown_hosted_tool_dropped"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokUrlCitationAnnotations": {
+    "notes": "Faithful 1:1 port of TestGrokUrlCitationAnnotations (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_url_citation_annotations"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestGrokWebSearchFiltersMapping": {
+    "notes": "Faithful 1:1 port of TestGrokWebSearchFiltersMapping (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "grok_compat::test_grok_web_search_filters_mapping"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestSearchEnvelopeCodec": {
+    "notes": "Go zero time.Time checked via test_internals::is_go_zero_time / decode_search_envelope_opt_ts (Windows-safe; never subtracts year-1 from UNIX_EPOCH). Also covered by golden_translate_search_envelope.",
+    "rust_tests": [
+      "envelope::test_search_envelope_codec",
+      "contracts::test_contract_envelope_ts_unmarshal_and_mask_rules"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  },
+  "internal/translate::TestStripSearchBlocksInBody": {
+    "notes": "Faithful 1:1 port of TestStripSearchBlocksInBody (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "rust_tests": [
+      "envelope::test_strip_search_blocks_in_body",
+      "contracts::test_contract_envelope_ts_unmarshal_and_mask_rules"
+    ],
+    "status": "verified",
+    "subtest_map": {}
+  }
+}
