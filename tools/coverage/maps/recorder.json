@@ -1,0 +1,84 @@
+{
+  "internal/recorder::TestAppendLineageArchiveLockedCaps": {
+    "rust_tests": [
+      "go_test_append_lineage_archive_locked_caps"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestAppendLineageArchiveLockedCaps in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  },
+  "internal/recorder::TestCompactResult": {
+    "rust_tests": [
+      "go_test_compact_result"
+    ],
+    "subtest_map": {
+      "TestCompactResult/170k_example": "go_sub_compact_170k_example",
+      "TestCompactResult/cache_creation_counts_as_context": "go_sub_compact_cache_creation_counts_as_context",
+      "TestCompactResult/millions": "go_sub_compact_millions",
+      "TestCompactResult/no_output": "go_sub_compact_no_output",
+      "TestCompactResult/no_total": "go_sub_compact_no_total",
+      "TestCompactResult/sub-thousand_plain_numbers": "go_sub_compact_sub_thousand_plain_numbers",
+      "TestCompactResult/summary_larger_than_context_floors_at_0": "go_sub_compact_summary_larger_floors_at_0",
+      "TestCompactResult/ten_thousands_without_decimals": "go_sub_compact_ten_thousands_without_decimals",
+      "TestCompactResult/thousands_with_one_decimal": "go_sub_compact_thousands_with_one_decimal"
+    },
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestCompactResult in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  },
+  "internal/recorder::TestFinishedCapExcludesInFlight": {
+    "rust_tests": [
+      "go_test_finished_cap_excludes_in_flight"
+    ],
+    "subtest_map": {
+      "TestFinishedCapExcludesInFlight/三条在途_+_二十条完成_=>_完成仍留_15_行": "go_sub_finished_cap_3_inflight_20_finished_keeps_15",
+      "TestFinishedCapExcludesInFlight/在途流归档后才进入完成额度": "go_sub_finished_cap_in_flight_enters_finished_after_archive",
+      "TestFinishedCapExcludesInFlight/新流开始不裁剪完成列表": "go_sub_finished_cap_new_stream_does_not_trim_finished"
+    },
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestFinishedCapExcludesInFlight in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  },
+  "internal/recorder::TestFmtTokens": {
+    "rust_tests": [
+      "go_test_fmt_tokens"
+    ],
+    "subtest_map": {
+      "TestFmtTokens/cancelled_before_usage_delta": "go_sub_fmt_tokens_cancelled_before_usage_delta",
+      "TestFmtTokens/completed": "go_sub_fmt_tokens_completed",
+      "TestFmtTokens/input_cache_total": "go_sub_fmt_tokens_input_cache_total",
+      "TestFmtTokens/just_below_ten_thousand_keeps_one_decimal": "go_sub_fmt_tokens_just_below_ten_thousand_keeps_one_decimal",
+      "TestFmtTokens/just_below_the_million_boundary": "go_sub_fmt_tokens_just_below_million_boundary",
+      "TestFmtTokens/million_boundary_rounds_up": "go_sub_fmt_tokens_million_boundary_rounds_up",
+      "TestFmtTokens/neither_known": "go_sub_fmt_tokens_neither_known",
+      "TestFmtTokens/output_only": "go_sub_fmt_tokens_output_only",
+      "TestFmtTokens/real_zero_output": "go_sub_fmt_tokens_real_zero_output",
+      "TestFmtTokens/ten-thousand_boundary_drops_decimals": "go_sub_fmt_tokens_ten_thousand_boundary_drops_decimals",
+      "TestFmtTokens/ten_thousands_drop_decimals": "go_sub_fmt_tokens_ten_thousands_drop_decimals"
+    },
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestFmtTokens in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  },
+  "internal/recorder::TestLineageArchiveKeepsBeyondFinishedCap": {
+    "rust_tests": [
+      "go_test_lineage_archive_keeps_beyond_finished_cap"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestLineageArchiveKeepsBeyondFinishedCap in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  },
+  "internal/recorder::TestNoteLiveUsage": {
+    "rust_tests": [
+      "go_test_note_live_usage"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestNoteLiveUsage in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  },
+  "internal/recorder::TestNoteLiveUsageCacheSplit": {
+    "rust_tests": [
+      "go_test_note_live_usage_cache_split"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/recorder::TestNoteLiveUsageCacheSplit in tests/go_tests.rs (named subtests in subtest_map, 1:1 with Go t.Run cases). Also covered by tests/flight_trim_cache_tests.rs and golden_recorder suites (2,690 golden records)."
+  }
+}

@@ -1513,7 +1513,6 @@ dependencies = [
  "log",
  "p429-testkit",
  "parking_lot",
- "regex",
  "serde",
  "serde_json",
  "tempfile",
@@ -1681,26 +1680,21 @@ dependencies = [
 name = "p429-recorder"
 version = "0.1.0"
 dependencies = [
- "arc-swap",
  "axum",
  "base64 0.22.1",
  "bytes",
  "chrono",
- "futures",
  "http",
  "log",
  "p429-jsonutil",
  "p429-pipeline",
  "p429-testkit",
  "parking_lot",
- "regex",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tower",
 ]
 
 [[package]]

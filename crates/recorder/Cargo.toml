@@ -14,17 +14,12 @@ bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
-arc-swap.workspace = true
-thiserror.workspace = true
 base64.workspace = true
 chrono.workspace = true
 log.workspace = true
-regex.workspace = true
 http.workspace = true
-futures.workspace = true
 
 [dev-dependencies]
 p429-testkit.workspace = true
 tempfile.workspace = true
 serde_json.workspace = true
-tower.workspace = true

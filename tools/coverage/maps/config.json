@@ -1,0 +1,977 @@
+{
+  "config-key::allowNoThinkBlock4Anthropic": {
+    "rust_tests": [
+      "config_key_allowNoThinkBlock4Anthropic"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'allowNoThinkBlock4Anthropic', tested in tests/config_keys_tests.rs::config_key_allowNoThinkBlock4Anthropic."
+  },
+  "config-key::api": {
+    "rust_tests": [
+      "config_key_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'api', tested in tests/config_keys_tests.rs::config_key_api."
+  },
+  "config-key::base_delay_s": {
+    "rust_tests": [
+      "config_key_base_delay_s"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'base_delay_s', tested in tests/config_keys_tests.rs::config_key_base_delay_s."
+  },
+  "config-key::classifier_route": {
+    "rust_tests": [
+      "config_key_classifier_route"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route', tested in tests/config_keys_tests.rs::config_key_classifier_route."
+  },
+  "config-key::classifier_route.api": {
+    "rust_tests": [
+      "config_key_classifier_route_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route.api', tested in tests/config_keys_tests.rs::config_key_classifier_route_api."
+  },
+  "config-key::classifier_route.classifier_thinking_cc": {
+    "rust_tests": [
+      "config_key_classifier_route_classifier_thinking_cc"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route.classifier_thinking_cc', tested in tests/config_keys_tests.rs::config_key_classifier_route_classifier_thinking_cc."
+  },
+  "config-key::classifier_route.classifier_thinking_codex": {
+    "rust_tests": [
+      "config_key_classifier_route_classifier_thinking_codex"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route.classifier_thinking_codex', tested in tests/config_keys_tests.rs::config_key_classifier_route_classifier_thinking_codex."
+  },
+  "config-key::classifier_route.classifier_thinking_grok": {
+    "rust_tests": [
+      "config_key_classifier_route_classifier_thinking_grok"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route.classifier_thinking_grok', tested in tests/config_keys_tests.rs::config_key_classifier_route_classifier_thinking_grok."
+  },
+  "config-key::classifier_route.model": {
+    "rust_tests": [
+      "config_key_classifier_route_model"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route.model', tested in tests/config_keys_tests.rs::config_key_classifier_route_model."
+  },
+  "config-key::classifier_route.url": {
+    "rust_tests": [
+      "config_key_classifier_route_url"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_route.url', tested in tests/config_keys_tests.rs::config_key_classifier_route_url."
+  },
+  "config-key::classifier_thinking": {
+    "rust_tests": [
+      "config_key_classifier_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_thinking', tested in tests/config_keys_tests.rs::config_key_classifier_thinking."
+  },
+  "config-key::classifier_thinking_cc": {
+    "rust_tests": [
+      "config_key_classifier_thinking_cc"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_thinking_cc', tested in tests/config_keys_tests.rs::config_key_classifier_thinking_cc."
+  },
+  "config-key::classifier_thinking_codex": {
+    "rust_tests": [
+      "config_key_classifier_thinking_codex"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_thinking_codex', tested in tests/config_keys_tests.rs::config_key_classifier_thinking_codex."
+  },
+  "config-key::classifier_thinking_grok": {
+    "rust_tests": [
+      "config_key_classifier_thinking_grok"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'classifier_thinking_grok', tested in tests/config_keys_tests.rs::config_key_classifier_thinking_grok."
+  },
+  "config-key::claudeSearchSummary": {
+    "rust_tests": [
+      "config_key_claudeSearchSummary"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'claudeSearchSummary', tested in tests/config_keys_tests.rs::config_key_claudeSearchSummary."
+  },
+  "config-key::claudeSearchThinking": {
+    "rust_tests": [
+      "config_key_claudeSearchThinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'claudeSearchThinking', tested in tests/config_keys_tests.rs::config_key_claudeSearchThinking."
+  },
+  "config-key::compactEffort": {
+    "rust_tests": [
+      "config_key_compactEffort"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'compactEffort', tested in tests/config_keys_tests.rs::config_key_compactEffort."
+  },
+  "config-key::convertAlltoStream": {
+    "rust_tests": [
+      "config_key_convertAlltoStream"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'convertAlltoStream', tested in tests/config_keys_tests.rs::config_key_convertAlltoStream."
+  },
+  "config-key::convertOff2Low": {
+    "rust_tests": [
+      "config_key_convertOff2Low"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'convertOff2Low', tested in tests/config_keys_tests.rs::config_key_convertOff2Low."
+  },
+  "config-key::effort": {
+    "rust_tests": [
+      "config_key_effort"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'effort', tested in tests/config_keys_tests.rs::config_key_effort."
+  },
+  "config-key::enhance_search": {
+    "rust_tests": [
+      "config_key_enhance_search"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'enhance_search', tested in tests/config_keys_tests.rs::config_key_enhance_search."
+  },
+  "config-key::fast_route": {
+    "rust_tests": [
+      "config_key_fast_route"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'fast_route', tested in tests/config_keys_tests.rs::config_key_fast_route."
+  },
+  "config-key::fast_route.api": {
+    "rust_tests": [
+      "config_key_fast_route_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'fast_route.api', tested in tests/config_keys_tests.rs::config_key_fast_route_api."
+  },
+  "config-key::fast_route.model": {
+    "rust_tests": [
+      "config_key_fast_route_model"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'fast_route.model', tested in tests/config_keys_tests.rs::config_key_fast_route_model."
+  },
+  "config-key::fast_route.url": {
+    "rust_tests": [
+      "config_key_fast_route_url"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'fast_route.url', tested in tests/config_keys_tests.rs::config_key_fast_route_url."
+  },
+  "config-key::fixGrokTitleToolsMiss": {
+    "rust_tests": [
+      "config_key_fixGrokTitleToolsMiss"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'fixGrokTitleToolsMiss', tested in tests/config_keys_tests.rs::config_key_fixGrokTitleToolsMiss."
+  },
+  "config-key::keepMidConversationDeveloper": {
+    "rust_tests": [
+      "config_key_keepMidConversationDeveloper"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'keepMidConversationDeveloper', tested in tests/config_keys_tests.rs::config_key_keepMidConversationDeveloper."
+  },
+  "config-key::lazyApply": {
+    "rust_tests": [
+      "config_key_lazyApply"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'lazyApply', tested in tests/config_keys_tests.rs::config_key_lazyApply."
+  },
+  "config-key::lazyApply.claudeSearchThinking": {
+    "rust_tests": [
+      "config_key_lazyApply_claudeSearchThinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'lazyApply.claudeSearchThinking', tested in tests/config_keys_tests.rs::config_key_lazyApply_claudeSearchThinking."
+  },
+  "config-key::lazyApply.noBullshitOnEmptyStandaloneSearch": {
+    "rust_tests": [
+      "config_key_lazyApply_noBullshitOnEmptyStandaloneSearch"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'lazyApply.noBullshitOnEmptyStandaloneSearch', tested in tests/config_keys_tests.rs::config_key_lazyApply_noBullshitOnEmptyStandaloneSearch."
+  },
+  "config-key::listen": {
+    "rust_tests": [
+      "config_key_listen"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'listen', tested in tests/config_keys_tests.rs::config_key_listen."
+  },
+  "config-key::log_file": {
+    "rust_tests": [
+      "config_key_log_file"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'log_file', tested in tests/config_keys_tests.rs::config_key_log_file."
+  },
+  "config-key::log_request_detail": {
+    "rust_tests": [
+      "config_key_log_request_detail"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'log_request_detail', tested in tests/config_keys_tests.rs::config_key_log_request_detail."
+  },
+  "config-key::max_delay_s": {
+    "rust_tests": [
+      "config_key_max_delay_s"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'max_delay_s', tested in tests/config_keys_tests.rs::config_key_max_delay_s."
+  },
+  "config-key::max_retries": {
+    "rust_tests": [
+      "config_key_max_retries"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'max_retries', tested in tests/config_keys_tests.rs::config_key_max_retries."
+  },
+  "config-key::model": {
+    "rust_tests": [
+      "config_key_model"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'model', tested in tests/config_keys_tests.rs::config_key_model."
+  },
+  "config-key::multimodal_fallback": {
+    "rust_tests": [
+      "config_key_multimodal_fallback"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'multimodal_fallback', tested in tests/config_keys_tests.rs::config_key_multimodal_fallback."
+  },
+  "config-key::multimodal_fallback.api": {
+    "rust_tests": [
+      "config_key_multimodal_fallback_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'multimodal_fallback.api', tested in tests/config_keys_tests.rs::config_key_multimodal_fallback_api."
+  },
+  "config-key::multimodal_fallback.model": {
+    "rust_tests": [
+      "config_key_multimodal_fallback_model"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'multimodal_fallback.model', tested in tests/config_keys_tests.rs::config_key_multimodal_fallback_model."
+  },
+  "config-key::multimodal_fallback.url": {
+    "rust_tests": [
+      "config_key_multimodal_fallback_url"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'multimodal_fallback.url', tested in tests/config_keys_tests.rs::config_key_multimodal_fallback_url."
+  },
+  "config-key::noBullshitOnEmptyStandaloneSearch": {
+    "rust_tests": [
+      "config_key_noBullshitOnEmptyStandaloneSearch"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'noBullshitOnEmptyStandaloneSearch', tested in tests/config_keys_tests.rs::config_key_noBullshitOnEmptyStandaloneSearch."
+  },
+  "config-key::noLazyApply": {
+    "rust_tests": [
+      "config_key_noLazyApply"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'noLazyApply', tested in tests/config_keys_tests.rs::config_key_noLazyApply."
+  },
+  "config-key::no_search": {
+    "rust_tests": [
+      "config_key_no_search"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'no_search', tested in tests/config_keys_tests.rs::config_key_no_search."
+  },
+  "config-key::pattern": {
+    "rust_tests": [
+      "config_key_pattern"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'pattern', tested in tests/config_keys_tests.rs::config_key_pattern."
+  },
+  "config-key::ping_interval_s": {
+    "rust_tests": [
+      "config_key_ping_interval_s"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'ping_interval_s', tested in tests/config_keys_tests.rs::config_key_ping_interval_s."
+  },
+  "config-key::recent_sample_window": {
+    "rust_tests": [
+      "config_key_recent_sample_window"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'recent_sample_window', tested in tests/config_keys_tests.rs::config_key_recent_sample_window."
+  },
+  "config-key::respect_retry_after": {
+    "rust_tests": [
+      "config_key_respect_retry_after"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'respect_retry_after', tested in tests/config_keys_tests.rs::config_key_respect_retry_after."
+  },
+  "config-key::responses_listen": {
+    "rust_tests": [
+      "config_key_responses_listen"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'responses_listen', tested in tests/config_keys_tests.rs::config_key_responses_listen."
+  },
+  "config-key::retry_status_codes": {
+    "rust_tests": [
+      "config_key_retry_status_codes"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'retry_status_codes', tested in tests/config_keys_tests.rs::config_key_retry_status_codes."
+  },
+  "config-key::routes": {
+    "rust_tests": [
+      "config_key_routes"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes', tested in tests/config_keys_tests.rs::config_key_routes."
+  },
+  "config-key::routes[].api": {
+    "rust_tests": [
+      "config_key_routes_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].api', tested in tests/config_keys_tests.rs::config_key_routes_api."
+  },
+  "config-key::routes[].claudeSearchSummary": {
+    "rust_tests": [
+      "config_key_routes_claudeSearchSummary"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].claudeSearchSummary', tested in tests/config_keys_tests.rs::config_key_routes_claudeSearchSummary."
+  },
+  "config-key::routes[].claudeSearchThinking": {
+    "rust_tests": [
+      "config_key_routes_claudeSearchThinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].claudeSearchThinking', tested in tests/config_keys_tests.rs::config_key_routes_claudeSearchThinking."
+  },
+  "config-key::routes[].convertOff2Low": {
+    "rust_tests": [
+      "config_key_routes_convertOff2Low"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].convertOff2Low', tested in tests/config_keys_tests.rs::config_key_routes_convertOff2Low."
+  },
+  "config-key::routes[].effort": {
+    "rust_tests": [
+      "config_key_routes_effort"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].effort', tested in tests/config_keys_tests.rs::config_key_routes_effort."
+  },
+  "config-key::routes[].enhance_search": {
+    "rust_tests": [
+      "config_key_routes_enhance_search"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].enhance_search', tested in tests/config_keys_tests.rs::config_key_routes_enhance_search."
+  },
+  "config-key::routes[].enhance_search.summary_level": {
+    "rust_tests": [
+      "config_key_routes_enhance_search_summary_level"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].enhance_search.summary_level', tested in tests/config_keys_tests.rs::config_key_routes_enhance_search_summary_level."
+  },
+  "config-key::routes[].enhance_search.summary_thinking": {
+    "rust_tests": [
+      "config_key_routes_enhance_search_summary_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].enhance_search.summary_thinking', tested in tests/config_keys_tests.rs::config_key_routes_enhance_search_summary_thinking."
+  },
+  "config-key::routes[].model": {
+    "rust_tests": [
+      "config_key_routes_model"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].model', tested in tests/config_keys_tests.rs::config_key_routes_model."
+  },
+  "config-key::routes[].noBullshitOnEmptyStandaloneSearch": {
+    "rust_tests": [
+      "config_key_routes_noBullshitOnEmptyStandaloneSearch"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].noBullshitOnEmptyStandaloneSearch', tested in tests/config_keys_tests.rs::config_key_routes_noBullshitOnEmptyStandaloneSearch."
+  },
+  "config-key::routes[].no_search": {
+    "rust_tests": [
+      "config_key_routes_no_search"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].no_search', tested in tests/config_keys_tests.rs::config_key_routes_no_search."
+  },
+  "config-key::routes[].pattern": {
+    "rust_tests": [
+      "config_key_routes_pattern"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].pattern', tested in tests/config_keys_tests.rs::config_key_routes_pattern."
+  },
+  "config-key::routes[].text_only": {
+    "rust_tests": [
+      "config_key_routes_text_only"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].text_only', tested in tests/config_keys_tests.rs::config_key_routes_text_only."
+  },
+  "config-key::routes[].thinking": {
+    "rust_tests": [
+      "config_key_routes_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].thinking', tested in tests/config_keys_tests.rs::config_key_routes_thinking."
+  },
+  "config-key::routes[].url": {
+    "rust_tests": [
+      "config_key_routes_url"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'routes[].url', tested in tests/config_keys_tests.rs::config_key_routes_url."
+  },
+  "config-key::search_fallback": {
+    "rust_tests": [
+      "config_key_search_fallback"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback', tested in tests/config_keys_tests.rs::config_key_search_fallback."
+  },
+  "config-key::search_fallback.api": {
+    "rust_tests": [
+      "config_key_search_fallback_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.api', tested in tests/config_keys_tests.rs::config_key_search_fallback_api."
+  },
+  "config-key::search_fallback.claudeSearchSummary": {
+    "rust_tests": [
+      "config_key_search_fallback_claudeSearchSummary"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.claudeSearchSummary', tested in tests/config_keys_tests.rs::config_key_search_fallback_claudeSearchSummary."
+  },
+  "config-key::search_fallback.claudeSearchThinking": {
+    "rust_tests": [
+      "config_key_search_fallback_claudeSearchThinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.claudeSearchThinking', tested in tests/config_keys_tests.rs::config_key_search_fallback_claudeSearchThinking."
+  },
+  "config-key::search_fallback.model": {
+    "rust_tests": [
+      "config_key_search_fallback_model"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.model', tested in tests/config_keys_tests.rs::config_key_search_fallback_model."
+  },
+  "config-key::search_fallback.noBullshitOnEmptyStandaloneSearch": {
+    "rust_tests": [
+      "config_key_search_fallback_noBullshitOnEmptyStandaloneSearch"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.noBullshitOnEmptyStandaloneSearch', tested in tests/config_keys_tests.rs::config_key_search_fallback_noBullshitOnEmptyStandaloneSearch."
+  },
+  "config-key::search_fallback.summary_level": {
+    "rust_tests": [
+      "config_key_search_fallback_summary_level"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.summary_level', tested in tests/config_keys_tests.rs::config_key_search_fallback_summary_level."
+  },
+  "config-key::search_fallback.summary_mode": {
+    "rust_tests": [
+      "config_key_search_fallback_summary_mode"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.summary_mode', tested in tests/config_keys_tests.rs::config_key_search_fallback_summary_mode."
+  },
+  "config-key::search_fallback.summary_thinking": {
+    "rust_tests": [
+      "config_key_search_fallback_summary_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.summary_thinking', tested in tests/config_keys_tests.rs::config_key_search_fallback_summary_thinking."
+  },
+  "config-key::search_fallback.thinking": {
+    "rust_tests": [
+      "config_key_search_fallback_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.thinking', tested in tests/config_keys_tests.rs::config_key_search_fallback_thinking."
+  },
+  "config-key::search_fallback.url": {
+    "rust_tests": [
+      "config_key_search_fallback_url"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'search_fallback.url', tested in tests/config_keys_tests.rs::config_key_search_fallback_url."
+  },
+  "config-key::summary_level": {
+    "rust_tests": [
+      "config_key_summary_level"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'summary_level', tested in tests/config_keys_tests.rs::config_key_summary_level."
+  },
+  "config-key::summary_mode": {
+    "rust_tests": [
+      "config_key_summary_mode"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'summary_mode', tested in tests/config_keys_tests.rs::config_key_summary_mode."
+  },
+  "config-key::summary_thinking": {
+    "rust_tests": [
+      "config_key_summary_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'summary_thinking', tested in tests/config_keys_tests.rs::config_key_summary_thinking."
+  },
+  "config-key::text_only": {
+    "rust_tests": [
+      "config_key_text_only"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'text_only', tested in tests/config_keys_tests.rs::config_key_text_only."
+  },
+  "config-key::thinking": {
+    "rust_tests": [
+      "config_key_thinking"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'thinking', tested in tests/config_keys_tests.rs::config_key_thinking."
+  },
+  "config-key::total_budget_s": {
+    "rust_tests": [
+      "config_key_total_budget_s"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'total_budget_s', tested in tests/config_keys_tests.rs::config_key_total_budget_s."
+  },
+  "config-key::upstream": {
+    "rust_tests": [
+      "config_key_upstream"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'upstream', tested in tests/config_keys_tests.rs::config_key_upstream."
+  },
+  "config-key::upstream_header_timeout_s": {
+    "rust_tests": [
+      "config_key_upstream_header_timeout_s"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'upstream_header_timeout_s', tested in tests/config_keys_tests.rs::config_key_upstream_header_timeout_s."
+  },
+  "config-key::url": {
+    "rust_tests": [
+      "config_key_url"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'url', tested in tests/config_keys_tests.rs::config_key_url."
+  },
+  "config-key::url_response_api": {
+    "rust_tests": [
+      "config_key_url_response_api"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'url_response_api', tested in tests/config_keys_tests.rs::config_key_url_response_api."
+  },
+  "config-key::vars": {
+    "rust_tests": [
+      "config_key_vars"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'vars', tested in tests/config_keys_tests.rs::config_key_vars."
+  },
+  "config-key::vars.DEEPSEEK_KEY": {
+    "rust_tests": [
+      "config_key_vars_DEEPSEEK_KEY"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'vars.DEEPSEEK_KEY', tested in tests/config_keys_tests.rs::config_key_vars_DEEPSEEK_KEY."
+  },
+  "internal/config::TestClassifierConvertOff2Low": {
+    "rust_tests": [
+      "test_classifier_convert_off2_low"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestClassifierConvertOff2Low (see tests/config_tests.rs::test_classifier_convert_off2_low). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestConfigCoversAllStructFields": {
+    "rust_tests": [
+      "test_config_covers_all_struct_fields",
+      "extra_config_presence_variants"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestConfigCoversAllStructFields (see tests/config_tests.rs::test_config_covers_all_struct_fields). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestConfigExampleMatchesStruct": {
+    "rust_tests": [
+      "test_config_example_matches_struct"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestConfigExampleMatchesStruct (see tests/config_tests.rs::test_config_example_matches_struct). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestConfigJSONSchemaStable": {
+    "rust_tests": [
+      "test_config_json_schema_stable"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestConfigJSONSchemaStable (see tests/config_tests.rs::test_config_json_schema_stable). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestConfigLoadErrorRoundTrip": {
+    "rust_tests": [
+      "test_config_load_error_round_trip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestConfigLoadErrorRoundTrip (see tests/config_tests.rs::test_config_load_error_round_trip). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyConnectionCaseVariantKeys": {
+    "rust_tests": [
+      "test_lazy_apply_connection_case_variant_keys"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyConnectionCaseVariantKeys (see tests/config_tests.rs::test_lazy_apply_connection_case_variant_keys). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyConnectionDefaults": {
+    "rust_tests": [
+      "test_lazy_apply_connection_defaults"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyConnectionDefaults (see tests/config_tests.rs::test_lazy_apply_connection_defaults). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyConnectionGoLiteral": {
+    "rust_tests": [
+      "test_lazy_apply_connection_go_literal"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyConnectionGoLiteral (see tests/config_tests.rs::test_lazy_apply_connection_go_literal). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyConnectionNoDefaults": {
+    "rust_tests": [
+      "test_lazy_apply_connection_no_defaults"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyConnectionNoDefaults (see tests/config_tests.rs::test_lazy_apply_connection_no_defaults). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyConnectionPatternArray": {
+    "rust_tests": [
+      "test_lazy_apply_connection_pattern_array"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyConnectionPatternArray (see tests/config_tests.rs::test_lazy_apply_connection_pattern_array). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyEffectiveClassifier": {
+    "rust_tests": [
+      "test_lazy_apply_effective_classifier"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyEffectiveClassifier (see tests/config_tests.rs::test_lazy_apply_effective_classifier). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyEffectiveDirectSearch": {
+    "rust_tests": [
+      "test_lazy_apply_effective_direct_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyEffectiveDirectSearch (see tests/config_tests.rs::test_lazy_apply_effective_direct_search). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyEffectiveFallbackSearch": {
+    "rust_tests": [
+      "test_lazy_apply_effective_fallback_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyEffectiveFallbackSearch (see tests/config_tests.rs::test_lazy_apply_effective_fallback_search). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyEffectiveFallbackThinking": {
+    "rust_tests": [
+      "test_lazy_apply_effective_fallback_thinking"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyEffectiveFallbackThinking (see tests/config_tests.rs::test_lazy_apply_effective_fallback_thinking). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyEffectiveGuard": {
+    "rust_tests": [
+      "test_lazy_apply_effective_guard"
+    ],
+    "subtest_map": {
+      "TestLazyApplyEffectiveGuard/fallback_lazy_true": "test_lazy_apply_guard_fallback_lazy_true",
+      "TestLazyApplyEffectiveGuard/fallback_local_true": "test_lazy_apply_guard_fallback_local_true",
+      "TestLazyApplyEffectiveGuard/fallback_noLazyApply": "test_lazy_apply_guard_fallback_no_lazy_apply",
+      "TestLazyApplyEffectiveGuard/route_explicit_null_beats_lazy": "test_lazy_apply_guard_route_explicit_null_beats_lazy",
+      "TestLazyApplyEffectiveGuard/route_lazy_beats_fallback_local_false": "test_lazy_apply_guard_route_lazy_beats_fallback_local_false",
+      "TestLazyApplyEffectiveGuard/route_local_false_beats_all": "test_lazy_apply_guard_route_local_false_beats_all",
+      "TestLazyApplyEffectiveGuard/route_noLazyApply_exposes_fallback_local_false": "test_lazy_apply_guard_route_no_lazy_apply_exposes_fallback_local_false"
+    },
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyEffectiveGuard (see tests/config_tests.rs::test_lazy_apply_effective_guard). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyEffectiveRouteFields": {
+    "rust_tests": [
+      "test_lazy_apply_effective_route_fields"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyEffectiveRouteFields (see tests/config_tests.rs::test_lazy_apply_effective_route_fields). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyGoLiteralPresenceFallback": {
+    "rust_tests": [
+      "test_lazy_apply_go_literal_presence_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyGoLiteralPresenceFallback (see tests/config_tests.rs::test_lazy_apply_go_literal_presence_fallback). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyPatternArrayAndVars": {
+    "rust_tests": [
+      "test_lazy_apply_pattern_array_and_vars"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyPatternArrayAndVars (see tests/config_tests.rs::test_lazy_apply_pattern_array_and_vars). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyPresence": {
+    "rust_tests": [
+      "test_lazy_apply_presence"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyPresence (see tests/config_tests.rs::test_lazy_apply_presence). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyRejectsPresenceMetadata": {
+    "rust_tests": [
+      "test_lazy_apply_rejects_presence_metadata"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyRejectsPresenceMetadata (see tests/config_tests.rs::test_lazy_apply_rejects_presence_metadata). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLazyApplyStrictDecodeAndValidation": {
+    "rust_tests": [
+      "test_lazy_apply_strict_decode_and_validation"
+    ],
+    "subtest_map": {
+      "TestLazyApplyStrictDecodeAndValidation/all_supported_fields": "test_lazy_apply_strict_all_supported_fields",
+      "TestLazyApplyStrictDecodeAndValidation/connection_fields_accepted": "test_lazy_apply_strict_connection_fields_accepted",
+      "TestLazyApplyStrictDecodeAndValidation/enums_validated": "test_lazy_apply_strict_enums_validated",
+      "TestLazyApplyStrictDecodeAndValidation/inherit_accepted_on_every_classifier_key": "test_lazy_apply_strict_inherit_accepted_on_every_classifier_key",
+      "TestLazyApplyStrictDecodeAndValidation/nested_enhance_search_is_strict": "test_lazy_apply_strict_nested_enhance_search_is_strict",
+      "TestLazyApplyStrictDecodeAndValidation/null_and_absent_mean_no_defaults": "test_lazy_apply_strict_null_and_absent_mean_no_defaults",
+      "TestLazyApplyStrictDecodeAndValidation/unsupported_connection_and_unknown_fields_rejected": "test_lazy_apply_strict_unsupported_connection_and_unknown_fields_rejected"
+    },
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLazyApplyStrictDecodeAndValidation (see tests/config_tests.rs::test_lazy_apply_strict_decode_and_validation). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLegacyAndCurrentKeyTogether": {
+    "rust_tests": [
+      "test_legacy_and_current_key_together"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLegacyAndCurrentKeyTogether (see tests/config_tests.rs::test_legacy_and_current_key_together). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLegacyGuardKeyExplicitFalse": {
+    "rust_tests": [
+      "test_legacy_guard_key_explicit_false"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLegacyGuardKeyExplicitFalse (see tests/config_tests.rs::test_legacy_guard_key_explicit_false). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLegacyGuardKeyStillLoads": {
+    "rust_tests": [
+      "test_legacy_guard_key_still_loads"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLegacyGuardKeyStillLoads (see tests/config_tests.rs::test_legacy_guard_key_still_loads). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLegacyKeyInStringValueUntouched": {
+    "rust_tests": [
+      "test_legacy_key_in_string_value_untouched"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLegacyKeyInStringValueUntouched (see tests/config_tests.rs::test_legacy_key_in_string_value_untouched). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestLoadConfigUILangIgnored": {
+    "rust_tests": [
+      "test_load_config_ui_lang_ignored",
+      "golden_config_parse_load_salvage"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestLoadConfigUILangIgnored (see tests/config_tests.rs::test_load_config_ui_lang_ignored). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMatchModel": {
+    "rust_tests": [
+      "test_match_model",
+      "golden_config_match_model"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMatchModel (see tests/config_tests.rs::test_match_model). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMatchRouteRule": {
+    "rust_tests": [
+      "test_match_route_rule",
+      "golden_config_match_model"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMatchRouteRule (see tests/config_tests.rs::test_match_route_rule). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApply": {
+    "rust_tests": [
+      "test_materialize_lazy_apply",
+      "golden_config_materialize_lazy"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApply (see tests/config_tests.rs::test_materialize_lazy_apply). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyBehaviorEquivalence": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_behavior_equivalence"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyBehaviorEquivalence (see tests/config_tests.rs::test_materialize_lazy_apply_behavior_equivalence). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyCaseVariants": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_case_variants"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyCaseVariants (see tests/config_tests.rs::test_materialize_lazy_apply_case_variants). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyCompactObjects": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_compact_objects"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyCompactObjects (see tests/config_tests.rs::test_materialize_lazy_apply_compact_objects). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyConnections": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_connections"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyConnections (see tests/config_tests.rs::test_materialize_lazy_apply_connections). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyLeavesUnchangedConfigAlone": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_leaves_unchanged_config_alone"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyLeavesUnchangedConfigAlone (see tests/config_tests.rs::test_materialize_lazy_apply_leaves_unchanged_config_alone). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyOnlySupportedFields": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_only_supported_fields"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyOnlySupportedFields (see tests/config_tests.rs::test_materialize_lazy_apply_only_supported_fields). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyPreservesLayout": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_preserves_layout"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyPreservesLayout (see tests/config_tests.rs::test_materialize_lazy_apply_preserves_layout). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestMaterializeLazyApplyTemplate": {
+    "rust_tests": [
+      "test_materialize_lazy_apply_template"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestMaterializeLazyApplyTemplate (see tests/config_tests.rs::test_materialize_lazy_apply_template). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestProgramSettingsRoundTrip": {
+    "rust_tests": [
+      "test_program_settings_round_trip",
+      "extra_program_settings_match_all_368_go_oracle_cases",
+      "extra_config_state_rename_warnings_and_program_settings_bytes"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestProgramSettingsRoundTrip (see tests/config_tests.rs::test_program_settings_round_trip). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestSalvageConfigFallsBackToATemplateAddress": {
+    "rust_tests": [
+      "test_salvage_config_falls_back_to_a_template_address"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestSalvageConfigFallsBackToATemplateAddress (see tests/config_tests.rs::test_salvage_config_falls_back_to_a_template_address). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestSalvageConfigKeepsTheConsoleReachable": {
+    "rust_tests": [
+      "test_salvage_config_keeps_the_console_reachable"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestSalvageConfigKeepsTheConsoleReachable (see tests/config_tests.rs::test_salvage_config_keeps_the_console_reachable). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestValidateCompactEffortEnum": {
+    "rust_tests": [
+      "test_validate_compact_effort_enum"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestValidateCompactEffortEnum (see tests/config_tests.rs::test_validate_compact_effort_enum). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  },
+  "internal/config::TestValidateRouteEffortEnum": {
+    "rust_tests": [
+      "test_validate_route_effort_enum"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/config/TestValidateRouteEffortEnum (see tests/config_tests.rs::test_validate_route_effort_enum). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+  }
+}
