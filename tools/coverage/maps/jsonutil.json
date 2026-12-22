@@ -1,0 +1,61 @@
+{
+  "internal/jsonutil::TestMapAccessors": {
+    "rust_tests": [
+      "jsonutil_test_map_accessors",
+      "jsonutil_public_api_signatures_match_contract",
+      "jsonutil_map_accessor_edge_cases",
+      "jsonutil_to_int64_cases",
+      "jsonutil_parse_obj_map_cases",
+      "golden_jsonutil_helpers",
+      "jsonutil_from_slice_unbounded_depth_and_full_input",
+      "jsonutil_parse_go_value_float64_semantics",
+      "jsonutil_go_json_quote_cases"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/jsonutil::TestSetTopLevelJSONValue": {
+    "rust_tests": [
+      "jsonutil_test_set_top_level_json_value",
+      "jsonutil_set_top_level_change_value_multiline",
+      "jsonutil_set_top_level_change_value_compact",
+      "jsonutil_set_top_level_delete_middle_key",
+      "jsonutil_set_top_level_delete_first_key",
+      "jsonutil_set_top_level_delete_last_key_compact",
+      "jsonutil_set_top_level_delete_only_key",
+      "jsonutil_set_top_level_delete_absent_key",
+      "jsonutil_set_top_level_append_multiline",
+      "jsonutil_set_top_level_append_empty_object",
+      "jsonutil_set_top_level_append_crlf",
+      "jsonutil_set_top_level_value_can_be_object",
+      "jsonutil_set_top_level_leaves_nested_same_name_untouched",
+      "golden_jsonutil_locate_top_fields",
+      "golden_jsonutil_set_top_level",
+      "jsonutil_locate_top_fields_basic_spans",
+      "jsonutil_locate_top_fields_duplicates_and_nested",
+      "jsonutil_locate_top_fields_stream_decoder_quirks",
+      "jsonutil_locate_top_fields_key_collision_cases",
+      "jsonutil_set_top_level_edge_semantics_verified_against_go",
+      "jsonutil_compact_json_behavior",
+      "jsonutil_to_go_vec_exact_strings",
+      "jsonutil_float_formatting_boundaries"
+    ],
+    "subtest_map": {
+      "TestSetTopLevelJSONValue/不误伤嵌套同名键": "jsonutil_set_top_level_leaves_nested_same_name_untouched",
+      "TestSetTopLevelJSONValue/值可以是对象": "jsonutil_set_top_level_value_can_be_object",
+      "TestSetTopLevelJSONValue/删除-不存在的键": "jsonutil_set_top_level_delete_absent_key",
+      "TestSetTopLevelJSONValue/删除-中间键": "jsonutil_set_top_level_delete_middle_key",
+      "TestSetTopLevelJSONValue/删除-唯一键": "jsonutil_set_top_level_delete_only_key",
+      "TestSetTopLevelJSONValue/删除-尾键紧凑": "jsonutil_set_top_level_delete_last_key_compact",
+      "TestSetTopLevelJSONValue/删除-首键": "jsonutil_set_top_level_delete_first_key",
+      "TestSetTopLevelJSONValue/改值-多行": "jsonutil_set_top_level_change_value_multiline",
+      "TestSetTopLevelJSONValue/改值-紧凑": "jsonutil_set_top_level_change_value_compact",
+      "TestSetTopLevelJSONValue/追加-CRLF": "jsonutil_set_top_level_append_crlf",
+      "TestSetTopLevelJSONValue/追加-多行": "jsonutil_set_top_level_append_multiline",
+      "TestSetTopLevelJSONValue/追加-空对象": "jsonutil_set_top_level_append_empty_object"
+    },
+    "status": "verified",
+    "notes": ""
+  }
+}
