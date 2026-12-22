@@ -1,0 +1,278 @@
+{
+  "endpoint::POST /chat/completions": {
+    "rust_tests": [
+      "endpoint_post_chat_completions_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses.go:124-135 (mux), chat.go:33-43, chat.go:123-131, responses.go:436-443; POST stream/non-stream via responses_router oneshot + real 127.0.0.1:0 HTTP + chat_completions_handler/serve_chat_completions, inner /v1/messages meta.translated=Chat, SSE/no-cache/keep-alive and JSON, 405 exact bytes, HEAD 200, remote 403, invalid JSON 400"
+  },
+  "endpoint::POST /responses": {
+    "rust_tests": [
+      "endpoint_post_responses_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses.go:124-135 (mux), responses.go:272-287, responses.go:436-443; POST stream/non-stream via responses_router oneshot + real 127.0.0.1:0 HTTP + responses_handler/serve_responses, inner /v1/messages meta.translated=Responses, SSE/no-cache/keep-alive and JSON, 405 exact bytes, HEAD 200, remote 403, invalid JSON 400"
+  },
+  "endpoint::POST /v1/chat/completions": {
+    "rust_tests": [
+      "endpoint_post_v1_chat_completions_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses.go:124-135 (mux), chat.go:33-43, chat.go:123-131, responses.go:436-443; POST stream/non-stream via responses_router oneshot + real 127.0.0.1:0 HTTP + chat_completions_handler/serve_chat_completions, inner /v1/messages meta.translated=Chat, SSE/no-cache/keep-alive and JSON, 405 exact bytes, HEAD 200, remote 403, invalid JSON 400"
+  },
+  "endpoint::POST /v1/responses": {
+    "rust_tests": [
+      "endpoint_post_v1_responses_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses.go:124-135 (mux), responses.go:272-287, responses.go:436-443; POST stream/non-stream via responses_router oneshot + real 127.0.0.1:0 HTTP + responses_handler/serve_responses, inner /v1/messages meta.translated=Responses, SSE/no-cache/keep-alive and JSON, 405 exact bytes, HEAD 200, remote 403, invalid JSON 400"
+  },
+  "internal/translate::TestAnthToRespStreamAllBlocks": {
+    "rust_tests": [
+      "test_anth_to_resp_stream_all_blocks"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:440-562"
+  },
+  "internal/translate::TestAnthToRespStreamDropsEmptySearchTriplet": {
+    "rust_tests": [
+      "test_anth_to_resp_stream_drops_empty_search_triplet"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:563-601"
+  },
+  "internal/translate::TestAnthToRespStreamDropsSearchQueryEcho": {
+    "rust_tests": [
+      "test_anth_to_resp_stream_drops_search_query_echo"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:656-692"
+  },
+  "internal/translate::TestAnthToRespStreamStripsRepeatedPreamble": {
+    "rust_tests": [
+      "test_anth_to_resp_stream_strips_repeated_preamble"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:602-655"
+  },
+  "internal/translate::TestAnthropicSearchEvidence": {
+    "rust_tests": [
+      "test_anthropic_search_evidence_empty_result",
+      "test_anthropic_search_evidence_one_source",
+      "test_anthropic_search_evidence_two_sources_one_blank",
+      "test_anthropic_search_evidence_search_use_only",
+      "test_anthropic_search_evidence_other_server_tool",
+      "test_anthropic_search_evidence_plain_text",
+      "test_anthropic_search_evidence_null_content"
+    ],
+    "subtest_map": {
+      "TestAnthropicSearchEvidence/empty_result": "test_anthropic_search_evidence_empty_result",
+      "TestAnthropicSearchEvidence/one_source": "test_anthropic_search_evidence_one_source",
+      "TestAnthropicSearchEvidence/two_sources_one_blank": "test_anthropic_search_evidence_two_sources_one_blank",
+      "TestAnthropicSearchEvidence/search_use_only": "test_anthropic_search_evidence_search_use_only",
+      "TestAnthropicSearchEvidence/other_server_tool": "test_anthropic_search_evidence_other_server_tool",
+      "TestAnthropicSearchEvidence/plain_text": "test_anthropic_search_evidence_plain_text",
+      "TestAnthropicSearchEvidence/null_content": "test_anthropic_search_evidence_null_content"
+    },
+    "status": "verified",
+    "notes": "Go internal/translate/search_guard_evidence_test.go:11-41; all 7 t.Run subtests ported as individually named Rust tests and mapped in subtest_map"
+  },
+  "internal/translate::TestAnthropicToResponsesObject": {
+    "rust_tests": [
+      "test_anthropic_to_responses_object"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:364-439"
+  },
+  "internal/translate::TestAnthropicToResponsesObjectDropsEmptySearch": {
+    "rust_tests": [
+      "test_anthropic_to_responses_object_drops_empty_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:693-717"
+  },
+  "internal/translate::TestAnthropicToResponsesObjectKeepsRealSearch": {
+    "rust_tests": [
+      "test_anthropic_to_responses_object_keeps_real_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:718-755"
+  },
+  "internal/translate::TestConvertInputDropsSearchQueryEcho": {
+    "rust_tests": [
+      "test_convert_input_drops_search_query_echo"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:800-838"
+  },
+  "internal/translate::TestConvertInputKeepsNonEmptySearch": {
+    "rust_tests": [
+      "test_convert_input_keeps_non_empty_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:839-895"
+  },
+  "internal/translate::TestConvertInputMediaFallback": {
+    "rust_tests": [
+      "test_convert_input_media_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:896-934"
+  },
+  "internal/translate::TestEmptySearchRequiresBothHalves": {
+    "rust_tests": [
+      "test_empty_search_requires_both_halves"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/search_guard_evidence_test.go:42-59"
+  },
+  "internal/translate::TestReconcileResponsesServer": {
+    "rust_tests": [
+      "test_reconcile_responses_server"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:994-1039"
+  },
+  "internal/translate::TestResponsesThinkMode": {
+    "rust_tests": [
+      "test_responses_think_mode_no_reasoning_field",
+      "test_responses_think_mode_reasoning_not_object",
+      "test_responses_think_mode_no_effort",
+      "test_responses_think_mode_effort_high",
+      "test_responses_think_mode_effort_minimal",
+      "test_responses_think_mode_effort_none_merges_to_off",
+      "test_responses_think_mode_effort_off_case_insensitive"
+    ],
+    "subtest_map": {
+      "TestResponsesThinkMode/无_reasoning_字段": "test_responses_think_mode_no_reasoning_field",
+      "TestResponsesThinkMode/reasoning_非对象": "test_responses_think_mode_reasoning_not_object",
+      "TestResponsesThinkMode/无_effort": "test_responses_think_mode_no_effort",
+      "TestResponsesThinkMode/effort_high": "test_responses_think_mode_effort_high",
+      "TestResponsesThinkMode/effort_minimal": "test_responses_think_mode_effort_minimal",
+      "TestResponsesThinkMode/effort_none_归并为关": "test_responses_think_mode_effort_none_merges_to_off",
+      "TestResponsesThinkMode/effort_OFF_大小写不敏感": "test_responses_think_mode_effort_off_case_insensitive"
+    },
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:274-296; all 7 t.Run subtests ported as individually named Rust tests and mapped in subtest_map"
+  },
+  "internal/translate::TestResponsesToAnthropicFunctionCallMerging": {
+    "rust_tests": [
+      "test_responses_to_anthropic_function_call_merging"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:53-94"
+  },
+  "internal/translate::TestResponsesToAnthropicIncompleteToolTurnDropped": {
+    "rust_tests": [
+      "test_responses_to_anthropic_incomplete_tool_turn_dropped"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:143-177"
+  },
+  "internal/translate::TestResponsesToAnthropicLeadingUserInserted": {
+    "rust_tests": [
+      "test_responses_to_anthropic_leading_user_inserted"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:117-142"
+  },
+  "internal/translate::TestResponsesToAnthropicOrphanOutputDropped": {
+    "rust_tests": [
+      "test_responses_to_anthropic_orphan_output_dropped"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:95-116"
+  },
+  "internal/translate::TestResponsesToAnthropicSimple": {
+    "rust_tests": [
+      "test_responses_to_anthropic_simple"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:23-52"
+  },
+  "internal/translate::TestResponsesToAnthropicThinkStyleOverride": {
+    "rust_tests": [
+      "test_responses_to_anthropic_think_style_override"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:210-273"
+  },
+  "internal/translate::TestResponsesToAnthropicThinkingBudget": {
+    "rust_tests": [
+      "test_responses_to_anthropic_thinking_budget"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:178-209"
+  },
+  "internal/translate::TestResponsesToAnthropicToolChoiceAndTools": {
+    "rust_tests": [
+      "test_responses_to_anthropic_tool_choice_and_tools"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:297-337"
+  },
+  "internal/translate::TestStripRepeatedPreamble": {
+    "rust_tests": [
+      "test_strip_repeated_preamble"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:756-775"
+  },
+  "internal/translate::TestStripSearchQueryEcho": {
+    "rust_tests": [
+      "test_strip_search_query_echo"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:776-799"
+  },
+  "internal/translate::TestThinkingEnvelopeRoundTrip": {
+    "rust_tests": [
+      "test_thinking_envelope_round_trip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:338-363"
+  },
+  "internal/translate::TestTranslatingWriterNonStream": {
+    "rust_tests": [
+      "test_translating_writer_non_stream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:935-961"
+  },
+  "internal/translate::TestTranslatingWriterStreamSplitWrite": {
+    "rust_tests": [
+      "test_translating_writer_stream_split_write"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/translate/responses_test.go:962-993"
+  }
+}
