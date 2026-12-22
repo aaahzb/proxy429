@@ -1,0 +1,55 @@
+# Master test plan and coverage mapping
+
+Every entry in `tools/coverage/manifest.json` must map to compiled, passing Rust tests before the port is declared complete. `tools/coverage/verify_completeness.py` is the executable gate.
+
+## Coverage accounting
+
+| Layer | Source | Count | Where verified |
+|---|---|---|---|
+| Go top-level tests | `tools/coverage/go_test_inventory.json` (`packages[*].tests`) | **572** | Per-crate `manifest.merged.json` entries with `status: "verified"` and non-empty `rust_tests` that exist in `cargo test --workspace -- --list` |
+| Go subtests (`t.Run`) observed in baseline `go test -json` | `go_test_inventory.json` (`packages[*].subtests`) | **309** | Mapped per subtest name in the parent test's `subtest_map` to existing Rust test(s). Subtests skipped dynamically inside a Go loop (table cases) that did not appear under `run` in `go test -json` are still covered because porting each table drives all loop cases. |
+| Config keys | `config-key::*` | **88** | `config-key::*` mapped in `tools/coverage/maps/config.json` to Rust tests that load/exercise that exact key (including camelCase and snake_case tags, lazyApply/presence behavior, enum validation, effective values). |
+| HTTP endpoints | `endpoint::<METHOD> <path>` | **35** | Mapped to e2e or handler tests exercising real status/headers/body behavior over HTTP or router `oneshot`. Partition across fragments (disjoint keys): `logview.json` owns all 27 `/__*` endpoints; `translate.json` owns `/v1/responses`, `/responses`, `/v1/alpha/search`, `/alpha/search`, `/v1/chat/completions`, `/chat/completions` (6 entries); `proxy.json` owns `POST /v1/messages` and `POST /v1/messages/count_tokens` (2 entries). Total: 27 + 6 + 2 = 35. |
+| Pinned non-code assets | `tools/coverage/assets.sha256.json` | **19** | SHA256 verified by `verify_completeness.py` on every run. |
+| Reference golden outputs | `golden/*.jsonl` | **29 files, 45,261 records** | Golden tests in owning crates (`golden_<suite>` test names) comparing Rust outputs to recorded Go outputs. |
+
+Exact `/__` endpoint count: 27 `endpoint::... /__...` entries in `manifest.json` (including both `GET /__config` and `POST /__config` and both `GET /__uilang` and `POST /__uilang`). Total endpoints = 27 + 6 + 2 = 35.
+
+Golden totals verified by counting lines in committed `golden/*.jsonl`:
+- `jsonutil`: 3 suites, 14,474 records.
+- `config`: 5 suites, 16,305 records.
+- `platform`: 1 suite, 65 records.
+- `translate`: 10 suites, 9,520 records.
+- `recorder`: 5 suites, 2,690 records.
+- `proxy`: 5 suites, 2,207 records.
+- Sum: 29 suites, **45,261** records.
+
+## Per-package mapping table
+
+Exact Go test file and line ranges for every test live in `tools/coverage/go_test_sources.json`. Use it to read only the relevant line ranges from the Go test files with `Read` (`offset`/`limit`).
+
+| Go package | Top tests | Subtests | Fragment file | Owning Rust crate and test locations | Golden suites covered there |
+|---|---:|---:|---|---|---|
+| `internal/jsonutil` | 2 | 0 (loops inside) | `tools/coverage/maps/jsonutil.json` | `crates/jsonutil` (`src/*` unit tests for private span helpers + `tests/jsonutil_tests.rs` and `tests/golden_jsonutil.rs`) | `jsonutil__locate_top_fields`, `jsonutil__set_top_level`, `jsonutil__helpers` (3 suites, 14,474 records) |
+| `internal/config` | 42 | many (in `manifest.json`) | `tools/coverage/maps/config.json` | `crates/config` (`src/*` unit tests + `tests/config_tests.rs` and `tests/golden_config.rs`); also maps all 88 `config-key::*` entries | `config__match_model`, `config__materialize_lazy`, `config__parse_load_salvage`, `config__effective`, `config__key_notices` (5 suites, 16,305 records) |
+| `internal/platform` | 9 | in `manifest.json` | `tools/coverage/maps/platform.json` | `crates/platform` (`src/*` unit tests + `tests/platform_tests.rs` and `tests/golden_platform.rs`) | `platform__pure` (1 suite, 65 records; skip only the `hijack_os` OS-registry-dependent rows in golden and cover `detect_hijack_risk_with` via mock `SystemProbe`) |
+| `internal/docgen` | 1 | in `manifest.json` | `tools/coverage/maps/docgen.json` (written by parent/docgen worker) | `crates/docgen` (`tests/docgen_tests.rs`) + `logview` `doc_test` parity tests | Cross-checked against `docgen::render` vs Go `Render` text |
+| `internal/translate` | 137 | in `manifest.json` | `tools/coverage/maps/translate.json` | `crates/translate` (`src/**` `#[cfg(test)]` unit tests for private helpers + `tests/*.rs` and `tests/golden_translate.rs`); also maps the 6 `endpoint::POST /v1/responses` `/responses` `/v1/alpha/search` `/alpha/search` `/v1/chat/completions` `/chat/completions` entries | `translate__tool_registry`, `translate__responses_to_anthropic`, `translate__anthropic_to_responses_object`, `translate__off_to_low`, `translate__thinking_stripper`, `translate__dsml`, `translate__search_envelope`, `translate__model_thinking`, `translate__misc_pure`, `translate__stream_traces` (10 suites, 9,520 records) |
+| `internal/recorder` | 7 | in `manifest.json` | `tools/coverage/maps/recorder.json` | `crates/recorder` (`src/*` unit tests + `tests/recorder_tests.rs` and `tests/golden_recorder.rs`) | `recorder__sse_stats_sequence`, `recorder__tool_line_parsers`, `recorder__formatters`, `recorder__cache_obs`, `recorder__lineage_pure` (5 suites, 2,690 records) |
+| `internal/logview` | 79 | in `manifest.json` | `tools/coverage/maps/logview.json` | `crates/logview` (`src/*` unit tests + `tests/*.rs` with `tests/support/mod.rs` script stubs/shims; real `powershell.exe`, MSYS `sh.exe`, and `node` executions); also maps all 27 `endpoint::* /__*` entries | Covered via `status`/`config`/`page`/`doc`/`script` Go tests and cross-checked by differential console scenarios |
+| `internal/proxy` | 296 | in `manifest.json` | `tools/coverage/maps/proxy.json` | `crates/proxy/src/tests/*.rs` (`#[cfg(test)]` unit tests calling `pub(crate)` helpers and private fns) + `crates/proxy/tests/*.rs` public e2e tests + `src/golden_tests.rs` golden suite; also maps `endpoint::POST /v1/messages` and `endpoint::POST /v1/messages/count_tokens` | `proxy__retry_backoff`, `proxy__peek_and_headers`, `proxy__body_analysis`, `proxy__classifier_policies`, `proxy__misc_pure` (5 suites, 2,207 records) |
+
+Note on golden record count: subtotals per crate above (14,474 + 16,305 + 65 + 9,520 + 2,690 + 2,207) sum to exactly **45,261** records across 29 JSONL files.
+
+## Additional coverage beyond the 572 Go tests
+
+1. **Cross-crate black-box binary differential tests** (`tools/differential/diff_harness.py`): run release/debug `proxy429` binary vs `proxy429-go.exe` with scripted mock upstreams over real TCP sockets comparing client status/headers/SSE events/JSON bodies and what upstream received. Expand scenarios to cover: multimodal image fallback, search fallback & summary injection & empty-search guard, compactEffort pin, title-refresh tools restoration, degraded config startup and port fallback, hot reload/switch/Responses listener rebind, lazyApply preview endpoint, config rename/delete/new/switch, and loopback hijack note.
+2. **Smoke tests**: port `test/smoke/smoke.sh` scenarios (reference copy saved at `assets/smoke/smoke-reference.sh`) to run our built Rust `proxy429.exe -no-tray` against our built `mock429.exe` (and/or Python mock) on non-default ephemeral ports in a non-synced temp dir. Write `test/smoke/smoke.sh` (LF line endings) runnable via MSYS `sh.exe` and run it during Phase E verification.
+3. **Concurrency and stress tests**: parallel reload/switch/listener-rebind stress, concurrent streaming + console `__logs/data` polling, concurrent `Flight` append + `SnapshotContent`/`AddFinished` (`cargo test --workspace` default threads plus an explicit stress test).
+4. **Hard-rule audit tests**: Rust tests asserting no model names appear in `.ps1`/`.sh` templates or baked script endpoints (except verbatim rule comments and runtime `grok` enumeration in script logic), `.ps1` and `.sh` functional parity, and the verbatim prohibition comments exist in `src/codex.rs`, `src/grok.rs`, `src/claude.rs` (and generating code).
+
+## Skipped-environment accounting
+
+- In the Go baseline on this Windows host, `TestGrokScriptSHXaiApiKeyLifecycle` and `TestClaudeScriptSHLifecycle` (and inner `.sh` subtests where `grokShell` skipped `sh`) skipped because PATH had no MSYS `bash`/`sh` (only WSL `System32\bash.exe`).
+- In Rust we locate Git's MSYS `sh.exe` (`C:\Users\aaahzb\AppData\Local\Programs\Git\usr\bin\sh.exe`) and execute the `.sh` tests for real. Therefore those Go tests and subtests map to **passing** Rust tests (`status: "verified"`, `verified_skip` is not used for them). Where a Go `t.Run` subtest only ran partially in Go baseline, `go_subtests` lists only subtests Go actually emitted `run` for; our Rust table-driven tests still execute every table row from the Go test source.
+- `verified_skip` is reserved for entries where the same environment dependency is genuinely absent on this machine; all mapped `rust_tests` must still exist in `--list`.
