@@ -73,3 +73,23 @@ Every implementation worker reads this file and `ARCHITECTURE.md` before writing
    - Manifest entry IDs look like `internal/config::TestLoadConfigVars`, `config-key::listen`, `endpoint::GET /__logs`. Only include IDs assigned to your slice (no duplicate keys across fragments).
    - Every `subtest` listed in `manifest.json` under `go_subtests` for that test must appear in `subtest_map` (pointing to the Rust test that covers that subtest's cases, or a list of Rust tests).
 8. Final report format: verdict `PASS`, `ISSUES`, or `BLOCKED`; goal line; crate/slice summary; exact `cargo test` pass count and command run; any Go behavior that was ambiguous and how you resolved it (with file:line evidence); any known gaps. Never claim `PASS` if tests failed or were skipped beyond the documented environment guards.
+
+## 8. Multi-owner crate workflow (`src/` owner readiness for parallel test fan-out)
+
+Large crates (`translate` 137 tests, `logview` 79, `proxy` 295) use two stages so `src/` logic gets one coherent owner and test porting parallelizes without compile collisions. (`recorder` with 7 tests + 5 golden suites and `jsonutil`/`config`/`platform` each use one owner for `src/` and tests.)
+
+`src/` owner must deliver, all green together:
+1. Complete production modules in `crates/<crate>/src/` with exact contract signatures (`06-translate.md` / `07-recorder.md` / `08-logview.md` / `09-proxy.md`) and zero `unimplemented!()` / `todo!()`.
+2. A `#[doc(hidden)] pub mod test_internals` block in `crates/<crate>/src/lib.rs` re-exporting every crate-internal helper (`pub(crate)` functions, types, constants, and struct fields or snapshot constructors for fields) that Go package-internal tests call directly and that integration tests in `tests/*.rs` cannot reach through the top-level `pub` API. Example:
+   ```rust
+   #[doc(hidden)]
+   pub mod test_internals {
+       pub use crate::responses_tools::{canonical_json_for_test as canonical_json, ...};
+   }
+   ```
+   Keep the contract-specified `pub` items at crate root (or the exact module paths given in the contract) AND re-export in `test_internals` if helpful. Document `test_internals` items in `lib.rs` comments so external test workers know exact names/signatures without reading all of `src/`.
+3. `crates/<crate>/tests/support/mod.rs` (`mod support;` in each `tests/*.rs` file): ports shared Go test harness helpers (`testhelpers_test.go` equivalents, SSE chunk collectors, recorder/test `NextHandler` builders, and for `proxy` the `ProxyRig` per `docs/contracts/10-mock429-testkit.md` line 40 with isolated `TempConfigDir`, real ephemeral `127.0.0.1:0` servers or in-process `NextHandler` calls, and clean `Drop` teardown cancelling tasks/listeners). It must compile cleanly and expose `pub` items so downstream test workers never edit `tests/support/`.
+4. Golden suites in `crates/<crate>/tests/golden_<crate>.rs` named `golden_<suite_stem>` (using `testkit::read_golden_jsonl` + `testkit::b64_decode` or `base64` directly) — all passing. Plus a smoke test `crates/<crate>/tests/support_smoke.rs` with `mod support;` proving `tests/support/mod.rs` helpers work.
+5. `src/` unit tests (`#[cfg(test)] mod tests`) for tightly private helpers where appropriate.
+6. Leave a short `## Public and test_internals API surface` reference file at `crates/<crate>/tests/API_SURFACE.md` (plain Markdown list of exact function/method signatures and struct field names from `lib.rs` and `test_internals`, plus what is in `tests/support/mod.rs` with signatures) so parallel test workers in Wave 2B/3B/4B can write tests against exact names on the first try instead of guessing. `tests/API_SURFACE.md` is documentation-only inside `tests/`; test workers read it and do not edit it.
+

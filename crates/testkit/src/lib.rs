@@ -944,3 +944,73 @@ pub fn extract_js_func(source: &str, name: &str) -> Option<String> {
     }
     None
 }
+
+use base64::Engine as _;
+
+pub fn golden_file_path(suite: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("golden")
+        .join(format!("{suite}.jsonl"))
+}
+
+pub fn read_golden_jsonl(suite: &str) -> Vec<Value> {
+    let path = golden_file_path(suite);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read golden {}: {e}", path.display()));
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+        .map(|(i, line)| {
+            serde_json::from_str::<Value>(line)
+                .unwrap_or_else(|e| panic!("parse golden {suite} line {}: {e}", i + 1))
+        })
+        .collect()
+}
+
+pub fn b64_decode(s: &str) -> Vec<u8> {
+    base64::engine::general_purpose::STANDARD
+        .decode(s.as_bytes())
+        .expect("valid standard base64")
+}
+
+pub fn b64_encode(b: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+pub async fn call_next_bytes(
+    next: &p429_pipeline::NextHandler,
+    req: ProxyRequest,
+    cap: usize,
+) -> Result<(u16, http::HeaderMap, Vec<u8>), p429_pipeline::ProxyError> {
+    let resp = next(req).await?;
+    let (st, h, b) = resp.collect(cap).await?;
+    Ok((st.as_u16(), h, b))
+}
+
+pub async fn proxy_call_bytes(
+    next: &p429_pipeline::NextHandler,
+    method: &str,
+    path_and_query: &str,
+    headers: &[(&str, &str)],
+    body: impl Into<Bytes>,
+    cap: usize,
+) -> (u16, http::HeaderMap, Vec<u8>) {
+    let mut req = ProxyRequest::new(
+        http::Method::from_bytes(method.as_bytes()).expect("valid method"),
+        path_and_query,
+        body.into(),
+    );
+    for (k, v) in headers {
+        if let (Ok(name), Ok(val)) = (
+            http::header::HeaderName::from_bytes(k.as_bytes()),
+            http::header::HeaderValue::from_str(v),
+        ) {
+            req.headers.insert(name, val);
+        }
+    }
+    call_next_bytes(next, req, cap)
+        .await
+        .expect("proxy next handler succeeds")
+}

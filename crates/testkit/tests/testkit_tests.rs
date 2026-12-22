@@ -275,3 +275,28 @@ async fn read_chunk_timeout_returns_chunk_and_times_out() {
     }));
     assert!(read_chunk_timeout(&mut slow, Duration::from_millis(100)).await.is_err());
 }
+
+#[test]
+fn golden_jsonl_and_b64_helpers_work() {
+    let rows = read_golden_jsonl("jsonutil__locate_top_fields");
+    assert!(!rows.is_empty());
+    assert!(rows[0].is_object());
+    assert_eq!(b64_encode(b"hello\x00world"), "aGVsbG8Ad29ybGQ=");
+    let raw = b64_decode(&b64_encode(&[0u8, 1, 2, 255, 128]));
+    assert_eq!(raw, vec![0u8, 1, 2, 255, 128]);
+    assert!(golden_file_path("nonexistent_suite").to_string_lossy().contains("nonexistent_suite.jsonl"));
+}
+
+#[tokio::test]
+async fn call_next_and_proxy_call_helpers_work() {
+    let next: p429_pipeline::NextHandler = std::sync::Arc::new(|req: p429_pipeline::ProxyRequest| {
+        Box::pin(async move {
+            let body = format!("{} {}", req.method, req.path());
+            Ok(p429_pipeline::ProxyResponse::from_bytes(202, "text/plain", body))
+        })
+    });
+    let (st, h, b) = proxy_call_bytes(&next, "POST", "/v1/responses?x=1", &[("x-test", "1")], b"{}".to_vec(), 1024).await;
+    assert_eq!(st, 202);
+    assert_eq!(h.get("content-type").unwrap(), "text/plain");
+    assert_eq!(String::from_utf8(b).unwrap(), "POST /v1/responses");
+}
