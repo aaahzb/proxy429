@@ -37,6 +37,9 @@ Every implementation worker reads this file and `ARCHITECTURE.md` before writing
    - `Flight` and shared stores use the interior mutability defined in `ARCHITECTURE.md`. Keep critical sections short, never hold a lock across `.await`, and follow the lock ordering in `ARCHITECTURE.md` (never lock `Finished` while holding a single flight's inner mutex unless `ARCHITECTURE.md` explicitly orders it that way).
    - Log via `log` crate (`log::info!` / `log::warn!` / `log::error!`) or the logger helper in `recorder` so logs reach the log ring and web console like Go's `log.Printf`.
 
+
+7. UTF-8 byte-slice safety: Go `s[:n]` and `copy(dst, src)` are BYTE operations and can split a UTF-8 multi-byte character. In Rust NEVER slice `&s[..n]` or `&s[i..]` on a `String`/`&str` unless the boundary is a known ASCII delimiter position (`is_char_boundary` verified); slice `s.as_bytes()[..n]` into a `Vec<u8>` (or `String::from_utf8_lossy` when returning `String`) so multibyte inputs never panic. Where Go re-marshals a string containing invalid UTF-8 bytes, Go `encoding/json` replaces invalid sequences with `\ufffd` — `String::from_utf8_lossy` produces `\u{fffd}` identically.
+
 ## 3. Verification contract: tests must prove behavior and run green
 
 1. Port every assigned Go test from `tools/coverage/go_test_sources.json` (`file`, `start_line`, `end_line`), including every `t.Run` subtest case table (each subtest case becomes a test row / loop assertion or an individually named `#[test]` mapped in `subtest_map`).
