@@ -1,0 +1,358 @@
+{
+  "endpoint::GET /__claudesetup.ps1": {
+    "rust_tests": [
+      "endpoints::endpoint_get_claude_setup_ps1_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "GET /__claudesetup.ps1 via router_call (127.0.0.1:50000 ConnectInfo) and real loopback HTTP server: 200, Content-Type text/plain; charset=utf-8, Cache-Control no-store, anchors + baking, exact 400 bodies for bad base/ctx/compact/action (and cache on Grok; ignored on non-Grok), 403 for 10.0.0.5:1234/192.0.2.1:1234/missing ConnectInfo."
+  },
+  "endpoint::GET /__claudesetup.sh": {
+    "rust_tests": [
+      "endpoints::endpoint_get_claude_setup_sh_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "GET /__claudesetup.sh via router_call (127.0.0.1:50000 ConnectInfo) and real loopback HTTP server: 200, Content-Type text/plain; charset=utf-8, Cache-Control no-store, anchors + baking, exact 400 bodies for bad base/ctx/compact/action (and cache on Grok; ignored on non-Grok), 403 for 10.0.0.5:1234/192.0.2.1:1234/missing ConnectInfo."
+  },
+  "endpoint::GET /__codexsetup.ps1": {
+    "rust_tests": [
+      "endpoints::endpoint_get_codex_setup_ps1_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "GET /__codexsetup.ps1 via router_call (127.0.0.1:50000 ConnectInfo) and real loopback HTTP server: 200, Content-Type text/plain; charset=utf-8, Cache-Control no-store, anchors + baking, exact 400 bodies for bad base/ctx/compact/action (and cache on Grok; ignored on non-Grok), 403 for 10.0.0.5:1234/192.0.2.1:1234/missing ConnectInfo."
+  },
+  "endpoint::GET /__codexsetup.sh": {
+    "rust_tests": [
+      "endpoints::endpoint_get_codex_setup_sh_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "GET /__codexsetup.sh via router_call (127.0.0.1:50000 ConnectInfo) and real loopback HTTP server: 200, Content-Type text/plain; charset=utf-8, Cache-Control no-store, anchors + baking, exact 400 bodies for bad base/ctx/compact/action (and cache on Grok; ignored on non-Grok), 403 for 10.0.0.5:1234/192.0.2.1:1234/missing ConnectInfo."
+  },
+  "endpoint::GET /__groksetup.ps1": {
+    "rust_tests": [
+      "endpoints::endpoint_get_grok_setup_ps1_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "GET /__groksetup.ps1 via router_call (127.0.0.1:50000 ConnectInfo) and real loopback HTTP server: 200, Content-Type text/plain; charset=utf-8, Cache-Control no-store, anchors + baking, exact 400 bodies for bad base/ctx/compact/action (and cache on Grok; ignored on non-Grok), 403 for 10.0.0.5:1234/192.0.2.1:1234/missing ConnectInfo."
+  },
+  "endpoint::GET /__groksetup.sh": {
+    "rust_tests": [
+      "endpoints::endpoint_get_grok_setup_sh_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "GET /__groksetup.sh via router_call (127.0.0.1:50000 ConnectInfo) and real loopback HTTP server: 200, Content-Type text/plain; charset=utf-8, Cache-Control no-store, anchors + baking, exact 400 bodies for bad base/ctx/compact/action (and cache on Grok; ignored on non-Grok), 403 for 10.0.0.5:1234/192.0.2.1:1234/missing ConnectInfo."
+  },
+  "internal/logview::TestClaudeScriptHandlerBake": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_handler_bake"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:119-174: Full port: 4-param bake ps1/sh anchors, legacy model ignored, no BOM/CR, default empty anchors + 262144/95 defaults."
+  },
+  "internal/logview::TestClaudeScriptHandlerByteHygiene": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_handler_byte_hygiene"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:286-304: CRLF sh template normalized to LF; BOM-prefixed ps1 template stripped of BOM via real handle_claude_script."
+  },
+  "internal/logview::TestClaudeScriptHandlerLocalOnly": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_handler_local_only"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:215-226: 192.0.2.1:1234 -> 403 forbidden (local only)\\n on handler, router, plus local 200 positive control."
+  },
+  "internal/logview::TestClaudeScriptHandlerValidation": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_handler_validation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:175-214: All 7 bad query cases -> 400; 5 restore/legacy/install action cases -> 200 and exact baked anchors."
+  },
+  "internal/logview::TestClaudeScriptPS1LegacyV1Upgrade": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_ps1_legacy_v1_upgrade"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_script_test.go:216-265: Real powershell.exe + C# env shim: env-v1 manifest upgrade reverts model pin, writes exact env-v2 manifest, restores unset."
+  },
+  "internal/logview::TestClaudeScriptPS1Lifecycle": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_ps1_lifecycle"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_script_test.go:126-188: Real powershell.exe + C# env shim: install/refresh/restore, exact env-v2 manifest strings, ANTHROPIC_MODEL kept/warned, hidden token."
+  },
+  "internal/logview::TestClaudeScriptPS1RestoreLeavesEditedValue": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_ps1_restore_leaves_edited_value"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_script_test.go:189-215: User-edited ANTHROPIC_BASE_URL kept with exact notice, untouched AUTH_TOKEN/WINDOW unset, backup dir deleted."
+  },
+  "internal/logview::TestClaudeScriptSHLifecycle": {
+    "rust_tests": [
+      "claude_scripts::test_claude_script_sh_lifecycle"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_script_test.go:266-376: Ran for real via MSYS sh.exe (usr/bin/sh.exe, BASH_VERSION 5.x, /c/Windows verified; Go baseline skipped). Install/refresh/restore, exact rc-v1 manifest, b'y\\n' stdin."
+  },
+  "internal/logview::TestClaudeSetupPS1Markers": {
+    "rust_tests": [
+      "claude_scripts::test_claude_setup_ps1_markers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:21-72: All 4 anchors count==1, 14 markers, __restore__/__keep__/$BAKED_MODEL absent, pure ASCII + prohibition sentence, default base URL."
+  },
+  "internal/logview::TestClaudeSetupSHMarkers": {
+    "rust_tests": [
+      "claude_scripts::test_claude_setup_sh_markers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:73-118: All 4 sh anchors count==1, pure ASCII, shebang #!, all 18 markers, 4 banned strings absent."
+  },
+  "internal/logview::TestCodexScriptDuplicateKeyPS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_duplicate_key_ps1"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:418-446: Real powershell.exe: duplicate top-level approval_policy aborts (non-zero), 'duplicate top-level key' message, no StrictMode leak, seed unchanged, no *.proxy429-tmp leftovers."
+  },
+  "internal/logview::TestCodexScriptFreshMachinePS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_fresh_machine_ps1"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:447-507: Real powershell.exe: fresh machine install creates config.toml without pre-install backup, rerun refresh, restore deletes created config, no catalog."
+  },
+  "internal/logview::TestCodexScriptHandlerBake": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_handler_bake"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:194-252: 4-param bake ps1/sh with legacy model/catalog ignored, no BOM/CR, partial query leaves ctx/compact/action empty + 262144/95 defaults."
+  },
+  "internal/logview::TestCodexScriptHandlerLocalOnly": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_handler_local_only"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:308-322: 192.0.2.1:1234 -> 403 via handler and router; local 200 positive control."
+  },
+  "internal/logview::TestCodexScriptHandlerValidation": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_handler_validation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:253-307: All 12 bad query cases -> 400 with exact bodies; 4 restore cases + legacy model/catalog 200 checks."
+  },
+  "internal/logview::TestCodexScriptLeavesUserCatalogPS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_leaves_user_catalog_ps1"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:283-336: Pre-existing proxy429-models.json untouched byte-exact on install/rerun/restore, never referenced in config, catalog_value= in manifest."
+  },
+  "internal/logview::TestCodexScriptLegacyCatalogCleanupPS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_legacy_catalog_cleanup_ps1"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:337-417: v2.1.0 manifest-owned catalog deleted on rerun with exact notice, config rebuilt clean, exact manifest lines, byte-identical second rerun, tomllib valid."
+  },
+  "internal/logview::TestCodexScriptMenuBomAndCommentPS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_menu_bom_and_comment_ps1_double_quoted",
+      "codex_scripts::test_codex_script_menu_bom_and_comment_ps1_single_quoted"
+    ],
+    "subtest_map": {
+      "TestCodexScriptMenuBomAndCommentPS1/double-quoted": "codex_scripts::test_codex_script_menu_bom_and_comment_ps1_double_quoted",
+      "TestCodexScriptMenuBomAndCommentPS1/single-quoted": "codex_scripts::test_codex_script_menu_bom_and_comment_ps1_single_quoted"
+    },
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:508-576: Both t.Run subtests ported 1-to-1 to named tests running real powershell.exe with BOM seed, inline-commented double/single-quoted base_url, interactive menu stdin '1\\n', provider-block base_url winning over stale manifest, window/web checks, no BOM/catalog, tomllib valid."
+  },
+  "internal/logview::TestCodexScriptNeverTouchesUserModelsPS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_never_touches_user_models_ps1"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:577-625: User models.json byte-exact across install/user-edit/rerun/restore, no quarantine backup, no Moved report."
+  },
+  "internal/logview::TestCodexScriptWindowLifecyclePS1": {
+    "rust_tests": [
+      "codex_scripts::test_codex_script_window_lifecycle_ps1"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_script_test.go:176-282: Install/rerun/restore with richSeed, exact assert_keep_rebuilt (131072/117964 -> 200000/170000), backup/prev config exact, manifest lines, user models.json intact, tomllib valid."
+  },
+  "internal/logview::TestCodexSetupPS1Markers": {
+    "rust_tests": [
+      "codex_scripts::test_codex_setup_ps1_markers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:22-101: All 4 anchors count==1, all counts (Ensure-NoProxyForLoopback==2, Proxy429 Local Proxy==1), KeepOut lines, 11 banned, 3 web markers, pure ASCII."
+  },
+  "internal/logview::TestCodexSetupSHMarkers": {
+    "rust_tests": [
+      "codex_scripts::test_codex_setup_sh_markers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:102-193: All 4 sh anchors count==1, pure ASCII, shebang, Proxy429 Local Proxy==1, 11 markers, 10 banned strings."
+  },
+  "internal/logview::TestCodexSetupWritesNoModelName": {
+    "rust_tests": [
+      "codex_scripts::test_codex_setup_writes_no_model_name"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:323-356: Both ps1 and sh templates contain window KeepOut/KR_OUT lines, __keep__, prohibition sentence, web_search live, supports_standalone_web_search; no preferred_auth_method/model_catalog_json."
+  },
+  "internal/logview::TestGrokScriptCacheFriendlyMerge": {
+    "rust_tests": [
+      "cache_merge::grok_cache_merge_ps1_append_then_idempotent",
+      "cache_merge::grok_cache_merge_ps1_baked_window_values",
+      "cache_merge::grok_cache_merge_ps1_cache_off_keeps_commented_table",
+      "cache_merge::grok_cache_merge_ps1_cache_off_keeps_sibling_keys",
+      "cache_merge::grok_cache_merge_ps1_cache_off_leaves_user_value",
+      "cache_merge::grok_cache_merge_ps1_cache_off_on_off_round_trip",
+      "cache_merge::grok_cache_merge_ps1_cache_off_removes_table",
+      "cache_merge::grok_cache_merge_ps1_cache_unspecified_leaves_table",
+      "cache_merge::grok_cache_merge_ps1_conflict_inline_no_space",
+      "cache_merge::grok_cache_merge_ps1_conflict_inline_pruning_in_compaction",
+      "cache_merge::grok_cache_merge_ps1_conflict_quoted_pruning_in_compaction",
+      "cache_merge::grok_cache_merge_ps1_conflict_top_level_dotted_key",
+      "cache_merge::grok_cache_merge_ps1_conflict_top_level_quoted_inline",
+      "cache_merge::grok_cache_merge_ps1_enumeration_failure_skips_model_windows",
+      "cache_merge::grok_cache_merge_ps1_existing_spaced_header",
+      "cache_merge::grok_cache_merge_ps1_fresh_install_addresses_only",
+      "cache_merge::grok_cache_merge_ps1_insert_key_at_eof",
+      "cache_merge::grok_cache_merge_ps1_insert_key_into_existing_table",
+      "cache_merge::grok_cache_merge_ps1_models_multiline_content_not_rewritten",
+      "cache_merge::grok_cache_merge_ps1_multiline_backup_value_not_restored",
+      "cache_merge::grok_cache_merge_ps1_multiline_content_not_rewritten",
+      "cache_merge::grok_cache_merge_ps1_option_off_leaves_table_alone",
+      "cache_merge::grok_cache_merge_ps1_rewrite_existing_endpoints_and_features",
+      "cache_merge::grok_cache_merge_ps1_rewrite_existing_retained",
+      "cache_merge::grok_cache_merge_ps1_rewrite_quoted_retained",
+      "cache_merge::grok_cache_merge_ps1_sibling_dotted_key_still_appends",
+      "cache_merge::grok_cache_merge_ps1_v1_migration_cleanup",
+      "cache_merge::grok_cache_merge_ps1_v1_migration_rerun_keeps_user_content",
+      "grok_scripts::test_grok_cache_merge_all_sh"
+    ],
+    "subtest_map": {
+      "TestGrokScriptCacheFriendlyMerge/ps1/append-then-idempotent": "cache_merge::grok_cache_merge_ps1_append_then_idempotent",
+      "TestGrokScriptCacheFriendlyMerge/ps1/baked-window-values": "cache_merge::grok_cache_merge_ps1_baked_window_values",
+      "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-keeps-commented-table": "cache_merge::grok_cache_merge_ps1_cache_off_keeps_commented_table",
+      "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-keeps-sibling-keys": "cache_merge::grok_cache_merge_ps1_cache_off_keeps_sibling_keys",
+      "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-leaves-user-value": "cache_merge::grok_cache_merge_ps1_cache_off_leaves_user_value",
+      "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-on-off-round-trip": "cache_merge::grok_cache_merge_ps1_cache_off_on_off_round_trip",
+      "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-removes-table": "cache_merge::grok_cache_merge_ps1_cache_off_removes_table",
+      "TestGrokScriptCacheFriendlyMerge/ps1/cache-unspecified-leaves-table": "cache_merge::grok_cache_merge_ps1_cache_unspecified_leaves_table",
+      "TestGrokScriptCacheFriendlyMerge/ps1/conflict-inline-no-space": "cache_merge::grok_cache_merge_ps1_conflict_inline_no_space",
+      "TestGrokScriptCacheFriendlyMerge/ps1/conflict-inline-pruning-in-compaction": "cache_merge::grok_cache_merge_ps1_conflict_inline_pruning_in_compaction",
+      "TestGrokScriptCacheFriendlyMerge/ps1/conflict-quoted-pruning-in-compaction": "cache_merge::grok_cache_merge_ps1_conflict_quoted_pruning_in_compaction",
+      "TestGrokScriptCacheFriendlyMerge/ps1/conflict-top-level-dotted-key": "cache_merge::grok_cache_merge_ps1_conflict_top_level_dotted_key",
+      "TestGrokScriptCacheFriendlyMerge/ps1/conflict-top-level-quoted-inline": "cache_merge::grok_cache_merge_ps1_conflict_top_level_quoted_inline",
+      "TestGrokScriptCacheFriendlyMerge/ps1/enumeration-failure-skips-model-windows": "cache_merge::grok_cache_merge_ps1_enumeration_failure_skips_model_windows",
+      "TestGrokScriptCacheFriendlyMerge/ps1/existing-spaced-header": "cache_merge::grok_cache_merge_ps1_existing_spaced_header",
+      "TestGrokScriptCacheFriendlyMerge/ps1/fresh-install-addresses-only": "cache_merge::grok_cache_merge_ps1_fresh_install_addresses_only",
+      "TestGrokScriptCacheFriendlyMerge/ps1/insert-key-at-eof": "cache_merge::grok_cache_merge_ps1_insert_key_at_eof",
+      "TestGrokScriptCacheFriendlyMerge/ps1/insert-key-into-existing-table": "cache_merge::grok_cache_merge_ps1_insert_key_into_existing_table",
+      "TestGrokScriptCacheFriendlyMerge/ps1/models-multiline-content-not-rewritten": "cache_merge::grok_cache_merge_ps1_models_multiline_content_not_rewritten",
+      "TestGrokScriptCacheFriendlyMerge/ps1/multiline-backup-value-not-restored": "cache_merge::grok_cache_merge_ps1_multiline_backup_value_not_restored",
+      "TestGrokScriptCacheFriendlyMerge/ps1/multiline-content-not-rewritten": "cache_merge::grok_cache_merge_ps1_multiline_content_not_rewritten",
+      "TestGrokScriptCacheFriendlyMerge/ps1/option-off-leaves-table-alone": "cache_merge::grok_cache_merge_ps1_option_off_leaves_table_alone",
+      "TestGrokScriptCacheFriendlyMerge/ps1/rewrite-existing-endpoints-and-features": "cache_merge::grok_cache_merge_ps1_rewrite_existing_endpoints_and_features",
+      "TestGrokScriptCacheFriendlyMerge/ps1/rewrite-existing-retained": "cache_merge::grok_cache_merge_ps1_rewrite_existing_retained",
+      "TestGrokScriptCacheFriendlyMerge/ps1/rewrite-quoted-retained": "cache_merge::grok_cache_merge_ps1_rewrite_quoted_retained",
+      "TestGrokScriptCacheFriendlyMerge/ps1/sibling-dotted-key-still-appends": "cache_merge::grok_cache_merge_ps1_sibling_dotted_key_still_appends",
+      "TestGrokScriptCacheFriendlyMerge/ps1/v1-migration-cleanup": "cache_merge::grok_cache_merge_ps1_v1_migration_cleanup",
+      "TestGrokScriptCacheFriendlyMerge/ps1/v1-migration-rerun-keeps-user-content": "cache_merge::grok_cache_merge_ps1_v1_migration_rerun_keeps_user_content",
+      "TestGrokScriptCacheFriendlyMerge/ps1": [
+        "cache_merge::grok_cache_merge_ps1_append_then_idempotent",
+        "cache_merge::grok_cache_merge_ps1_baked_window_values",
+        "cache_merge::grok_cache_merge_ps1_cache_off_keeps_commented_table",
+        "cache_merge::grok_cache_merge_ps1_cache_off_keeps_sibling_keys",
+        "cache_merge::grok_cache_merge_ps1_cache_off_leaves_user_value",
+        "cache_merge::grok_cache_merge_ps1_cache_off_on_off_round_trip",
+        "cache_merge::grok_cache_merge_ps1_cache_off_removes_table",
+        "cache_merge::grok_cache_merge_ps1_cache_unspecified_leaves_table",
+        "cache_merge::grok_cache_merge_ps1_conflict_inline_no_space",
+        "cache_merge::grok_cache_merge_ps1_conflict_inline_pruning_in_compaction",
+        "cache_merge::grok_cache_merge_ps1_conflict_quoted_pruning_in_compaction",
+        "cache_merge::grok_cache_merge_ps1_conflict_top_level_dotted_key",
+        "cache_merge::grok_cache_merge_ps1_conflict_top_level_quoted_inline",
+        "cache_merge::grok_cache_merge_ps1_enumeration_failure_skips_model_windows",
+        "cache_merge::grok_cache_merge_ps1_existing_spaced_header",
+        "cache_merge::grok_cache_merge_ps1_fresh_install_addresses_only",
+        "cache_merge::grok_cache_merge_ps1_insert_key_at_eof",
+        "cache_merge::grok_cache_merge_ps1_insert_key_into_existing_table",
+        "cache_merge::grok_cache_merge_ps1_models_multiline_content_not_rewritten",
+        "cache_merge::grok_cache_merge_ps1_multiline_backup_value_not_restored",
+        "cache_merge::grok_cache_merge_ps1_multiline_content_not_rewritten",
+        "cache_merge::grok_cache_merge_ps1_option_off_leaves_table_alone",
+        "cache_merge::grok_cache_merge_ps1_rewrite_existing_endpoints_and_features",
+        "cache_merge::grok_cache_merge_ps1_rewrite_existing_retained",
+        "cache_merge::grok_cache_merge_ps1_rewrite_quoted_retained",
+        "cache_merge::grok_cache_merge_ps1_sibling_dotted_key_still_appends",
+        "cache_merge::grok_cache_merge_ps1_v1_migration_cleanup",
+        "cache_merge::grok_cache_merge_ps1_v1_migration_rerun_keeps_user_content"
+      ],
+      "TestGrokScriptCacheFriendlyMerge/sh": "grok_scripts::test_grok_cache_merge_all_sh"
+    },
+    "status": "verified",
+    "notes": "internal/logview/grok_script_test.go:73-711: All 28 Go table cases verified field-for-field identical to script_harness::grok_script_cases() (0 diffs). Each .../ps1/<case> has its own #[tokio::test] running run_grok_named_case(..., \"ps1\", case); .../ps1 maps to all 28 of those tests; .../sh maps to test_grok_cache_merge_all_sh which runs ALL 28 sh cases concurrently via MSYS sh.exe asserting every want/forbidden/want_out/manifest count and Python tomllib validity."
+  },
+  "internal/logview::TestGrokScriptSHXaiApiKeyLifecycle": {
+    "rust_tests": [
+      "grok_scripts::test_grok_script_sh_xai_api_key_lifecycle"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/grok_script_test.go:712-891: Ran for real via MSYS sh.exe (usr/bin/sh.exe, BASH_VERSION 5.x, /c/Windows verified; Go baseline skipped). All 3 scenarios: install/rerun/restore with exact xai-api-key-created marker and b'y\\n', pre-exported key kept, edited block left in place."
+  },
+  "internal/logview::TestLogViewerSetupClientSwitch": {
+    "rust_tests": [
+      "claude_scripts::test_log_viewer_setup_client_switch"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/claude_test.go:227-285: All 27 want markers in LOG_VIEWER_HTML, genClaudeCmds(); >= 4, setupClient < setupCtx < setupCompact < codexBox with zero </div> between."
+  },
+  "internal/logview::TestLogViewerSharedWindowRow": {
+    "rust_tests": [
+      "codex_scripts::test_log_viewer_shared_window_row"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "internal/logview/codex_test.go:357-387: All 12 shared-window-row want strings and 12 banned model-picker strings checked against LOG_VIEWER_HTML."
+  }
+}
