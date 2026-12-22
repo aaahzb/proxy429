@@ -26,6 +26,11 @@ def load_ownership():
 
 def check_fragment_allowed_ids(frag_name, data):
     ownership = load_ownership()
+    if ownership and frag_name not in ownership:
+        raise ValueError(
+            f"{frag_name}: fragment filename is not registered in tools/coverage/plan/ownership.json "
+            f"(use only the fragment filename assigned in your brief; never invent translate.json/logview.json/proxy.json)"
+        )
     if frag_name not in ownership:
         return
     allowed = set(ownership[frag_name])
