@@ -1,0 +1,211 @@
+{
+  "internal/translate::TestAdaptiveThinkingDefaultModel": {
+    "rust_tests": [
+      "test_adaptive_thinking_default_model"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:69-87. Exact Go body plus non-vacuous temperature=0.7 suppression check. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestAdaptiveThinkingEffortMapping": {
+    "rust_tests": [
+      "test_adaptive_thinking_effort_mapping"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:88-113. opus-4-8 effort=high adaptive+output_config and no-effort negative control. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestAdaptiveThinkingExplicitNone": {
+    "rust_tests": [
+      "test_adaptive_thinking_explicit_none"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:114-164. fable-5 clamp to low vs opus-4-8 disabled with temperature=0.5 passthrough. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatImageContent": {
+    "rust_tests": [
+      "test_chat_image_content"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:152-179. Exact text and base64 image source fields. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatToAnthropicToolLoop": {
+    "rust_tests": [
+      "test_chat_to_anthropic_tool_loop"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:70-129. Exact system/max_tokens/tools/tool_choice/3-message/tool_use/tool_result assertions. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatToolChoiceKeywords": {
+    "rust_tests": [
+      "test_chat_tool_choice_keywords"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:130-151. All 3 keyword rows auto/none/required ported. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatTranslatingWriterBufferedError": {
+    "rust_tests": [
+      "test_chat_translating_writer_buffered_error"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:355-377. Exact status 400, error message/type, application/json header and byte-exact write_chat_error JSON body. Handler-lane non-200 checks also run in chat_lane_client_headers_meta_ctrl_and_errors. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatTranslatingWriterBufferedJSON": {
+    "rust_tests": [
+      "test_chat_translating_writer_buffered_json"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:319-354. Exact buffered msg fixture from chat_test.go:326-328 plus every finish_reason branch via ChatTranslatingWriter JSON output. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatTranslatingWriterInterrupted": {
+    "rust_tests": [
+      "test_chat_translating_writer_interrupted"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:378-410. Both stream error-chunk branch and non-stream 502 JSON branch with complete-stream positive control. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatTranslatingWriterNonStreamClient": {
+    "rust_tests": [
+      "test_chat_translating_writer_non_stream_client"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:273-318. Exact application/json chat.completion fields and usage. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestChatTranslatingWriterStream": {
+    "rust_tests": [
+      "test_chat_translating_writer_stream",
+      "chat_writer_ctrl_down_tap_and_pending_bytes"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:180-272. All chunk/usage/tool_calls/[DONE] assertions; adds include_usage=false control, exact SSE tail, ChatTranslate down_tap sync and take_pending_bytes drain. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestCodexEffortToAnthropic": {
+    "rust_tests": [
+      "test_codex_effort_to_anthropic"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:44-68. All 7 mapped effort rows, 5 empty-result rows, 5 disabled rows and negative controls. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestForcedToolChoiceThinkingConflict": {
+    "rust_tests": [
+      "test_forced_tool_choice_thinking_conflict"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:219-255. fable-5 error and opus-4-8 thinking disabled, temperature 0.7 restored, tool_choice tool kept. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestReasoningEchoBufferedJSON": {
+    "rust_tests": [
+      "test_reasoning_echo_buffered_json"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_effort_echo_test.go:122-141. Exact count>=2 plus per-event reasoning checks on buffered JSON backfill. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestReasoningEchoNonStream": {
+    "rust_tests": [
+      "test_reasoning_echo_non_stream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_effort_echo_test.go:101-121. Exact non-stream reasoning effort/summary echo and application/json header. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestReasoningEchoStreaming": {
+    "rust_tests": [
+      "test_reasoning_echo_streaming"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_effort_echo_test.go:32-62. Exact count>=2 and per-event reasoning checks; verifies sequence_number order and reasoning on created/in_progress/completed. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestReasoningEffortOverride": {
+    "rust_tests": [
+      "test_reasoning_effort_override",
+      "reasoning_effort_ctrl_sync_and_idempotency",
+      "responses_handler_reasoning_echo_and_local_guards"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_effort_echo_test.go:63-83. Exact pin override assertions; extra mapped tests cover ResponseControl set/clear/no-override sync_from_ctrl idempotency and end-to-end serve_responses/responses_handler route pin and clear overrides. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestReasoningEffortOverrideCreatesEcho": {
+    "rust_tests": [
+      "test_reasoning_effort_override_creates_echo"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_effort_echo_test.go:84-100. Exact pin-only echo plus no-pin and empty-string pin negative controls. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestResponsesReasoningEchoFiltering": {
+    "rust_tests": [
+      "test_responses_reasoning_echo_filtering",
+      "test_responses_reasoning_echo_filtering_absent",
+      "test_responses_reasoning_echo_filtering_null",
+      "test_responses_reasoning_echo_filtering_empty_object",
+      "test_responses_reasoning_echo_filtering_non_string_effort",
+      "test_responses_reasoning_echo_filtering_effort_only",
+      "test_responses_reasoning_echo_filtering_both_fields"
+    ],
+    "subtest_map": {
+      "TestResponsesReasoningEchoFiltering/absent": "test_responses_reasoning_echo_filtering_absent",
+      "TestResponsesReasoningEchoFiltering/both_fields": "test_responses_reasoning_echo_filtering_both_fields",
+      "TestResponsesReasoningEchoFiltering/effort_only": "test_responses_reasoning_echo_filtering_effort_only",
+      "TestResponsesReasoningEchoFiltering/empty_object": "test_responses_reasoning_echo_filtering_empty_object",
+      "TestResponsesReasoningEchoFiltering/non-string_effort": "test_responses_reasoning_echo_filtering_non_string_effort",
+      "TestResponsesReasoningEchoFiltering/null": "test_responses_reasoning_echo_filtering_null"
+    },
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_effort_echo_test.go:142-178. All 6 table rows asserted; 6 per-subtest Rust tests mapped 1:1 in subtest_map plus a combined table test. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestServeChatCompletionsTranslatesBody": {
+    "rust_tests": [
+      "test_serve_chat_completions_translates_body",
+      "chat_lane_client_headers_meta_ctrl_and_errors"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/chat_test.go:411-442. Uses fresh per-test ConfigState/TranslateState instead of global config.Store (chat_test.go:412-414). Verifies /v1/messages path, stream:true, chat chunks and [DONE]; extra mapped test checks fresh content-type/anthropic-version, auth/x-api-key non-empty positive and missing/empty negative controls, no OpenAI/chatgpt-account-id headers, meta.translated=Chat, conv_id empty, req_down=raw, ChatTranslate ctrl down_tap-only capabilities and None hook peeks, include_usage on/off, non-200 write_chat_error parity, transport 502, and local-only 403 on remote_addr 192.0.2.9:1234 (without router ConnectInfo default). Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestThinkingHistoryInvalid": {
+    "rust_tests": [
+      "test_thinking_history_invalid"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:165-195. fable-5 error, sonnet-5 adaptive try-first, gpt-5-codex enabled budget 16000. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestThinkingHistoryValidWithEnvelope": {
+    "rust_tests": [
+      "test_thinking_history_valid_with_envelope"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:196-218. encode_thinking_envelope replay restores valid history and adaptive thinking. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestThinkingModelClassification": {
+    "rust_tests": [
+      "test_thinking_model_classification"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:11-43. All 10 adaptive and 5 non-adaptive models plus default/cannot-disable booleans. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  },
+  "internal/translate::TestTrailingTurnSupportsThinking": {
+    "rust_tests": [
+      "test_trailing_turn_supports_thinking"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported from internal/translate/responses_adaptive_test.go:256-293. All 5 Go cases plus empty messages, empty tool_use_id, missing preceding assistant and non-array content branches. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+  }
+}
