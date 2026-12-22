@@ -10,7 +10,8 @@ This file is the standing recipe for workers that port Go tests into `crates/<cr
 ## Hard fences
 
 1. Write ONLY:
-   - your assigned `crates/<crate>/tests/<group>.rs` (and `crates/<crate>/tests/<group>_blocked.rs` ONLY if needed — see below),
+   - your assigned `crates/<crate>/tests/<group>.rs` and (optional, for splitting large files cleanly) submodules under `crates/<crate>/tests/<group>/*.rs` declared with `#[path = "<group>/<file>.rs"] mod <name>;` from `<group>.rs` (NEVER create another top-level `tests/*.rs` file except the optional `<group>_blocked.rs` below — Cargo compiles every top-level `tests/*.rs` into its own test target, whereas `tests/<group>/*.rs` compiles into your `<group>` target), and use distinct test function names so `<name>` in `--list` resolves uniquely (`rn == mapped` or `rn.endswith("::" + mapped)`),
+   - (optional, ONLY for proven `src/` bugs) `crates/<crate>/tests/<group>_blocked.rs`,
    - your assigned `tools/coverage/maps/<slice>.json` fragment(s),
    - temporary scripts under `.baseline/tmp-<group>/` (gitignored workspace dir; NEVER create `.tmp*` or `tmp_*` inside `crates/`, and delete `.baseline/tmp-<group>/` before finishing).
 2. Never edit `src/**`, `Cargo.toml`, `Cargo.lock`, `tests/support/**`, `tests/golden_*.rs`, other workers' `tests/*.rs` or `tools/coverage/maps/*.json` files, `assets/**`, `golden/**`, `docs/**`, or other crates. Never run `cargo clean`, never set `CARGO_TARGET_DIR`, never pass `--test-threads=1`. If a test is flaky under parallel execution, fix the test's isolation/synchronization, never serialize the whole suite.

@@ -85,7 +85,7 @@ def main():
     ap.add_argument("--crate", required=True)
     ap.add_argument("--allow-dir", action="append", default=[])
     ap.add_argument("--allow-file", action="append", default=[])
-    ap.add_argument("--fragments", required=True, help="comma-separated fragment filenames in maps/")
+    ap.add_argument("--fragments", default="", help="comma-separated fragment filenames in maps/ (optional only with --allow-src Stage A)")
     ap.add_argument("--test-target", action="append", default=[], help="integration target in tests/<name>.rs")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--allow-src", action="store_true", help="allow changes under crate src/ and tests/support/")
@@ -100,11 +100,12 @@ def main():
     allow_dirs = [norm_rel(d).rstrip("/") + "/" for d in args.allow_dir]
     allow_files = {norm_rel(f) for f in args.allow_file}
 
-    protected_prefixes = [f"{crate_rel}/tests/support/"]
+    protected_prefixes = []
     protected_files = {"Cargo.toml", "Cargo.lock"}
     protected_prefixes += ["assets/", "golden/"]
     if not args.allow_src:
         protected_prefixes.append(f"{crate_rel}/src/")
+        protected_prefixes.append(f"{crate_rel}/tests/support/")
 
     if not args.skip_git_scope:
         changed = git_changed_paths()
@@ -142,6 +143,9 @@ def main():
                 code = line.split("//", 1)[0]
                 if "unimplemented!(" in code or "todo!(" in code:
                     failures.append(f"{norm_rel(rs.relative_to(ROOT))}:{i}: forbidden macro in src: {code.strip()[:80]}")
+
+    if not args.fragments.strip() and not args.allow_src:
+        failures.append("--fragments is required for Stage B test workers (only --allow-src Stage A may omit it)")
 
     frag_names = [f.strip() for f in args.fragments.split(",") if f.strip()]
     maps_dir = ROOT / "tools" / "coverage" / "maps"
