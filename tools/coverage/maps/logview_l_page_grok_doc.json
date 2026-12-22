@@ -1,0 +1,242 @@
+{
+  "endpoint::GET /__configs": {
+    "rust_tests": [
+      "endpoint_get_configs_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "endpoint::POST /__delconfig": {
+    "rust_tests": [
+      "endpoint_post_delconfig_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "endpoint::POST /__newconfig": {
+    "rust_tests": [
+      "endpoint_post_newconfig_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "endpoint::POST /__renameconfig": {
+    "rust_tests": [
+      "endpoint_post_renameconfig_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "endpoint::POST /__switch": {
+    "rust_tests": [
+      "endpoint_post_switch_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestCompactionConsoleBadge": {
+    "rust_tests": [
+      "test_compaction_console_badge"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestConfigErrorBanner": {
+    "rust_tests": [
+      "test_config_error_banner"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestDocBrowserChrome": {
+    "rust_tests": [
+      "test_doc_browser_chrome"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestDocCoversConfigExampleKeys": {
+    "rust_tests": [
+      "test_doc_covers_config_example_keys"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestDocEnglishHasNoHan": {
+    "rust_tests": [
+      "test_doc_english_has_no_han"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestDocSectionParity": {
+    "rust_tests": [
+      "test_doc_section_parity"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestFlightInfoCompactionJSON": {
+    "rust_tests": [
+      "test_flight_info_compaction_json"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestFlightInfoLastJSON": {
+    "rust_tests": [
+      "test_flight_info_last_json"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestFlightInfoTitleRefreshJSON": {
+    "rust_tests": [
+      "test_flight_info_title_refresh_json"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestGrokScriptHandlerBake": {
+    "rust_tests": [
+      "test_grok_script_handler_bake"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestGrokScriptHandlerIgnoresOldParams": {
+    "rust_tests": [
+      "test_grok_script_handler_ignores_old_params"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestGrokScriptHandlerLocalOnly": {
+    "rust_tests": [
+      "test_grok_script_handler_local_only"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestGrokScriptHandlerValidation": {
+    "rust_tests": [
+      "test_grok_script_handler_validation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestGrokSetupPS1Markers": {
+    "rust_tests": [
+      "test_grok_setup_ps1_markers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestGrokSetupSHMarkers": {
+    "rust_tests": [
+      "test_grok_setup_sh_markers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestLogViewerGrokCacheToggle": {
+    "rust_tests": [
+      "test_log_viewer_grok_cache_toggle"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestLogViewerLineageLastTag": {
+    "rust_tests": [
+      "test_log_viewer_lineage_last_tag"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestLogViewerParserCoversSearchBlocks": {
+    "rust_tests": [
+      "test_log_viewer_parser_covers_search_blocks"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestMergedStreamTable": {
+    "rust_tests": [
+      "test_merged_stream_table"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestParseSSEHTMLRendersSearchBlocks": {
+    "rust_tests": [
+      "test_parse_sse_html_renders_search_blocks"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestSearchGuardConsoleBadge": {
+    "rust_tests": [
+      "test_search_guard_console_badge"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestSingleScrollRegion": {
+    "rust_tests": [
+      "test_single_scroll_region"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestStatusLampFixedSlot": {
+    "rust_tests": [
+      "test_status_lamp_fixed_slot"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestTitleRefreshConsoleBadge": {
+    "rust_tests": [
+      "test_title_refresh_console_badge"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/logview::TestTokensColumn": {
+    "rust_tests": [
+      "test_tokens_column"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  }
+}
