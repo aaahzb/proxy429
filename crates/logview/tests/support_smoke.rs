@@ -861,7 +861,11 @@ async fn smoke_grok_sh_xai_api_key_full_lifecycle() {
 async fn smoke_msys_stubs_and_sh_lifecycles() {
     sh::test_msys_sh_available();
     let sh_path = sh::msys_sh();
-    assert_eq!(sh_path, PathBuf::from(r"C:\Users\aaahzb\AppData\Local\Programs\Git\usr\bin\sh.exe"), "find_msys_sh path");
+    if cfg!(windows) {
+        assert_eq!(sh_path, PathBuf::from(r"C:\Users\aaahzb\AppData\Local\Programs\Git\usr\bin\sh.exe"), "find_msys_sh path");
+    } else {
+        assert!(sh_path.is_file(), "native POSIX shell must exist: {}", sh_path.display());
+    }
 
     // 1) bash & sleep stubs resolve from stub dir (never WSL bash) and timed wait works
     let work = tempfile::tempdir().unwrap();
@@ -980,8 +984,11 @@ fn read_file_str(p: &Path) -> String {
 
 #[tokio::test]
 async fn smoke_ps1_lifecycles_and_grok_runner() {
-    // 1) Claude .ps1 full lifecycle with C# [Environment]:: shim (claude_script_test.go:126)
     let work = tempfile::tempdir().unwrap();
+    let rig = new_rig();
+    // .ps1 lifecycle execution is Windows-only; Go skips it on Linux/macOS too.
+    if sh::powershell_available() {
+    // 1) Claude .ps1 full lifecycle with C# [Environment]:: shim (claude_script_test.go:126)
     let chome = work.path().join("claude-home");
     let cenv = work.path().join("env-dir");
     std::fs::create_dir_all(&chome).unwrap();
@@ -991,7 +998,6 @@ async fn smoke_ps1_lifecycles_and_grok_runner() {
     sh::seed_user_env(&cenv, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "111");
     sh::seed_user_env(&cenv, "ANTHROPIC_MODEL", "claude-opus-pin");
 
-    let rig = new_rig();
     let b1 = sh::fetch_baked_script(&rig.state, "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=131072&compact=90").await;
     assert_eq!(b1.status, 200);
     let out1 = sh::must_run_claude_ps1(&b1.body, &chome, &cenv, "").await;
@@ -1038,6 +1044,9 @@ async fn smoke_ps1_lifecycles_and_grok_runner() {
     assert!(ok_r, "codex restore failed: {out_r}");
     assert_eq!(read_file_str(&xhome.join("config.toml")), sh::RICH_SEED);
     assert!(!xhome.join("backup-proxy429").exists());
+    } else {
+        eprintln!("SKIP smoke_ps1_lifecycles: PowerShell not available on this host (Windows-only)");
+    }
 
     // 3) Grok case runner smoke across ps1 + sh variants (concurrent to stay fast)
     let names = [

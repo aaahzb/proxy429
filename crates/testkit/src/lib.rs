@@ -589,15 +589,31 @@ fn msys_shell_candidates() -> Vec<PathBuf> {
         }
     };
 
-    if let Some(path_env) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_env) {
-            let lower = dir.to_string_lossy().to_lowercase();
-            if lower.contains("\\windows\\system32") || lower.contains("\\windows\\syswow64") {
-                continue; // skip WSL launcher stubs
+    if cfg!(windows) {
+        if let Some(path_env) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path_env) {
+                let lower = dir.to_string_lossy().to_lowercase();
+                if lower.contains("\\windows\\system32") || lower.contains("\\windows\\syswow64") {
+                    continue; // skip WSL launcher stubs
+                }
+                push_unique(dir.join("bash.exe"));
+                push_unique(dir.join("sh.exe"));
             }
-            push_unique(dir.join("bash.exe"));
-            push_unique(dir.join("sh.exe"));
         }
+    } else {
+        // Unix: native POSIX shells, preferring bash then sh (mirrors Go grokShell).
+        if let Some(path_env) = std::env::var_os("PATH") {
+            let dirs: Vec<PathBuf> = std::env::split_paths(&path_env).collect();
+            for name in ["bash", "sh"] {
+                for dir in &dirs {
+                    push_unique(dir.join(name));
+                }
+            }
+        }
+        for p in ["/bin/bash", "/usr/bin/bash", "/bin/sh", "/usr/bin/sh"] {
+            push_unique(PathBuf::from(p));
+        }
+        return out;
     }
 
     let mut roots: Vec<PathBuf> = Vec::new();

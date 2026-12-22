@@ -1,0 +1,71 @@
+# CI: run the Rust verification pipeline (workspace tests, clippy, build.sh, smoke) on every
+# push to main and every PR, on all three target platforms.
+# Node (console JS checks) and Python 3.12 (tomllib assertions) are pinned via setup actions
+# because the logview script/page tests invoke both on every platform.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x64
+          - os: windows-latest
+            arch: x64
+          - os: macos-latest
+            arch: arm64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show target platform
+        run: |
+          echo "target platform: ${{ matrix.os }} (${{ matrix.arch }})"
+          echo "runner: ${{ runner.os }} (${{ runner.arch }})"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The committed .cargo/config.toml pins a local cn mirror (rsproxy.cn). GitHub runners use
+      # the official crates.io sparse index instead; Cargo.lock is unaffected.
+      - name: Use the official crates.io index
+        run: rm -f .cargo/config.toml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cargo tests
+        run: cargo test --workspace --locked
+
+      - name: Cargo clippy
+        run: cargo clippy --workspace --all-targets --locked
+
+      - name: build.sh
+        run: bash build.sh
+
+      # Headless end-to-end: mock upstream on 9099 + the just-built binary on 18083/18084 (-no-tray).
+      - name: smoke test
+        run: bash test/smoke/smoke.sh

@@ -10,12 +10,17 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     sh::test_msys_sh_available();
     let probe_dir = tempfile::tempdir().unwrap();
     let probe_env = sh::sh_child_env(probe_dir.path(), &[], &[]);
-    let probe = sh::run_sh_c("printf '%s\\n' \"$BASH_VERSION\"; [ -d /c/Windows ] && echo IS_MSYS", &probe_env, probe_dir.path(), 15)
-        .await;
-    assert!(probe.status.success(), "MSYS sh probe failed: {}", sh::combined_output(&probe));
+    let probe = sh::run_sh_c("printf '%s\\n' \"$BASH_VERSION\"", &probe_env, probe_dir.path(), 15).await;
+    assert!(probe.status.success(), "sh probe failed: {}", sh::combined_output(&probe));
     let ptxt = String::from_utf8_lossy(&probe.stdout);
-    assert!(ptxt.contains("IS_MSYS"), "shell must be MSYS (sees /c/Windows), got:\n{ptxt}");
-    assert!(ptxt.contains("5."), "expected bash 5.x BASH_VERSION, got:\n{ptxt}");
+    if cfg!(windows) {
+        let probe2 = sh::run_sh_c("[ -d /c/Windows ] && echo IS_MSYS", &probe_env, probe_dir.path(), 15).await;
+        assert!(probe2.status.success(), "MSYS sh probe failed: {}", sh::combined_output(&probe2));
+        assert!(String::from_utf8_lossy(&probe2.stdout).contains("IS_MSYS"), "shell must be MSYS (sees /c/Windows)");
+        assert!(ptxt.contains("5."), "expected bash 5.x BASH_VERSION, got:\n{ptxt}");
+    } else if !ptxt.trim().is_empty() {
+        assert!(ptxt.contains('.'), "expected a bash version string, got:\n{ptxt}");
+    }
 
     let stub_holder = tempfile::tempdir().unwrap();
     let (stub_native, _stub_msys) = sh::write_grok_stub(stub_holder.path(), false);

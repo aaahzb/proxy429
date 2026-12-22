@@ -53,6 +53,7 @@ Copy-Item -Force target\release\proxy429.exe release\proxy429.exe
 Copy-Item -Force target\release\mock429.exe release\mock429.exe
 Copy-Item -Force target\release\docgen.exe release\docgen.exe
 if (Test-Path docs\usage.md) { Copy-Item -Force docs\usage.md release\usage.md }
+elseif (Test-Path assets\docs\usage.md) { Copy-Item -Force assets\docs\usage.md release\usage.md }
 if (Test-Path assets\config.example.json) { Copy-Item -Force assets\config.example.json release\config.example.json }
 
 & release\docgen.exe -check

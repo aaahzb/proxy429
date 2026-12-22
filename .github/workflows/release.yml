@@ -1,0 +1,145 @@
+# Release: pushing a v* tag builds all three platform artifacts in parallel and publishes them
+# on a GitHub Release with notes generated from the git log (same scheme as the Go original).
+#   Proxy429-windows-x64.exe                 (windows-latest, windowless tray app via build.sh)
+#   Proxy429-linux-x64.tar.gz                (ubuntu-latest, headless proxy + usage.md + config.example.json)
+#   Proxy429-macOS-AppleSilicon-arm64.tar.gz (macos-latest = Apple Silicon runner, headless proxy bundle)
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: build-windows (x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Use the official crates.io index on GitHub runners (the committed mirror config is local-only).
+      - run: rm -f .cargo/config.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash build.sh
+      - run: bash test/smoke/smoke.sh
+      - run: mv release/proxy429.exe release/Proxy429-windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Proxy429-windows-x64.exe
+          path: release/Proxy429-windows-x64.exe
+
+  build-linux:
+    name: build-linux (x64)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Use the official crates.io index on GitHub runners (the committed mirror config is local-only).
+      - run: rm -f .cargo/config.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash build.sh
+      - run: bash test/smoke/smoke.sh
+      # tar.gz keeps the executable bit, which plain artifact upload does not preserve.
+      - run: tar -czf release/Proxy429-linux-x64.tar.gz -C release proxy429 usage.md config.example.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Proxy429-linux-x64.tar.gz
+          path: release/Proxy429-linux-x64.tar.gz
+
+  build-macos:
+    name: build-macos (Apple Silicon arm64)
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Use the official crates.io index on GitHub runners (the committed mirror config is local-only).
+      - run: rm -f .cargo/config.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash build.sh
+      - run: bash test/smoke/smoke.sh
+      - run: tar -czf release/Proxy429-macOS-AppleSilicon-arm64.tar.gz -C release proxy429 usage.md config.example.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Proxy429-macOS-AppleSilicon-arm64.tar.gz
+          path: release/Proxy429-macOS-AppleSilicon-arm64.tar.gz
+
+  release:
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      # Full history + tags so the notes step can diff against the previous release tag.
+      # Must run BEFORE download-artifact: checkout defaults to clean: true (git clean -ffdx),
+      # which would wipe the just-downloaded untracked dist/ directory.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Proxy429-*
+          merge-multiple: true
+          path: dist
+      - name: Generate release notes
+        run: |
+          cur="${{ github.ref_name }}"
+          prev="$(git describe --tags --abbrev=0 "${cur}^" 2>/dev/null || true)"
+          {
+            if [ -n "$prev" ]; then
+              echo "## What changed since ${prev}"
+              echo
+              git log --no-merges --pretty=format:'- %s (%h)' "${prev}..${cur}"
+              echo
+              echo
+              echo "**Full diff**: https://github.com/${{ github.repository }}/compare/${prev}...${cur}"
+            else
+              echo "## What changed"
+              echo
+              git log --no-merges --pretty=format:'- %s (%h)' "${cur}"
+              echo
+            fi
+            echo
+            echo "## Download"
+            echo
+            echo '| Platform | File |'
+            echo '|---|---|'
+            echo '| Windows x64 | `Proxy429-windows-x64.exe` (tray app, windowless) |'
+            echo '| Linux x64 | `Proxy429-linux-x64.tar.gz` (tar.gz keeps the executable bit) |'
+            echo '| macOS Apple Silicon (arm64) | `Proxy429-macOS-AppleSilicon-arm64.tar.gz` |'
+            echo
+            echo '> **First launch warning (expected, not a defect)**: the builds carry no paid code-signing certificate, so the OS may warn on first launch. Windows SmartScreen: More info > Run anyway. macOS: System Settings > Privacy & Security > Open Anyway, or run `xattr -d com.apple.quarantine <path>` once. The warning returns after every update that replaces the binary.'
+            echo
+            echo '> Linux/macOS release builds are headless (run with `-no-tray`, console stays reachable at `http://127.0.0.1:8080/__logs`); the Windows build embeds the system tray icon and menu.'
+          } > notes.md
+          cat notes.md
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "${{ github.ref_name }}" dist/* --title "${{ github.ref_name }}" --notes-file notes.md -R "${{ github.repository }}"

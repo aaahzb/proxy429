@@ -346,6 +346,9 @@ async fn bake_codex(rig: &support::LogviewRig, q: &str) -> Vec<u8> {
 
 #[tokio::test]
 async fn test_codex_script_window_lifecycle_ps1() {
+    if sh::skip_no_powershell("test_codex_script_window_lifecycle_ps1") {
+        return;
+    }
     // codex_script_test.go:176-282
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("codex-home");
@@ -425,6 +428,9 @@ async fn test_codex_script_window_lifecycle_ps1() {
 
 #[tokio::test]
 async fn test_codex_script_leaves_user_catalog_ps1() {
+    if sh::skip_no_powershell("test_codex_script_leaves_user_catalog_ps1") {
+        return;
+    }
     // codex_script_test.go:283-336
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("codex-home");
@@ -461,6 +467,9 @@ async fn test_codex_script_leaves_user_catalog_ps1() {
 
 #[tokio::test]
 async fn test_codex_script_legacy_catalog_cleanup_ps1() {
+    if sh::skip_no_powershell("test_codex_script_legacy_catalog_cleanup_ps1") {
+        return;
+    }
     // codex_script_test.go:337-414
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("codex-home");
@@ -536,6 +545,9 @@ async fn test_codex_script_legacy_catalog_cleanup_ps1() {
 
 #[tokio::test]
 async fn test_codex_script_duplicate_key_ps1() {
+    if sh::skip_no_powershell("test_codex_script_duplicate_key_ps1") {
+        return;
+    }
     // codex_script_test.go:418-443
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("codex-home");
@@ -562,6 +574,9 @@ async fn test_codex_script_duplicate_key_ps1() {
 
 #[tokio::test]
 async fn test_codex_script_fresh_machine_ps1() {
+    if sh::skip_no_powershell("test_codex_script_fresh_machine_ps1") {
+        return;
+    }
     // codex_script_test.go:447-507
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("codex-home");
@@ -674,16 +689,25 @@ async fn run_menu_bom_comment_case(label: &str, line: &str) {
 
 #[tokio::test]
 async fn test_codex_script_menu_bom_and_comment_ps1_double_quoted() {
+    if sh::skip_no_powershell("test_codex_script_menu_bom_and_comment_ps1_double_quoted") {
+        return;
+    }
     run_menu_bom_comment_case("double-quoted", "base_url = \"http://127.0.0.1:9999/v1\" # laptop\n").await;
 }
 
 #[tokio::test]
 async fn test_codex_script_menu_bom_and_comment_ps1_single_quoted() {
+    if sh::skip_no_powershell("test_codex_script_menu_bom_and_comment_ps1_single_quoted") {
+        return;
+    }
     run_menu_bom_comment_case("single-quoted", "base_url = 'http://127.0.0.1:9999/v1' # laptop\n").await;
 }
 
 #[tokio::test]
 async fn test_codex_script_never_touches_user_models_ps1() {
+    if sh::skip_no_powershell("test_codex_script_never_touches_user_models_ps1") {
+        return;
+    }
     // codex_script_test.go:577-617
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("codex-home");

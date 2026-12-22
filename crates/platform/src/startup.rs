@@ -33,9 +33,24 @@ pub fn report_startup_failure(message: &str) {
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        eprintln!("{message}");
+        // Go startup_darwin.go: a double-clicked .app has no terminal, so show the system alert via
+        // osascript with the message passed as an argv item (no AppleScript quoting involved).
+        const SCRIPT: &str = "on run argv\ndisplay alert \"Proxy429\" message (item 1 of argv) as critical\nend run";
+        let _ = std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(SCRIPT)
+            .arg("--")
+            .arg(message)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = message;
     }
 }
 

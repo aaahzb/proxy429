@@ -84,6 +84,22 @@ pub fn powershell() -> PathBuf {
     powershell_exe().expect("powershell.exe available on host")
 }
 
+/// True when `powershell.exe` is installed (Windows). On Linux/macOS the `.ps1` lifecycle tests
+/// print a skip notice and return, matching the Go suite which skips them on non-Windows.
+pub fn powershell_available() -> bool {
+    powershell_exe().is_some()
+}
+
+pub fn skip_no_powershell(test: &str) -> bool {
+    if powershell_available() {
+        return false;
+    }
+    eprintln!(
+        "SKIP {test}: PowerShell is not available on this host (.ps1 scripts are Windows-only; same skip as Go)"
+    );
+    true
+}
+
 /// Go `grokShell(t, ps1)` without skip: returns `powershell.exe` when `ps1`, else MSYS `sh.exe`.
 pub fn grok_shell(ps1: bool) -> PathBuf {
     if ps1 {
@@ -197,7 +213,11 @@ pub fn write_sh_stubs(stub_dir: &Path) -> std::io::Result<()> {
     std::fs::write(&bash_path, bash_body.as_bytes())?;
     set_exec_permissions(&bash_path);
 
-    let sleep_body = b"#!/bin/sh\nread -t \"${1:-0}\" < /dev/zero 2>/dev/null || true\n";
+    let sleep_body: &[u8] = if cfg!(windows) {
+        b"#!/bin/sh\nread -t \"${1:-0}\" < /dev/zero 2>/dev/null || true\n"
+    } else {
+        b"#!/bin/sh\nexec /bin/sleep \"${1:-0}\"\n"
+    };
     let sleep_path = stub_dir.join("sleep");
     std::fs::write(&sleep_path, sleep_body)?;
     set_exec_permissions(&sleep_path);
@@ -1263,6 +1283,9 @@ pub async fn run_grok_script_case(
     v: &GrokScriptVariant,
     c: &GrokScriptCase,
 ) {
+    if v.ps1 && skip_no_powershell(&format!("grok .ps1 case {}", c.name)) {
+        return;
+    }
     let dir = tempfile::tempdir().expect("case temp dir");
     let home = dir.path().join("grokhome");
     std::fs::create_dir_all(&home).expect("create GROK_HOME");

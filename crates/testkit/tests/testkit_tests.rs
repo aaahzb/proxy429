@@ -7,7 +7,7 @@ use tokio::time::timeout;
 
 #[test]
 fn msys_sh_and_bash_exist_and_avoid_wsl() {
-    let sh = find_msys_sh().expect("MSYS sh must be found on this host");
+    let sh = find_msys_sh().expect("POSIX shell (MSYS sh.exe on Windows, native sh/bash elsewhere) must be found");
     let sh_lower = sh.to_string_lossy().to_lowercase();
     assert!(!sh_lower.contains("system32"), "sh must not be WSL launcher: {sh:?}");
 
@@ -26,11 +26,18 @@ fn msys_sh_and_bash_exist_and_avoid_wsl() {
     });
     assert!(out.status.success(), "sh failed: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("MSYS") || stdout.contains("MINGW"), "unexpected uname: {stdout}");
-    assert!(stdout.contains("/usr/bin/sed"), "sed must resolve inside MSYS PATH: {stdout}");
+    if cfg!(windows) {
+        assert!(stdout.contains("MSYS") || stdout.contains("MINGW"), "unexpected uname: {stdout}");
+        assert!(stdout.contains("/usr/bin/sed"), "sed must resolve inside MSYS PATH: {stdout}");
+    } else {
+        assert!(stdout.contains("Linux") || stdout.contains("Darwin"), "unexpected uname: {stdout}");
+        assert!(!stdout.trim().is_empty());
+    }
 
-    let bash = find_msys_bash().expect("MSYS bash must exist");
-    assert_eq!(bash.file_name().unwrap(), "sh.exe");
+    let bash = find_msys_bash().expect("POSIX shell for bash stubs must exist");
+    if cfg!(windows) {
+        assert_eq!(bash.file_name().unwrap(), "sh.exe");
+    }
     let tmp = tempfile::tempdir().unwrap();
     let sh_file = tmp.path().join("probe.sh");
     std::fs::write(
@@ -52,26 +59,33 @@ fn msys_sh_and_bash_exist_and_avoid_wsl() {
     });
     assert!(out2.status.success(), "bash script failed: {}", String::from_utf8_lossy(&out2.stderr));
     let s2 = String::from_utf8_lossy(&out2.stdout);
-    assert!(s2.contains("MSYS") || s2.contains("MINGW"), "uname missing in: {s2}");
-    assert!(s2.contains("/usr/bin/sed"), "sed must resolve: {s2}");
+    if cfg!(windows) {
+        assert!(s2.contains("MSYS") || s2.contains("MINGW"), "uname missing in: {s2}");
+        assert!(s2.contains("/usr/bin/sed"), "sed must resolve: {s2}");
+    }
     assert!(s2.contains("heredoc ok"), "heredoc must work: {s2}");
 }
 
 #[test]
 fn powershell_node_and_toml_python_are_available() {
-    let ps = powershell_exe().expect("powershell.exe present on this host");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    let out = rt.block_on(run_command_timeout(
-        ps.as_os_str(),
-        &["-NoProfile".into(), "-Command".into(), "Write-Output (6*7)".into()],
-        &child_env_base(&[]),
-        None,
-        b"",
-        Duration::from_secs(20),
-    ))
-    .unwrap();
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "42");
+    // PowerShell exists only on Windows; the .ps1 lifecycle tests skip themselves elsewhere (like Go).
+    if let Some(ps) = powershell_exe() {
+        let out = rt
+            .block_on(run_command_timeout(
+                ps.as_os_str(),
+                &["-NoProfile".into(), "-Command".into(), "Write-Output (6*7)".into()],
+                &child_env_base(&[]),
+                None,
+                b"",
+                Duration::from_secs(20),
+            ))
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "42");
+    } else {
+        assert!(!cfg!(windows), "powershell.exe must be present on Windows");
+    }
 
     let node = node_exe().expect("node present on this host");
     let out_node = rt.block_on(run_command_timeout(

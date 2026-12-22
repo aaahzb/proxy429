@@ -326,6 +326,9 @@ async fn test_claude_script_handler_byte_hygiene() {
 
 #[tokio::test]
 async fn test_claude_script_ps1_lifecycle() {
+    if sh::skip_no_powershell("test_claude_script_ps1_lifecycle") {
+        return;
+    }
     // claude_script_test.go:126-188
     let home_dir = tempfile::tempdir().unwrap();
     let env_dir = tempfile::tempdir().unwrap();
@@ -375,6 +378,9 @@ async fn test_claude_script_ps1_lifecycle() {
 
 #[tokio::test]
 async fn test_claude_script_ps1_restore_leaves_edited_value() {
+    if sh::skip_no_powershell("test_claude_script_ps1_restore_leaves_edited_value") {
+        return;
+    }
     // claude_script_test.go:189-215
     let home_dir = tempfile::tempdir().unwrap();
     let env_dir = tempfile::tempdir().unwrap();
@@ -401,6 +407,9 @@ async fn test_claude_script_ps1_restore_leaves_edited_value() {
 
 #[tokio::test]
 async fn test_claude_script_ps1_legacy_v1_upgrade() {
+    if sh::skip_no_powershell("test_claude_script_ps1_legacy_v1_upgrade") {
+        return;
+    }
     // claude_script_test.go:216-265
     let home_dir = tempfile::tempdir().unwrap();
     let env_dir = tempfile::tempdir().unwrap();
@@ -452,16 +461,24 @@ async fn test_claude_script_sh_lifecycle() {
     // claude_script_test.go:266-376 — go_baseline_skipped in Go CI (no sh); MUST run for real on MSYS sh.exe.
     sh::test_msys_sh_available();
     let sh_path = sh::msys_sh();
-    let norm_sh = sh_path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    assert!(norm_sh.ends_with(r"\usr\bin\sh.exe"), "MSYS sh.exe path: {}", sh_path.display());
+    if cfg!(windows) {
+        let norm_sh = sh_path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+        assert!(norm_sh.ends_with(r"\usr\bin\sh.exe"), "MSYS sh.exe path: {}", sh_path.display());
+    }
     {
         let probe_dir = tempfile::tempdir().unwrap();
         let probe_env = sh::sh_child_env(probe_dir.path(), &[], &[]);
-        let probe = sh::run_sh_c("printf '%s\\n' \"$BASH_VERSION\"; [ -d /c/Windows ] && echo IS_MSYS", &probe_env, probe_dir.path(), 15).await;
-        assert!(probe.status.success(), "MSYS sh probe failed: {}", sh::combined_output(&probe));
+        let probe = sh::run_sh_c("printf '%s\\n' \"$BASH_VERSION\"", &probe_env, probe_dir.path(), 15).await;
+        assert!(probe.status.success(), "sh probe failed: {}", sh::combined_output(&probe));
         let ptxt = String::from_utf8_lossy(&probe.stdout);
-        assert!(ptxt.contains("IS_MSYS"), "shell must be MSYS (sees /c/Windows), got:\n{ptxt}");
-        assert!(ptxt.contains("5."), "expected bash 5.x BASH_VERSION, got:\n{ptxt}");
+        if cfg!(windows) {
+            let probe2 = sh::run_sh_c("[ -d /c/Windows ] && echo IS_MSYS", &probe_env, probe_dir.path(), 15).await;
+            assert!(probe2.status.success(), "MSYS sh probe failed: {}", sh::combined_output(&probe2));
+            assert!(String::from_utf8_lossy(&probe2.stdout).contains("IS_MSYS"), "shell must be MSYS (sees /c/Windows)");
+            assert!(ptxt.contains("5."), "expected bash 5.x BASH_VERSION, got:\n{ptxt}");
+        } else if !ptxt.trim().is_empty() {
+            assert!(ptxt.contains('.'), "expected a bash version string, got:\n{ptxt}");
+        }
     }
 
     let work = tempfile::tempdir().unwrap();
