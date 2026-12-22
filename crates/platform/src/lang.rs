@@ -44,16 +44,63 @@ impl PlatformState {
 
 #[cfg(target_os = "windows")]
 pub fn detect_system_lang_os() -> &'static str {
-    use winreg::enums::HKEY_CURRENT_USER;
-    use winreg::RegKey;
-
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let Ok(key) = hkcu.open_subkey(r"Control Panel\International") else {
-        return "en";
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_EXPAND_SZ, REG_SZ,
     };
-    match key.get_value::<String, _>("LocaleName") {
-        Ok(locale) => detect_lang_from_locale(&locale),
-        Err(_) => "en",
+
+    // Reads HKCU\Control Panel\International\LocaleName (REG_SZ) for the user's UI language.
+    unsafe fn read_locale_name() -> Option<String> {
+        let subkey: Vec<u16> = r"Control Panel\International"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut key: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return None;
+        }
+        let value_name: Vec<u16> = "LocaleName"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut value_type: u32 = 0;
+        let mut size: u32 = 0;
+        let mut status = RegQueryValueExW(
+            key,
+            value_name.as_ptr(),
+            std::ptr::null(),
+            &mut value_type,
+            std::ptr::null_mut(),
+            &mut size,
+        );
+        if status != 0 || (value_type != REG_SZ && value_type != REG_EXPAND_SZ) || size == 0 {
+            RegCloseKey(key);
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        status = RegQueryValueExW(
+            key,
+            value_name.as_ptr(),
+            std::ptr::null(),
+            &mut value_type,
+            buf.as_mut_ptr(),
+            &mut size,
+        );
+        RegCloseKey(key);
+        if status != 0 {
+            return None;
+        }
+        let units: Vec<u16> = buf[..size as usize]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0)
+            .collect();
+        String::from_utf16(&units).ok()
+    }
+
+    match unsafe { read_locale_name() } {
+        Some(locale) => detect_lang_from_locale(&locale),
+        None => "en",
     }
 }
 

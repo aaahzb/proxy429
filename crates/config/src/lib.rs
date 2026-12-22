@@ -41,7 +41,6 @@ pub use classifier::{
     classifier_convert_off2low, classifier_thinking_mode_for, ClassifierSource, CLASSIFIER_CC,
     CLASSIFIER_CODEX, CLASSIFIER_GROK, CLASSIFIER_NONE,
 };
-#[allow(non_upper_case_globals)]
 pub use classifier::{ClassifierCC, ClassifierCodex, ClassifierGrok, ClassifierNone};
 pub use effective::{
     allow_no_think_block4_anthropic, effective_search_guard, resolve_search_behavior,
@@ -68,7 +67,6 @@ pub use state::{
     write_program_setting_in, ConfigState, ACTIVE_CONFIG_STATE_FILE, CONFIG_EXAMPLE_BYTES,
     PROGRAM_SETTINGS_FILE,
 };
-#[allow(non_upper_case_globals)]
 pub use state::{ConfigExampleBytes, ProgramSettingsFile};
 pub use types::{
     ClassifierRoute, Config, ConfigPresence, ConfigPresenceInner, EnhanceSearchConfig, FastRoute,

@@ -107,35 +107,33 @@ impl<'a> GoDecoder<'a> {
         scan.reset();
         let start = self.pos;
         let mut i = self.pos;
-        loop {
-            while i < self.body.len() {
-                let c = self.body[i];
-                scan.bytes += 1;
-                match scan.step(c) {
-                    SCAN_END => {
-                        scan.bytes -= 1;
+        while i < self.body.len() {
+            let c = self.body[i];
+            scan.bytes += 1;
+            match scan.step(c) {
+                SCAN_END => {
+                    scan.bytes -= 1;
+                    self.pos = i;
+                    return Ok(i - start);
+                }
+                SCAN_END_OBJECT | SCAN_END_ARRAY => {
+                    if scan.state_end_value(b' ') == SCAN_END {
+                        i += 1;
                         self.pos = i;
                         return Ok(i - start);
                     }
-                    SCAN_END_OBJECT | SCAN_END_ARRAY => {
-                        if scan.state_end_value(b' ') == SCAN_END {
-                            i += 1;
-                            self.pos = i;
-                            return Ok(i - start);
-                        }
-                        i += 1;
-                    }
-                    SCAN_ERROR => return Err(()),
-                    _ => i += 1,
+                    i += 1;
                 }
+                SCAN_ERROR => return Err(()),
+                _ => i += 1,
             }
-            // Reached end of in-memory input: Go refills (gets io.EOF) and feeds ' '.
-            if scan.step(b' ') == SCAN_END {
-                self.pos = i;
-                return Ok(i - start);
-            }
-            return Err(());
         }
+        // Reached end of in-memory input: Go refills (gets io.EOF) and feeds ' '.
+        if scan.step(b' ') == SCAN_END {
+            self.pos = i;
+            return Ok(i - start);
+        }
+        Err(())
     }
 
     fn decode_raw(&mut self) -> Result<&'a [u8], ()> {

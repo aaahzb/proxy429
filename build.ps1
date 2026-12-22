@@ -14,12 +14,18 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 
 $version = $null
 if (Get-Command git -ErrorAction SilentlyContinue) {
+    # Windows PowerShell 5.1 turns native stderr into a terminating error under EAP=Stop
+    # (e.g. `git describe` on an untagged HEAD), so relax it around the probe.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $tag = (git describe --exact-match --tags HEAD 2>$null)
-    if ($LASTEXITCODE -eq 0 -and $tag) {
+    $tagExit = $LASTEXITCODE
+    $hash = (git rev-parse --short HEAD 2>$null)
+    $hashExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($tagExit -eq 0 -and $tag) {
         $version = "release $tag"
-    } else {
-        $hash = (git rev-parse --short HEAD 2>$null)
-        if (-not $hash) { $hash = "dev" }
+    } elseif ($hashExit -eq 0 -and $hash) {
         $version = "beta $hash-" + (Get-Date -Format "HHmm")
     }
 }
