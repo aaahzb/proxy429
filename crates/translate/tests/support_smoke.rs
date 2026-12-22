@@ -768,7 +768,7 @@ mod doc_example_full_0 {
 use serde_json::Value;
 
 #[tokio::test]
-async fn test_serve_chat_completions_translates_body() {
+async fn doc_ex_test_serve_chat_completions_translates_body() {
     let rig = support::TranslateTestRig::new(support::MockNextReply::sse(support::chat_test_sse()));
     let body = r#"{"model":"grok-4.6","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}]}"#;
     let (st, _headers, out) = support::call_next_string(&rig.chat_handler(), support::proxy_req("POST", "/v1/chat/completions", body)).await;
