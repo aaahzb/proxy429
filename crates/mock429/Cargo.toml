@@ -1,0 +1,26 @@
+[package]
+name = "p429-mock429"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+autolib = false
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+bytes.workspace = true
+futures.workspace = true
+tokio-stream.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+p429-testkit.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "mock429"
+path = "src/main.rs"

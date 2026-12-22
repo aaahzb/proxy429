@@ -1,0 +1,25 @@
+[package]
+name = "p429-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+parking_lot.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+thiserror.workspace = true
+log.workspace = true
+axum.workspace = true
+http.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+p429-testkit.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Shell"] }
+winreg = "0.52"

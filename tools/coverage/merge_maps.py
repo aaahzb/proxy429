@@ -31,7 +31,7 @@ def merged_entries():
     seen_owner = {}
     if MAPS_DIR.exists():
         for frag in sorted(MAPS_DIR.glob("*.json")):
-            data = json.loads(frag.read_text(encoding="utf-8"))
+            data = json.loads(frag.read_text(encoding="utf-8-sig"))
             if not isinstance(data, dict):
                 raise ValueError(f"{frag} must contain a JSON object")
             for eid, patch in data.items():

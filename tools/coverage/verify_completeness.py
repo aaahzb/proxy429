@@ -8,9 +8,8 @@ Gate checks (all deterministic, exits non-zero on any failure):
   3. Every manifest entry has status == "verified" (or "verified_skip" only with
      a non-empty justification note and only for entries skipped in Go baseline)
      and a non-empty rust_tests list.
-  4. Every mapped rust_tests entry exists in the compiled Rust test list from
-     `cargo test --workspace -- --list` (normalized names allowed: crate binary
-     prefix or bare module path).
+  4. Every mapped rust_tests and subtest_map entry resolves unambiguously to one compiled
+     Rust test in `cargo test --workspace -- --list` (`rn == mapped` or `rn.endswith("::" + mapped)`)
   5. With --run-tests, `cargo test --workspace` runs first and must exit 0.
 
 Usage:
@@ -55,27 +54,16 @@ def collect_rust_test_names() -> set:
         if line.endswith(": test"):
             name = line[:-len(": test")].strip()
             raw_names.add(name)
-            # Strip leading crate binary name if present (Cargo unit tests print
-            # module paths like `tests::foo: test` without crate name, integration
-            # tests print `test_fn: test`).
             names.add(name)
             if "::" in name:
                 parts = name.split("::")
-                # Also allow suffix lookup by last two+ segments for flexible mapping
                 names.add("::".join(parts[-2:]))
-                names.add(parts[-1])
     names.update(raw_names)
     return names, raw_names
 
-
 def resolve_test(mapped: str, names: set, raw_names: set) -> bool:
-    if mapped in raw_names or mapped in names:
-        return True
-    # Allow suffix match on `module::test_name` or `crate_name::module::test_name`
-    for rn in raw_names:
-        if rn.endswith("::" + mapped) or mapped.endswith("::" + rn):
-            return True
-    return False
+    candidates = {rn for rn in raw_names if rn == mapped or rn.endswith("::" + mapped)}
+    return len(candidates) == 1
 
 
 def main() -> int:
