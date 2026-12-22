@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 //! Shared parallel-safe test harness for Stage B `internal/proxy` Go test ports.
 //!
