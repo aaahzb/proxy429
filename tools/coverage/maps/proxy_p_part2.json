@@ -1,0 +1,515 @@
+{
+  "internal/proxy::TestCompactionBadgeEndToEnd": {
+    "rust_tests": [
+      "compaction::test_compaction_badge_end_to_end"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestForceAdaptiveEffort": {
+    "rust_tests": [
+      "route_effort::test_force_adaptive_effort_adaptive_mentioned_in_messages_never_decides",
+      "route_effort::test_force_adaptive_effort_already_at_the_target_level_is_a_no_op_that_still_reports_the_level",
+      "route_effort::test_force_adaptive_effort_appends_output_config_when_absent",
+      "route_effort::test_force_adaptive_effort_disabled_passes_through",
+      "route_effort::test_force_adaptive_effort_empty_effort_never_touches_the_body",
+      "route_effort::test_force_adaptive_effort_enabled_budget_passes_through",
+      "route_effort::test_force_adaptive_effort_malformed_json_passes_through",
+      "route_effort::test_force_adaptive_effort_medium_body_is_raised_to_high",
+      "route_effort::test_force_adaptive_effort_mid_target_equals_a_medium_body",
+      "route_effort::test_force_adaptive_effort_mid_target_is_written_upstream_as_medium",
+      "route_effort::test_force_adaptive_effort_no_thinking_passes_through",
+      "route_effort::test_force_adaptive_effort_null_thinking_passes_through",
+      "route_effort::test_force_adaptive_effort_replaces_the_carried_effort_in_place",
+      "route_effort::test_force_adaptive_effort_stray_adaptive_string_inside_a_budget_thinking_object_is_not_adaptive",
+      "route_effort::test_force_adaptive_effort_unknown_level_never_touches_the_body"
+    ],
+    "subtest_map": {
+      "TestForceAdaptiveEffort/adaptive_mentioned_in_messages_never_decides": "route_effort::test_force_adaptive_effort_adaptive_mentioned_in_messages_never_decides",
+      "TestForceAdaptiveEffort/already_at_the_target_level_is_a_no-op_that_still_reports_the_level": "route_effort::test_force_adaptive_effort_already_at_the_target_level_is_a_no_op_that_still_reports_the_level",
+      "TestForceAdaptiveEffort/appends_output_config_when_absent": "route_effort::test_force_adaptive_effort_appends_output_config_when_absent",
+      "TestForceAdaptiveEffort/disabled_passes_through": "route_effort::test_force_adaptive_effort_disabled_passes_through",
+      "TestForceAdaptiveEffort/empty_effort_never_touches_the_body": "route_effort::test_force_adaptive_effort_empty_effort_never_touches_the_body",
+      "TestForceAdaptiveEffort/enabled_budget_passes_through": "route_effort::test_force_adaptive_effort_enabled_budget_passes_through",
+      "TestForceAdaptiveEffort/malformed_json_passes_through": "route_effort::test_force_adaptive_effort_malformed_json_passes_through",
+      "TestForceAdaptiveEffort/medium_body_is_raised_to_high": "route_effort::test_force_adaptive_effort_medium_body_is_raised_to_high",
+      "TestForceAdaptiveEffort/mid_target_equals_a_medium_body": "route_effort::test_force_adaptive_effort_mid_target_equals_a_medium_body",
+      "TestForceAdaptiveEffort/mid_target_is_written_upstream_as_medium": "route_effort::test_force_adaptive_effort_mid_target_is_written_upstream_as_medium",
+      "TestForceAdaptiveEffort/no_thinking_passes_through": "route_effort::test_force_adaptive_effort_no_thinking_passes_through",
+      "TestForceAdaptiveEffort/null_thinking_passes_through": "route_effort::test_force_adaptive_effort_null_thinking_passes_through",
+      "TestForceAdaptiveEffort/replaces_the_carried_effort_in_place": "route_effort::test_force_adaptive_effort_replaces_the_carried_effort_in_place",
+      "TestForceAdaptiveEffort/stray_adaptive_string_inside_a_budget_thinking_object_is_not_adaptive": "route_effort::test_force_adaptive_effort_stray_adaptive_string_inside_a_budget_thinking_object_is_not_adaptive",
+      "TestForceAdaptiveEffort/unknown_level_never_touches_the_body": "route_effort::test_force_adaptive_effort_unknown_level_never_touches_the_body"
+    },
+    "status": "verified",
+    "notes": "Golden suite golden_proxy_body_analysis also covers force_adaptive_high."
+  },
+  "internal/proxy::TestGrokCompactionBadgeResponsesLane": {
+    "rust_tests": [
+      "compaction::test_grok_compaction_badge_responses_lane"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHasCatchAllRoute": {
+    "rust_tests": [
+      "main_tests::test_has_catch_all_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHasImage": {
+    "rust_tests": [
+      "main_tests::test_has_image"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHasWebSearch": {
+    "rust_tests": [
+      "main_tests::test_has_web_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHeatLegacyJSONMigration": {
+    "rust_tests": [
+      "main_tests::test_heat_legacy_json_migration"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHeatPathUsesDatName": {
+    "rust_tests": [
+      "main_tests::test_heat_path_uses_dat_name"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHeatPersistenceRoundTrip": {
+    "rust_tests": [
+      "main_tests::test_heat_persistence_round_trip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHeatSlotRotation": {
+    "rust_tests": [
+      "main_tests::test_heat_slot_rotation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHumanBytes": {
+    "rust_tests": [
+      "main_tests::test_human_bytes"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestHumanNum": {
+    "rust_tests": [
+      "main_tests::test_human_num"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestImageFallbackNoImage": {
+    "rust_tests": [
+      "main_tests::test_image_fallback_no_image"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestImageFallbackNotConfigured": {
+    "rust_tests": [
+      "main_tests::test_image_fallback_not_configured"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestImageFallbackNotTextOnly": {
+    "rust_tests": [
+      "main_tests::test_image_fallback_not_text_only"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestImageFallbackRoute": {
+    "rust_tests": [
+      "main_tests::test_image_fallback_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestIsCompactionRequest": {
+    "rust_tests": [
+      "compaction::test_is_compaction_request_claude_code_compact_prompt",
+      "compaction::test_is_compaction_request_claude_code_legacy_compact_prompt",
+      "compaction::test_is_compaction_request_closing_tag_without_the_system_prompt",
+      "compaction::test_is_compaction_request_codex_checkpoint_compaction",
+      "compaction::test_is_compaction_request_compact_prompt_in_content_blocks",
+      "compaction::test_is_compaction_request_compact_prompt_with_custom_instructions",
+      "compaction::test_is_compaction_request_empty_body",
+      "compaction::test_is_compaction_request_grok_build_2_0_prompts_quoted_in_history",
+      "compaction::test_is_compaction_request_grok_build_2_0_summarizer_side_call",
+      "compaction::test_is_compaction_request_grok_build_2_0_summarizer_side_call_content_blocks",
+      "compaction::test_is_compaction_request_grok_build_compact_prompt",
+      "compaction::test_is_compaction_request_grok_build_compact_prompt_in_content_blocks",
+      "compaction::test_is_compaction_request_grok_compact_prompt_after_consecutive_user_items",
+      "compaction::test_is_compaction_request_grok_compact_prompt_quoted_mid_sentence_in_final_turn",
+      "compaction::test_is_compaction_request_grok_main_turn_quoting_the_summarizer_closing_tag_pasted",
+      "compaction::test_is_compaction_request_grok_post_compaction_summary_injection",
+      "compaction::test_is_compaction_request_grok_short_prompt_summary_request_prompt",
+      "compaction::test_is_compaction_request_normal_message",
+      "compaction::test_is_compaction_request_post_compaction_resume_injection",
+      "compaction::test_is_compaction_request_prompt_inside_final_tool_result",
+      "compaction::test_is_compaction_request_prompt_quoted_mid_sentence_in_final_turn",
+      "compaction::test_is_compaction_request_prompts_quoted_in_conversation_history",
+      "compaction::test_is_compaction_request_responses_plain_string_input",
+      "compaction::test_is_compaction_request_summary_request_tag_in_a_quoted_turn",
+      "compaction::test_is_compaction_request_escaped_prompt_letters"
+    ],
+    "subtest_map": {
+      "TestIsCompactionRequest/claude_code_compact_prompt": "compaction::test_is_compaction_request_claude_code_compact_prompt",
+      "TestIsCompactionRequest/claude_code_legacy_compact_prompt": "compaction::test_is_compaction_request_claude_code_legacy_compact_prompt",
+      "TestIsCompactionRequest/closing_tag_without_the_system_prompt": "compaction::test_is_compaction_request_closing_tag_without_the_system_prompt",
+      "TestIsCompactionRequest/codex_checkpoint_compaction": "compaction::test_is_compaction_request_codex_checkpoint_compaction",
+      "TestIsCompactionRequest/compact_prompt_in_content_blocks": "compaction::test_is_compaction_request_compact_prompt_in_content_blocks",
+      "TestIsCompactionRequest/compact_prompt_with_custom_instructions": "compaction::test_is_compaction_request_compact_prompt_with_custom_instructions",
+      "TestIsCompactionRequest/empty_body": "compaction::test_is_compaction_request_empty_body",
+      "TestIsCompactionRequest/grok_build_2.0_prompts_quoted_in_history": "compaction::test_is_compaction_request_grok_build_2_0_prompts_quoted_in_history",
+      "TestIsCompactionRequest/grok_build_2.0_summarizer_side_call": "compaction::test_is_compaction_request_grok_build_2_0_summarizer_side_call",
+      "TestIsCompactionRequest/grok_build_2.0_summarizer_side_call,_content_blocks": "compaction::test_is_compaction_request_grok_build_2_0_summarizer_side_call_content_blocks",
+      "TestIsCompactionRequest/grok_build_compact_prompt": "compaction::test_is_compaction_request_grok_build_compact_prompt",
+      "TestIsCompactionRequest/grok_build_compact_prompt_in_content_blocks": "compaction::test_is_compaction_request_grok_build_compact_prompt_in_content_blocks",
+      "TestIsCompactionRequest/grok_compact_prompt_after_consecutive_user_items": "compaction::test_is_compaction_request_grok_compact_prompt_after_consecutive_user_items",
+      "TestIsCompactionRequest/grok_compact_prompt_quoted_mid-sentence_in_final_turn": "compaction::test_is_compaction_request_grok_compact_prompt_quoted_mid_sentence_in_final_turn",
+      "TestIsCompactionRequest/grok_main_turn_quoting_the_summarizer,_closing_tag_pasted": "compaction::test_is_compaction_request_grok_main_turn_quoting_the_summarizer_closing_tag_pasted",
+      "TestIsCompactionRequest/grok_post-compaction_summary_injection": "compaction::test_is_compaction_request_grok_post_compaction_summary_injection",
+      "TestIsCompactionRequest/grok_short-prompt_summary_request_prompt": "compaction::test_is_compaction_request_grok_short_prompt_summary_request_prompt",
+      "TestIsCompactionRequest/normal_message": "compaction::test_is_compaction_request_normal_message",
+      "TestIsCompactionRequest/post-compaction_resume_injection": "compaction::test_is_compaction_request_post_compaction_resume_injection",
+      "TestIsCompactionRequest/prompt_inside_final_tool_result": "compaction::test_is_compaction_request_prompt_inside_final_tool_result",
+      "TestIsCompactionRequest/prompt_quoted_mid-sentence_in_final_turn": "compaction::test_is_compaction_request_prompt_quoted_mid_sentence_in_final_turn",
+      "TestIsCompactionRequest/prompts_quoted_in_conversation_history": "compaction::test_is_compaction_request_prompts_quoted_in_conversation_history",
+      "TestIsCompactionRequest/responses_plain-string_input": "compaction::test_is_compaction_request_responses_plain_string_input",
+      "TestIsCompactionRequest/summary_request_tag_in_a_quoted_turn": "compaction::test_is_compaction_request_summary_request_tag_in_a_quoted_turn"
+    },
+    "status": "verified",
+    "notes": "Includes Go's unrecorded escaped-prompt-letters assertion (compaction::test_is_compaction_request_escaped_prompt_letters); golden suite golden_proxy_body_analysis also covers is_compaction."
+  },
+  "internal/proxy::TestLoadConfigEnumValidation": {
+    "rust_tests": [
+      "main_tests::test_load_config_enum_validation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLoadConfigRemovedKeys": {
+    "rust_tests": [
+      "main_tests::test_load_config_removed_keys"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLoadConfigSearchFallbackThinkingValidation": {
+    "rust_tests": [
+      "main_tests::test_load_config_search_fallback_thinking_validation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestLoadConfigThinkingValidation": {
+    "rust_tests": [
+      "main_tests::test_load_config_thinking_validation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMarkClientGone499": {
+    "rust_tests": [
+      "main_tests::test_mark_client_gone_499"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMaybeRewriteClassifierArray": {
+    "rust_tests": [
+      "main_tests::test_maybe_rewrite_classifier_array"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMaybeRewriteClassifierDisabled": {
+    "rust_tests": [
+      "main_tests::test_maybe_rewrite_classifier_disabled"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMaybeRewriteClassifierLow": {
+    "rust_tests": [
+      "main_tests::test_maybe_rewrite_classifier_low_adaptive_with_high_effort_normalized_to_off",
+      "main_tests::test_maybe_rewrite_classifier_low_already_off_and_already_low_pass_through",
+      "main_tests::test_maybe_rewrite_classifier_low_codex_adaptive_gets_off_fields_appended"
+    ],
+    "subtest_map": {
+      "TestMaybeRewriteClassifierLow/adaptive_with_high_effort_normalized_to_off": "main_tests::test_maybe_rewrite_classifier_low_adaptive_with_high_effort_normalized_to_off",
+      "TestMaybeRewriteClassifierLow/already-off_and_already-low_pass_through;_only_a_bare_body_is_normalized": "main_tests::test_maybe_rewrite_classifier_low_already_off_and_already_low_pass_through",
+      "TestMaybeRewriteClassifierLow/codex_adaptive_gets_off_fields_appended": "main_tests::test_maybe_rewrite_classifier_low_codex_adaptive_gets_off_fields_appended"
+    },
+    "status": "verified",
+    "notes": "Golden suite golden_proxy_classifier_policies also covers low policy normalization."
+  },
+  "internal/proxy::TestMaybeRewriteClassifierNonClassifier": {
+    "rust_tests": [
+      "main_tests::test_maybe_rewrite_classifier_non_classifier"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMaybeRewriteClassifierPreservesOrder": {
+    "rust_tests": [
+      "main_tests::test_maybe_rewrite_classifier_preserves_order"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMaybeRewriteClassifierString": {
+    "rust_tests": [
+      "main_tests::test_maybe_rewrite_classifier_string"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestMidStreamDisconnectPropagates499": {
+    "rust_tests": [
+      "deliver_drain::test_mid_stream_disconnect_propagates_499"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNoRouteFallback": {
+    "rust_tests": [
+      "main_tests::test_no_route_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestNoTrayFlagRegistered": {
+    "rust_tests": [
+      "main_tests::test_no_tray_flag_registered"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestParseConfigPatternArray": {
+    "rust_tests": [
+      "main_tests::test_parse_config_pattern_array_array_expands_in_place_preserving_order_and_fields",
+      "main_tests::test_parse_config_pattern_array_both_patterns_match_the_same_upstream",
+      "main_tests::test_parse_config_pattern_array_catch_all_inside_array_counts",
+      "main_tests::test_parse_config_pattern_array_empty_array_rejected",
+      "main_tests::test_parse_config_pattern_array_non_string_member_rejected",
+      "main_tests::test_parse_config_pattern_array_reserved_name_disables_only_that_copy",
+      "main_tests::test_parse_config_pattern_array_single_missing_and_null_patterns_untouched",
+      "main_tests::test_parse_config_pattern_array_vars_inside_pattern_array_resolved_before_expansion"
+    ],
+    "subtest_map": {
+      "TestParseConfigPatternArray/array_expands_in_place_preserving_order_and_fields": "main_tests::test_parse_config_pattern_array_array_expands_in_place_preserving_order_and_fields",
+      "TestParseConfigPatternArray/both_patterns_match_the_same_upstream": "main_tests::test_parse_config_pattern_array_both_patterns_match_the_same_upstream",
+      "TestParseConfigPatternArray/catch-all_inside_array_counts": "main_tests::test_parse_config_pattern_array_catch_all_inside_array_counts",
+      "TestParseConfigPatternArray/empty_array_rejected": "main_tests::test_parse_config_pattern_array_empty_array_rejected",
+      "TestParseConfigPatternArray/non-string_member_rejected": "main_tests::test_parse_config_pattern_array_non_string_member_rejected",
+      "TestParseConfigPatternArray/reserved_name_disables_only_that_copy": "main_tests::test_parse_config_pattern_array_reserved_name_disables_only_that_copy",
+      "TestParseConfigPatternArray/single_missing_and_null_patterns_untouched": "main_tests::test_parse_config_pattern_array_single_missing_and_null_patterns_untouched",
+      "TestParseConfigPatternArray/vars_inside_pattern_array_resolved_before_expansion": "main_tests::test_parse_config_pattern_array_vars_inside_pattern_array_resolved_before_expansion"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestParseConfigVars": {
+    "rust_tests": [
+      "main_tests::test_parse_config_vars_basic_braced_and_url",
+      "main_tests::test_parse_config_vars_empty_var_value",
+      "main_tests::test_parse_config_vars_literal_dollar_preserved",
+      "main_tests::test_parse_config_vars_non_string_var_value",
+      "main_tests::test_parse_config_vars_shared_reference_and_nesting",
+      "main_tests::test_parse_config_vars_undefined_inside_vars_names_vars_path",
+      "main_tests::test_parse_config_vars_undefined_variable_names_the_path",
+      "main_tests::test_parse_config_vars_vars_absent_leaves_values_alone"
+    ],
+    "subtest_map": {
+      "TestParseConfigVars/basic_braced_and_url": "main_tests::test_parse_config_vars_basic_braced_and_url",
+      "TestParseConfigVars/empty_var_value": "main_tests::test_parse_config_vars_empty_var_value",
+      "TestParseConfigVars/literal_dollar_preserved": "main_tests::test_parse_config_vars_literal_dollar_preserved",
+      "TestParseConfigVars/non-string_var_value": "main_tests::test_parse_config_vars_non_string_var_value",
+      "TestParseConfigVars/shared_reference_and_nesting": "main_tests::test_parse_config_vars_shared_reference_and_nesting",
+      "TestParseConfigVars/undefined_inside_vars_names_vars_path": "main_tests::test_parse_config_vars_undefined_inside_vars_names_vars_path",
+      "TestParseConfigVars/undefined_variable_names_the_path": "main_tests::test_parse_config_vars_undefined_variable_names_the_path",
+      "TestParseConfigVars/vars_absent_leaves_values_alone": "main_tests::test_parse_config_vars_vars_absent_leaves_values_alone"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestParseNonStreamUsage": {
+    "rust_tests": [
+      "main_tests::test_parse_non_stream_usage"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestParseSSEStatsDeltaUsageMarker": {
+    "rust_tests": [
+      "main_tests::test_parse_sse_stats_delta_usage_marker"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestPostDeliveryDisconnectDrainsUpstream": {
+    "rust_tests": [
+      "deliver_drain::test_post_delivery_disconnect_drains_upstream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRouteEffortForcesAdaptiveE2E": {
+    "rust_tests": [
+      "route_effort::test_route_effort_forces_adaptive_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRouteEffortLeavesBudgetShapeAloneE2E": {
+    "rust_tests": [
+      "route_effort::test_route_effort_leaves_budget_shape_alone_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRouteEffortNotAppliedAfterSearchFallbackE2E": {
+    "rust_tests": [
+      "route_effort::test_route_effort_not_applied_after_search_fallback_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRouteEffortShownInModelColumnE2E": {
+    "rust_tests": [
+      "route_effort::test_route_effort_shown_in_model_column_e2e_model_kept",
+      "route_effort::test_route_effort_shown_in_model_column_e2e_rewritten_model"
+    ],
+    "subtest_map": {
+      "TestRouteEffortShownInModelColumnE2E/model_kept_but_pin_configured_still_shows_the_level": "route_effort::test_route_effort_shown_in_model_column_e2e_model_kept",
+      "TestRouteEffortShownInModelColumnE2E/rewritten_model_carries_the_level_before_the_target": "route_effort::test_route_effort_shown_in_model_column_e2e_rewritten_model"
+    },
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRouteEffortSkipsStealthUpgradeE2E": {
+    "rust_tests": [
+      "route_effort::test_route_effort_skips_stealth_upgrade_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestRouteWithoutEffortLeavesBodyAloneE2E": {
+    "rust_tests": [
+      "route_effort::test_route_without_effort_leaves_body_alone_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchEnvelopeCutoffLearning": {
+    "rust_tests": [
+      "search_envelope::test_search_envelope_cutoff_learning"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchEnvelopeFailSoftRetry": {
+    "rust_tests": [
+      "search_envelope::test_search_envelope_fail_soft_retry"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchEnvelopeThinkingMaskFailSoft": {
+    "rust_tests": [
+      "search_envelope::test_search_envelope_thinking_mask_fail_soft"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchEnvelopeThinkingMaskN2LRescueNoWatermark": {
+    "rust_tests": [
+      "search_envelope::test_search_envelope_thinking_mask_n2l_rescue_no_watermark"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchEnvelopeThinkingMaskNoWatermark": {
+    "rust_tests": [
+      "search_envelope::test_search_envelope_thinking_mask_no_watermark"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchEnvelopeThinkingMaskWatermark": {
+    "rust_tests": [
+      "search_envelope::test_search_envelope_thinking_mask_watermark"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  },
+  "internal/proxy::TestSearchRewriteWinsOverRouteEffortE2E": {
+    "rust_tests": [
+      "route_effort::test_search_rewrite_wins_over_route_effort_e2e"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": ""
+  }
+}
