@@ -47,7 +47,7 @@ chrono = { version = "0.4", features = ["clock"] }
 dirs = "6"
 rand = "0.8"
 png = "0.17"
-log = "0.4"
+log = { version = "0.4", features = ["std"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 tray-icon = { version = "0.19" }

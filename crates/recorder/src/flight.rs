@@ -306,6 +306,33 @@ impl Default for FlightSnapshot {
     }
 }
 
+/// Small display-only copy of a live flight for the 500 ms console poll: same metadata as
+/// [`FlightSnapshot`] minus every heavy payload (content/request buffers, lineage hashes, tool maps).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlightLightSnapshot {
+    pub model: String,
+    pub status: u16,
+    pub translated: String,
+    pub count_tokens: bool,
+    pub search_prompt: String,
+    pub search_marker: bool,
+    pub search_level: String,
+    pub think_from: String,
+    pub think_to: String,
+    pub think: String,
+    pub last_flight: u64,
+    pub orig_model: String,
+    pub target_model: String,
+    pub conv_key: String,
+    pub tools: String,
+    pub req_trunc: bool,
+    pub has_full: bool,
+    pub req_down: bool,
+    pub resp_down: bool,
+    pub req_down_trunc: bool,
+    pub has_full_down: bool,
+}
+
 pub struct Flight {
     pub id: u64,
     pub start: SystemTime,
@@ -443,6 +470,36 @@ impl Flight {
             tool_names: g.tool_names.clone(),
             tool_calls: g.tool_calls.clone(),
             tool_empty: g.tool_empty.clone(),
+        }
+    }
+
+    /// Metadata-only snapshot for hot polling paths (console `/__logs/data`, `/__lineage`): skips
+    /// cloning content/request bodies and lineage buffers under one brief lock.
+    pub fn light_snapshot(&self) -> FlightLightSnapshot {
+        let ce = self.compact_effort_value();
+        let g = self.inner.lock();
+        FlightLightSnapshot {
+            model: model_display_from(&g.orig_model, &g.target_model, &g.effort, &ce),
+            status: g.status,
+            translated: g.translated.clone(),
+            count_tokens: g.count_tokens,
+            search_prompt: g.search_prompt.clone(),
+            search_marker: g.search_marker,
+            search_level: g.search_level.clone(),
+            think_from: g.think_from.clone(),
+            think_to: g.think_to.clone(),
+            think: g.think.clone(),
+            last_flight: g.last_flight,
+            orig_model: g.orig_model.clone(),
+            target_model: g.target_model.clone(),
+            conv_key: conv_key_of(&g.conv_id, &g.conv_anchor),
+            tools: tool_calls_tag_from(&g.tool_names, &g.tool_calls, &g.tool_empty),
+            req_trunc: g.req_truncated,
+            has_full: g.full_content.is_some(),
+            req_down: g.req_down.is_some(),
+            resp_down: !g.content_down.is_empty(),
+            req_down_trunc: g.req_down_truncated,
+            has_full_down: g.full_content_down.is_some(),
         }
     }
 
@@ -1382,6 +1439,19 @@ impl FinishedStore {
     /// Stored order is oldest-first (same as Go `Finished`). Each row is a deep copy.
     pub fn snapshot(&self) -> Vec<FinishedFlight> {
         self.inner.lock().finished.clone()
+    }
+
+    /// Borrows the finished rows under the store lock without cloning their payloads. The closure
+    /// must stay short and must not call back into this store (parking_lot mutex is not reentrant).
+    pub fn with_rows<R>(&self, f: impl FnOnce(&[FinishedFlight]) -> R) -> R {
+        let inner = self.inner.lock();
+        f(&inner.finished)
+    }
+
+    /// Borrows the lineage archive under the store lock without cloning it.
+    pub fn with_archive<R>(&self, f: impl FnOnce(&[ArchivedLineage]) -> R) -> R {
+        let inner = self.inner.lock();
+        f(&inner.archive)
     }
 
     pub fn len(&self) -> usize {

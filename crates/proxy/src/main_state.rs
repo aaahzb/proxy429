@@ -920,6 +920,15 @@ pub async fn run_from_args(args: Vec<String>) -> Result<(), ProxyError> {
     app.config.set_config_load_error(&degraded);
     app.config.set_config_warnings(warns.clone());
 
+    // Go redirects the standard logger into the log ring + stderr (+ log_file); wire the `log`
+    // crate macros ([done]/[interrupted]/[rewrite]/[Responses]/[proxycheck]) the same way.
+    let _ = log::set_boxed_logger(Box::new(p429_recorder::Logger::with_weak(
+        Arc::downgrade(&app.recorder),
+        log::LevelFilter::Info,
+        true,
+    )));
+    log::set_max_level(log::LevelFilter::Info);
+
     if !c.log_file.is_empty() {
         app.recorder
             .log_line(&format!("[log] also writing to file {}", c.log_file));

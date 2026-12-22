@@ -21,10 +21,10 @@ pub use cacheobs::{
 };
 pub use flight::{
     find_req_body, mark_client_gone, stage_color, ArchivedLineage, FinishedFlight, FinishedStore,
-    Flight, FlightInner, FlightRegistry, FlightSnapshot, COUNT_TOKENS_PATH, DEFAULT_CACHE_TTL_SECS,
-    FLIGHT_CONTENT_CAP, LINEAGE_ARCHIVE_CAP, ROUTE_CLASSIFIER, ROUTE_FAST, ROUTE_MULTIMODAL,
-    ROUTE_PASSTHROUGH, ROUTE_PATTERN, ROUTE_SEARCH, STAGE_ATTEMPT, STAGE_FORWARD, STAGE_REQUEST,
-    STAGE_ROUTE,
+    Flight, FlightInner, FlightLightSnapshot, FlightRegistry, FlightSnapshot, COUNT_TOKENS_PATH,
+    DEFAULT_CACHE_TTL_SECS, FLIGHT_CONTENT_CAP, LINEAGE_ARCHIVE_CAP, ROUTE_CLASSIFIER, ROUTE_FAST,
+    ROUTE_MULTIMODAL, ROUTE_PASSTHROUGH, ROUTE_PATTERN, ROUTE_SEARCH, STAGE_ATTEMPT, STAGE_FORWARD,
+    STAGE_REQUEST, STAGE_ROUTE,
 };
 pub use heat::{HeatMap, HeatSlot, HEAT_SLOTS, HEAT_SLOT_SECS};
 pub use lineage::{compute_anonymous_lineage, compute_lineage, ANON_CONV_PREFIX, LINEAGE_HASH_CAP, LINEAGE_TAIL_CAP};

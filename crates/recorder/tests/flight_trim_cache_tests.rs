@@ -939,3 +939,76 @@ fn flight_snapshot_fields_and_default_struct_update_compatibility() {
     let tag = fmt_tokens(row.tok_in, row.tok_in_seen, row.tok_out, row.tok_out_seen);
     assert_eq!(tag, "-");
 }
+
+#[test]
+fn flight_light_snapshot_matches_snapshot_and_finished_with_rows_borrows() {
+    let f = Flight::new(11, SystemTime::now());
+    f.set_models("grok-4.6", "deepseek-flash");
+    f.set_effort("max");
+    f.set_compact_effort("high");
+    f.set_conv_id("conv-1");
+    f.set_conv_anchor("route:*grok*");
+    f.set_translated("responses");
+    f.set_status(200);
+    f.set_count_tokens(true);
+    f.set_search_marker(true);
+    f.set_search_prompt("prompt");
+    f.set_search_level("mid");
+    f.set_think("adaptive");
+    f.set_think_rewrite("off", "low");
+    f.set_last_flight(9);
+    f.set_req_body(b"request-body");
+    f.set_req_down(b"down-body");
+    f.append_content(b"content");
+    f.append_content_down(b"content-down");
+    f.set_stage(p429_recorder::STAGE_FORWARD);
+    f.note_tool_call("bash");
+    f.note_tool_call_empty("bash");
+    let s = f.snapshot();
+    let l: p429_recorder::FlightLightSnapshot = f.light_snapshot();
+    assert_eq!(l.model, f.model_display());
+    assert_eq!(l.model, "grok-4.6 -> [high] deepseek-flash");
+    assert_eq!(l.status, s.status);
+    assert_eq!(l.translated, s.translated);
+    assert_eq!(l.count_tokens, s.count_tokens);
+    assert_eq!(l.search_prompt, s.search_prompt);
+    assert_eq!(l.search_marker, s.search_marker);
+    assert_eq!(l.search_level, s.search_level);
+    assert_eq!(l.think_from, s.think_from);
+    assert_eq!(l.think_to, s.think_to);
+    assert_eq!(l.think, s.think);
+    assert_eq!(l.last_flight, s.last_flight);
+    assert_eq!(l.orig_model, s.orig_model);
+    assert_eq!(l.target_model, s.target_model);
+    assert_eq!(l.conv_key, f.conv_key());
+    assert_eq!(l.tools, f.tool_calls_tag());
+    assert_eq!(l.req_trunc, s.req_truncated);
+    assert_eq!(l.has_full, s.full_content.is_some());
+    assert_eq!(l.req_down, s.req_down.is_some());
+    assert_eq!(l.resp_down, !s.content_down.is_empty());
+    assert_eq!(l.req_down_trunc, s.req_down_truncated);
+    assert_eq!(l.has_full_down, s.full_content_down.is_some());
+
+    let rec = RecorderState::new();
+    rec.finished.append_row_for_test(FinishedFlight {
+        id: 42,
+        model: "m".into(),
+        full_content: Some(vec![b'x'; 4096]),
+        content: vec![b'y'; 64],
+        ..Default::default()
+    });
+    let seen = rec.finished.with_rows(|rows| {
+        rows.iter()
+            .map(|r| (r.id, r.full_content.as_ref().map(|v| v.len())))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(seen, vec![(42, Some(4096))]);
+    assert_eq!(rec.finished.with_rows(|rows| rows[0].content.len()), 64);
+    rec.finished.append_archive_row(ArchivedLineage {
+        id: 7,
+        real_model: "rm".into(),
+        ..Default::default()
+    });
+    let arch = rec.finished.with_archive(|rows| rows.iter().map(|r| r.id).collect::<Vec<_>>());
+    assert_eq!(arch, vec![7]);
+}

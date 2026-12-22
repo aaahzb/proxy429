@@ -473,10 +473,12 @@ pub mod gui {
         if s.is_separator {
             let _ = sub.append(&PredefinedMenuItem::separator());
         } else if s.id == MENU_ID_LOGS || s.id == MENU_ID_QUIT || s.id == MENU_ID_REFRESH {
-            let item = MenuItem::new(&s.label, s.enabled, None);
+            // The menu event carries this id; without an explicit id muda assigns a numeric one and
+            // `run_tray_loop` never recognizes the click.
+            let item = MenuItem::with_id(s.id.as_str(), &s.label, s.enabled, None);
             let _ = sub.append(&item);
         } else {
-            let item = CheckMenuItem::new(&s.label, s.enabled, s.checked, None);
+            let item = CheckMenuItem::with_id(s.id.as_str(), &s.label, s.enabled, s.checked, None);
             let _ = sub.append(&item);
         }
     }
@@ -493,10 +495,10 @@ pub mod gui {
                 }
                 let _ = menu.append(&sub);
             } else if s.id != MENU_ID_LOGS && s.id != MENU_ID_QUIT && s.id != MENU_ID_REFRESH {
-                let item = CheckMenuItem::new(&s.label, s.enabled, s.checked, None);
+                let item = CheckMenuItem::with_id(s.id.as_str(), &s.label, s.enabled, s.checked, None);
                 let _ = menu.append(&item);
             } else {
-                let item = MenuItem::new(&s.label, s.enabled, None);
+                let item = MenuItem::with_id(s.id.as_str(), &s.label, s.enabled, None);
                 let _ = menu.append(&item);
             }
         }
@@ -583,6 +585,12 @@ pub mod gui {
                     rebuild_menu = true;
                 } else if id == MENU_ID_QUIT {
                     app.cancel.cancel();
+                    // Go exits as soon as systray.Run returns; force the exit if a wedged task or
+                    // runtime worker keeps the graceful path from finishing.
+                    std::thread::spawn(|| {
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                        std::process::exit(0);
+                    });
                 } else if let Some(fname) = parse_config_menu_item_id(id) {
                     let full = config_dir_of_current(&app).join(&fname);
                     let _enter = rt.enter();
@@ -621,5 +629,46 @@ pub mod gui {
         }
         app.recorder.stats.set_on_change(None);
         drop(tray);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use tray_icon::menu::MenuItemKind;
+
+        fn collect_ids(kinds: Vec<MenuItemKind>, out: &mut Vec<String>) {
+            for k in kinds {
+                match k {
+                    MenuItemKind::Submenu(s) => {
+                        out.push(s.id().0.clone());
+                        collect_ids(s.items(), out);
+                    }
+                    other => out.push(other.id().0.clone()),
+                }
+            }
+        }
+
+        #[test]
+        fn native_menu_items_carry_contract_ids() {
+            let platform = PlatformState::new();
+            let files = vec!["a.json".to_string(), "b.json".to_string()];
+            let spec = build_tray_menu_spec(&platform, &files, "a.json");
+            let menu = build_native_menu(&spec);
+            let mut ids = Vec::new();
+            collect_ids(menu.items(), &mut ids);
+            for want in [
+                MENU_ID_LOGS.to_string(),
+                MENU_ID_REFRESH.to_string(),
+                MENU_ID_QUIT.to_string(),
+                config_menu_item_id("a.json"),
+                config_menu_item_id("b.json"),
+            ] {
+                assert!(ids.iter().any(|got| got == &want), "missing menu id {want:?} in {ids:?}");
+            }
+            assert_eq!(
+                parse_config_menu_item_id(&config_menu_item_id("a.json")).as_deref(),
+                Some("a.json")
+            );
+        }
     }
 }
