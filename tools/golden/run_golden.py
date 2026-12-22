@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC_DIR = ROOT / "tools" / "golden" / "src"
 GOLDEN_OUT = ROOT / "golden"
 
-PKGS = ["jsonutil", "config", "translate", "recorder", "proxy"]
+PKGS = ["jsonutil", "config", "platform", "translate", "recorder", "proxy"]
 
 
 def main() -> int:
