@@ -71,7 +71,7 @@ impl ResponseControl {
     pub fn clear_reasoning_effort(&self) { unimplemented!() } // guarded
     pub fn peek_reasoning_effort(&self) -> Option<Option<String>> { unimplemented!() }
     pub fn arm_search_guard(&self, fixed_text: &str, on_hit: impl Fn(usize) + Send + Sync + 'static) { unimplemented!() } // guarded
-    pub fn peek_guard(&self) -> Option<(String, Arc<dyn Fn(usize) + Send + Sync>)> { unimplemented!() }
+    pub fn peek_guard(&self) -> Option<SearchGuardCfg> { unimplemented!() } // SearchGuardCfg { fixed_text, on_hit } per compiled pipeline/src/lib.rs
 }
 
 // Replaces ALL Go context keys (never serialized into HTTP headers):
