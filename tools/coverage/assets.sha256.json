@@ -1,0 +1,21 @@
+{
+  "assets/config.example.json": "4ff493abfc07f129cda94cb9aa6e7bf8b6a0058af24c018db4746bd13e9d360b",
+  "assets/console-doc/doc-en.html": "13c3c24351dcbf3031e1a2a3d5cfa50eaa7e4817414e89b16e0a74dc1192e4c2",
+  "assets/console-doc/doc-zh.html": "192792e3c3ef883c13d3be1393ffc16c69b703e1425898af688a4370faf9b960",
+  "assets/console/doc_en.html": "c63c82c77c2721a9a726158acdf573c0dff2b8a6ce00aeee2953b389ed7a6768",
+  "assets/console/doc_zh.html": "9f73de56d056b3e3a1e79e8ea9ffb896c092d254e5f80196f9683f5e75286960",
+  "assets/console/en_html_repl.json": "6e2af70b3d9d0a54b577523f67c5f0659dd14b7277ae9c207624bec2e8004c07",
+  "assets/console/page.html": "30d28e5b55a1455a789449c2d454d76c76d4ef0e58b04bd4f3f32d1f23fb04f9",
+  "assets/docs/autostart-setup.md": "ab3315768dd56dda05338fdb17623d82fe37ed2d098489950f642af317f380f3",
+  "assets/docs/usage.md": "bd5d018882edc5cf6c2e1ec3e9d5b215beed34dbf86444883244c0ede6f5752e",
+  "assets/docs/windows-quickstart.md": "b55180188b374b1d3b32e82158796d447fbc5f98209eafc2ad4dda148eb3d529",
+  "assets/scripts/claude-setup.ps1": "dc3031e42ef537d5c18725ca1ec40aeedd2aa4586cde20d2a796ddafddb4eb9a",
+  "assets/scripts/claude-setup.sh": "58c29fa12dc189044e3350c8be800746a6da48cdd41883884d26546e80bc0188",
+  "assets/scripts/codex-setup.ps1": "cbbb46baeac720e28ca15f729aa4b0244c88ae9fe33d844fdc2d564c45d9353f",
+  "assets/scripts/codex-setup.sh": "020205d42d8d370448a88aa82a814841c4c7755bb686b72b6a4b51ddedfdf6f7",
+  "assets/scripts/grok-setup.ps1": "08942e76d8a50dd155539fdf7a07ad2d23a1ad3086375ef34874533f71bd36ea",
+  "assets/scripts/grok-setup.sh": "eb58a3c5932d330e15961907064614dc93b6f228ba8cc2c3f6d46e6e91fe771f",
+  "assets/smoke/config.json": "49363b4c19ed55c69cec736c17a9b56bd9bb3477e7f29dd6faefd5b462b9dbb3",
+  "assets/smoke/smoke-reference.sh": "86fa3e519993d160434e2b82bcdca274b4348e58fd626635c2d8c7df1f4de601",
+  "assets/smoke/verify-reference.sh": "a5278a0f1f3f73aee616a874354ca9584a13756c83e1cecf7bbc8a080add9a19"
+}

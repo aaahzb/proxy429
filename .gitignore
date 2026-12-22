@@ -1,0 +1,22 @@
+# Target Directory and Build Artifacts
+/target/
+/target-*/
+**/*.rs.bk
+
+# Local run artifacts and logs
+/release/
+*.log
+/config.json
+/state.json
+active-config.txt
+program-settings.txt
+heat*.json
+
+# Arena scratch and baseline logs (kept out of git unless promoted)
+/.arena/
+/.baseline/
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
