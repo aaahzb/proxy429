@@ -1,6 +1,7 @@
 {
-  "listen": "127.0.0.1:8081",
-  "upstream": "http://127.0.0.1:9099",
+  "listen": "127.0.0.1:18083",
+  "responses_listen": "127.0.0.1:18084",
+  "upstream": "http://127.0.0.1:9099/ok",
   "max_retries": 3,
   "base_delay_s": 0.2,
   "max_delay_s": 2,
@@ -8,7 +9,7 @@
   "retry_status_codes": [429, 500, 502, 503, 504],
   "respect_retry_after": false,
   "classifier_route": {
-    "url": "http://127.0.0.1:9099",
+    "url": "http://127.0.0.1:9099/ok",
     "classifier_thinking": "off"
   },
   "log_request_detail": false,

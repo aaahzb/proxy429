@@ -12,8 +12,8 @@ Self-test mode (--self-test) runs:
   - positive control: Go vs Go with deliberately altered config -> expects >0 diffs
 
 Usage:
-  python tools/differential/diff_harness.py --self-test
-  python tools/differential/diff_harness.py --target D:/path/to/proxy429.exe --report out.json
+  python tools/differential/diff_harness.py --reference /path/to/ref-proxy --target /path/to/new-proxy
+  python tools/differential/diff_harness.py --self-test --reference /path/to/ref-proxy --report out.json
 """
 import argparse
 import http.client
@@ -28,7 +28,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-REF_GO = ROOT / ".baseline" / "ref-bin" / "proxy429-go.exe"
 
 ANTH_JSON = {
     "id": "msg_01",
@@ -634,9 +633,9 @@ def diff_values(a, b, path=""):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--self-test", action="store_true")
-    ap.add_argument("--target", help="target proxy binary path (Rust)")
-    ap.add_argument("--reference", default=str(REF_GO), help="reference proxy binary path")
+    ap.add_argument("--self-test", action="store_true", help="run negative and positive controls against --reference")
+    ap.add_argument("--target", help="target proxy binary path")
+    ap.add_argument("--reference", required=True, help="reference proxy binary path (e.g. a released proxy429 executable)")
     ap.add_argument("--scenarios", nargs="*", help="subset of scenario names")
     ap.add_argument("--report", help="write JSON report to path")
     args = ap.parse_args()
@@ -649,8 +648,11 @@ def main():
     if not args.self_test and not args.target:
         ap.error("specify --self-test or --target")
 
-    target_exe = REF_GO if args.self_test else args.target
     ref_exe = args.reference
+    target_exe = ref_exe if args.self_test else args.target
+    for label, exe in (("--reference", ref_exe), ("--target", target_exe)):
+        if not pathlib.Path(exe).is_file():
+            ap.error(f"{label} binary not found: {exe}")
 
     report = {"scenarios": [], "total_diffs": 0, "negative_control_pass": None, "positive_control_pass": None}
 
@@ -680,7 +682,7 @@ def main():
     if args.self_test:
         nc_ok = report["total_diffs"] == 0
         report["negative_control_pass"] = nc_ok
-        print(f"[negative control] Go vs Go total diffs = {report['total_diffs']} -> {'PASS' if nc_ok else 'FAIL'}")
+        print(f"[negative control] reference vs reference total diffs = {report['total_diffs']} -> {'PASS' if nc_ok else 'FAIL'}")
         # Positive control: alter max_retries on retry_429_then_ok so fewer upstream calls happen
         sc = next(s for s in SCENARIOS if s["name"] == "retry_429_then_ok")
         base_ref = run_scenario(ref_exe, sc, tag="pc-ref")
