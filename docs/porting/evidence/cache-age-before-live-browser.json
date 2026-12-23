@@ -1,0 +1,146 @@
+{
+  "paneColor": "rgb(78, 201, 176)",
+  "clsDom": [
+    {
+      "id": 87,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.9%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 85,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.9%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 83,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.9%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 80,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.8%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 73,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.9%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 71,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.9%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 69,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.9%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    },
+    {
+      "id": 67,
+      "cls": "finished",
+      "routeReason": 2,
+      "hit": "99.6%",
+      "age": "-",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "-"
+    }
+  ],
+  "greenBrackets": [],
+  "greyBrackets": [
+    {
+      "id": 84,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "96.3%",
+      "age": "[0:18]",
+      "textColor": "rgb(119, 119, 119)",
+      "html": "<span style=\"color:#777\">[0:18]</span>"
+    },
+    {
+      "id": 82,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "98.5%",
+      "age": "[0:15]",
+      "textColor": "rgb(119, 119, 119)",
+      "html": "<span style=\"color:#777\">[0:15]</span>"
+    },
+    {
+      "id": 81,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "97.1%",
+      "age": "[0:02]",
+      "textColor": "rgb(119, 119, 119)",
+      "html": "<span style=\"color:#777\">[0:02]</span>"
+    }
+  ],
+  "tickers": [
+    {
+      "id": 86,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "96.5%",
+      "age": "0:17",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "0:17"
+    },
+    {
+      "id": 55,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "99.5%",
+      "age": "4:52",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "4:52"
+    },
+    {
+      "id": 18,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "16.3%",
+      "age": "14:17",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "14:17"
+    },
+    {
+      "id": 17,
+      "cls": "finished",
+      "routeReason": 1,
+      "hit": "99.7%",
+      "age": "14:26",
+      "textColor": "rgb(78, 201, 176)",
+      "html": "14:26"
+    }
+  ],
+  "totalRows": 87
+}

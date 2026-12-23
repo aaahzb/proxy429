@@ -418,8 +418,8 @@ async fn test_log_data_flight_cache_age_freeze() {
     }
     assert_eq!(got.len(), 3, "want 3 flight entries, got {got:?}");
     assert_eq!(got.get(&2).map(String::as_str), Some("[2:20]"));
-    assert_eq!(got.get(&3).map(String::as_str), Some(""));
-    assert_eq!(got.get(&4).map(String::as_str), Some(""));
+    assert_eq!(got.get(&3).map(String::as_str), Some("0:20"));
+    assert_eq!(got.get(&4).map(String::as_str), Some("0:10"));
 
     let rf = call_handle(
         &rig.state,
@@ -500,6 +500,212 @@ async fn test_log_data_flight_cache_age_lineage_parent() {
     assert_eq!(got.len(), 2, "want 2 flight entries, got {got:?}");
     assert_eq!(got.get(&3).map(String::as_str), Some("[2:50]"));
     assert_eq!(got.get(&4).map(String::as_str), Some(""));
+}
+
+fn cls_finished_row(id: u64, upstream_key: &str, start: SystemTime) -> FinishedFlight {
+    FinishedFlight {
+        id,
+        route_reason: p429_recorder::ROUTE_CLASSIFIER,
+        upstream_key: upstream_key.to_string(),
+        start,
+        status: 200,
+        stage: STAGE_FORWARD,
+        ..Default::default()
+    }
+}
+
+async fn recent_list_by_id(rig: &crate::support::LogviewRig) -> HashMap<u64, Value> {
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
+    let v: Value = serde_json::from_slice(&rec.body).expect("recentflights JSON");
+    let mut out = HashMap::new();
+    for row in v["list"].as_array().expect("list array") {
+        out.insert(row["id"].as_u64().unwrap(), row.clone());
+    }
+    out
+}
+
+fn is_ticking_min_sec(s: &str) -> bool {
+    if s == "-" || s.starts_with('[') || !s.contains(':') {
+        return false;
+    }
+    s.split(':')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+#[tokio::test]
+async fn test_recent_flights_sessionless_classifier_chain() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-up|k3.2-flash";
+
+    let mut side = cls_finished_row(11, up, t0 - Duration::from_secs(50));
+    side.title_refresh = true;
+    let mut pre_forward = cls_finished_row(13, up, t0 - Duration::from_secs(30));
+    pre_forward.stage = STAGE_ATTEMPT;
+    pre_forward.status = 499;
+    let other_up = cls_finished_row(
+        16,
+        "http://other-up|other-model",
+        t0 - Duration::from_secs(5),
+    );
+
+    rig.recorder.finished.replace_rows_for_test(vec![
+        cls_finished_row(10, up, t0 - Duration::from_secs(60)),
+        side,
+        cls_finished_row(12, up, t0 - Duration::from_secs(40)),
+        pre_forward,
+        cls_finished_row(14, up, t0 - Duration::from_secs(15)),
+        other_up,
+    ]);
+
+    let rows = recent_list_by_id(&rig).await;
+    assert_eq!(
+        rows[&10]["cacheAge"],
+        json!("[0:20]"),
+        "#10: {:?}",
+        rows[&10]
+    );
+    assert_eq!(rows[&10]["cacheAgeFinal"], json!(true));
+    assert_eq!(
+        rows[&12]["cacheAge"],
+        json!("[0:25]"),
+        "#12: {:?}",
+        rows[&12]
+    );
+    assert_eq!(rows[&12]["cacheAgeFinal"], json!(true));
+
+    let a14 = rows[&14]["cacheAge"].as_str().unwrap_or("");
+    assert!(
+        is_ticking_min_sec(a14) && a14.starts_with("0:"),
+        "latest session-less classifier #14 must tick without brackets, got {a14:?}"
+    );
+    assert_eq!(rows[&14]["cacheAgeFinal"], json!(false));
+
+    for id in [11, 13] {
+        assert_eq!(rows[&id]["cacheAge"], json!("-"), "row #{id} must stay -");
+        assert_eq!(rows[&id]["cacheAgeFinal"], json!(false));
+    }
+}
+
+#[tokio::test]
+async fn test_recent_flights_sessionless_classifier_inflight_successor() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-up|k3.2-flash";
+
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![cls_finished_row(20, up, t0 - Duration::from_secs(30))]);
+
+    let yellow = Flight::new(23, t0 - Duration::from_secs(2));
+    yellow
+        .route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    yellow.set_upstream_key(up);
+    yellow.stage.store(STAGE_ATTEMPT, Ordering::SeqCst);
+    rig.recorder.flights.register(yellow);
+
+    let live = recent_list_by_id(&rig).await;
+    assert!(
+        is_ticking_min_sec(live[&20]["cacheAge"].as_str().unwrap_or("")),
+        "yellow-light classifier must not freeze previous row yet: {:?}",
+        live[&20]
+    );
+
+    let fwd = Flight::new(21, t0 - Duration::from_secs(8));
+    fwd.route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    fwd.set_upstream_key(up);
+    fwd.stage.store(STAGE_FORWARD, Ordering::SeqCst);
+    rig.recorder.flights.register(fwd);
+
+    let later = Flight::new(24, t0 - Duration::from_secs(4));
+    later
+        .route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    later.set_upstream_key(up);
+    later.stage.store(STAGE_FORWARD, Ordering::SeqCst);
+    rig.recorder.flights.register(later);
+
+    let after = recent_list_by_id(&rig).await;
+    assert_eq!(
+        after[&20]["cacheAge"],
+        json!("[0:22]"),
+        "earliest forwarding successor wins: {:?}",
+        after[&20]
+    );
+    assert_eq!(after[&20]["cacheAgeFinal"], json!(false));
+
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
+    let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
+    let live21 = d["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == 21)
+        .expect("in-flight #21");
+    assert!(
+        is_ticking_min_sec(live21["cacheAge"].as_str().unwrap_or("")),
+        "in-flight session-less classifier must show a ticking timer, got {:?}",
+        live21.get("cacheAge")
+    );
+}
+
+#[tokio::test]
+async fn test_recent_flights_sessionless_forwarded_timer_stays_unbracketed() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    rig.recorder.finished.replace_rows_for_test(vec![
+        FinishedFlight {
+            id: 30,
+            conv_key: String::new(),
+            upstream_key: "up|m".to_string(),
+            route_reason: p429_recorder::ROUTE_PATTERN,
+            status: 200,
+            stage: STAGE_FORWARD,
+            start: t0 - Duration::from_secs(25),
+            ..Default::default()
+        },
+        FinishedFlight {
+            id: 32,
+            conv_key: String::new(),
+            upstream_key: "up|m".to_string(),
+            route_reason: p429_recorder::ROUTE_PATTERN,
+            status: 200,
+            stage: STAGE_FORWARD,
+            start: t0 - Duration::from_secs(5),
+            ..Default::default()
+        },
+    ]);
+
+    let rows = recent_list_by_id(&rig).await;
+    for id in [30, 32] {
+        let ca = rows[&id]["cacheAge"].as_str().unwrap_or("");
+        assert!(
+            is_ticking_min_sec(ca),
+            "session-less forwarded row #{id} must tick m:ss, got {ca:?}"
+        );
+        assert_eq!(rows[&id]["cacheAgeFinal"], json!(false));
+    }
 }
 
 // Ports internal/logview/api_test.go:410-485 (TestStreamLineageCacheFields).

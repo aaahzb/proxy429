@@ -1,0 +1,21 @@
+
+running 1 test
+test test_cache_age_grey_and_tooltip_scope ... FAILED
+
+failures:
+
+failures:
+    test_cache_age_grey_and_tooltip_scope
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running tests\l_page_grok_doc.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-logview/b10a924d07614db4\out\l_page_grok_doc-b10a924d07614db4.exe)
+
+thread 'test_cache_age_grey_and_tooltip_scope' (44756) panicked at crates\logview\tests\l_page_grok_doc.rs:1837:5:
+assertion failed: html.contains(".st.idle { color:#969696; } .st.wait { color:#d9b34a; } .st.active { color:#4ec9b0; } .st.dead { color:#c75; }")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-logview --test l_page_grok_doc`
+
+EXIT_CODE=101

@@ -1830,3 +1830,20 @@ async fn endpoint_post_delconfig_contract() {
     assert_eq!(r.text(), "parse failed: EOF\n");
     assert_eq!(rig.tray_changed_call_count(), tray_now);
 }
+
+#[test]
+fn test_cache_age_grey_and_tooltip_scope() {
+    let html = lv::LOG_VIEWER_HTML;
+    assert!(html.contains(".st.idle { color:#969696; } .st.wait { color:#d9b34a; } .st.active { color:#4ec9b0; } .st.dead { color:#c75; }"));
+    assert!(
+        !html.contains("} .active { color:"),
+        "bare .active leaks accent green into the status pane"
+    );
+    assert!(html.contains("#flights td { color:#d4d4d4; }"));
+    assert!(html.contains("f.cacheAge.charAt(0)==='['"));
+    assert!(!html.contains("没有会话标识的请求显示 -"));
+    assert!(html.contains("无会话标识的分类器"));
+    let en = lv::render_log_viewer_en(html);
+    assert!(!en.contains("requests without a session marker show"));
+    assert!(en.contains("classifier requests without a session marker"));
+}

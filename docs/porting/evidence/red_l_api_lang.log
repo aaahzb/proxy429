@@ -1,0 +1,110 @@
+
+running 46 tests
+test api_tests::test_log_data_classifier_split ... ok
+test api_tests::test_log_data_config_error ... ok
+test api_tests::test_hijack_dismiss_handler_refuses_without_risk ... ok
+test api_tests::test_lineage_handler_sums_whole_series ... ok
+test api_tests::test_log_data_flight_cache_age_freeze ... FAILED
+test api_tests::test_log_data_flight_cache_age_lineage_parent ... ok
+test api_tests::test_log_data_flight_tokens ... ok
+test api_tests::test_log_data_flight_total ... ok
+test api_tests::test_log_data_heat ... ok
+test api_tests::test_recent_flights_compaction_fields ... ok
+test api_tests::test_recent_flights_no_stop_field ... ok
+test api_tests::test_recent_flights_sessionless_classifier_chain ... FAILED
+test api_tests::test_recent_flights_sessionless_classifier_inflight_successor ... FAILED
+test api_tests::test_recent_flights_tokens_field ... ok
+test api_tests::test_recent_flights_sessionless_forwarded_timer_stays_unbracketed ... FAILED
+test api_tests::test_stream_lineage_cache_fields ... ok
+test endpoints::endpoint_get_lineage_contract ... ok
+test endpoints::endpoint_get_flightreq_contract ... ok
+test endpoints::endpoint_get_config_contract ... ok
+test endpoints::endpoint_get_flight_contract ... ok
+test endpoints::endpoint_get_recentflights_contract ... ok
+test endpoints::endpoint_get_logs_data_contract ... ok
+test endpoints::endpoint_post_clearlogs_contract ... ok
+test endpoints::endpoint_get_uilang_contract ... ok
+test endpoints::endpoint_post_finishedcap_contract ... ok
+test endpoints::endpoint_post_hijackdismiss_contract ... ok
+test endpoints::endpoint_post_lazyapply_contract ... ok
+test endpoints::endpoint_post_config_contract ... ok
+test endpoints::endpoint_post_resetstats_contract ... ok
+test endpoints::endpoint_post_reload_contract ... ok
+test lang_tests::test_log_viewer_inflight_card_merged ... ok
+test lang_tests::test_log_viewer_handler_zh_doc_body ... ok
+test lang_tests::test_log_viewer_heatmap ... ok
+test lang_tests::test_log_viewer_tree_expands_first_level ... ok
+test endpoints::endpoint_post_uilang_contract ... ok
+test lang_tests::test_log_viewer_tree_falls_back_to_onscreen ... ok
+test lang_tests::test_log_viewer_upstream_byte_cards ... ok
+test lang_tests::test_log_viewer_version_badge ... ok
+test preview_tests::test_lazy_apply_preview_handler ... ok
+test lang_tests::test_uilang_handler_writes_program_settings ... ok
+test lang_tests::test_render_log_viewer_en ... ok
+test lang_tests::test_log_viewer_input_card_uncached ... ok
+test lang_tests::test_render_log_viewer_en_no_chinese ... ok
+test endpoints::endpoint_get_logs_contract ... ok
+test lang_tests::test_render_log_viewer_en_js_syntax ... ok
+test lang_tests::test_render_log_viewer_en_js_quote_safety ... ok
+
+failures:
+
+failures:
+    api_tests::test_log_data_flight_cache_age_freeze
+    api_tests::test_recent_flights_sessionless_classifier_chain
+    api_tests::test_recent_flights_sessionless_classifier_inflight_successor
+    api_tests::test_recent_flights_sessionless_forwarded_timer_stays_unbracketed
+
+test result: FAILED. 42 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+
+warning: variable does not need to be mutable
+   --> crates\logview\tests\l_api_lang\api_tests.rs:589:9
+    |
+589 |     let mut yellow = Flight::new(23, t0 - Duration::from_secs(2));
+    |         ----^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `p429-logview` (test "l_api_lang") generated 1 warning (run `cargo fix --test "l_api_lang" -p p429-logview` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests\l_api_lang.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-logview/d831d0e83aac7190\out\l_api_lang-d831d0e83aac7190.exe)
+2026/12/23 13:28:13 [proxycheck] status-page system-proxy note dismissed for this run
+
+thread 'api_tests::test_log_data_flight_cache_age_freeze' (27056) panicked at crates\logview\tests\l_api_lang\api_tests.rs:421:5:
+assertion `left == right` failed
+  left: Some("")
+ right: Some("0:20")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'api_tests::test_recent_flights_sessionless_classifier_chain' (46304) panicked at crates\logview\tests\l_api_lang\api_tests.rs:558:5:
+assertion `left == right` failed: #10: Object {"attempts": Number(0), "bytes": Number(0), "cacheAge": String("-"), "cacheAgeFinal": Bool(false), "cacheCreation": Number(0), "cacheRead": Number(0), "compactSave": String(""), "compactSavePct": String(""), "compaction": Bool(false), "countTokens": Bool(false), "ended": String("00:00:00"), "firstByte": String("-"), "gaveUp": Bool(false), "hasFull": Bool(false), "hasFullDown": Bool(false), "hitRate": String("-"), "id": Number(10), "inTokens": Number(0), "last": Number(0), "model": String(""), "noStop": Bool(false), "outTokens": Number(0), "realModel": String(""), "reqDown": Bool(false), "reqDownTrunc": Bool(false), "reqTrunc": Bool(false), "respDown": Bool(false), "routeReason": Number(2), "searchGuard": Bool(false), "searchLevel": String(""), "searchMarker": Bool(false), "searchPrompt": String(""), "stage": Number(3), "status": Number(200), "stripped": Number(0), "think": String(""), "thinkFrom": String(""), "thinkTo": String(""), "titleRefresh": Bool(false), "tokens": String("-"), "tools": String(""), "total": String("-"), "tps": String("-"), "translated": String("")}
+  left: String("-")
+ right: String("[0:20]")
+
+thread 'api_tests::test_recent_flights_sessionless_classifier_inflight_successor' (7760) panicked at crates\logview\tests\l_api_lang\api_tests.rs:596:5:
+yellow-light classifier must not freeze previous row yet: Object {"attempts": Number(0), "bytes": Number(0), "cacheAge": String("-"), "cacheAgeFinal": Bool(false), "cacheCreation": Number(0), "cacheRead": Number(0), "compactSave": String(""), "compactSavePct": String(""), "compaction": Bool(false), "countTokens": Bool(false), "ended": String("00:00:00"), "firstByte": String("-"), "gaveUp": Bool(false), "hasFull": Bool(false), "hasFullDown": Bool(false), "hitRate": String("-"), "id": Number(20), "inTokens": Number(0), "last": Number(0), "model": String(""), "noStop": Bool(false), "outTokens": Number(0), "realModel": String(""), "reqDown": Bool(false), "reqDownTrunc": Bool(false), "reqTrunc": Bool(false), "respDown": Bool(false), "routeReason": Number(2), "searchGuard": Bool(false), "searchLevel": String(""), "searchMarker": Bool(false), "searchPrompt": String(""), "stage": Number(3), "status": Number(200), "stripped": Number(0), "think": String(""), "thinkFrom": String(""), "thinkTo": String(""), "titleRefresh": Bool(false), "tokens": String("-"), "tools": String(""), "total": String("-"), "tps": String("-"), "translated": String("")}
+
+thread 'api_tests::test_recent_flights_sessionless_forwarded_timer_stays_unbracketed' (17492) panicked at crates\logview\tests\l_api_lang\api_tests.rs:664:9:
+session-less forwarded row #30 must tick m:ss, got "-"
+2026/12/23 13:28:13 [flight] #11 archived 0 bytes stage=0
+2026/12/23 13:28:13 [flight] #1 archived 6 bytes stage=0
+2026/12/23 13:28:13 [flight] #2 archived 7 bytes stage=0
+2026/12/23 13:28:13 [lang] UI language switched to zh (program-settings.txt)
+2026/12/23 13:28:13 [lang] UI language switched to en (program-settings.txt)
+2026/12/23 13:28:13 [flight] keep-finished set to 2
+2026/12/23 13:28:13 [flight] keep-finished set to 200
+2026/12/23 13:28:13 [flight] keep-finished set to 0
+2026/12/23 13:28:13 [proxycheck] status-page system-proxy note dismissed for this run
+2026/12/23 13:28:13 [stats] cleared
+2026/12/23 13:28:13 [lang] UI language switched to zh (program-settings.txt)
+2026/12/23 13:28:13 [lang] UI language switched to en (program-settings.txt)
+2026/12/23 13:28:13 [lang] UI language switched to en (program-settings.txt)
+2026/12/23 13:28:13 [lang] UI language switched to en (program-settings.txt)
+2026/12/23 13:28:13 [lang] UI language switched to en (program-settings.txt)
+2026/12/23 13:28:13 [lang] UI language switched to zh (program-settings.txt)
+error: test failed, to rerun pass `-p p429-logview --test l_api_lang`
+
+EXIT_CODE=101
