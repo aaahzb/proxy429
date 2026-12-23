@@ -20,6 +20,7 @@ Usage:
   python tools/coverage/verify_completeness.py --refresh-assets   # after intentional edits under assets/
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 import pathlib
@@ -51,23 +52,20 @@ def collect_rust_test_names() -> set:
         sys.stderr.write(proc.stdout[-4000:] + "\n" + proc.stderr[-4000:] + "\n")
         raise RuntimeError(f"cargo test -- --list failed with exit {proc.returncode}")
 
-    names = set()
+    counts = Counter()
     raw_names = set()
     for line in proc.stdout.splitlines():
         line = line.strip()
         if line.endswith(": test"):
             name = line[:-len(": test")].strip()
+            counts[name] += 1
             raw_names.add(name)
-            names.add(name)
-            if "::" in name:
-                parts = name.split("::")
-                names.add("::".join(parts[-2:]))
-    names.update(raw_names)
-    return names, raw_names
+    return raw_names, counts
 
-def resolve_test(mapped: str, names: set, raw_names: set) -> bool:
+
+def resolve_test(mapped: str, raw_names: set, counts: Counter) -> bool:
     candidates = {rn for rn in raw_names if rn == mapped or rn.endswith("::" + mapped)}
-    return len(candidates) == 1
+    return len(candidates) == 1 and sum(counts[rn] for rn in candidates) == 1
 
 
 def main() -> int:
@@ -135,7 +133,7 @@ def main() -> int:
     for mid in missing_ids:
         failures.append(f"manifest missing required entry id: {mid}")
 
-    names, raw_names = collect_rust_test_names()
+    raw_names, counts = collect_rust_test_names()
     print(f"[rust] cargo test -- --list discovered {len(raw_names)} compiled tests")
 
     mapped_rust_tests = set()
@@ -152,7 +150,7 @@ def main() -> int:
             continue
         for rt in rtests:
             mapped_rust_tests.add(rt)
-            if not resolve_test(rt, names, raw_names):
+            if not resolve_test(rt, raw_names, counts):
                 failures.append(f"{eid}: mapped rust test '{rt}' does not exist in compiled tests")
         # Subtest completeness: every observed Go subtest must be mapped to existing Rust test(s).
         sub_map = e.get("subtest_map", {})
@@ -164,7 +162,7 @@ def main() -> int:
             mlist = mapped if isinstance(mapped, list) else [mapped]
             for m in mlist:
                 mapped_rust_tests.add(m)
-                if not resolve_test(m, names, raw_names):
+                if not resolve_test(m, raw_names, counts):
                     failures.append(f"{eid}: subtest '{sub}' mapped rust test '{m}' does not exist")
         if status == "verified_skip":
             if not e.get("notes"):

@@ -1,8 +1,9 @@
-﻿{
+{
   "internal/docgen::TestGeneratedDocInSync": {
     "rust_tests": ["test_generated_doc_in_sync"],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Parent Wave 0 docgen implementation; checks crates/logview/src/doc_generated.rs drift against assets/console-doc and verifies byte equality with assets/console/doc_zh.html and doc_en.html."
+    "notes": "Parent Wave 0 docgen implementation; checks crates/logview/src/doc_generated.rs drift against assets/console-doc."
   }
 }
+

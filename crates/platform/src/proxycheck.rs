@@ -148,10 +148,92 @@ impl SystemProbe for OsSystemProbe {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn resolve_probe_in_dirs(
+    program: &str,
+    path_env: Option<&std::ffi::OsStr>,
+    pathext: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(program);
+    if p.components().count() > 1 {
+        return Some(p.to_path_buf());
+    }
+    let path_env = path_env?;
+    let exts: Vec<String> = match pathext.and_then(|s| s.to_str()) {
+        Some(s) if !s.trim().is_empty() => s
+            .split(';')
+            .map(|e| e.trim())
+            .filter(|e| !e.is_empty())
+            .map(|e| {
+                if e.starts_with('.') {
+                    e.to_string()
+                } else {
+                    format!(".{e}")
+                }
+            })
+            .collect(),
+        _ => vec![".COM".into(), ".EXE".into(), ".BAT".into(), ".CMD".into()],
+    };
+    let has_ext = p.extension().is_some();
+    for dir in std::env::split_paths(path_env) {
+        if has_ext {
+            let exact = dir.join(program);
+            if exact.is_file() {
+                return Some(exact);
+            }
+        }
+        for ext in &exts {
+            let cand = dir.join(format!("{program}{ext}"));
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn probe_command(program: &str, args: &[&str]) -> Command {
+    let resolved = resolve_probe_in_dirs(
+        program,
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("PATHEXT").as_deref(),
+    );
+    match resolved {
+        Some(p) => {
+            let is_batch = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map_or(false, |e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
+            if is_batch {
+                let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+                let mut c = Command::new(comspec);
+                c.arg("/c").arg(&p).args(args);
+                c
+            } else {
+                let mut c = Command::new(&p);
+                c.args(args);
+                c
+            }
+        }
+        None => {
+            let mut c = Command::new(program);
+            c.args(args);
+            c
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn probe_command(program: &str, args: &[&str]) -> Command {
+    let mut c = Command::new(program);
+    c.args(args);
+    c
+}
+
 pub(crate) fn run_probe(program: &str, args: &[&str]) -> std::io::Result<String> {
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .stdin(Stdio::null())
+    let mut cmd = probe_command(program, args);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(target_os = "windows")]
@@ -369,6 +451,31 @@ mod tests {
             reg_query_args(r"HKCU\Environment", "NO_PROXY"),
             ["query", r"HKCU\Environment", "/v", "NO_PROXY"]
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn resolve_probe_in_dirs_honors_pathext_order_and_dir_order() {
+        let base = std::env::temp_dir().join(format!("p429-probe-test-{}", std::process::id()));
+        let d1 = base.join("first");
+        let d2 = base.join("second");
+        std::fs::create_dir_all(&d1).unwrap();
+        std::fs::create_dir_all(&d2).unwrap();
+        std::fs::write(d2.join("reg.exe"), b"exe").unwrap();
+        std::fs::write(d1.join("reg.bat"), b"@echo off\r\n").unwrap();
+
+        let path = std::env::join_paths([&d1, &d2]).unwrap();
+        let norm = |p: std::path::PathBuf| {
+            p.parent().unwrap().to_path_buf().join(p.file_name().unwrap().to_string_lossy().to_lowercase())
+        };
+        let hit = resolve_probe_in_dirs("reg", Some(path.as_os_str()), Some(".EXE;.BAT".as_ref())).unwrap();
+        assert_eq!(norm(hit), norm(d1.join("reg.bat")));
+
+        std::fs::write(d1.join("reg.exe"), b"exe").unwrap();
+        let hit2 = resolve_probe_in_dirs("reg", Some(path.as_os_str()), Some(".EXE;.BAT".as_ref())).unwrap();
+        assert_eq!(norm(hit2), norm(d1.join("reg.exe")));
+
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

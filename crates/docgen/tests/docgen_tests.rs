@@ -11,16 +11,6 @@ fn test_generated_doc_in_sync() {
     let want = p429_docgen::render_rust(&zh, &en);
     let raw = std::fs::read_to_string(root.join("crates/logview/src/doc_generated.rs")).unwrap();
     assert_eq!(raw.replace("\r\n", "\n"), want);
-
-    let doc_zh = std::fs::read(root.join("assets/console/doc_zh.html")).unwrap();
-    let doc_en = std::fs::read(root.join("assets/console/doc_en.html")).unwrap();
-    assert_eq!(zh.as_bytes(), &doc_zh[..], "doc_zh fragment must equal embedded doc_zh.html");
-    assert_eq!(en.as_bytes(), &doc_en[..], "doc_en fragment must equal embedded doc_en.html");
-
-    let go_src = p429_docgen::render(&zh, &en);
-    let (z2, e2) = p429_docgen::doc_zh_en_from_go_doc_src(&go_src).unwrap();
-    assert_eq!(z2, zh);
-    assert_eq!(e2, en);
 }
 
 #[test]
@@ -40,8 +30,9 @@ fn fragment_validation_and_normalization() {
     assert!(err.contains("doc-zh.html"), "error should name path: {err}");
 
     std::fs::write(dir.join("doc-zh.html"), format!("<section class=\"docSec\">`x`</section>").as_bytes()).unwrap();
-    let err = p429_docgen::load(dir).unwrap_err().to_string();
-    assert!(err.contains("backtick cannot be embedded in a Go raw string"), "got: {err}");
+    let (zh_bt, _) = p429_docgen::load(dir).unwrap();
+    assert_eq!(zh_bt, "<section class=\"docSec\">`x`</section>");
+    assert!(p429_docgen::render_rust(&zh_bt, &zh_bt).contains("`x`"));
 
     std::fs::write(dir.join("doc-zh.html"), b"<div>no sections</div>").unwrap();
     let err = p429_docgen::load(dir).unwrap_err().to_string();
@@ -57,7 +48,6 @@ fn raw_string_hash_delimiter_avoids_collision() {
     let rendered = p429_docgen::render_rust(s, s);
     assert!(rendered.contains("r#####\""));
     assert!(rendered.contains("\"#####;"));
-    assert!(p429_docgen::doc_zh_en_from_go_doc_src("nothing").is_none());
     assert_eq!(workspace_root_from_exists(), root());
 }
 

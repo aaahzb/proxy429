@@ -1,7 +1,5 @@
 {
   "assets/config.example.json": "4ff493abfc07f129cda94cb9aa6e7bf8b6a0058af24c018db4746bd13e9d360b",
-  "assets/console/doc_en.html": "c63c82c77c2721a9a726158acdf573c0dff2b8a6ce00aeee2953b389ed7a6768",
-  "assets/console/doc_zh.html": "9f73de56d056b3e3a1e79e8ea9ffb896c092d254e5f80196f9683f5e75286960",
   "assets/console/en_html_repl.json": "6e2af70b3d9d0a54b577523f67c5f0659dd14b7277ae9c207624bec2e8004c07",
   "assets/console/page.html": "30d28e5b55a1455a789449c2d454d76c76d4ef0e58b04bd4f3f32d1f23fb04f9",
   "assets/console-doc/doc-en.html": "13c3c24351dcbf3031e1a2a3d5cfa50eaa7e4817414e89b16e0a74dc1192e4c2",

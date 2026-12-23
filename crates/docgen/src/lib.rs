@@ -20,12 +20,6 @@ fn load_fragment(path: &Path) -> Result<String, DocgenError> {
             path.display()
         )));
     }
-    if s.contains('`') {
-        return Err(DocgenError::InvalidFragment(format!(
-            "{}: backtick cannot be embedded in a Go raw string",
-            path.display()
-        )));
-    }
     if !s.contains("<section class=\"docSec\"") {
         return Err(DocgenError::InvalidFragment(format!(
             "{}: fragment contains no docSec sections",
@@ -39,33 +33,6 @@ pub fn load(dir: &Path) -> Result<(String, String), DocgenError> {
     let zh = load_fragment(&dir.join("doc-zh.html"))?;
     let en = load_fragment(&dir.join("doc-en.html"))?;
     Ok((zh, en))
-}
-
-pub fn render(zh: &str, en: &str) -> String {
-    format!(
-        "package logview\n\n\
-// logViewerDocZH is the Chinese usage-doc body, rendered from docs/console-doc/doc-zh.html by\n\
-// tools/docgen (go run ./tools/docgen); edit the HTML fragment, not this file, and keep section\n\
-// ids and data-group boundaries in lockstep with logViewerDocEN. doc_test.go enforces that\n\
-// parity, the fragment/generated sync and the config-example key coverage.\n\
-const logViewerDocZH = `{zh}`\n\n\
-// logViewerDocEN is the English usage-doc body, rendered from docs/console-doc/doc-en.html by\n\
-// tools/docgen. The English page render replaces the doc placeholder with it before the\n\
-// static-copy replacer runs, so this fragment must contain no Chinese characters.\n\
-const logViewerDocEN = `{en}`\n"
-    )
-}
-
-pub fn doc_zh_en_from_go_doc_src(src: &str) -> Option<(String, String)> {
-    fn body_after<'a>(src: &'a str, marker: &str) -> Option<&'a str> {
-        let start = src.find(marker)? + marker.len();
-        let rest = &src[start..];
-        let end = rest.find('`')?;
-        Some(&rest[..end])
-    }
-    let zh = body_after(src, "const logViewerDocZH = `")?;
-    let en = body_after(src, "const logViewerDocEN = `")?;
-    Some((zh.to_string(), en.to_string()))
 }
 
 pub fn render_rust(zh: &str, en: &str) -> String {
