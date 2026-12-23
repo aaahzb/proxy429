@@ -228,6 +228,7 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
     let prompt_close = "# <<< proxy429 grok auto-review prompt type <<<";
     let prompt_export = "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'";
     let base_q = "?base=http%3A%2F%2F127.0.0.1%3A8081%2Fv1&ctx=500000&compact=95";
+    let bash_rc_name = sh::bash_rc_name();
 
     let rig = support::new_rig();
     let run = |home: &Path,
@@ -293,7 +294,7 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
         let home = dir.path().join("home");
         let gh = home.join("grokhome");
         std::fs::create_dir_all(&gh).unwrap();
-        let rc_path = home.join(".bashrc");
+        let rc_path = home.join(bash_rc_name);
         let seed = "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='full'
 # user line
 ";
@@ -341,7 +342,7 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
         let marker = gh.join("backup-proxy429").join("auto-review-prompt-type");
         assert_eq!(
             helpers::read_text(&marker),
-            format!("rc_file={}/.bashrc\n", sh::msys_forward_path(&home))
+            format!("rc_file={}/{bash_rc_name}\n", sh::msys_forward_path(&home))
         );
 
         // Rerun is idempotent and still exactly one block.
@@ -385,7 +386,7 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
     let gh_sw = home_sw.join("grokhome");
     std::fs::create_dir_all(&gh_sw).unwrap();
     run(&home_sw, &gh_sw, "/bin/bash", base_q, b"", "").await;
-    let bashrc = home_sw.join(".bashrc");
+    let bashrc = home_sw.join(bash_rc_name);
     assert!(helpers::read_text(&bashrc).contains(prompt_open));
     run(&home_sw, &gh_sw, "/bin/zsh", base_q, b"", "").await;
     assert!(!helpers::read_text(&bashrc).contains(prompt_open));
@@ -398,7 +399,7 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
     let gh_ed = home_ed.join("grokhome");
     std::fs::create_dir_all(&gh_ed).unwrap();
     run(&home_ed, &gh_ed, "/bin/bash", base_q, b"", "").await;
-    let rc_ed = home_ed.join(".bashrc");
+    let rc_ed = home_ed.join(bash_rc_name);
     let edited = helpers::read_text(&rc_ed).replacen(
         prompt_export,
         "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='just_command'",
