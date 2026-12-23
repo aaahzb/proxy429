@@ -690,8 +690,10 @@ pub mod gui {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[cfg(target_os = "windows")]
         use tray_icon::menu::MenuItemKind;
 
+        #[cfg(target_os = "windows")]
         fn collect_ids(kinds: Vec<MenuItemKind>, out: &mut Vec<String>) {
             for k in kinds {
                 match k {
@@ -704,6 +706,40 @@ pub mod gui {
             }
         }
 
+        #[test]
+        fn tray_menu_spec_carries_contract_ids() {
+            let platform = PlatformState::new();
+            let files = vec!["a.json".to_string(), "b.json".to_string()];
+            let spec = build_tray_menu_spec(&platform, &files, "a.json");
+            let mut ids = Vec::new();
+            fn walk(items: &[TrayMenuItemSpec], out: &mut Vec<String>) {
+                for s in items {
+                    if s.is_separator {
+                        continue;
+                    }
+                    out.push(s.id.clone());
+                    walk(&s.children, out);
+                }
+            }
+            walk(&spec.items, &mut ids);
+            for want in [
+                MENU_ID_LOGS.to_string(),
+                MENU_ID_REFRESH.to_string(),
+                MENU_ID_QUIT.to_string(),
+                config_menu_item_id("a.json"),
+                config_menu_item_id("b.json"),
+            ] {
+                assert!(
+                    ids.iter().any(|got| got == &want),
+                    "missing menu id {want:?} in {ids:?}"
+                );
+            }
+        }
+
+        // muda's macOS Menu::new panics off the main thread and libtest runs tests on worker
+        // threads; macOS native menu construction on the main thread is exercised by
+        // test/smoke/tray-launch-macos.sh.
+        #[cfg(target_os = "windows")]
         #[test]
         fn native_menu_items_carry_contract_ids() {
             let platform = PlatformState::new();
