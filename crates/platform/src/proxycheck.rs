@@ -13,8 +13,7 @@ use crate::PlatformState;
 const INTERNET_SETTINGS_KEY: &str =
     r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 const USER_ENV_KEY: &str = r"HKCU\Environment";
-const MACHINE_ENV_KEY: &str =
-    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+const MACHINE_ENV_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 #[cfg(target_os = "windows")]
@@ -201,10 +200,9 @@ fn probe_command(program: &str, args: &[&str]) -> Command {
     );
     match resolved {
         Some(p) => {
-            let is_batch = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .map_or(false, |e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
+            let is_batch = p.extension().and_then(|e| e.to_str()).map_or(false, |e| {
+                e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd")
+            });
             if is_batch {
                 let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
                 let mut c = Command::new(comspec);
@@ -255,11 +253,7 @@ pub(crate) fn run_probe(program: &str, args: &[&str]) -> std::io::Result<String>
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let bytes = reader
-                    .join()
-                    .ok()
-                    .and_then(|r| r.ok())
-                    .unwrap_or_default();
+                let bytes = reader.join().ok().and_then(|r| r.ok()).unwrap_or_default();
                 if status.success() {
                     return Ok(String::from_utf8_lossy(&bytes).into_owned());
                 }
@@ -302,11 +296,16 @@ pub(crate) struct HijackWatchdog {
 }
 
 impl HijackWatchdog {
-    pub(crate) fn step(&mut self, state: &PlatformState, risk: bool, detail: String) -> WatchTransition {
-        state.hijack_risk.store(risk, Ordering::SeqCst);
+    pub(crate) fn step(
+        &mut self,
+        state: &PlatformState,
+        risk: bool,
+        detail: String,
+    ) -> WatchTransition {
         if risk {
             *state.hijack_detail.write() = detail.clone();
         }
+        state.hijack_risk.store(risk, Ordering::SeqCst);
         let transition = match (risk, self.prev) {
             (true, false) => WatchTransition::Raised,
             (false, true) => WatchTransition::Cleared,
@@ -466,13 +465,18 @@ mod tests {
 
         let path = std::env::join_paths([&d1, &d2]).unwrap();
         let norm = |p: std::path::PathBuf| {
-            p.parent().unwrap().to_path_buf().join(p.file_name().unwrap().to_string_lossy().to_lowercase())
+            p.parent()
+                .unwrap()
+                .to_path_buf()
+                .join(p.file_name().unwrap().to_string_lossy().to_lowercase())
         };
-        let hit = resolve_probe_in_dirs("reg", Some(path.as_os_str()), Some(".EXE;.BAT".as_ref())).unwrap();
+        let hit = resolve_probe_in_dirs("reg", Some(path.as_os_str()), Some(".EXE;.BAT".as_ref()))
+            .unwrap();
         assert_eq!(norm(hit), norm(d1.join("reg.bat")));
 
         std::fs::write(d1.join("reg.exe"), b"exe").unwrap();
-        let hit2 = resolve_probe_in_dirs("reg", Some(path.as_os_str()), Some(".EXE;.BAT".as_ref())).unwrap();
+        let hit2 = resolve_probe_in_dirs("reg", Some(path.as_os_str()), Some(".EXE;.BAT".as_ref()))
+            .unwrap();
         assert_eq!(norm(hit2), norm(d1.join("reg.exe")));
 
         std::fs::remove_dir_all(&base).unwrap();
@@ -506,7 +510,10 @@ mod tests {
 
         state.dismiss_proxy_hijack();
 
-        assert_eq!(wd.step(&state, false, String::new()), WatchTransition::Cleared);
+        assert_eq!(
+            wd.step(&state, false, String::new()),
+            WatchTransition::Cleared
+        );
         assert!(!state.proxy_hijack_risk());
         assert_eq!(state.proxy_hijack_detail(), "127.0.0.1:9999");
         assert!(state.proxy_hijack_dismissed());

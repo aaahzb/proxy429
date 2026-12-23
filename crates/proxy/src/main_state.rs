@@ -10,15 +10,15 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::HeaderMap;
-use parking_lot::{Mutex, RwLock};
 use p429_config::{
-    classifier_thinking_mode_for, load_config, resolve_config_path, salvage_config, ClassifierSource,
-    Config, ConfigState,
+    classifier_thinking_mode_for, load_config, resolve_config_path, salvage_config,
+    ClassifierSource, Config, ConfigState,
 };
 use p429_pipeline::ProxyError;
 use p429_recorder::RecorderState;
-use rand::{Rng, SeedableRng};
+use parking_lot::{Mutex, RwLock};
 use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 use tokio_util::sync::CancellationToken;
 
 use crate::forward::unix_secs_now;
@@ -237,7 +237,9 @@ impl UpstreamClient {
             let weak = weak.clone();
             move |n| {
                 if let Some(r) = weak.upgrade() {
-                    r.stats.bytes_up.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
+                    r.stats
+                        .bytes_up
+                        .fetch_add(n, std::sync::atomic::Ordering::SeqCst);
                     r.heat.add(unix_secs_now(), 0, 0, 0, n, 0);
                 }
             }
@@ -266,13 +268,8 @@ impl UpstreamClient {
         &self,
         req: reqwest::Request,
     ) -> Result<UpstreamResponse, UpstreamError> {
-        self.execute_inner(
-            req,
-            Arc::new(|_| {}),
-            Arc::new(|_| {}),
-            None,
-        )
-        .await
+        self.execute_inner(req, Arc::new(|_| {}), Arc::new(|_| {}), None)
+            .await
     }
 
     async fn execute_inner(
@@ -379,7 +376,13 @@ impl AppState {
         no_tray: bool,
         header_timeout_override: Option<Duration>,
     ) -> Arc<Self> {
-        Self::new_with_options(startup_cfg, cfg_path, no_tray, header_timeout_override, AppStateOptions::default())
+        Self::new_with_options(
+            startup_cfg,
+            cfg_path,
+            no_tray,
+            header_timeout_override,
+            AppStateOptions::default(),
+        )
     }
 
     pub fn new_with_options(
@@ -389,7 +392,9 @@ impl AppState {
         header_timeout_override: Option<Duration>,
         options: AppStateOptions,
     ) -> Arc<Self> {
-        let config = options.config.unwrap_or_else(|| Arc::new(ConfigState::new()));
+        let config = options
+            .config
+            .unwrap_or_else(|| Arc::new(ConfigState::new()));
         config.set_current_path(&cfg_path);
         config.store(startup_cfg.clone());
 
@@ -404,11 +409,14 @@ impl AppState {
             }
         };
         let upstream_client = options.upstream_client.unwrap_or_else(|| {
-            UpstreamClient::new(header_timeout)
-                .unwrap_or_else(|_| UpstreamClient::from_client(reqwest::Client::new(), header_timeout))
+            UpstreamClient::new(header_timeout).unwrap_or_else(|_| {
+                UpstreamClient::from_client(reqwest::Client::new(), header_timeout)
+            })
         });
 
-        let recorder = options.recorder.unwrap_or_else(|| Arc::new(RecorderState::new()));
+        let recorder = options
+            .recorder
+            .unwrap_or_else(|| Arc::new(RecorderState::new()));
         recorder.heat.set_from_config_path(&cfg_path);
         if !startup_cfg.log_file.is_empty() {
             recorder.set_log_file(Path::new(&startup_cfg.log_file));
@@ -440,7 +448,9 @@ impl AppState {
             None => StdRng::from_entropy(),
         };
 
-        let version = options.version.unwrap_or_else(|| crate::VERSION.to_string());
+        let version = options
+            .version
+            .unwrap_or_else(|| crate::VERSION.to_string());
         let app = Arc::new(Self {
             config,
             recorder,
@@ -467,12 +477,16 @@ impl AppState {
         let weak = Arc::downgrade(self);
         let weak_reload = weak.clone();
         let reload: p429_logview::ReloadFn = Arc::new(move || {
-            let app = weak_reload.upgrade().ok_or_else(|| "proxy state gone".to_string())?;
+            let app = weak_reload
+                .upgrade()
+                .ok_or_else(|| "proxy state gone".to_string())?;
             reload_config(&app)
         });
         let weak_sw = weak.clone();
         let switch: p429_logview::SwitchFn = Arc::new(move |p: &str| {
-            let app = weak_sw.upgrade().ok_or_else(|| "proxy state gone".to_string())?;
+            let app = weak_sw
+                .upgrade()
+                .ok_or_else(|| "proxy state gone".to_string())?;
             switch_config(&app, Path::new(p))
         });
         let weak_clr = weak.clone();
@@ -541,8 +555,11 @@ pub fn switch_config(app: &Arc<AppState>, new_path: impl AsRef<Path>) -> Result<
     let (c, warns) = match load_config(new_path) {
         Ok(v) => v,
         Err(e) => {
-            app.recorder
-                .log_line(&format!("[switch] failed to load {}: {}", new_path.display(), e));
+            app.recorder.log_line(&format!(
+                "[switch] failed to load {}: {}",
+                new_path.display(),
+                e
+            ));
             return Err(e.to_string());
         }
     };
@@ -624,8 +641,9 @@ pub fn resolve_program_ui_lang(app: &AppState) {
                             .file_name()
                             .map(|s| s.to_string_lossy().into_owned())
                             .unwrap_or_default();
-                        app.recorder
-                            .log_line(&format!("[lang] failed to remove migrated ui_lang from {base}: {e}"));
+                        app.recorder.log_line(&format!(
+                            "[lang] failed to remove migrated ui_lang from {base}: {e}"
+                        ));
                     }
                 }
                 app.platform.apply_ui_lang(&ui_lang);
@@ -766,7 +784,8 @@ pub async fn start_server(
     let bound_addr = listener.local_addr()?;
     *app.console_addr.write() = bound_addr.to_string();
     if used_fallback {
-        app.recorder.log_line(&format!("console fallback bound at {bound_addr}"));
+        app.recorder
+            .log_line(&format!("console fallback bound at {bound_addr}"));
     }
 
     let _ = app.recorder.heat.load(unix_secs_now());
@@ -798,9 +817,9 @@ pub async fn start_server(
         .with_graceful_shutdown(graceful)
         .await;
         if let Err(e) = res {
-            app_for_err
-                .recorder
-                .log_line(&format!("[server] HTTP server on {bound_addr} stopped: {e}"));
+            app_for_err.recorder.log_line(&format!(
+                "[server] HTTP server on {bound_addr} stopped: {e}"
+            ));
         }
         heat_cancel.cancel();
         heat_saver.abort();
@@ -958,7 +977,11 @@ pub async fn run_from_args(args: Vec<String>) -> Result<(), ProxyError> {
         Ok(h) => h,
         Err(e) => {
             let msg = format!("failed to listen on {}: {e}", c.listen);
-            return Err(fatal_startup_error(Some(&app.recorder), &msg, flags.no_tray));
+            return Err(fatal_startup_error(
+                Some(&app.recorder),
+                &msg,
+                flags.no_tray,
+            ));
         }
     };
 
@@ -979,7 +1002,9 @@ pub async fn run_from_args(args: Vec<String>) -> Result<(), ProxyError> {
                 .watch_proxy_hijack(
                     move || {
                         weak.upgrade()
-                            .and_then(|a| a.config.current().map(|cfg| cfg.responses_listen.clone()))
+                            .and_then(|a| {
+                                a.config.current().map(|cfg| cfg.responses_listen.clone())
+                            })
                             .unwrap_or_default()
                     },
                     Arc::new(p429_platform::OsSystemProbe),
@@ -989,7 +1014,7 @@ pub async fn run_from_args(args: Vec<String>) -> Result<(), ProxyError> {
         });
     }
 
-    let run_tray = !flags.no_tray && cfg!(feature = "tray");
+    let run_tray = !flags.no_tray && cfg!(all(feature = "tray", any(windows, target_os = "macos")));
     if !run_tray {
         app.recorder
             .log_line("no-tray mode: system tray disabled; Ctrl+C to stop");
@@ -998,7 +1023,7 @@ pub async fn run_from_args(args: Vec<String>) -> Result<(), ProxyError> {
             _ = app.cancel.cancelled() => {},
         }
     } else {
-        #[cfg(feature = "tray")]
+        #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
         {
             let app_sig = app.clone();
             tokio::spawn(async move {
@@ -1007,12 +1032,21 @@ pub async fn run_from_args(args: Vec<String>) -> Result<(), ProxyError> {
             });
             let app_tray = app.clone();
             let rt = tokio::runtime::Handle::current();
-            let _ = tokio::task::spawn_blocking(move || {
+            #[cfg(target_os = "windows")]
+            {
+                let _ = tokio::task::spawn_blocking(move || {
+                    crate::tray::gui::run_tray_loop(app_tray, rt);
+                })
+                .await;
+            }
+            #[cfg(target_os = "macos")]
+            {
+                // `Runtime::block_on` polls the root future on the calling (main) thread, and
+                // `tray-icon` on macOS checks MainThreadMarker and needs AppKit on that thread.
                 crate::tray::gui::run_tray_loop(app_tray, rt);
-            })
-            .await;
+            }
         }
-        #[cfg(not(feature = "tray"))]
+        #[cfg(not(all(feature = "tray", any(windows, target_os = "macos"))))]
         {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {},

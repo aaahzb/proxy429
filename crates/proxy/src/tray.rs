@@ -224,7 +224,8 @@ pub fn config_menu_item_id(name: &str) -> String {
 }
 
 pub fn parse_config_menu_item_id(id: &str) -> Option<String> {
-    id.strip_prefix(MENU_ID_CONFIG_PREFIX).map(|s| s.to_string())
+    id.strip_prefix(MENU_ID_CONFIG_PREFIX)
+        .map(|s| s.to_string())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -353,7 +354,11 @@ pub fn cfg_state_key(cfg_warn: bool, cfg_err: bool) -> &'static str {
     }
 }
 
-pub fn compute_tray_poll_snapshot(stats: &LiveStats, cfg_warn: bool, cfg_err: bool) -> TrayPollSnapshot {
+pub fn compute_tray_poll_snapshot(
+    stats: &LiveStats,
+    cfg_warn: bool,
+    cfg_err: bool,
+) -> TrayPollSnapshot {
     let (mut state, active, waiting) = tray_info(stats);
     if cfg_warn || cfg_err {
         state = 3;
@@ -459,9 +464,7 @@ pub fn tray_stats_observer_for(tray: &TrayState) -> Arc<dyn Fn() + Send + Sync> 
 pub mod gui {
     use super::*;
     use crate::main_state::{switch_config, AppState};
-    use tray_icon::menu::{
-        CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
-    };
+    use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
     use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
     fn icon_from_state(state: i32) -> Option<Icon> {
@@ -495,7 +498,8 @@ pub mod gui {
                 }
                 let _ = menu.append(&sub);
             } else if s.id != MENU_ID_LOGS && s.id != MENU_ID_QUIT && s.id != MENU_ID_REFRESH {
-                let item = CheckMenuItem::with_id(s.id.as_str(), &s.label, s.enabled, s.checked, None);
+                let item =
+                    CheckMenuItem::with_id(s.id.as_str(), &s.label, s.enabled, s.checked, None);
                 let _ = menu.append(&item);
             } else {
                 let item = MenuItem::with_id(s.id.as_str(), &s.label, s.enabled, None);
@@ -519,12 +523,53 @@ pub mod gui {
         }
     }
 
-    #[cfg(not(windows))]
-    fn pump_win32_messages() {}
+    #[cfg(target_os = "macos")]
+    fn init_mac_app() -> Option<objc2::rc::Retained<objc2_app_kit::NSApplication>> {
+        use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        use objc2_foundation::MainThreadMarker;
+        let mtm = MainThreadMarker::new()?;
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        app.finishLaunching();
+        Some(app)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pump_mac_events(app: &objc2_app_kit::NSApplication) {
+        use objc2_app_kit::NSEventMask;
+        use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+        let until = NSDate::dateWithTimeIntervalSinceNow(0.0);
+        unsafe {
+            let mode = NSDefaultRunLoopMode;
+            while let Some(ev) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                mode,
+                true,
+            ) {
+                app.sendEvent(&ev);
+            }
+        }
+        app.updateWindows();
+    }
 
     /// Runs the tray icon and menu loop on the current thread until `app.cancel` or Quit.
-    /// `rt` supplies runtime context so `switch_config` can reconcile the Responses listener.
+    /// On macOS the caller must be the process main thread (`tray-icon` checks MainThreadMarker).
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn run_tray_loop(app: Arc<AppState>, rt: tokio::runtime::Handle) {
+        #[cfg(target_os = "macos")]
+        let mac_app = match init_mac_app() {
+            Some(a) => a,
+            None => {
+                app.recorder
+                    .log_line("[tray] failed to create tray icon: not on the main thread");
+                app.recorder.stats.set_on_change(None);
+                return;
+            }
+        };
+        #[cfg(target_os = "macos")]
+        pump_mac_events(&mac_app);
+
         let cur_name = current_config_file_name(&app);
         let files = app.config.list_config_files();
         let mut spec = build_tray_menu_spec(&app.platform, &files, &cur_name);
@@ -554,12 +599,17 @@ pub mod gui {
                 return;
             }
         };
-        app.recorder.stats.set_on_change(Some(app.tray.stats_observer()));
+        app.recorder
+            .stats
+            .set_on_change(Some(app.tray.stats_observer()));
 
         let mut prev_snap: Option<TrayPollSnapshot> = None;
         let mut last_tick = std::time::Instant::now() - std::time::Duration::from_secs(1);
         loop {
+            #[cfg(windows)]
             pump_win32_messages();
+            #[cfg(target_os = "macos")]
+            pump_mac_events(&mac_app);
             if app.cancel.is_cancelled() {
                 break;
             }
@@ -616,7 +666,10 @@ pub mod gui {
                     !app.config.get_config_warnings().is_empty(),
                     !app.config.config_load_error().is_empty(),
                 );
-                if prev_snap.as_ref().map_or(true, |p| should_update_tray(p, &snap)) {
+                if prev_snap
+                    .as_ref()
+                    .map_or(true, |p| should_update_tray(p, &snap))
+                {
                     if let Some(ic) = icon_from_state(snap.state) {
                         let _ = tray.set_icon(Some(ic));
                     }
@@ -625,6 +678,9 @@ pub mod gui {
                     prev_snap = Some(snap);
                 }
             }
+            #[cfg(target_os = "macos")]
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            #[cfg(not(target_os = "macos"))]
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         app.recorder.stats.set_on_change(None);
@@ -663,7 +719,10 @@ pub mod gui {
                 config_menu_item_id("a.json"),
                 config_menu_item_id("b.json"),
             ] {
-                assert!(ids.iter().any(|got| got == &want), "missing menu id {want:?} in {ids:?}");
+                assert!(
+                    ids.iter().any(|got| got == &want),
+                    "missing menu id {want:?} in {ids:?}"
+                );
             }
             assert_eq!(
                 parse_config_menu_item_id(&config_menu_item_id("a.json")).as_deref(),
