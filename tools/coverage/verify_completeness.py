@@ -2,18 +2,22 @@
 """Verify test coverage completeness and asset integrity.
 
 Gate checks (all deterministic, exits non-zero on any failure):
-  1. Every file under assets/ matches its pinned SHA256 in assets.sha256.json.
-  2. tools/coverage/manifest.json covers exactly all 572 Go tests, all config
-     keys, and all HTTP endpoints (build_manifest --check-set verifies IDs).
+  1. The set of files under assets/ equals the keys in assets.sha256.json and every
+     file matches its pinned SHA256.
+  2. tools/coverage/manifest.json plus tools/coverage/maps/*.json (merged by
+     merge_maps.py) cover the ported test inventory, all config keys, and all HTTP
+     endpoints.
   3. Every manifest entry has status == "verified" (or "verified_skip" only with
      a non-empty justification note and only for entries skipped in Go baseline)
      and a non-empty rust_tests list.
   4. Every mapped rust_tests and subtest_map entry resolves unambiguously to one compiled
-     Rust test in `cargo test --workspace -- --list` (`rn == mapped` or `rn.endswith("::" + mapped)`)
-  5. With --run-tests, `cargo test --workspace` runs first and must exit 0.
+     Rust test in `cargo test --workspace --locked -- --list`
+     (`rn == mapped` or `rn.endswith("::" + mapped)`).
+  5. With --run-tests, `cargo test --workspace --locked` runs first and must exit 0.
 
 Usage:
-  python tools/coverage/verify_completeness.py [--run-tests] [--allow-pending]
+  python tools/coverage/verify_completeness.py [--run-tests] [--allow-pending] [--assets-only]
+  python tools/coverage/verify_completeness.py --refresh-assets   # after intentional edits under assets/
 """
 import argparse
 import hashlib
@@ -36,7 +40,7 @@ def find_cargo() -> str:
 def collect_rust_test_names() -> set:
     cargo = find_cargo()
     proc = subprocess.run(
-        [cargo, "test", "--workspace", "--", "--list"],
+        [cargo, "test", "--workspace", "--locked", "--", "--list"],
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -72,12 +76,31 @@ def main() -> int:
     ap.add_argument("--allow-pending", action="store_true",
                     help="report progress without failing on pending entries (still fails on broken mappings)")
     ap.add_argument("--assets-only", action="store_true", help="only verify pinned asset hashes")
+    ap.add_argument("--refresh-assets", action="store_true",
+                    help="rewrite assets.sha256.json from the current files under assets/ and exit")
     args = ap.parse_args()
+
+    assets_root = ROOT / "assets"
+    on_disk = {
+        f.relative_to(ROOT).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
+        for f in sorted(assets_root.rglob("*"))
+        if f.is_file()
+    }
+
+    if args.refresh_assets:
+        out = COV_DIR / "assets.sha256.json"
+        out.write_bytes((json.dumps(on_disk, indent=2) + "\n").encode("utf-8"))
+        print(f"[assets] refreshed {len(on_disk)} pins in {out}")
+        return 0
 
     failures = []
 
     # 1. Asset hashes
     hashes = json.loads((COV_DIR / "assets.sha256.json").read_text(encoding="utf-8"))
+    for rel in sorted(set(on_disk) - set(hashes)):
+        failures.append(f"unpinned asset (run --refresh-assets if intentional): {rel}")
+    for rel in sorted(set(hashes) - set(on_disk)):
+        failures.append(f"pinned asset missing from assets/: {rel}")
     for rel, expected in hashes.items():
         p = ROOT / rel
         if not p.exists():
@@ -159,7 +182,7 @@ def main() -> int:
     if args.run_tests:
         cargo = find_cargo()
         print("[run] running cargo test --workspace ...")
-        proc = subprocess.run([cargo, "test", "--workspace"], cwd=str(ROOT))
+        proc = subprocess.run([cargo, "test", "--workspace", "--locked"], cwd=str(ROOT))
         if proc.returncode != 0:
             failures.append(f"cargo test --workspace failed with exit {proc.returncode}")
         else:
