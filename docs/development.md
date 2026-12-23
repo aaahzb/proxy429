@@ -223,7 +223,7 @@ Run these checks before you consider a change ready. CI runs most of them on eve
    - `CLAUDE.md` contains the required prohibition and README rule markers.
    - All six setup scripts in `assets/scripts/` carry the verbatim Chinese and English prohibition comments, contain no BOM, use LF for `.sh`, and contain no model pin, default-model, or catalog assignments or hardcoded model slugs on executable lines. Grok's runtime `[model."$id"]` table keys pass because they are variables, not string literals.
    - `crates/logview/src/` files (`claude.rs`, `codex.rs`, `grok.rs`, `scripts.rs`, `lib.rs`, and `logview.rs`) and `assets/console/page.html` keep the verbatim prohibition comment markers.
-   - `README.md` has `## English` and `## 中文` sections with equal `### ` heading counts, equal capability bullet counts under `### What you get` and `### 能做什么`, no forbidden internal identifiers or measured-percentage debug stats in capability bullets, at most 220 lines, and relative Markdown `](...)` link targets that exist on disk.
+   - `README.md` has `## English` and `## 中文` sections with equal `### ` heading counts, equal capability bullet counts under `### What you get` and `### 能做什么`, no forbidden internal identifiers or measured-percentage debug stats in capability bullets, at most 216 lines, and relative Markdown `](...)` link targets that exist on disk.
    - The four canonical docs `docs/usage.md`, `docs/DESIGN.md`, `docs/autostart-setup.md`, and `docs/windows-quickstart.md` exist.
 
 6. Run the coverage and asset integrity gate.
