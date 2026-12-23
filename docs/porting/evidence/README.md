@@ -50,6 +50,16 @@ The three uploaded artifacts were downloaded back from GitHub and inspected/run 
 - `Proxy429-linux-x64.tar.gz`: `tarfile` listed exactly `proxy429` (mode `0o755`, `\x7fELF` binary), `usage.md`, and `config.example.json`.
 - `Proxy429-macOS-AppleSilicon-arm64.dmg`: UDIF trailer magic `koly`, version `4`, header size `512`, valid embedded XML plist (`resource-fork.blkx` with 8 entries), and `dataForkLength` (`5,573,521`) bounds consistent with file size (`5,582,777` uncompressed bytes).
 
+## Final `CI` on clean `40d03a9` (`github-runs-final.json`)
+
+`CI` run [51249540432](https://github.com/aaahzb/proxy429/actions/runs/51249540432) ran via `workflow_dispatch` on branch `ci/rust-merge-verify` at commit `40d03a9237d9c9c8d9d1258d02dd7dd702a13258` (pure Rust tree, no trigger-hack commit):
+
+- `ubuntu-latest (x64)`: success (all steps: `cargo fmt --check`, clippy, `cargo test --workspace`, `check_repo_rules.py`, `verify_completeness.py`, `build.sh`, `smoke.sh`).
+- `windows-latest (x64)`: success (all steps including `cargo test`, tray-feature tests, `build.sh`, `smoke.sh`, `exe-watchdog.sh`).
+- `macos-latest (arm64)`: success (all steps including `cargo test`, tray-feature tests, `build.sh` with `.app` codesign, `smoke.sh`, and `tray-launch-macos.sh`).
+
+`40d03a9` and local `main` `bf5abab` differ only in `docs/porting/` documentation and evidence records; Rust code, build scripts, smoke scripts, and CI/release workflows are byte-identical between them.
+
 ## Additional verification not duplicated here
 
 - `tools/differential/diff_harness.py --self-test` controls passed earlier: negative control (reference vs reference) produced 0 diffs, positive control (altered `max_retries`) produced 6 diffs.
