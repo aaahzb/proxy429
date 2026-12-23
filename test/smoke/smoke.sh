@@ -947,14 +947,16 @@ PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bas
 grep -qxF 'managed_models=' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest changed on rerun"; grokscript=0; }
 grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table lost on rerun"; grokscript=0; }
 # Auto-review prompt block: written regardless of cache-friendly, idempotent, never 'full'.
+# macOS Terminal login shells with SHELL=/bin/bash read .bash_profile (same rule as _rc_file).
 GRC="$GROK_RC_HOME/.bashrc"
+if [ "$(uname -s 2>/dev/null)" = 'Darwin' ]; then GRC="$GROK_RC_HOME/.bash_profile"; fi
 PB_OPEN='# >>> proxy429 grok auto-review prompt type >>>'
 PB_LINE="export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'"
 [ -f "$GRC" ] || { echo "GROK SCRIPT: auto-review prompt block rc file missing"; grokscript=0; }
-[ "$(grep -cF "$PB_OPEN" "$GRC")" = 1 ] || { echo "GROK SCRIPT: auto-review prompt block not single/idempotent"; grokscript=0; }
+[ "$(grep -cF "$PB_OPEN" "$GRC" 2>/dev/null || true)" = 1 ] || { echo "GROK SCRIPT: auto-review prompt block not single/idempotent"; grokscript=0; }
 grep -qF "$PB_LINE" "$GRC" || { echo "GROK SCRIPT: bare_instructions export missing"; grokscript=0; }
 grep -qF 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=bare_instructions' "$GH/backup-proxy429/auto-review-prompt-type" && { echo "GROK SCRIPT: prompt marker format unexpected"; grokscript=0; }
-grep -qxF "rc_file=$GROK_RC_HOME/.bashrc" "$GH/backup-proxy429/auto-review-prompt-type" || { echo "GROK SCRIPT: auto-review prompt marker rc_file missing"; grokscript=0; }
+grep -qxF "rc_file=$GRC" "$GH/backup-proxy429/auto-review-prompt-type" || { echo "GROK SCRIPT: auto-review prompt marker rc_file missing"; grokscript=0; }
 
 # Enumeration failure: `grok models` missing from PATH must not abort the install; only the per-model windows
 # are skipped (the session-wide threshold is still written) and the warning names the reason.
@@ -1001,7 +1003,7 @@ printf 'y\n' | PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME"
 cmp -s "$OUT/grok-backup-orig.toml" "$GH/config.toml" || { echo "GROK SCRIPT: restore did not bring back the backup config bytes"; grokscript=0; }
 [ -d "$GH/backup-proxy429" ] && { echo "GROK SCRIPT: restore left the backup directory"; grokscript=0; }
 grep -qF 'config.toml restored' "$OUT/grok-restore.log" || { echo "GROK SCRIPT: restore did not report the config restore"; grokscript=0; }
-grep -qF 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE' "$GRC" && { echo "GROK SCRIPT: restore left auto-review prompt block in rc"; grokscript=0; }
+if [ -f "$GRC" ] && grep -qF 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE' "$GRC"; then { echo "GROK SCRIPT: restore left auto-review prompt block in rc"; grokscript=0; }; fi
 [ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
 # --- Claude Code one-click setup: the served page carries the shared window row and the Claude panel's
