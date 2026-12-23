@@ -1,0 +1,436 @@
+{
+  "note": "Snapshot from GitHub Actions REST API (read via local proxy 10.10.1.105:8118). Recorded while origin/main CI on b4a94e6 is the baseline Go-to-Rust merge CI result.",
+  "runs": [
+    {
+      "run_id": 51245239271,
+      "name": "CI",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "b4a94e6bb983e94f580bd5fbe76054c430c580a5",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245239271",
+      "jobs": [
+        {
+          "id": 158291112682,
+          "name": "macos-latest (arm64)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245239271/job/158291112682",
+          "steps": [
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Show target platform",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run dtolnay/rust-toolchain@stable",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Swatinem/rust-cache@v2",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "cargo fmt check",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "Cargo clippy",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo tray-feature proxy tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Repository hard-rule gate",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Coverage and asset integrity gate",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "build.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "smoke test",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "proxycheck watchdog E2E (Windows-only)",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "menu-bar tray launch E2E (macOS-only)",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 158291112971,
+          "name": "windows-latest (x64)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245239271/job/158291112971",
+          "steps": [
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Show target platform",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run dtolnay/rust-toolchain@stable",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Swatinem/rust-cache@v2",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "cargo fmt check",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "Cargo clippy",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo tray-feature proxy tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Repository hard-rule gate",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Coverage and asset integrity gate",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "build.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "smoke test",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "proxycheck watchdog E2E (Windows-only)",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "menu-bar tray launch E2E (macOS-only)",
+              "status": "completed",
+              "conclusion": "skipped"
+            }
+          ]
+        },
+        {
+          "id": 158291113096,
+          "name": "ubuntu-latest (x64)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245239271/job/158291113096",
+          "steps": [
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Show target platform",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run dtolnay/rust-toolchain@stable",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Swatinem/rust-cache@v2",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "cargo fmt check",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo clippy",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo tests",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Cargo tray-feature proxy tests",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "Repository hard-rule gate",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Coverage and asset integrity gate",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "build.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "smoke test",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "proxycheck watchdog E2E (Windows-only)",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "menu-bar tray launch E2E (macOS-only)",
+              "status": "completed",
+              "conclusion": "skipped"
+            }
+          ]
+        }
+      ],
+      "artifacts": []
+    },
+    {
+      "run_id": 51245255106,
+      "name": "Release",
+      "event": "push",
+      "head_branch": "ci/rust-merge-verify",
+      "head_sha": "d0dd7cea51357dc2b88852555139742ad43bef91",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245255106",
+      "jobs": [
+        {
+          "id": 158291163244,
+          "name": "build-macos (Apple Silicon arm64)",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245255106/job/158291163244",
+          "steps": []
+        },
+        {
+          "id": 158291163652,
+          "name": "build-linux (x64)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245255106/job/158291163652",
+          "steps": [
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run dtolnay/rust-toolchain@stable",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Swatinem/rust-cache@v2",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run bash build.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run bash test/smoke/smoke.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run tar -czf release/Proxy429-linux-x64.tar.gz -C release proxy429 usage.md config.example.json",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 158291163666,
+          "name": "build-windows (x64)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245255106/job/158291163666",
+          "steps": [
+            {
+              "name": "Run actions/checkout@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run dtolnay/rust-toolchain@stable",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run Swatinem/rust-cache@v2",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-node@v4",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/setup-python@v5",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run bash build.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run bash test/smoke/smoke.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run bash test/smoke/exe-watchdog.sh",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run mv release/proxy429.exe release/Proxy429-windows-x64.exe",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "name": "Run actions/upload-artifact@v4",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 158298799861,
+          "name": "publish GitHub Release",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51245255106/job/158298799861",
+          "steps": []
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "Proxy429-linux-x64.tar.gz",
+          "size_in_bytes": 5268399
+        },
+        {
+          "name": "Proxy429-windows-x64.exe",
+          "size_in_bytes": 4794757
+        }
+      ]
+    }
+  ]
+}

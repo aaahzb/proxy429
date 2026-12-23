@@ -1,0 +1,112 @@
+{
+  "scenarios": [
+    {
+      "name": "anthropic_nonstream_ok",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "anthropic_stream_ok",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "retry_429_then_ok",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "always_429_exhausts_budget",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "instream_200_rate_limit_retry",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "convert_all_to_stream_nonstream_client",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "route_model_and_api_rewrite",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "classifier_thinking_off",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "convert_off_to_low_all_strip_thinking",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "responses_to_anthropic_stream",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "responses_to_anthropic_nonstream",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "chat_completions_stream",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "chat_completions_nonstream",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "url_response_api_native_passthrough",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    },
+    {
+      "name": "console_endpoints_and_scripts",
+      "diff_count": 0,
+      "diffs": [],
+      "ref": null,
+      "tgt": null
+    }
+  ],
+  "total_diffs": 0,
+  "negative_control_pass": null,
+  "positive_control_pass": null
+}

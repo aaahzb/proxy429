@@ -1,0 +1,60 @@
+{
+  "commit_before_docs_commit": "133adb91b130f4f4235e2cafddefd5e28486ac98",
+  "note": "Rust code and scripts verified on this commit (docs/evidence added right after)",
+  "steps": [
+    {
+      "step": "fmt-check",
+      "exit_code": 0,
+      "seconds": 1.0,
+      "log": "docs/porting/evidence/local-fmt-check.log"
+    },
+    {
+      "step": "repo-rules",
+      "exit_code": 0,
+      "seconds": 2.6,
+      "log": "docs/porting/evidence/local-repo-rules.log"
+    },
+    {
+      "step": "cargo-test-workspace",
+      "exit_code": 0,
+      "seconds": 37.5,
+      "log": "docs/porting/evidence/local-cargo-test-workspace.log"
+    },
+    {
+      "step": "cargo-test-tray",
+      "exit_code": 0,
+      "seconds": 3.6,
+      "log": "docs/porting/evidence/local-cargo-test-tray.log"
+    },
+    {
+      "step": "coverage-gate",
+      "exit_code": 0,
+      "seconds": 1.8,
+      "log": "docs/porting/evidence/local-coverage-gate.log"
+    },
+    {
+      "step": "build-ps1-check",
+      "exit_code": 0,
+      "seconds": 6.9,
+      "log": "docs/porting/evidence/local-build-ps1-check.log"
+    },
+    {
+      "step": "exe-watchdog",
+      "exit_code": 0,
+      "seconds": 21.7,
+      "log": "docs/porting/evidence/local-exe-watchdog.log"
+    },
+    {
+      "step": "diff-go-ref",
+      "exit_code": 0,
+      "seconds": 31.3,
+      "log": "docs/porting/evidence/local-diff-go-ref.log"
+    },
+    {
+      "step": "browser-e2e",
+      "exit_code": 0,
+      "seconds": 13.1,
+      "log": "docs/porting/evidence/local-browser-e2e.log"
+    }
+  ]
+}
