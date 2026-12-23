@@ -1,0 +1,1118 @@
+[
+  [
+    "命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.grok/config.toml（目录随 GROK_HOME），命令只有两个动作：写入代理配置与还原配置；选「还原配置」得到的命令会先确认、再把首次安装前的备份还原回去（整份文件回到安装前状态，安装后的手动改动会一并丢弃）。脚本不写默认模型：[endpoints] 表的 xai_api_base_url 指向本代理——聊天与 Grok 内置联网搜索的子请求都发往这里（本代理把搜索翻译成上游原生搜索），所有模型配置（含内置模型与未来版本新增、脚本没见过的 id）都跟随它，客户端升级后原生 grok 模型仍走本代理、无需重跑。脚本绝不写 models_base_url：实测（Grok Build 1.0.100）只要该键存在，Grok 就跳过内置模型目录，/model 菜单一个模型都不列，任何 [endpoints] 下的 models_base_url（含旧版本脚本写过的）都会被删除。[features] 表的 remote_fetch 置为 false：启动不再拉取模型列表，Grok 保留自己版本的内置模型目录，/model 菜单显示原生 grok 名（随客户端升级自动更新），本代理用 routes 的 pattern 匹配这些原生名完成路由。窗口设置：脚本把 [session] 的 auto_compact_threshold_percent 写成压缩阈值，并对 grok models 列出的每个内置模型写 [model.\"\u003cid\u003e\"] context_window = 上下文窗口（已有的同名表只改/补 context_window，其它键保留；缺的表按列出顺序追加）；列不出模型（grok 未安装或执行失败）时只写会话级阈值并明确警告，Grok 升级后新增的模型不在这次的列表里，重跑一次即可补上。旧版本脚本写过的 [model.*] 条目与 [models] default/web_search 会在首次用本版本时清理：备份里原有的同名设置会被恢复，default_reasoning_effort 等其它键不动。XAI_API_KEY 只是占位（Grok 会把它带在请求上，代理不校验）：Windows 脚本在未设置时把占位值 proxy429 持久化到用户环境变量，macOS/Linux 脚本在未设置时把带标记的 export 块写进当前 shell 的启动脚本（~/.zshrc、~/.bashrc 或 ~/.profile；新终端生效，当前终端要 source 或重开），两边的还原配置都会撤掉它——没有这个变量 Grok 首次启动会弹 grok.com 登录窗。勾选「缓存友好」后脚本还会把 [compaction.pruning] 的 retained 设为 \"after_request\"（已有该表则只改这一个键，没有则追加该表）：低于半个上下文窗口的请求不再重写已存历史，缓存的前缀得以保留。取消勾选则删掉脚本写过的这个 retained（表里只剩它时整张表去掉，其它键保留），所以这个勾选可以随时来回切，重跑一次命令、新开一个 Grok 会话即生效。会话早期标题刷新的缓存问题由代理端修复（配置项 fixGrokTitleToolsMiss），无需脚本配置。改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。",
+    "The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.grok/config.toml (directory follows GROK_HOME), and offers exactly two actions: write the proxy config and restore the config; \"Restore config\" asks for confirmation, then puts the pre-install backup back (the whole file returns to its pre-install state; edits made after installation are lost). The script sets no default model: [endpoints] xai_api_base_url points at this proxy — both the chat lane and Grok's built-in web-search sub-requests go there (this proxy translates the search into the upstream's native search) — and every model config (built-ins included, and ids a future release adds that the script has never seen) follows it, so native grok models stay on this proxy across client upgrades with no re-run. The script never writes models_base_url: measured with Grok Build 1.0.100, the key's mere presence makes Grok skip its built-in catalog and the /model picker lists no models at all; any [endpoints] models_base_url (including one written by earlier script versions) is deleted. [features] remote_fetch is set to false: the startup model-list fetch stops, Grok keeps its own release's built-in catalog, the /model menu shows native grok names (updated automatically with client upgrades), and this proxy routes those native names via the routes patterns. Window settings: the script writes [session] auto_compact_threshold_percent = the compact threshold, and for every built-in model listed by grok models writes [model.\"\u003cid\u003e\"] context_window = the context window (an existing table with that name has only context_window changed or added and keeps its other keys; missing tables are appended in listing order); when the models cannot be listed (grok not installed or the command fails) it writes only the session-level threshold and warns explicitly, and models added by a Grok upgrade are not in that listing — rerun once to cover them. [model.*] entries and [models] default/web_search written by earlier script versions are cleaned up on the first run of this version: a same-named setting the backup also had is restored, and other keys such as default_reasoning_effort are left untouched. XAI_API_KEY is only a placeholder (Grok attaches it to its requests; the proxy does not verify it): when it is unset the Windows script persists proxy429 at User scope, and the macOS/Linux script writes a marked export block into the current shell's startup file (~/.zshrc, ~/.bashrc or ~/.profile; effective in new terminals, so source it or reopen the terminal otherwise), and Restore removes both again. Without this variable Grok opens its grok.com sign-in window on first launch. With \"Cache-friendly\" checked the script also sets [compaction.pruning] retained to \"after_request\" (an existing table has only that key rewritten; otherwise the table is appended): requests below half the context window stop rewriting the saved history, so the cached prefix survives. Unchecking removes the retained this script wrote (and drops the table when only it was left; other keys survive), so the box can be toggled at any time — re-run the command and start a new Grok session for it to take effect. The early-session title refresh's cache miss is fixed proxy-side (config key fixGrokTitleToolsMiss); no script setting is needed. After changing responses_listen and clicking \"Save \u0026 reload\", the listener takes effect at the new address and the commands follow."
+  ],
+  [
+    "命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml，命令只有两个动作：写入代理配置与还原配置。「写入代理配置」把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = \"api\"）、共享的窗口设置（顶层 model_context_window = 上下文窗口，model_auto_compact_token_limit = floor(上下文窗口 × 压缩阈值 / 100)）以及联网开关（顶层 web_search = \"live\"，provider 段 supports_standalone_web_search = true）；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃——配置里不会留下旧模型名或旧 provider。脚本绝不写任何模型名，也不写 model_catalog_json：Codex 始终使用它自己版本内置的模型名与内置默认模型；联网由上述开关打开，Codex 的原生联网搜索会把自己的 web.run 工具交给模型，并把搜索请求发到本代理的 POST /v1/alpha/search。旧版本脚本写过的 proxy429-models.json 由脚本清理；用户自己的模型目录文件（含该路径上原有的文件）原样保留，重跑与还原都不碰，重跑改写前的 config.toml 另存为 backup-proxy429/config.toml.prev。聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。选「还原配置」得到的是首次安装前的完整还原（安装后的手动改动会一并丢弃）。上下文窗口与压缩阈值取上方的共享设置；改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。",
+    "The command pulls a script baked for the current config from this proxy and runs it directly (non-interactive, no official login, token placeholder — the real key is injected by the route's api above); the script backs up before rewriting ~/.codex/config.toml, and offers exactly two actions: write the proxy config and restore the config. \"Write proxy config\" rebuilds config.toml as a fresh install: only permission-related top-level keys (approval_policy, approvals_reviewer, sandbox_mode, permission_profile) and permission/trust sections ([projects.*], [windows], [sandbox_workspace_write], [permissions.*], [permission_profiles.*]) survive, plus this proxy's provider wiring (including forced_login_method = \"api\"), the shared window settings (top-level model_context_window = context window and model_auto_compact_token_limit = floor(context window × compact threshold / 100)), and the internet switches (top-level web_search = \"live\" and the provider's supports_standalone_web_search = true); model, model_catalog_json, other model_providers and client-state sections such as [tui]/[mcp_servers] are dropped — no old model pin or old provider is left behind. The script never writes any model name and never writes model_catalog_json: Codex always uses its own release's built-in model names and its built-in default model; internet access is opened by those switches, and Codex's native web search hands its own web.run tool to the model and sends search requests to this proxy's POST /v1/alpha/search. A proxy429-models.json left by an older script version is cleaned up by the script; the user's own catalog files (including a pre-existing file at that path) are left byte-identical through rerun and restore, and the file before each rerun's rewrite is saved as backup-proxy429/config.toml.prev. Chat history in sessions/ and the sqlite state files is unaffected. \"Restore config\" returns the exact state from before the first install (manual edits made after installation are lost). The context window and compact threshold come from the shared settings above; after changing responses_listen and clicking \"Save \u0026 reload\", the listener takes effect at the new address and the commands follow."
+  ],
+  [
+    "命令从本代理拉取按当前配置烤好的脚本并直接执行（安装免交互；Claude Code 用 ANTHROPIC_AUTH_TOKEN，代理不校验它，真实 key 由上面路由的 api 注入）。脚本写环境变量而不是配置文件：Windows 写用户级变量（新开任意终端生效，含 cmd/PowerShell/Git Bash）；macOS/Linux 往当前 shell 的启动脚本（~/.zshrc、~/.bashrc 或 ~/.profile）追加一段带标记的 export 块（新开终端或 source 后生效）。命令只有两个动作：写入代理配置与还原配置。「写入代理配置」写 ANTHROPIC_BASE_URL（上面 listen 的地址）、ANTHROPIC_AUTH_TOKEN=proxy429 占位，以及 CLAUDE_CODE_AUTO_COMPACT_WINDOW = floor(上下文窗口 × 压缩阈值 / 100)（上方的共享设置）。脚本绝不写 ANTHROPIC_MODEL：Claude Code 使用自己内置的模型名；若该变量已设置，脚本只打印一行警告、原样保留（旧版本脚本写过的值会随它的块被移除）。「还原配置」得到的命令会先确认再撤销：Windows 恢复首次安装前记录的用户级取值（base URL、token、窗口三个变量，安装后手改过的值不动），macOS/Linux 只删除这段带标记的块、启动脚本其他行原样保留。若设置了 ANTHROPIC_API_KEY，Claude Code 可能改用 x-api-key 认证，只认 Authorization: Bearer 的上游（如火山方舟）会返回 401——脚本会提示但不会替你改动。改了 listen 点「保存并重载」后地址即生效，命令跟着变。",
+    "The command pulls a script baked for the current config from this proxy and runs it directly (the install runs without prompts; Claude Code authenticates with ANTHROPIC_AUTH_TOKEN, which the proxy does not verify — the real key is injected by the route api above). The script writes environment variables, not config files: on Windows it sets User-scope variables (effective in any new terminal, including cmd/PowerShell/Git Bash); on macOS/Linux it appends a marked export block to the current shell startup file (~/.zshrc, ~/.bashrc or ~/.profile; effective in new terminals or after source). There are exactly two actions: write the proxy config and restore the config. \"Write proxy config\" sets ANTHROPIC_BASE_URL (the listen address above), the placeholder ANTHROPIC_AUTH_TOKEN=proxy429, and CLAUDE_CODE_AUTO_COMPACT_WINDOW = floor(context window × compact threshold / 100) (the shared settings above). The script never writes ANTHROPIC_MODEL: Claude Code uses its own built-in model names; if that variable is already set, the script prints a one-line warning and leaves it untouched (a value written by an earlier script version goes away with its block). \"Restore config\" asks for confirmation first: Windows restores the User-scope values recorded before the first install (the three variables base URL, token, window; values edited by hand after installation are left alone), macOS/Linux only removes the marked block and keeps every other line of the startup file. If ANTHROPIC_API_KEY is set, Claude Code may authenticate with x-api-key, and upstreams that accept only Authorization: Bearer (such as Volcengine ARK) return 401 — the script warns but never changes it for you. After changing listen and clicking Save \u0026 reload the address takes effect and the commands follow."
+  ],
+  [
+    "按会话+路由并沿消息链（#N\u003c-M 的前置关系）追踪缓存年龄：一条流开始时缓存刚被它写入，显示距现在的时长（m:ss 递增）。当下一条沿链续写的流开始时（它的前置就是这条流），这条完成行冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；那条在途流开始转发后（返回第一个字）也显示同一个冻结的方括号；在途流完成后旧行保留方括号并转为灰色，新行接替递增。还没有任何流接续它的完成行保持递增、不转灰。与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和没有会话标识的请求显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照",
+    "Cache age is tracked per session+route along the message lineage (the #N\u003c-M predecessor chain): a stream writes the cache when it starts, so its row counts up from there (m:ss). When the next stream extending the chain starts (whose predecessor is this row), the finished row freezes into brackets (e.g. [4:32]) showing the old cache's age at that refresh moment; the in-flight row shows the same frozen bracket once forwarding starts (first byte returned); when that stream archives, the old row keeps its bracket in grey and the new row starts counting. A finished row that no stream has continued yet keeps counting and stays in the normal color. Side calls unrelated to the message chain ([Title], [Compact], [Search], [count_tokens], ...) and requests without a session marker show \"-\". Real upstream cache lifetime is dynamic — click the Cache-hit card for measured lifetimes per upstream (grouped by URL+model)"
+  ],
+  [
+    "协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段",
+    "Protocol: orange [Anthropic] = native Anthropic-port traffic, purple [translate] = Responses port translated to Anthropic, amber [chat] = Chat Completions port translated to Anthropic. The [value] after the name = shortest form of the thinking config actually sent upstream; its color = vocabulary (thinking targets the upstream: upstreams always receive Anthropic format) — orange = Anthropic thinking (direct or translated). Values: off = thinking off or effort none/off; on N = enabled+budget_tokens N; adaptive = adaptive without level; low/high/max etc = effort of adaptive; no [value] = request carried no thinking field"
+  ],
+  [
+    "title=\"勾选后脚本还会把 [compaction.pruning] 的 retained 设为 \u0026quot;after_request\u0026quot;（低于半个上下文窗口的请求不再重写已存历史）：缓存的前缀得以保留。取消勾选则反过来：删掉脚本写过的 retained（表里只剩它时整张表一并去掉，别的键不动）。命令总是显式带 cache=1 或 cache=0，所以这个勾选随时可以来回切，重跑一次命令、新开 Grok 会话即生效。写入代理配置本身还会把 [features] remote_fetch 置为 false（启动不拉模型列表，保留 Grok 内置目录）\"",
+    "title=\"When checked the script also sets [compaction.pruning] retained to \u0026quot;after_request\u0026quot; (requests below half the context window stop rewriting the saved history): the cached prefix survives. Unchecking does the reverse: the retained this script writes is removed (the whole table goes when nothing else is left in it; other keys stay). The command always carries cache=1 or cache=0 explicitly, so the box can be toggled at any time — re-run the command and start a new Grok session. The install itself also sets [features] remote_fetch = false (no model-list fetch at startup; the built-in catalog is kept)\""
+  ],
+  [
+    "\u003cth\u003etoken 入/出\u003cspan class=\"thq\" title=\"该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）\"\u003e?\u003c/span\u003e\u003c/th\u003e",
+    "\u003cth\u003etoken in/out\u003cspan class=\"thq\" title=\"This stream's total input / output tokens (input = input + cache read + cache write); the parentheses carry that stream's byte count. In flight it shows what the head/tail has delivered so far and is exact only once finished; a side never received shows - (e.g. 107k/- for a stream cancelled by the downstream)\"\u003e?\u003c/span\u003e\u003c/th\u003e"
+  ],
+  [
+    "只读预览，不写入文件。展示每个路由类结构在补上 lazyApply 默认值后的样子；局部显式值优先，noLazyApply:true 的对象保持不变。search_fallback 只显示自身值，命中路由的 claudeSearch* 覆盖在运行时叠加。",
+    "Read-only preview; nothing is written. Shows each route-like object after lazyApply defaults are filled in: an explicit local value wins, and noLazyApply:true objects stay untouched. search_fallback shows only its own values; a matched route's claudeSearch* overlay is applied at runtime."
+  ],
+  [
+    "title=\"上界数值形成至今的时长（m:ss 递增）。上界数值发生变化（含被新存活观测否决定作废重测）才重新起算；只新增支撑观测、数值不变时不重置；无上界观测时为 -\"",
+    "title=\"How long the upper-bound value has stood (m:ss, increasing). Re-timed when the upper-bound value changes (including being invalidated and re-measured after a new surviving observation refutes it); adding supporting observations with an unchanged value does not reset it; shown as - when there is no upper-bound observation\""
+  ],
+  [
+    "\u003cth\u003e结束\u003cspan class=\"thq\" title=\"已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]\"\u003e?\u003c/span\u003e\u003c/th\u003e",
+    "\u003cth\u003eEnd\u003cspan class=\"thq\" title=\"Finished streams show the finish time. In-flight streams: until any byte reaches the client, the attempt number the stream currently belongs to shows as [attempt N]; once one byte is returned it becomes [in flight]\"\u003e?\u003c/span\u003e\u003c/th\u003e"
+  ],
+  [
+    "card('输入（未命中）', fmtNum(d.inputTokens), '未命中缓存的新鲜输入 token（中断的流不计入）；总输入 = 未命中 + 缓存读取 + 缓存写入，与各流 token 列「入」同构成')",
+    "card('Input (uncached)', fmtNum(d.inputTokens), 'Fresh input tokens that missed the cache (interrupted streams excluded). Total input = uncached + cache read + cache write, the same composition as the per-stream token in/out \"in\" column.')"
+  ],
+  [
+    "title=\"支撑当前上下界的观测条数。上下界交叉时（新观测否定旧界——上游缓存时间中途变化或被提前驱逐），被否一侧作废重测，观测次数同步归零重计\"",
+    "title=\"Number of observations supporting the current bounds. When the bounds cross (a new observation refutes the old bound — the upstream cache lifetime changed mid-way or entries were evicted early), the refuted side is discarded and re-measured, and its observation count resets to zero\""
+  ],
+  [
+    "\u003cth\u003e总时间\u003cspan class=\"thq\" title=\"已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时\"\u003e?\u003c/span\u003e\u003c/th\u003e",
+    "\u003cth\u003eTotal\u003cspan class=\"thq\" title=\"Finished streams: the time from receiving the downstream request to sending the whole response back. In-flight streams: the elapsed time from receiving the downstream request until now\"\u003e?\u003c/span\u003e\u003c/th\u003e"
+  ],
+  [
+    "title=\"下界数值形成至今的时长（m:ss 递增）。下界数值发生变化才重新起算；只新增支撑观测、数值不变时不重置；无下界观测时为 -\"",
+    "title=\"How long the lower-bound value has stood (m:ss, increasing). Re-timed only when the lower-bound value changes; adding supporting observations with an unchanged value does not reset it; shown as - when there is no lower-bound observation\""
+  ],
+  [
+    "会在上方 JSON 的 \"listen\" 行后加一行 \"responses_listen\": \"127.0.0.1:8081\"（端口可改）并立即保存；监听口随保存即时启动，不用重启代理。",
+    "Adds a line \"responses_listen\": \"127.0.0.1:8081\" (port editable) after the \"listen\" line in the JSON above and saves immediately; the listener starts on save, no proxy restart needed."
+  ],
+  [
+    "flightViewWhat==='req' ? '看输出[渲染]' : (flightViewWhat==='resp' ? '看输出[流式原始]' : (flightViewWhat==='raw' ? '看输出[非流式]' : '看请求体'))",
+    "flightViewWhat==='req' ? 'Output [rendered]' : (flightViewWhat==='resp' ? 'Output [raw stream]' : (flightViewWhat==='raw' ? 'Output [non-stream]' : 'Request body'))"
+  ],
+  [
+    "选中哪个就显示它的命令；上下文窗口与压缩阈值对该工具生效，两行命令按上方编辑框实时生成，在对应终端粘贴回车即运行",
+    "Only the selected client is shown; the context window and compact threshold apply to that client, and both commands are generated live from the editor above. Paste into the matching terminal and press Enter"
+  ],
+  [
+    "flightViewWhat==='req' ? '请求体' : (flightViewWhat==='resp' ? '输出[渲染]' : (flightViewWhat==='raw' ? '输出[流式原始]' : '输出[非流式]'))",
+    "flightViewWhat==='req' ? 'Request body' : (flightViewWhat==='resp' ? 'Output [rendered]' : (flightViewWhat==='raw' ? 'Output [raw stream]' : 'Output [non-stream]'))"
+  ],
+  [
+    "down ? (flightViewWhat==='req' ? '[下游→代理]' : '[代理→下游]') : (flightViewWhat==='req' ? '[代理→上游]' : '[上游→代理]')",
+    "down ? (flightViewWhat==='req' ? '[client→proxy]' : '[proxy→client]') : (flightViewWhat==='req' ? '[proxy→upstream]' : '[upstream→proxy]')"
+  ],
+  [
+    "⚠ 系统代理 \u003cspan id=\"proxyNoteAddr\"\u003e\u003c/span\u003e 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响",
+    "⚠ System proxy \u003cspan id=\"proxyNoteAddr\"\u003e\u003c/span\u003e does not exclude loopback (NO_PROXY); Codex may report 503. Claude Code / Grok Build are unaffected"
+  ],
+  [
+    "title=\"上下文用到该百分比时自动压缩（95 = 用到 95% 触发）；切换工具时填入该工具的默认值，手改后保留\"",
+    "title=\"Auto-compact when context usage reaches this percentage (95 = trigger at 95%); switching clients fills in that client's default, hand-edited values are kept\""
+  ],
+  [
+    "⚠ pattern 不允许全字叫 \"' + reservedName + '\"（* 兜底路由与 fast 通道的保留名），撞名的路由不生效，请改名",
+    "⚠ A pattern must not be exactly \"' + reservedName + '\" (reserved names for the * catch-all route and the fast lane) — a colliding route does not take effect; please rename it"
+  ],
+  [
+    "已添加并保存 responses_listen（端口可在上方 JSON 改），监听口已随保存启动，现在就能用下面的命令",
+    "responses_listen added \u0026 saved (port editable in the JSON above); the listener started on save — the commands below are ready to use"
+  ],
+  [
+    "title=\"写进所选编程工具的上下文窗口（tokens）；切换工具时填入该工具的默认值，手改后保留\"",
+    "title=\"Context window (tokens) written into the selected coding client; switching clients fills in that client's default, hand-edited values are kept\""
+  ],
+  [
+    "Grok 一键配置 —— 地址取自 responses_listen；只写地址、开关与窗口设置，模型名保持 Grok 原生",
+    "Grok one-line setup - address from responses_listen; writes the address, switches and window settings only, model names stay native to Grok"
+  ],
+  [
+    "⚠ 配置未生效：\u003cspan id=\"cfgErrorText\"\u003e\u003c/span\u003e 代理正在用抢救出的默认配置运行，不转发任何请求",
+    "⚠ Config not in effect: \u003cspan id=\"cfgErrorText\"\u003e\u003c/span\u003e The proxy is running on salvaged defaults and forwards nothing"
+  ],
+  [
+    "Claude Code 一键配置 —— 地址取自 listen（Anthropic 口），模型名使用 Claude Code 内置（不写死）",
+    "Claude Code one-line setup - address from listen (the Anthropic port); model names built into Claude Code (not pinned)"
+  ],
+  [
+    "当前配置没有 responses_listen，Responses API 监听口未启用。要为本配置增加 Responses API 功能吗？",
+    "This config has no responses_listen — the Responses API listener is off. Add Responses API support to this config?"
+  ],
+  [
+    "'（无法整理：输出不是 JSON 也不是可识别的 SSE 事件流；切回 输出[流式原始] 查看）'",
+    "'(Cannot assemble: the output is neither JSON nor a recognizable SSE event stream; switch back to Output [raw stream])'"
+  ],
+  [
+    "（内存仅留最近 500 行，新的覆盖旧的；不会随时间堆积。落盘日志另看 log_file）",
+    "(memory keeps only the latest 500 lines, new overwrites old; no unbounded growth. On-disk logs: see log_file)"
+  ],
+  [
+    "声明目标模型的思考形态：auto（默认，按客户端 model 名查表）/ adaptive / budget",
+    "Declares the target model's thinking shape: auto (default, looked up by client model name) / adaptive / budget"
+  ],
+  [
+    "Codex 一键配置 —— 地址取自 responses_listen，模型名使用 Codex 内置（不写死）",
+    "Codex one-line setup - address from responses_listen; model names built into Codex (not pinned)"
+  ],
+  [
+    "'确定清空所有累计统计？（含最近完成的流列表；在途流与流编号不清）'",
+    "'Clear all cumulative stats? (including the finished-streams list; in-flight streams and stream numbering are kept)'"
+  ],
+  [
+    "找不到插入位置，请手动在配置 JSON 里加一行 \"responses_listen\": \"127.0.0.1:8081\",",
+    "Insertion point not found; please add a line \"responses_listen\": \"127.0.0.1:8081\", to the config JSON manually"
+  ],
+  [
+    "'（Responses API 未启用：点上方「是，添加并保存」后这里才会生成命令）'",
+    "'(Responses API is off: commands appear here after you click \"Yes, add \u0026 save\" above)'"
+  ],
+  [
+    "'（该流请求体只剩截断版（前 256KB），不是完整 JSON，无法交互查看）'",
+    "'(Only a truncated copy (first 256KB) of this stream request body remains — not complete JSON, cannot browse interactively)'"
+  ],
+  [
+    "配置的 listen 无效，无法生成命令（改好 listen 或选「还原配置」）",
+    "The config listen is invalid, cannot generate commands (fix listen or choose Restore config)"
+  ],
+  [
+    "支持搜索时对独立搜索子代理请求注入摘要指令（单请求模式）",
+    "When search is supported, inject the summary instruction into standalone search sub-agent requests (single-request mode)"
+  ],
+  [
+    "'该流请求体只剩截断版（前 256KB），完整版未记录或已清空'",
+    "'Only a truncated copy (first 256KB) of this stream request body remains; the full version was not recorded or was purged'"
+  ],
+  [
+    "'（该流未记录请求体，可点「看输出[渲染]」再点回重试）'",
+    "'(No request body recorded for this stream; click Output [rendered] then back to retry)'"
+  ],
+  [
+    "title=\"点击查看该流系列（含所有前置流）的缓存命中明细\"",
+    "title=\"Click for the cache-hit details of this stream series (including all predecessors)\""
+  ],
+  [
+    "var tags = ['','[Pattern]','[分类器]','[Fast]','[多模态]','[搜索]'];",
+    "var tags = ['','[Pattern]','[Classifier]','[Fast]','[Multimodal]','[Search]'];"
+  ],
+  [
+    "'\u003ctd\u003e\u003cspan style=\"color:#d7ba7d\"\u003e[尝试' + (f.attempt||1) + ']\u003c/span\u003e\u003c/td\u003e'",
+    "'\u003ctd\u003e\u003cspan style=\"color:#d7ba7d\"\u003e[attempt ' + (f.attempt||1) + ']\u003c/span\u003e\u003c/td\u003e'"
+  ],
+  [
+    "'（内容不是 JSON 也不是 SSE 事件流，无法交互查看）'",
+    "'(Content is neither JSON nor an SSE event stream; cannot browse interactively)'"
+  ],
+  [
+    "\u003e写入代理配置（使用编程工具内置的模型名）\u003c/option\u003e",
+    "\u003eWrite proxy config (using the coding client's built-in model names)\u003c/option\u003e"
+  ],
+  [
+    "\u003e配置 JSON 暂无法解析，命令保持上次有效内容\u003c/span\u003e",
+    "\u003eConfig JSON is temporarily unparseable; commands keep the last valid content\u003c/span\u003e"
+  ],
+  [
+    "'（仅显示前 256KB，点「下载请求体」获取完整）\\n'",
+    "'(Showing the first 256KB only; click \"Download request\" for the full body)\\n'"
+  ],
+  [
+    "选择要删除的配置（当前生效的配置不可删除）：",
+    "Pick a config to delete (the active one cannot be deleted):"
+  ],
+  [
+    "prompt('将「'+old+'」重命名为（无需 .json 后缀）：')",
+    "prompt('Rename \"'+old+'\" to (no .json suffix needed):')"
+  ],
+  [
+    "prompt('重命名哪个配置（输入文件名）：', sel.value)",
+    "prompt('Rename which config (enter file name):', sel.value)"
+  ],
+  [
+    "'\u003cspan style=\"color:#d7ba7d\"\u003e[重试'+(f.attempts-1)+'次]\u003c/span\u003e'",
+    "'\u003cspan style=\"color:#d7ba7d\"\u003e[retried '+(f.attempts-1)+'x]\u003c/span\u003e'"
+  ],
+  [
+    "'\u003cdiv style=\"color:#888\"\u003e该流已不在保留列表中\u003c/div\u003e'",
+    "'\u003cdiv style=\"color:#888\"\u003eThis stream is no longer in the kept list\u003c/div\u003e'"
+  ],
+  [
+    "（未解析出内容，切到 输出[流式原始] 查看）",
+    "(Nothing parsed; switch to Output [raw stream] to view)"
+  ],
+  [
+    "'（流未完整到达，以下是已到部分的整理）\\n'",
+    "'(Stream incomplete; the assembly below covers only what has arrived)\\n'"
+  ],
+  [
+    "'（该流无透传内容：失败/重试用尽/非流式）'",
+    "'(No proxied content for this stream: failed / retries exhausted / non-streaming)'"
+  ],
+  [
+    "'\u003cspan style=\"color:#f48771\"\u003e[剥' + f.stripped + ']\u003c/span\u003e'",
+    "'\u003cspan style=\"color:#f48771\"\u003e[strip ' + f.stripped + ']\u003c/span\u003e'"
+  ],
+  [
+    "分类器明细（命中=无论是否分流/改写都计）",
+    "Classifier details (hits count regardless of rerouting or thinking rewrites)"
+  ],
+  [
+    "prompt('新建配置文件名（无需 .json 后缀）：')",
+    "prompt('New config file name (no .json suffix needed):')"
+  ],
+  [
+    "'\u003cspan style=\"color:#f48771\"\u003e[剥'+f.stripped+']\u003c/span\u003e'",
+    "'\u003cspan style=\"color:#f48771\"\u003e[strip '+f.stripped+']\u003c/span\u003e'"
+  ],
+  [
+    "（未解析出内容，点「显示原始」查看）",
+    "(Nothing parsed; click \"Raw\" to view)"
+  ],
+  [
+    "\u003cdiv class=\"tab active\" data-tab=\"status\"\u003e状态\u003c/div\u003e",
+    "\u003cdiv class=\"tab active\" data-tab=\"status\"\u003eStatus\u003c/div\u003e"
+  ],
+  [
+    "\u003e复制失败: '+e+'（可手动选中命令复制）",
+    "\u003eCopy failed: '+e+' (select the command manually to copy)"
+  ],
+  [
+    "'\u003cdiv style=\"color:#888;margin-top:10px\"\u003e更早的 #'",
+    "'\u003cdiv style=\"color:#888;margin-top:10px\"\u003eEarlier #'"
+  ],
+  [
+    "card('首字', (d.avgFirstByte/1000).toFixed(2)+'s')",
+    "card('TTFT', (d.avgFirstByte/1000).toFixed(2)+'s')"
+  ],
+  [
+    "'\u003cdiv style=\"color:#9a9a9a;margin-bottom:2px\"\u003e流 #'",
+    "'\u003cdiv style=\"color:#9a9a9a;margin-bottom:2px\"\u003eStream #'"
+  ],
+  [
+    "'（请求体非完整 JSON，按原文显示）\\n'",
+    "'(Request body is not complete JSON; shown verbatim)\\n'"
+  ],
+  [
+    "card('活跃/等待', d.active + ' / ' + d.waiting)",
+    "card('Active / Waiting', d.active + ' / ' + d.waiting)"
+  ],
+  [
+    "'点击上方任意一行查看该流的内容。'",
+    "'Click any row below to inspect that stream.'"
+  ],
+  [
+    "'该流未记录完整输出（无透传内容）'",
+    "'No full output recorded for this stream (no proxied content)'"
+  ],
+  [
+    "flightViewTree ? '退出交互' : '交互式JSON'",
+    "flightViewTree ? 'Exit tree' : 'Interactive JSON'"
+  ],
+  [
+    "关闭此标签页即隐藏 · 代理继续运行",
+    "Closing this tab only hides the console · the proxy keeps running"
+  ],
+  [
+    "\u003cdiv class=\"tab\" data-tab=\"config\"\u003e配置\u003c/div\u003e",
+    "\u003cdiv class=\"tab\" data-tab=\"config\"\u003eConfig\u003c/div\u003e"
+  ],
+  [
+    "\u003cspan style=\"color:#9a9a9a\"\u003e设置中…\u003c/span\u003e",
+    "\u003cspan style=\"color:#9a9a9a\"\u003eSetting…\u003c/span\u003e"
+  ],
+  [
+    "'（该流暂无输出内容可交互查看）'",
+    "'(No output content for this stream to browse interactively yet)'"
+  ],
+  [
+    "flightViewRaw ? '显示解析' : '显示原始'",
+    "flightViewRaw ? 'Parsed' : 'Raw'"
+  ],
+  [
+    "'（请求体超长，仅保留前 256KB）\\n'",
+    "'(Request body too long; only the first 256KB kept)\\n'"
+  ],
+  [
+    "\u003cspan id=\"flightViewTitle\"\u003e输出查看\u003c/span\u003e",
+    "\u003cspan id=\"flightViewTitle\"\u003eOutput viewer\u003c/span\u003e"
+  ],
+  [
+    "\u003cdiv class=\"tab\" data-tab=\"logs\"\u003e日志\u003c/div\u003e",
+    "\u003cdiv class=\"tab\" data-tab=\"logs\"\u003eLogs\u003c/div\u003e"
+  ],
+  [
+    "' 已不在保留列表中，未计入\u003c/div\u003e'",
+    "' is no longer in the kept list and is not counted\u003c/div\u003e'"
+  ],
+  [
+    "重试明细（按路由目标模型）\u003c/div\u003e",
+    "Retry details (by routed target model)\u003c/div\u003e"
+  ],
+  [
+    "缓存命中明细（按真实上游模型）",
+    "Cache-hit details (by real upstream model)"
+  ],
+  [
+    "实测缓存时间（按上游 URL+模型）",
+    "Measured cache lifetime (by upstream URL+model)"
+  ],
+  [
+    "'\u003cdiv style=\"color:#888\"\u003e加载中…\u003c/div\u003e'",
+    "'\u003cdiv style=\"color:#888\"\u003eLoading…\u003c/div\u003e'"
+  ],
+  [
+    "'粘贴到 PowerShell 窗口回车即运行'",
+    "'paste into a PowerShell window and press Enter'"
+  ],
+  [
+    "card('上游返回', fmtBytes(d.bytesDown))",
+    "card('From upstream', fmtBytes(d.bytesDown))"
+  ],
+  [
+    "'🔴 已断开（代理可能已退出）'",
+    "'🔴 Disconnected (the proxy may have exited)'"
+  ],
+  [
+    " 行 · 滚轮翻历史，自动滚到底 ",
+    " lines · scroll for history, auto-scrolls to bottom "
+  ],
+  [
+    "'当前目录下没有可删除的配置'",
+    "'No deletable configs in this directory'"
+  ],
+  [
+    "\u003e预览 lazyApply 生效后 JSON\u003c/button\u003e",
+    "\u003ePreview JSON after lazyApply\u003c/button\u003e"
+  ],
+  [
+    "'（文件不存在，保存将创建）'",
+    "'(file does not exist; saving will create it)'"
+  ],
+  [
+    "card('发给上游', fmtBytes(d.bytesUp))",
+    "card('To upstream', fmtBytes(d.bytesUp))"
+  ],
+  [
+    "Responses API 监听口 responses_listen",
+    "Responses API listener: responses_listen"
+  ],
+  [
+    "\u003e仅重载（不改动文件）\u003c/button\u003e",
+    "\u003eReload only (file untouched)\u003c/button\u003e"
+  ],
+  [
+    "'\u003cdiv style=\"color:#888\"\u003e加载失败: '",
+    "'\u003cdiv style=\"color:#888\"\u003eLoad failed: '"
+  ],
+  [
+    "\u003cspan id=\"flightViewKind\"\u003e输出\u003c/span\u003e",
+    "\u003cspan id=\"flightViewKind\"\u003eOutput\u003c/span\u003e"
+  ],
+  [
+    "（该侧无记录，显示另一侧）",
+    "(no data for that side, showing the other)"
+  ],
+  [
+    "重试明细（按路由目标模型）",
+    "Retry details (by routed target model)"
+  ],
+  [
+    "已复制到编辑框（尚未保存）",
+    "Copied to the editor (not saved yet)"
+  ],
+  [
+    "缓存命中明细（按上游模型）",
+    "Cache-hit details (by upstream model)"
+  ],
+  [
+    "margin-bottom:2px;flex:0 0 auto\"\u003e流 #",
+    "margin-bottom:2px;flex:0 0 auto\"\u003eStream #"
+  ],
+  [
+    "card('输出', fmtNum(d.outputTokens))",
+    "card('Output', fmtNum(d.outputTokens))"
+  ],
+  [
+    "text: '[已编辑思考（加密）]'",
+    "text: '[redacted thinking (encrypted)]'"
+  ],
+  [
+    "（还原默认 Claude Code 配置）",
+    "(Restore default Claude Code config)"
+  ],
+  [
+    "text:'[已编辑思考（加密）]'",
+    "text:'[redacted thinking (encrypted)]'"
+  ],
+  [
+    "'再次确认：真的要删除「'",
+    "'Confirm again: really delete \"'"
+  ],
+  [
+    "return f.status?f.status:'响应';",
+    "return f.status?f.status:'Response';"
+  ],
+  [
+    "'缓存命中明细 · 流系列 '",
+    "'Cache-hit details · stream series '"
+  ],
+  [
+    "全局流式化 convertAlltoStream",
+    "Global stream-ification: convertAlltoStream"
+  ],
+  [
+    "'⚠ pattern 不允许全字叫 \"'",
+    "'⚠ A pattern must not be exactly \"'"
+  ],
+  [
+    "\u003cdiv class=\"k\"\u003e缓存命中\u003c/div\u003e",
+    "\u003cdiv class=\"k\"\u003eCache hit\u003c/div\u003e"
+  ],
+  [
+    "\u003ctitle\u003eProxy429 控制台\u003c/title\u003e",
+    "\u003ctitle\u003eProxy429 Console\u003c/title\u003e"
+  ],
+  [
+    "'请先选择要删除的配置'",
+    "'Pick a config to delete first'"
+  ],
+  [
+    "'」？此操作不可恢复。'",
+    "'\"? This cannot be undone.'"
+  ],
+  [
+    "操作: \u003cselect id=\"grokAction\"\u003e",
+    "Action: \u003cselect id=\"grokAction\"\u003e"
+  ],
+  [
+    "title=\"本次运行不再显示\"",
+    "title=\"Hide for this run\""
+  ],
+  [
+    "'粘贴到终端回车即运行'",
+    "'paste into a terminal and press Enter'"
+  ],
+  [
+    "\u003e是，添加并保存\u003c/button\u003e",
+    "\u003eYes, add \u0026 save\u003c/button\u003e"
+  ],
+  [
+    "\u003cdiv class=\"k\"\u003e分类器\u003c/div\u003e",
+    "\u003cdiv class=\"k\"\u003eClassifier\u003c/div\u003e"
+  ],
+  [
+    "（还原默认 Grok 配置）",
+    "(Restore default Grok config)"
+  ],
+  [
+    "'（请求体拉取失败）'",
+    "'(failed to fetch the request body)'"
+  ],
+  [
+    "\u003cspan class=\"ok\"\u003e已设为 '",
+    "\u003cspan class=\"ok\"\u003eSet to '"
+  ],
+  [
+    "'加载配置列表失败: '",
+    "'Failed to load the config list: '"
+  ],
+  [
+    "\u003e复制到编辑框\u003c/button\u003e",
+    "\u003eCopy to editor\u003c/button\u003e"
+  ],
+  [
+    "\u003e去配置页修复\u003c/button\u003e",
+    "\u003eFix on the Config tab\u003c/button\u003e"
+  ],
+  [
+    "流 \u003cspan id=\"streamsCount\"",
+    "Streams \u003cspan id=\"streamsCount\""
+  ],
+  [
+    "标记上游不支持图片",
+    "Marks the upstream as image-incapable"
+  ],
+  [
+    "\u003cdiv class=\"k\"\u003e重试\u003c/div\u003e",
+    "\u003cdiv class=\"k\"\u003eRetries\u003c/div\u003e"
+  ],
+  [
+    "标记上游不支持搜索",
+    "Marks the upstream as search-incapable"
+  ],
+  [
+    "增强搜索 enhance_search",
+    "Enhanced search: enhance_search"
+  ],
+  [
+    "\u003e保存并重载\u003c/button\u003e",
+    "\u003eSave \u0026 reload\u003c/button\u003e"
+  ],
+  [
+    "('配置: '+d.currentCfg)",
+    "('Config: '+d.currentCfg)"
+  ],
+  [
+    "\u003e下载请求体\u003c/button\u003e",
+    "\u003eDownload request\u003c/button\u003e"
+  ],
+  [
+    "\u003e已复制，' + hint + '",
+    "\u003eCopied — ' + hint + '"
+  ],
+  [
+    "macOS / Linux（终端）",
+    "macOS / Linux (Terminal)"
+  ],
+  [
+    "'已按 lazyApply 展开'",
+    "'Expanded with lazyApply'"
+  ],
+  [
+    "'已新建并切换到 '",
+    "'Created and switched to '"
+  ],
+  [
+    "'已新建并切换到 '",
+    "'Created and switched to '"
+  ],
+  [
+    "'已重命名，当前 '",
+    "'Renamed; active: '"
+  ],
+  [
+    "(f.gaveUp?'[重试尽]':",
+    "(f.gaveUp?'[retries exhausted]':"
+  ],
+  [
+    "'已重命名，当前 '",
+    "'Renamed; active: '"
+  ],
+  [
+    "\u003e输入+输出\u003c/button\u003e",
+    "\u003eIn+Out\u003c/button\u003e"
+  ],
+  [
+    "\u003e交互式JSON\u003c/button\u003e",
+    "\u003eInteractive JSON\u003c/button\u003e"
+  ],
+  [
+    "\u003e缓存时间 \u0026lt;\u003c/th\u003e",
+    "\u003eCache alive \u0026lt;\u003c/th\u003e"
+  ],
+  [
+    "Windows（PowerShell）",
+    "Windows (PowerShell)"
+  ],
+  [
+    "textContent = '输出';",
+    "textContent = 'Output';"
+  ],
+  [
+    "\u003e列表已刷新\u003c/span\u003e",
+    "\u003eList refreshed\u003c/span\u003e"
+  ],
+  [
+    "\u003e还原配置\u003c/option\u003e",
+    "\u003eRestore config\u003c/option\u003e"
+  ],
+  [
+    "\u003e看请求体\u003c/button\u003e",
+    "\u003eRequest body\u003c/button\u003e"
+  ],
+  [
+    "'🟡 等待首字节'",
+    "'🟡 Waiting for first byte'"
+  ],
+  [
+    "一键配置客户端:",
+    "Setup client:"
+  ],
+  [
+    "\u003e清空统计\u003c/button\u003e",
+    "\u003eClear stats\u003c/button\u003e"
+  ],
+  [
+    "\u003e 缓存友好\u003c/label\u003e",
+    "\u003e Cache-friendly\u003c/label\u003e"
+  ],
+  [
+    "\u003e下载输出\u003c/button\u003e",
+    "\u003eDownload output\u003c/button\u003e"
+  ],
+  [
+    "链路:下游\u003c-\u003e代理",
+    "Link: client\u003c-\u003eproxy"
+  ],
+  [
+    "\u003e显示原始\u003c/button\u003e",
+    "\u003eShow raw\u003c/button\u003e"
+  ],
+  [
+    "\u003e缓存时间 ≥\u003c/th\u003e",
+    "\u003eCache alive ≥\u003c/th\u003e"
+  ],
+  [
+    "\u003e关闭预览\u003c/button\u003e",
+    "\u003eClose preview\u003c/button\u003e"
+  ],
+  [
+    "\u003e清空日志\u003c/button\u003e",
+    "\u003eClear logs\u003c/button\u003e"
+  ],
+  [
+    "\u003e分类器明细 \u003cspan",
+    "\u003eClassifier details \u003cspan"
+  ],
+  [
+    "\u003e确认删除\u003c/button\u003e",
+    "\u003eConfirm delete\u003c/button\u003e"
+  ],
+  [
+    "\u003e请求次数\u003c/button\u003e",
+    "\u003eRequests\u003c/button\u003e"
+  ],
+  [
+    "链路:代理\u003c-\u003e上游",
+    "Link: proxy\u003c-\u003eupstream"
+  ],
+  [
+    "\u003e刷新列表\u003c/button\u003e",
+    "\u003eRefresh list\u003c/button\u003e"
+  ],
+  [
+    "路由与能力兜底",
+    "Routing \u0026 capability fallbacks"
+  ],
+  [
+    "\u003cth\u003e缓存命中\u003c/th\u003e",
+    "\u003cth\u003eCache hit\u003c/th\u003e"
+  ],
+  [
+    "\u003e搭配 / 互斥\u003c/th\u003e",
+    "\u003ePairs / conflicts\u003c/th\u003e"
+  ],
+  [
+    "(isArr?' 项':' 键')",
+    "(isArr?' items':' keys')"
+  ],
+  [
+    "'-- 流已结束 --'",
+    "'-- stream ended --'"
+  ],
+  [
+    "'已保存并重载'",
+    "'Saved \u0026 reloaded'"
+  ],
+  [
+    "'暂无在途流。'",
+    "'No streams in flight.'"
+  ],
+  [
+    "\u003e未命中token\u003c/th\u003e",
+    "\u003eMissed tokens\u003c/th\u003e"
+  ],
+  [
+    "\u003e暂无重试\u003c/div\u003e",
+    "\u003eNo retries yet\u003c/div\u003e"
+  ],
+  [
+    "\u003e加载中…\u003c/pre\u003e",
+    "\u003eLoading…\u003c/pre\u003e"
+  ],
+  [
+    "\u003e暂无数据\u003c/div\u003e",
+    "\u003eNo data yet\u003c/div\u003e"
+  ],
+  [
+    "\u003e重命名\u003c/button\u003e",
+    "\u003eRename\u003c/button\u003e"
+  ],
+  [
+    "\u003e活跃度\u003c/button\u003e",
+    "\u003eActivity\u003c/button\u003e"
+  ],
+  [
+    "图片兜底上游",
+    "Image fallback upstream"
+  ],
+  [
+    "自动跟踪最新",
+    "Auto-track latest"
+  ],
+  [
+    " 请求 · 输入 ",
+    " req · in "
+  ],
+  [
+    "（codex-fable*）",
+    " (codex-fable*)"
+  ],
+  [
+    "\u003e加载失败: '+e",
+    "\u003eLoad failed: '+e"
+  ],
+  [
+    "\u003cth\u003e状态码\u003c/th\u003e",
+    "\u003cth\u003eHTTP\u003c/th\u003e"
+  ],
+  [
+    "\u003e思考改写\u003c/td\u003e",
+    "\u003eThinking rewrites\u003c/td\u003e"
+  ],
+  [
+    "\u003e重试次数\u003c/th\u003e",
+    "\u003eRetries\u003c/th\u003e"
+  ],
+  [
+    "\u003e配在哪儿\u003c/th\u003e",
+    "\u003eWhere\u003c/th\u003e"
+  ],
+  [
+    "搜索兜底上游",
+    "Search fallback upstream"
+  ],
+  [
+    "'在途流预览'",
+    "'In-flight preview'"
+  ],
+  [
+    "'重命名中…'",
+    "'Renaming…'"
+  ],
+  [
+    "⛔ \u003cb\u003e错误\u003c/b\u003e",
+    "⛔ \u003cb\u003eError\u003c/b\u003e"
+  ],
+  [
+    "🔍 搜索结果",
+    "🔍 Search results"
+  ],
+  [
+    "保留完成流: ",
+    "Keep finished: "
+  ],
+  [
+    "\u003e命中token\u003c/th\u003e",
+    "\u003eHit tokens\u003c/th\u003e"
+  ],
+  [
+    "\u003e写入token\u003c/th\u003e",
+    "\u003eWritten tokens\u003c/th\u003e"
+  ],
+  [
+    "'列表已刷新'",
+    "'List refreshed'"
+  ],
+  [
+    "\u003e输出token\u003c/th\u003e",
+    "\u003eOutput tokens\u003c/th\u003e"
+  ],
+  [
+    "'确定删除「'",
+    "'Delete \"'"
+  ],
+  [
+    "上下文窗口: ",
+    "Context window: "
+  ],
+  [
+    "'重命名中…'",
+    "'Renaming…'"
+  ],
+  [
+    "\u003e输出\u003c/button\u003e",
+    "\u003eOutput\u003c/button\u003e"
+  ],
+  [
+    "\u003e[在途]\u003c/span\u003e",
+    "\u003e[in flight]\u003c/span\u003e"
+  ],
+  [
+    "'刷新失败: '",
+    "'Refresh failed: '"
+  ],
+  [
+    "\u003e\u0026lt;形成\u003cspan",
+    "\u003e\u0026lt; age\u003cspan"
+  ],
+  [
+    "\u003e文档\u003c/button\u003e",
+    "\u003eDocs\u003c/button\u003e"
+  ],
+  [
+    "\u003e设置\u003c/button\u003e",
+    "\u003eSet\u003c/button\u003e"
+  ],
+  [
+    "\u003cth\u003e缓存年龄",
+    "\u003cth\u003eCache age"
+  ],
+  [
+    "\u003e活跃度\u003c/div\u003e",
+    "\u003eActivity\u003c/div\u003e"
+  ],
+  [
+    "'🟢 流式中'",
+    "'🟢 Streaming'"
+  ],
+  [
+    "+' 个在途流'",
+    "+' in-flight stream(s)'"
+  ],
+  [
+    "\u003e关闭\u003c/button\u003e",
+    "\u003eClose\u003c/button\u003e"
+  ],
+  [
+    "return '路由';",
+    "return 'Routing';"
+  ],
+  [
+    "\u003e新建\u003c/button\u003e",
+    "\u003eNew\u003c/button\u003e"
+  ],
+  [
+    "\u003chtml lang=\"zh\"\u003e",
+    "\u003chtml lang=\"en\"\u003e"
+  ],
+  [
+    "\u003e删除\u003c/button\u003e",
+    "\u003eDelete\u003c/button\u003e"
+  ],
+  [
+    "'下载失败: '",
+    "'Download failed: '"
+  ],
+  [
+    "return '等待';",
+    "return 'Waiting';"
+  ],
+  [
+    "\u003e复制\u003c/button\u003e",
+    "\u003eCopy\u003c/button\u003e"
+  ],
+  [
+    "\u003e取消\u003c/button\u003e",
+    "\u003eCancel\u003c/button\u003e"
+  ],
+  [
+    "\u003e刷新失败: '",
+    "\u003eRefresh failed: '"
+  ],
+  [
+    "'设置失败: '",
+    "'Setting failed: '"
+  ],
+  [
+    "return '请求';",
+    "return 'Request';"
+  ],
+  [
+    "\u003cth\u003e首字\u003c/th\u003e",
+    "\u003cth\u003eTTFT\u003c/th\u003e"
+  ],
+  [
+    "图片多模态",
+    "Image multimodality"
+  ],
+  [
+    "压缩阈值%: ",
+    "Compact threshold %: "
+  ],
+  [
+    "说明与细节",
+    "Details and notes"
+  ],
+  [
+    "\u003e命中率\u003c/th\u003e",
+    "\u003eHit rate\u003c/th\u003e"
+  ],
+  [
+    "routes[] 条目",
+    "routes[] entry"
+  ],
+  [
+    "\u003e已切换到 '",
+    "\u003eSwitched to '"
+  ],
+  [
+    "'改写占比 '",
+    "'rewrite share '"
+  ],
+  [
+    "\u003e≥形成\u003cspan",
+    "\u003e≥ age\u003cspan"
+  ],
+  [
+    "'（同上）'",
+    "'(same as above)'"
+  ],
+  [
+    "'保存中…'",
+    "'Saving…'"
+  ],
+  [
+    "'新建中…'",
+    "'Creating…'"
+  ],
+  [
+    "'输出查看'",
+    "'Output viewer'"
+  ],
+  [
+    "'切换中…'",
+    "'Switching…'"
+  ],
+  [
+    "配置文件: ",
+    "Config file: "
+  ],
+  [
+    "'设置中…'",
+    "'Setting…'"
+  ],
+  [
+    "'新建中…'",
+    "'Creating…'"
+  ],
+  [
+    "'加载中…'",
+    "'Loading…'"
+  ],
+  [
+    "'重载中…'",
+    "'Reloading…'"
+  ],
+  [
+    "'预览中…'",
+    "'Previewing…'"
+  ],
+  [
+    "'删除中…'",
+    "'Deleting…'"
+  ],
+  [
+    "pattern 顺序",
+    "Pattern order"
+  ],
+  [
+    "预览最多 ",
+    "Preview at most "
+  ],
+  [
+    "⚪ 连接中",
+    "⚪ Connecting"
+  ],
+  [
+    "访问控制",
+    "Access control"
+  ],
+  [
+    "\u003e观测\u003cspan",
+    "\u003eSamples\u003cspan"
+  ],
+  [
+    "统计字段",
+    "Stats fields"
+  ],
+  [
+    "'已删除 '",
+    "'Deleted '"
+  ],
+  [
+    "缓存命中",
+    "Cache hit"
+  ],
+  [
+    "\u003e模型\u003c/th\u003e",
+    "\u003eModel\u003c/th\u003e"
+  ],
+  [
+    "\u003e命中\u003c/td\u003e",
+    "\u003eHits\u003c/td\u003e"
+  ],
+  [
+    "参数速查",
+    "Parameter cheat sheet"
+  ],
+  [
+    "（gpt-5*）",
+    " (gpt-5*)"
+  ],
+  [
+    "' 个流）'",
+    "' streams)'"
+  ],
+  [
+    "'⚪ 空闲'",
+    "'⚪ Idle'"
+  ],
+  [
+    " 个\u003c/label\u003e",
+    "\u003c/label\u003e"
+  ],
+  [
+    "配置管理",
+    "Config management"
+  ],
+  [
+    "\u003e合计\u003c/th\u003e",
+    "\u003eTotal\u003c/th\u003e"
+  ],
+  [
+    "\u003e参数\u003c/th\u003e",
+    "\u003eParameter\u003c/th\u003e"
+  ],
+  [
+    "'已设为 '",
+    "'Set to '"
+  ],
+  [
+    "\u003e作用\u003c/th\u003e",
+    "\u003eEffect\u003c/th\u003e"
+  ],
+  [
+    "'」吗？'",
+    "'\"?'"
+  ],
+  [
+    "'已重载'",
+    "'Reloaded'"
+  ],
+  [
+    "'失败: '+",
+    "'Failed: '+"
+  ],
+  [
+    " · 输出 ",
+    " · out "
+  ],
+  [
+    "\u003e失败: '",
+    "\u003eFailed: '"
+  ],
+  [
+    "· 完成 ",
+    "· finished "
+  ],
+  [
+    "'失败: '",
+    "'Failed: '"
+  ],
+  [
+    "· 在途 ",
+    "· running "
+  ],
+  [
+    "[无stop]",
+    "[no-stop]"
+  ],
+  [
+    "'总计 '",
+    "'Total '"
+  ],
+  [
+    "流查看",
+    "Stream viewer"
+  ],
+  [
+    "'（共 '",
+    "' ('"
+  ],
+  [
+    "[空搜]",
+    "[empty-search]"
+  ],
+  [
+    "操作: ",
+    "Action: "
+  ],
+  [
+    "· 共 ",
+    "· "
+  ],
+  [
+    "\u003e语言",
+    "\u003eLanguage"
+  ],
+  [
+    "顶层",
+    "Top level"
+  ],
+  [
+    " 行'",
+    " rows'"
+  ]
+]

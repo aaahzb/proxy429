@@ -1,0 +1,901 @@
+{
+  "l_scripts": {
+    "go_test_ids": [
+      "internal/logview::TestClaudeScriptHandlerBake",
+      "internal/logview::TestClaudeScriptHandlerByteHygiene",
+      "internal/logview::TestClaudeScriptHandlerLocalOnly",
+      "internal/logview::TestClaudeScriptHandlerValidation",
+      "internal/logview::TestClaudeScriptPS1LegacyV1Upgrade",
+      "internal/logview::TestClaudeScriptPS1Lifecycle",
+      "internal/logview::TestClaudeScriptPS1RestoreLeavesEditedValue",
+      "internal/logview::TestClaudeScriptSHLifecycle",
+      "internal/logview::TestClaudeSetupPS1Markers",
+      "internal/logview::TestClaudeSetupSHMarkers",
+      "internal/logview::TestCodexScriptDuplicateKeyPS1",
+      "internal/logview::TestCodexScriptFreshMachinePS1",
+      "internal/logview::TestCodexScriptHandlerBake",
+      "internal/logview::TestCodexScriptHandlerLocalOnly",
+      "internal/logview::TestCodexScriptHandlerValidation",
+      "internal/logview::TestCodexScriptLeavesUserCatalogPS1",
+      "internal/logview::TestCodexScriptLegacyCatalogCleanupPS1",
+      "internal/logview::TestCodexScriptMenuBomAndCommentPS1",
+      "internal/logview::TestCodexScriptNeverTouchesUserModelsPS1",
+      "internal/logview::TestCodexScriptWindowLifecyclePS1",
+      "internal/logview::TestCodexSetupPS1Markers",
+      "internal/logview::TestCodexSetupSHMarkers",
+      "internal/logview::TestCodexSetupWritesNoModelName",
+      "internal/logview::TestGrokScriptCacheFriendlyMerge",
+      "internal/logview::TestGrokScriptSHXaiApiKeyLifecycle",
+      "internal/logview::TestLogViewerSetupClientSwitch",
+      "internal/logview::TestLogViewerSharedWindowRow"
+    ],
+    "assigned_ids": [
+      "endpoint::GET /__claudesetup.ps1",
+      "endpoint::GET /__claudesetup.sh",
+      "endpoint::GET /__codexsetup.ps1",
+      "endpoint::GET /__codexsetup.sh",
+      "endpoint::GET /__groksetup.ps1",
+      "endpoint::GET /__groksetup.sh",
+      "internal/logview::TestClaudeScriptHandlerBake",
+      "internal/logview::TestClaudeScriptHandlerByteHygiene",
+      "internal/logview::TestClaudeScriptHandlerLocalOnly",
+      "internal/logview::TestClaudeScriptHandlerValidation",
+      "internal/logview::TestClaudeScriptPS1LegacyV1Upgrade",
+      "internal/logview::TestClaudeScriptPS1Lifecycle",
+      "internal/logview::TestClaudeScriptPS1RestoreLeavesEditedValue",
+      "internal/logview::TestClaudeScriptSHLifecycle",
+      "internal/logview::TestClaudeSetupPS1Markers",
+      "internal/logview::TestClaudeSetupSHMarkers",
+      "internal/logview::TestCodexScriptDuplicateKeyPS1",
+      "internal/logview::TestCodexScriptFreshMachinePS1",
+      "internal/logview::TestCodexScriptHandlerBake",
+      "internal/logview::TestCodexScriptHandlerLocalOnly",
+      "internal/logview::TestCodexScriptHandlerValidation",
+      "internal/logview::TestCodexScriptLeavesUserCatalogPS1",
+      "internal/logview::TestCodexScriptLegacyCatalogCleanupPS1",
+      "internal/logview::TestCodexScriptMenuBomAndCommentPS1",
+      "internal/logview::TestCodexScriptNeverTouchesUserModelsPS1",
+      "internal/logview::TestCodexScriptWindowLifecyclePS1",
+      "internal/logview::TestCodexSetupPS1Markers",
+      "internal/logview::TestCodexSetupSHMarkers",
+      "internal/logview::TestCodexSetupWritesNoModelName",
+      "internal/logview::TestGrokScriptCacheFriendlyMerge",
+      "internal/logview::TestGrokScriptSHXaiApiKeyLifecycle",
+      "internal/logview::TestLogViewerSetupClientSwitch",
+      "internal/logview::TestLogViewerSharedWindowRow"
+    ],
+    "go_tests": [
+      {
+        "go_test": "TestClaudeScriptHandlerBake",
+        "id": "internal/logview::TestClaudeScriptHandlerBake",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 119,
+        "end_line": 174,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptHandlerByteHygiene",
+        "id": "internal/logview::TestClaudeScriptHandlerByteHygiene",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 286,
+        "end_line": 304,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptHandlerLocalOnly",
+        "id": "internal/logview::TestClaudeScriptHandlerLocalOnly",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 215,
+        "end_line": 226,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptHandlerValidation",
+        "id": "internal/logview::TestClaudeScriptHandlerValidation",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 175,
+        "end_line": 214,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptPS1LegacyV1Upgrade",
+        "id": "internal/logview::TestClaudeScriptPS1LegacyV1Upgrade",
+        "file": "internal/logview/claude_script_test.go",
+        "start_line": 216,
+        "end_line": 265,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptPS1Lifecycle",
+        "id": "internal/logview::TestClaudeScriptPS1Lifecycle",
+        "file": "internal/logview/claude_script_test.go",
+        "start_line": 126,
+        "end_line": 188,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptPS1RestoreLeavesEditedValue",
+        "id": "internal/logview::TestClaudeScriptPS1RestoreLeavesEditedValue",
+        "file": "internal/logview/claude_script_test.go",
+        "start_line": 189,
+        "end_line": 215,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeScriptSHLifecycle",
+        "id": "internal/logview::TestClaudeScriptSHLifecycle",
+        "file": "internal/logview/claude_script_test.go",
+        "start_line": 266,
+        "end_line": 376,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeSetupPS1Markers",
+        "id": "internal/logview::TestClaudeSetupPS1Markers",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 21,
+        "end_line": 72,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestClaudeSetupSHMarkers",
+        "id": "internal/logview::TestClaudeSetupSHMarkers",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 73,
+        "end_line": 118,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptDuplicateKeyPS1",
+        "id": "internal/logview::TestCodexScriptDuplicateKeyPS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 418,
+        "end_line": 446,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptFreshMachinePS1",
+        "id": "internal/logview::TestCodexScriptFreshMachinePS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 447,
+        "end_line": 507,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptHandlerBake",
+        "id": "internal/logview::TestCodexScriptHandlerBake",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 194,
+        "end_line": 252,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptHandlerLocalOnly",
+        "id": "internal/logview::TestCodexScriptHandlerLocalOnly",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 308,
+        "end_line": 322,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptHandlerValidation",
+        "id": "internal/logview::TestCodexScriptHandlerValidation",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 253,
+        "end_line": 307,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptLeavesUserCatalogPS1",
+        "id": "internal/logview::TestCodexScriptLeavesUserCatalogPS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 283,
+        "end_line": 336,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptLegacyCatalogCleanupPS1",
+        "id": "internal/logview::TestCodexScriptLegacyCatalogCleanupPS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 337,
+        "end_line": 417,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptMenuBomAndCommentPS1",
+        "id": "internal/logview::TestCodexScriptMenuBomAndCommentPS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 508,
+        "end_line": 576,
+        "go_subtests": [
+          "TestCodexScriptMenuBomAndCommentPS1/double-quoted",
+          "TestCodexScriptMenuBomAndCommentPS1/single-quoted"
+        ]
+      },
+      {
+        "go_test": "TestCodexScriptNeverTouchesUserModelsPS1",
+        "id": "internal/logview::TestCodexScriptNeverTouchesUserModelsPS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 577,
+        "end_line": 625,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexScriptWindowLifecyclePS1",
+        "id": "internal/logview::TestCodexScriptWindowLifecyclePS1",
+        "file": "internal/logview/codex_script_test.go",
+        "start_line": 176,
+        "end_line": 282,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexSetupPS1Markers",
+        "id": "internal/logview::TestCodexSetupPS1Markers",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 22,
+        "end_line": 101,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexSetupSHMarkers",
+        "id": "internal/logview::TestCodexSetupSHMarkers",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 102,
+        "end_line": 193,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestCodexSetupWritesNoModelName",
+        "id": "internal/logview::TestCodexSetupWritesNoModelName",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 323,
+        "end_line": 356,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokScriptCacheFriendlyMerge",
+        "id": "internal/logview::TestGrokScriptCacheFriendlyMerge",
+        "file": "internal/logview/grok_script_test.go",
+        "start_line": 73,
+        "end_line": 711,
+        "go_subtests": [
+          "TestGrokScriptCacheFriendlyMerge/ps1",
+          "TestGrokScriptCacheFriendlyMerge/ps1/append-then-idempotent",
+          "TestGrokScriptCacheFriendlyMerge/ps1/baked-window-values",
+          "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-keeps-commented-table",
+          "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-keeps-sibling-keys",
+          "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-leaves-user-value",
+          "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-on-off-round-trip",
+          "TestGrokScriptCacheFriendlyMerge/ps1/cache-off-removes-table",
+          "TestGrokScriptCacheFriendlyMerge/ps1/cache-unspecified-leaves-table",
+          "TestGrokScriptCacheFriendlyMerge/ps1/conflict-inline-no-space",
+          "TestGrokScriptCacheFriendlyMerge/ps1/conflict-inline-pruning-in-compaction",
+          "TestGrokScriptCacheFriendlyMerge/ps1/conflict-quoted-pruning-in-compaction",
+          "TestGrokScriptCacheFriendlyMerge/ps1/conflict-top-level-dotted-key",
+          "TestGrokScriptCacheFriendlyMerge/ps1/conflict-top-level-quoted-inline",
+          "TestGrokScriptCacheFriendlyMerge/ps1/enumeration-failure-skips-model-windows",
+          "TestGrokScriptCacheFriendlyMerge/ps1/existing-spaced-header",
+          "TestGrokScriptCacheFriendlyMerge/ps1/fresh-install-addresses-only",
+          "TestGrokScriptCacheFriendlyMerge/ps1/insert-key-at-eof",
+          "TestGrokScriptCacheFriendlyMerge/ps1/insert-key-into-existing-table",
+          "TestGrokScriptCacheFriendlyMerge/ps1/models-multiline-content-not-rewritten",
+          "TestGrokScriptCacheFriendlyMerge/ps1/multiline-backup-value-not-restored",
+          "TestGrokScriptCacheFriendlyMerge/ps1/multiline-content-not-rewritten",
+          "TestGrokScriptCacheFriendlyMerge/ps1/option-off-leaves-table-alone",
+          "TestGrokScriptCacheFriendlyMerge/ps1/rewrite-existing-endpoints-and-features",
+          "TestGrokScriptCacheFriendlyMerge/ps1/rewrite-existing-retained",
+          "TestGrokScriptCacheFriendlyMerge/ps1/rewrite-quoted-retained",
+          "TestGrokScriptCacheFriendlyMerge/ps1/sibling-dotted-key-still-appends",
+          "TestGrokScriptCacheFriendlyMerge/ps1/v1-migration-cleanup",
+          "TestGrokScriptCacheFriendlyMerge/ps1/v1-migration-rerun-keeps-user-content",
+          "TestGrokScriptCacheFriendlyMerge/sh"
+        ]
+      },
+      {
+        "go_test": "TestGrokScriptSHXaiApiKeyLifecycle",
+        "id": "internal/logview::TestGrokScriptSHXaiApiKeyLifecycle",
+        "file": "internal/logview/grok_script_test.go",
+        "start_line": 712,
+        "end_line": 891,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerSetupClientSwitch",
+        "id": "internal/logview::TestLogViewerSetupClientSwitch",
+        "file": "internal/logview/claude_test.go",
+        "start_line": 227,
+        "end_line": 285,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerSharedWindowRow",
+        "id": "internal/logview::TestLogViewerSharedWindowRow",
+        "file": "internal/logview/codex_test.go",
+        "start_line": 357,
+        "end_line": 387,
+        "go_subtests": []
+      }
+    ],
+    "files": [
+      "internal/logview/claude_script_test.go",
+      "internal/logview/claude_test.go",
+      "internal/logview/codex_script_test.go",
+      "internal/logview/codex_test.go",
+      "internal/logview/grok_script_test.go"
+    ],
+    "test_count": 27,
+    "subtest_count": 32
+  },
+  "l_api_lang": {
+    "go_test_ids": [
+      "internal/logview::TestHijackDismissHandlerRefusesWithoutRisk",
+      "internal/logview::TestLazyApplyPreviewHandler",
+      "internal/logview::TestLineageHandlerSumsWholeSeries",
+      "internal/logview::TestLogDataClassifierSplit",
+      "internal/logview::TestLogDataConfigError",
+      "internal/logview::TestLogDataFlightCacheAgeFreeze",
+      "internal/logview::TestLogDataFlightCacheAgeLineageParent",
+      "internal/logview::TestLogDataFlightTokens",
+      "internal/logview::TestLogDataFlightTotal",
+      "internal/logview::TestLogDataHeat",
+      "internal/logview::TestLogViewerHandlerZHDocBody",
+      "internal/logview::TestLogViewerHeatmap",
+      "internal/logview::TestLogViewerInflightCardMerged",
+      "internal/logview::TestLogViewerInputCardUncached",
+      "internal/logview::TestLogViewerTreeExpandsFirstLevel",
+      "internal/logview::TestLogViewerTreeFallsBackToOnscreen",
+      "internal/logview::TestLogViewerUpstreamByteCards",
+      "internal/logview::TestLogViewerVersionBadge",
+      "internal/logview::TestRecentFlightsCompactionFields",
+      "internal/logview::TestRecentFlightsNoStopField",
+      "internal/logview::TestRecentFlightsTokensField",
+      "internal/logview::TestRenderLogViewerEN",
+      "internal/logview::TestRenderLogViewerENJSQuoteSafety",
+      "internal/logview::TestRenderLogViewerENJSSyntax",
+      "internal/logview::TestRenderLogViewerENNoChinese",
+      "internal/logview::TestStreamLineageCacheFields",
+      "internal/logview::TestUILangHandlerWritesProgramSettings"
+    ],
+    "assigned_ids": [
+      "endpoint::GET /__config",
+      "endpoint::GET /__flight",
+      "endpoint::GET /__flightreq",
+      "endpoint::GET /__lineage",
+      "endpoint::GET /__logs",
+      "endpoint::GET /__logs/data",
+      "endpoint::GET /__recentflights",
+      "endpoint::GET /__uilang",
+      "endpoint::POST /__clearlogs",
+      "endpoint::POST /__config",
+      "endpoint::POST /__finishedcap",
+      "endpoint::POST /__hijackdismiss",
+      "endpoint::POST /__lazyapply",
+      "endpoint::POST /__reload",
+      "endpoint::POST /__resetstats",
+      "endpoint::POST /__uilang",
+      "internal/logview::TestHijackDismissHandlerRefusesWithoutRisk",
+      "internal/logview::TestLazyApplyPreviewHandler",
+      "internal/logview::TestLineageHandlerSumsWholeSeries",
+      "internal/logview::TestLogDataClassifierSplit",
+      "internal/logview::TestLogDataConfigError",
+      "internal/logview::TestLogDataFlightCacheAgeFreeze",
+      "internal/logview::TestLogDataFlightCacheAgeLineageParent",
+      "internal/logview::TestLogDataFlightTokens",
+      "internal/logview::TestLogDataFlightTotal",
+      "internal/logview::TestLogDataHeat",
+      "internal/logview::TestLogViewerHandlerZHDocBody",
+      "internal/logview::TestLogViewerHeatmap",
+      "internal/logview::TestLogViewerInflightCardMerged",
+      "internal/logview::TestLogViewerInputCardUncached",
+      "internal/logview::TestLogViewerTreeExpandsFirstLevel",
+      "internal/logview::TestLogViewerTreeFallsBackToOnscreen",
+      "internal/logview::TestLogViewerUpstreamByteCards",
+      "internal/logview::TestLogViewerVersionBadge",
+      "internal/logview::TestRecentFlightsCompactionFields",
+      "internal/logview::TestRecentFlightsNoStopField",
+      "internal/logview::TestRecentFlightsTokensField",
+      "internal/logview::TestRenderLogViewerEN",
+      "internal/logview::TestRenderLogViewerENJSQuoteSafety",
+      "internal/logview::TestRenderLogViewerENJSSyntax",
+      "internal/logview::TestRenderLogViewerENNoChinese",
+      "internal/logview::TestStreamLineageCacheFields",
+      "internal/logview::TestUILangHandlerWritesProgramSettings"
+    ],
+    "go_tests": [
+      {
+        "go_test": "TestHijackDismissHandlerRefusesWithoutRisk",
+        "id": "internal/logview::TestHijackDismissHandlerRefusesWithoutRisk",
+        "file": "internal/logview/api_test.go",
+        "start_line": 658,
+        "end_line": 675,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLazyApplyPreviewHandler",
+        "id": "internal/logview::TestLazyApplyPreviewHandler",
+        "file": "internal/logview/preview_test.go",
+        "start_line": 14,
+        "end_line": 61,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLineageHandlerSumsWholeSeries",
+        "id": "internal/logview::TestLineageHandlerSumsWholeSeries",
+        "file": "internal/logview/api_test.go",
+        "start_line": 486,
+        "end_line": 585,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataClassifierSplit",
+        "id": "internal/logview::TestLogDataClassifierSplit",
+        "file": "internal/logview/api_test.go",
+        "start_line": 50,
+        "end_line": 84,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataConfigError",
+        "id": "internal/logview::TestLogDataConfigError",
+        "file": "internal/logview/api_test.go",
+        "start_line": 586,
+        "end_line": 657,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataFlightCacheAgeFreeze",
+        "id": "internal/logview::TestLogDataFlightCacheAgeFreeze",
+        "file": "internal/logview/api_test.go",
+        "start_line": 283,
+        "end_line": 355,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataFlightCacheAgeLineageParent",
+        "id": "internal/logview::TestLogDataFlightCacheAgeLineageParent",
+        "file": "internal/logview/api_test.go",
+        "start_line": 356,
+        "end_line": 409,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataFlightTokens",
+        "id": "internal/logview::TestLogDataFlightTokens",
+        "file": "internal/logview/api_test.go",
+        "start_line": 196,
+        "end_line": 238,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataFlightTotal",
+        "id": "internal/logview::TestLogDataFlightTotal",
+        "file": "internal/logview/api_test.go",
+        "start_line": 239,
+        "end_line": 282,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogDataHeat",
+        "id": "internal/logview::TestLogDataHeat",
+        "file": "internal/logview/api_test.go",
+        "start_line": 18,
+        "end_line": 49,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerHandlerZHDocBody",
+        "id": "internal/logview::TestLogViewerHandlerZHDocBody",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 272,
+        "end_line": 291,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerHeatmap",
+        "id": "internal/logview::TestLogViewerHeatmap",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 366,
+        "end_line": 409,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerInflightCardMerged",
+        "id": "internal/logview::TestLogViewerInflightCardMerged",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 329,
+        "end_line": 344,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerInputCardUncached",
+        "id": "internal/logview::TestLogViewerInputCardUncached",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 345,
+        "end_line": 365,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerTreeExpandsFirstLevel",
+        "id": "internal/logview::TestLogViewerTreeExpandsFirstLevel",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 302,
+        "end_line": 310,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerTreeFallsBackToOnscreen",
+        "id": "internal/logview::TestLogViewerTreeFallsBackToOnscreen",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 292,
+        "end_line": 301,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerUpstreamByteCards",
+        "id": "internal/logview::TestLogViewerUpstreamByteCards",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 311,
+        "end_line": 328,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerVersionBadge",
+        "id": "internal/logview::TestLogViewerVersionBadge",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 182,
+        "end_line": 209,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRecentFlightsCompactionFields",
+        "id": "internal/logview::TestRecentFlightsCompactionFields",
+        "file": "internal/logview/api_test.go",
+        "start_line": 112,
+        "end_line": 154,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRecentFlightsNoStopField",
+        "id": "internal/logview::TestRecentFlightsNoStopField",
+        "file": "internal/logview/api_test.go",
+        "start_line": 85,
+        "end_line": 111,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRecentFlightsTokensField",
+        "id": "internal/logview::TestRecentFlightsTokensField",
+        "file": "internal/logview/api_test.go",
+        "start_line": 155,
+        "end_line": 195,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRenderLogViewerEN",
+        "id": "internal/logview::TestRenderLogViewerEN",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 78,
+        "end_line": 124,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRenderLogViewerENJSQuoteSafety",
+        "id": "internal/logview::TestRenderLogViewerENJSQuoteSafety",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 125,
+        "end_line": 160,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRenderLogViewerENJSSyntax",
+        "id": "internal/logview::TestRenderLogViewerENJSSyntax",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 161,
+        "end_line": 181,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestRenderLogViewerENNoChinese",
+        "id": "internal/logview::TestRenderLogViewerENNoChinese",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 210,
+        "end_line": 271,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestStreamLineageCacheFields",
+        "id": "internal/logview::TestStreamLineageCacheFields",
+        "file": "internal/logview/api_test.go",
+        "start_line": 410,
+        "end_line": 485,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestUILangHandlerWritesProgramSettings",
+        "id": "internal/logview::TestUILangHandlerWritesProgramSettings",
+        "file": "internal/logview/lang_test.go",
+        "start_line": 20,
+        "end_line": 77,
+        "go_subtests": []
+      }
+    ],
+    "files": [
+      "internal/logview/api_test.go",
+      "internal/logview/lang_test.go",
+      "internal/logview/preview_test.go"
+    ],
+    "test_count": 27,
+    "subtest_count": 0
+  },
+  "l_page_grok_doc": {
+    "go_test_ids": [
+      "internal/logview::TestCompactionConsoleBadge",
+      "internal/logview::TestConfigErrorBanner",
+      "internal/logview::TestDocBrowserChrome",
+      "internal/logview::TestDocCoversConfigExampleKeys",
+      "internal/logview::TestDocEnglishHasNoHan",
+      "internal/logview::TestDocSectionParity",
+      "internal/logview::TestFlightInfoCompactionJSON",
+      "internal/logview::TestFlightInfoLastJSON",
+      "internal/logview::TestFlightInfoTitleRefreshJSON",
+      "internal/logview::TestGrokScriptHandlerBake",
+      "internal/logview::TestGrokScriptHandlerIgnoresOldParams",
+      "internal/logview::TestGrokScriptHandlerLocalOnly",
+      "internal/logview::TestGrokScriptHandlerValidation",
+      "internal/logview::TestGrokSetupPS1Markers",
+      "internal/logview::TestGrokSetupSHMarkers",
+      "internal/logview::TestLogViewerGrokCacheToggle",
+      "internal/logview::TestLogViewerLineageLastTag",
+      "internal/logview::TestLogViewerParserCoversSearchBlocks",
+      "internal/logview::TestMergedStreamTable",
+      "internal/logview::TestParseSSEHTMLRendersSearchBlocks",
+      "internal/logview::TestSearchGuardConsoleBadge",
+      "internal/logview::TestSingleScrollRegion",
+      "internal/logview::TestStatusLampFixedSlot",
+      "internal/logview::TestTitleRefreshConsoleBadge",
+      "internal/logview::TestTokensColumn"
+    ],
+    "assigned_ids": [
+      "endpoint::GET /__configs",
+      "endpoint::POST /__delconfig",
+      "endpoint::POST /__newconfig",
+      "endpoint::POST /__renameconfig",
+      "endpoint::POST /__switch",
+      "internal/logview::TestCompactionConsoleBadge",
+      "internal/logview::TestConfigErrorBanner",
+      "internal/logview::TestDocBrowserChrome",
+      "internal/logview::TestDocCoversConfigExampleKeys",
+      "internal/logview::TestDocEnglishHasNoHan",
+      "internal/logview::TestDocSectionParity",
+      "internal/logview::TestFlightInfoCompactionJSON",
+      "internal/logview::TestFlightInfoLastJSON",
+      "internal/logview::TestFlightInfoTitleRefreshJSON",
+      "internal/logview::TestGrokScriptHandlerBake",
+      "internal/logview::TestGrokScriptHandlerIgnoresOldParams",
+      "internal/logview::TestGrokScriptHandlerLocalOnly",
+      "internal/logview::TestGrokScriptHandlerValidation",
+      "internal/logview::TestGrokSetupPS1Markers",
+      "internal/logview::TestGrokSetupSHMarkers",
+      "internal/logview::TestLogViewerGrokCacheToggle",
+      "internal/logview::TestLogViewerLineageLastTag",
+      "internal/logview::TestLogViewerParserCoversSearchBlocks",
+      "internal/logview::TestMergedStreamTable",
+      "internal/logview::TestParseSSEHTMLRendersSearchBlocks",
+      "internal/logview::TestSearchGuardConsoleBadge",
+      "internal/logview::TestSingleScrollRegion",
+      "internal/logview::TestStatusLampFixedSlot",
+      "internal/logview::TestTitleRefreshConsoleBadge",
+      "internal/logview::TestTokensColumn"
+    ],
+    "go_tests": [
+      {
+        "go_test": "TestCompactionConsoleBadge",
+        "id": "internal/logview::TestCompactionConsoleBadge",
+        "file": "internal/logview/page_test.go",
+        "start_line": 226,
+        "end_line": 258,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestConfigErrorBanner",
+        "id": "internal/logview::TestConfigErrorBanner",
+        "file": "internal/logview/page_test.go",
+        "start_line": 259,
+        "end_line": 277,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestDocBrowserChrome",
+        "id": "internal/logview::TestDocBrowserChrome",
+        "file": "internal/logview/doc_test.go",
+        "start_line": 81,
+        "end_line": 97,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestDocCoversConfigExampleKeys",
+        "id": "internal/logview::TestDocCoversConfigExampleKeys",
+        "file": "internal/logview/doc_test.go",
+        "start_line": 128,
+        "end_line": 162,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestDocEnglishHasNoHan",
+        "id": "internal/logview::TestDocEnglishHasNoHan",
+        "file": "internal/logview/doc_test.go",
+        "start_line": 98,
+        "end_line": 127,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestDocSectionParity",
+        "id": "internal/logview::TestDocSectionParity",
+        "file": "internal/logview/doc_test.go",
+        "start_line": 39,
+        "end_line": 80,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestFlightInfoCompactionJSON",
+        "id": "internal/logview::TestFlightInfoCompactionJSON",
+        "file": "internal/logview/page_test.go",
+        "start_line": 20,
+        "end_line": 30,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestFlightInfoLastJSON",
+        "id": "internal/logview::TestFlightInfoLastJSON",
+        "file": "internal/logview/page_test.go",
+        "start_line": 9,
+        "end_line": 19,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestFlightInfoTitleRefreshJSON",
+        "id": "internal/logview::TestFlightInfoTitleRefreshJSON",
+        "file": "internal/logview/page_test.go",
+        "start_line": 31,
+        "end_line": 43,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokScriptHandlerBake",
+        "id": "internal/logview::TestGrokScriptHandlerBake",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 164,
+        "end_line": 249,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokScriptHandlerIgnoresOldParams",
+        "id": "internal/logview::TestGrokScriptHandlerIgnoresOldParams",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 296,
+        "end_line": 321,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokScriptHandlerLocalOnly",
+        "id": "internal/logview::TestGrokScriptHandlerLocalOnly",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 322,
+        "end_line": 335,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokScriptHandlerValidation",
+        "id": "internal/logview::TestGrokScriptHandlerValidation",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 250,
+        "end_line": 295,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokSetupPS1Markers",
+        "id": "internal/logview::TestGrokSetupPS1Markers",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 21,
+        "end_line": 96,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestGrokSetupSHMarkers",
+        "id": "internal/logview::TestGrokSetupSHMarkers",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 97,
+        "end_line": 163,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerGrokCacheToggle",
+        "id": "internal/logview::TestLogViewerGrokCacheToggle",
+        "file": "internal/logview/grok_test.go",
+        "start_line": 336,
+        "end_line": 346,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerLineageLastTag",
+        "id": "internal/logview::TestLogViewerLineageLastTag",
+        "file": "internal/logview/page_test.go",
+        "start_line": 78,
+        "end_line": 90,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestLogViewerParserCoversSearchBlocks",
+        "id": "internal/logview::TestLogViewerParserCoversSearchBlocks",
+        "file": "internal/logview/parse_test.go",
+        "start_line": 149,
+        "end_line": 161,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestMergedStreamTable",
+        "id": "internal/logview::TestMergedStreamTable",
+        "file": "internal/logview/page_test.go",
+        "start_line": 129,
+        "end_line": 189,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestParseSSEHTMLRendersSearchBlocks",
+        "id": "internal/logview::TestParseSSEHTMLRendersSearchBlocks",
+        "file": "internal/logview/parse_test.go",
+        "start_line": 49,
+        "end_line": 148,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestSearchGuardConsoleBadge",
+        "id": "internal/logview::TestSearchGuardConsoleBadge",
+        "file": "internal/logview/page_test.go",
+        "start_line": 278,
+        "end_line": 289,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestSingleScrollRegion",
+        "id": "internal/logview::TestSingleScrollRegion",
+        "file": "internal/logview/page_test.go",
+        "start_line": 190,
+        "end_line": 225,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestStatusLampFixedSlot",
+        "id": "internal/logview::TestStatusLampFixedSlot",
+        "file": "internal/logview/page_test.go",
+        "start_line": 58,
+        "end_line": 77,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestTitleRefreshConsoleBadge",
+        "id": "internal/logview::TestTitleRefreshConsoleBadge",
+        "file": "internal/logview/page_test.go",
+        "start_line": 44,
+        "end_line": 57,
+        "go_subtests": []
+      },
+      {
+        "go_test": "TestTokensColumn",
+        "id": "internal/logview::TestTokensColumn",
+        "file": "internal/logview/page_test.go",
+        "start_line": 91,
+        "end_line": 128,
+        "go_subtests": []
+      }
+    ],
+    "files": [
+      "internal/logview/doc_test.go",
+      "internal/logview/grok_test.go",
+      "internal/logview/page_test.go",
+      "internal/logview/parse_test.go"
+    ],
+    "test_count": 25,
+    "subtest_count": 0
+  }
+}

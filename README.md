@@ -1,216 +1,100 @@
-<div align="center">
-
-# Proxy429
-
-**See What Your AI Agents Are Actually Doing.**  
-**实时看见 AI Agent 正在做什么。**
-
-Inspect live model requests and responses, explore captured payloads, and monitor token usage, cache hits, retries, and latency in a local web console.
-
-在本地网页控制台中实时查看模型请求与响应，检查捕获的载荷，并监控 Token、缓存命中、重试和延迟。
-
-[![CI](https://github.com/aaahzb/proxy429/actions/workflows/ci.yml/badge.svg)](https://github.com/aaahzb/proxy429/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/aaahzb/proxy429)](https://github.com/aaahzb/proxy429/releases)
-[![License](https://img.shields.io/github/license/aaahzb/proxy429)](LICENSE)
-
-[English](#english) | [中文](#中文)
-
-</div>
-
----
-
-## English
-
-Proxy429 is a local LLM API proxy for Claude Code, Codex CLI, Grok Build, and compatible OpenAI/Anthropic API clients. It retries requests through transient upstream failures, routes and translates between API formats, and shows the traffic between your agent and its model provider in a local web console.
-
-![Proxy429 status page showing live traffic statistics and activity](docs/screenshot-status.jpg)
-
-### Quick Start
-
-1. **Download and launch** the release for your operating system. Proxy429 creates its configuration file on first launch.
-2. **Point your client at the proxy:**
-   - Claude Code: `http://127.0.0.1:8080`
-   - Codex CLI / Grok Build (Responses + Chat Completions APIs): `http://127.0.0.1:8081`
-
-   The Config tab generates setup commands for Codex, Grok Build, and Claude Code from the current configuration.
-3. **Inspect traffic** at `http://127.0.0.1:8080/__logs`.
-
-### What you get
-
-- **Automatic retries.** Configured status codes (429, 5xx) retry with exponential backoff; rate-limit errors that arrive inside an HTTP 200 stream retry too.
-- **Routing that fits real work.** Match models by pattern, remap names, and give classifier, fast-mode, multimodal, and search-fallback traffic their own upstreams.
-- **Protocol translation.** OpenAI Responses and Chat Completions requests reach Anthropic upstreams with tool calls, thinking, and image content intact.
-- **Live, honest numbers.** Token and byte counts, cache-hit rates, first-token latency, throughput, and a 48-hour heatmap.
-- **Full payload inspection.** Read in-flight output as text or raw SSE, browse completed bodies in a JSON tree, and download them for offline debugging.
-- **One-click client setup** for Codex, Grok Build, and Claude Code, in a bilingual Chinese/English console that runs from the tray on Windows, macOS, and Linux.
-
-Captured payloads show what crossed the proxy; parent/child attribution between subagents appears only when the captured request itself carries it.
-
-### Download
-
-| Platform | Release asset |
-|---|---|
-| Windows x64 | `Proxy429-windows-x64.exe` |
-| Linux x64 | `Proxy429-linux-x64.tar.gz` |
-| macOS Apple Silicon (arm64) | `Proxy429-macOS-AppleSilicon-arm64.dmg` |
-
-> [!WARNING]
-> **macOS first launch:** Proxy429 is ad-hoc signed and not notarized with an Apple Developer ID, so Gatekeeper may block the first launch. Open **System Settings → Privacy & Security**, find the Proxy429 message, and choose **Open Anyway**; or run `xattr -d com.apple.quarantine /Applications/Proxy429.app`. The warning may return after an update. On Windows, SmartScreen may warn because the executable is unsigned.
-
-### Screenshots
-
-<details>
-<summary><strong>Stream viewer.</strong> Live streams and completed payloads</summary>
-
-![Stream viewer](docs/screenshot-stream.jpg)
-
-</details>
-
-<details>
-<summary><strong>Cache hits.</strong> Hit rates and cache lifetimes by model</summary>
-
-![Cache-hit details](docs/screenshot-cache.jpg)
-
-</details>
-
-<details>
-<summary><strong>Request log.</strong> Routing, retries, and timing</summary>
-
-![Request log](docs/screenshot-logs.jpg)
-
-</details>
-
-<details>
-<summary><strong>Configuration.</strong> Profiles and generated setup commands</summary>
-
-![Configuration](docs/screenshot-config.jpg)
-
-</details>
-
-### Documentation
-
-- [Usage Guide](docs/usage.md) — every configuration key and behavior switch
-- [Design and Architecture](docs/DESIGN.md) — how the translation, routing, and caching work
-- [Windows Quick Start](docs/windows-quickstart.md)
-- [Autostart Setup](docs/autostart-setup.md)
-
-### Build from Source
-
-Run `bash build.sh`; artifacts land in `release/`. Package layout is documented in [Design and Architecture](docs/DESIGN.md).
-
-### Motivation
-
-I built Proxy429 after repeatedly hitting transient 429 throttling while using Claude Code with a GLM endpoint on Volcano Engine ARK. Reconnecting often let the work continue, which suggested a patient retrying proxy could make these failures less disruptive.
-
-Proxy429 is also built with AI coding agents: I define the problems and evaluate the results as a daily user, while the agents help implement the code.
-
-### Acknowledgments
-
-- [cc-switch](https://github.com/farion1231/cc-switch) (MIT, © 2025 Jason Young). Parts of the Responses translation test suite are ported from its Rust tests; thinking-mode mapping follows cc-switch 3.20.0, and the `[cc-switch: omitted N bytes]` marker is kept for compatibility.
-
-### Contributing
-
-Issues and pull requests are welcome. When reporting a bug, include the stream ID shown in the console.
-
-### License
-
-[MIT](LICENSE) © 2026 aaahzb
-
----
-
-## 中文
-
-Proxy429 是一个面向 Claude Code、Codex CLI、Grok Build 及兼容 OpenAI/Anthropic API 客户端的本地 LLM API 代理。它能扛过上游的临时故障并自动重试，在 API 格式之间做路由与翻译，并在本地网页控制台中展示你的 Agent 与模型提供商之间的流量。
-
-![Proxy429 状态页](docs/screenshot-status.jpg)
-
-### 快速上手
-
-1. **下载并运行**对应操作系统的版本。首次运行时，Proxy429 会自动生成配置文件。
-2. **把客户端指向代理：**
-   - Claude Code：`http://127.0.0.1:8080`
-   - Codex CLI / Grok Build（Responses + Chat Completions API）：`http://127.0.0.1:8081`
-
-   配置页可以根据当前配置生成 Codex、Grok Build 与 Claude Code 的设置命令。
-3. **查看流量：** 打开 `http://127.0.0.1:8080/__logs`。
-
-### 能做什么
-
-- **自动重试。** 配置的状态码（429、5xx）按指数退避重试；HTTP 200 流内部的限流错误同样会重试。
-- **贴合实际的路由。** 按模型名模式匹配、重命名，并为分类器、fast、多模态、搜索兜底等流量配置专用上游。
-- **协议翻译。** OpenAI Responses 与 Chat Completions 请求可发往 Anthropic 上游，工具调用、思考和图片内容都完整保留。
-- **可信的实时数字。** Token 与字节计数、缓存命中率、首 token 延迟、吞吐，以及 48 小时活跃度热图。
-- **完整载荷检查。** 在途输出可按文本或原始 SSE 查看，完成的请求/响应可在 JSON 树中浏览并下载排查。
-- **一键配置客户端：** Codex、Grok Build、Claude Code，中英双语控制台，Windows/macOS/Linux 托盘运行。
-
-捕获到的载荷展示的是经过代理的内容；子代理之间的父子关系只有在请求本身带有该信息时才可见。
-
-### 下载
-
-| 平台 | Release 文件 |
-|---|---|
-| Windows x64 | `Proxy429-windows-x64.exe` |
-| Linux x64 | `Proxy429-linux-x64.tar.gz` |
-| macOS Apple Silicon（arm64） | `Proxy429-macOS-AppleSilicon-arm64.dmg` |
-
-> [!WARNING]
-> **macOS 首次启动：** Proxy429 使用 ad-hoc 签名，未做 Apple 公证，Gatekeeper 可能拦截。打开**系统设置 → 隐私与安全性**，找到 Proxy429 的提示并选择**仍要打开**；或执行 `xattr -d com.apple.quarantine /Applications/Proxy429.app`。更新替换应用后警告可能再次出现。Windows 版本因未签名也可能触发 SmartScreen。
-
-### 截图
-
-<details>
-<summary><strong>流查看器。</strong> 实时流与完整载荷</summary>
-
-![流查看器](docs/screenshot-stream.jpg)
-
-</details>
-
-<details>
-<summary><strong>缓存命中。</strong> 各模型的命中率与缓存存活时间</summary>
-
-![缓存命中明细](docs/screenshot-cache.jpg)
-
-</details>
-
-<details>
-<summary><strong>请求日志。</strong> 路由、重试与耗时</summary>
-
-![请求日志](docs/screenshot-logs.jpg)
-
-</details>
-
-<details>
-<summary><strong>配置页面。</strong> 配置档与生成的设置命令</summary>
-
-![配置页面](docs/screenshot-config.jpg)
-
-</details>
-
-### 文档
-
-- [使用指南](docs/usage.md)——所有配置项与行为开关
-- [设计与架构](docs/DESIGN.md)——翻译、路由与缓存的实现（英文）
-- [Windows 快速上手](docs/windows-quickstart.md)
-- [开机自启](docs/autostart-setup.md)
-
-### 从源码构建
-
-运行 `bash build.sh`，产物输出到 `release/`。包结构见[设计与架构文档](docs/DESIGN.md)。
-
-### 项目缘起
-
-我在火山引擎 ARK 的 GLM 端点上使用 Claude Code 时，经常遇到临时性的 429 限流。手动断开重连往往就能继续工作，这让我意识到：一个能够耐心重试的代理，可以减少这类故障对工作流的干扰。
-
-Proxy429 本身也是借助 AI 编程 Agent 开发的：我负责定义问题，并以日常重度用户的身份验收结果，Agent 协助完成代码实现。
-
-### 致谢
-
-- [cc-switch](https://github.com/farion1231/cc-switch)（MIT，© 2025 Jason Young）：部分 Responses 翻译测试移植自其 Rust 测试；思考模式映射参考 cc-switch 3.20.0，并为兼容性保留 `[cc-switch: omitted N bytes]` 标记。
-
-### 参与贡献
-
-欢迎提交 Issue 和 Pull Request。报 bug 时附上控制台里的流 ID。
-
-### 许可证
-
-本项目采用 [MIT 许可证](LICENSE)，© 2026 aaahzb。
+# Proxy429 (Rust)
+
+A Rust reimplementation of [Proxy429](../../README-go-original.md) — a local LLM API proxy for Claude Code,
+Codex CLI, Grok Build, and compatible Anthropic/OpenAI clients, with retries, routing, protocol translation
+(Anthropic Messages ⇄ OpenAI Responses / Chat Completions), search fallback, and a local web console.
+
+The Go original is kept at `README-go-original.md` for reference; the Rust workspace produces the same three
+binaries:
+
+| Binary | Crate | Purpose |
+|---|---|---|
+| `proxy429` | `crates/proxy` | The proxy server + web console (`/__logs`) |
+| `mock429` | `crates/mock429` | Mock upstream on `:9099` used by the smoke suite |
+| `docgen` | `crates/docgen` | Generates the embedded console doc page; `docgen -check` verifies it is in sync |
+
+## Workspace layout
+
+```
+crates/jsonutil    Go-compatible JSON scanning/encoding helpers
+crates/config      config parsing, salvage, effective values, lazy-apply, observable state
+crates/platform    OS language, proxy-hijack watchdog, startup failure dialogs
+crates/pipeline    shared request/response types, response control, byte sinks
+crates/translate   Anthropic ⇄ OpenAI Responses / Chat Completions, DSML, search envelopes
+crates/recorder    flight recording, stats, heatmap, SSE/tool parsers, lineage archive
+crates/logview     web console, config API, setup-script generation/baking
+crates/proxy       proxy pipeline, retries, forwarding, search guard, tray, binary entry
+crates/mock429     mock upstream binary
+crates/docgen      doc generator binary
+crates/testkit     cross-platform test helpers (temp dirs, mock upstreams, shell/script harness)
+golden/            29 golden suites (45,261 records) recorded from the Go implementation
+assets/            pinned console/doc/script/smoke assets (SHA256-checked)
+tools/coverage/    manifest, per-fragment test maps and the completeness gate
+tools/differential/ over-the-wire differential harness (Go reference binary vs Rust binary)
+test/smoke/        end-to-end smoke suite for the built binaries
+```
+
+## Build
+
+Requirements: Rust (stable, MSVC on Windows), and on Windows the Git for Windows shell (`bash`) so scripts and
+smoke tests can run.
+
+```bash
+# Windows (PowerShell): default = windowless tray app (same as the Go -H=windowsgui build)
+powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1 -NoTray    # headless console build
+powershell -ExecutionPolicy Bypass -File build.ps1 -Check     # also runs `proxy429 --version`
+
+# Cross-platform (bash; on Windows run from Git Bash)
+bash build.sh              # Windows: tray app; Linux/macOS: headless proxy
+bash build.sh --no-tray    # headless everywhere
+bash build.sh --tray       # include the tray GUI on Linux/macOS (experimental; Linux needs libgtk-3-dev)
+```
+
+Artifacts land in `release/` (`proxy429`, `mock429`, `docgen`, `config.example.json`, `usage.md`).
+Version stamps follow the Go convention: `release <tag>` on an exact tag, else `beta <hash>-<HHMM>`.
+
+Platform notes:
+
+- **Windows** — the default build is a GUI-subsystem executable with the status-light system tray icon
+  (grey idle / yellow waiting / green streaming / red config problem) and menu (open console, switch config,
+  quit). `-no-tray` (flag) or `-NoTray` (build) gives the console variant.
+- **Linux** — headless by default. Pass the runtime `-no-tray` flag or omit it; the proxy and web console work
+  the same. `bash build.sh --tray` additionally compiles the tray GUI when `libgtk-3-dev` and an
+  `appindicator` library are present.
+- **macOS** — headless binary; the startup-failure dialog uses `osascript` like the Go build.
+
+## Run
+
+```bash
+release/proxy429 -config config.json      # Windows: release\proxy429.exe -config config.json
+```
+
+Flags: `-config <path>`, `-no-tray`, `-version`, `-h`. Default listen `127.0.0.1:8080` (console at
+`/__logs`), optional `responses_listen` (default `127.0.0.1:8081`) for OpenAI Responses / Chat Completions.
+
+## Test
+
+```bash
+cargo test --workspace --locked                     # all crate + golden + integration tests
+python tools/coverage/verify_completeness.py --run-tests   # coverage gate: 695 manifest IDs + 19 asset hashes
+bash test/smoke/smoke.sh                            # real-binary end-to-end smoke suite (after build.sh)
+python tools/differential/diff_harness.py --target release/proxy429.exe  # optional Go-vs-Rust diff (needs .baseline/ref-bin)
+```
+
+- The logview `.sh` lifecycle tests run against Git Bash (Windows) or the native POSIX shell (Linux/macOS);
+  the `.ps1` lifecycle tests run on Windows only and print a skip notice elsewhere (same as the Go suite).
+- Node.js and Python 3.11+ (`tomllib`) are required by the console JavaScript and TOML assertions.
+
+## CI/CD
+
+- `.github/workflows/ci.yml` — on every push to `main` and every PR: `cargo test --workspace --locked`,
+  `cargo clippy --workspace --all-targets --locked`, `bash build.sh`, `bash test/smoke/smoke.sh` on
+  `ubuntu-latest` (x64), `windows-latest` (x64) and `macos-latest` (arm64).
+- `.github/workflows/release.yml` — on `v*` tags: builds the three platform artifacts in parallel and publishes a
+  GitHub Release with git-log notes:
+  `Proxy429-windows-x64.exe`, `Proxy429-linux-x64.tar.gz`, `Proxy429-macOS-AppleSilicon-arm64.tar.gz`.
+
+## License
+
+[MIT](LICENSE)

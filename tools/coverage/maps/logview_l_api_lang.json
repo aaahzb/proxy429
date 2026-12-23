@@ -1,0 +1,346 @@
+{
+  "endpoint::GET /__config": {
+    "rust_tests": [
+      "endpoints::endpoint_get_config_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/logview.go:96-101, internal/logview/config.go:16-35. Endpoint contract test for GET /__config via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__flight": {
+    "rust_tests": [
+      "endpoints::endpoint_get_flight_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:277-366, internal/proxy/dualside_test.go:28-179, internal/proxy/flight_content_test.go:120-171. Endpoint contract test for GET /__flight via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__flightreq": {
+    "rust_tests": [
+      "endpoints::endpoint_get_flightreq_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:369-407, internal/proxy/flight_content_test.go:50-99, internal/proxy/dualside_test.go:51-68. Endpoint contract test for GET /__flightreq via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__lineage": {
+    "rust_tests": [
+      "endpoints::endpoint_get_lineage_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:575. Endpoint contract test for GET /__lineage via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__logs": {
+    "rust_tests": [
+      "endpoints::endpoint_get_logs_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/logview.go:127-145. Endpoint contract test for GET /__logs via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__logs/data": {
+    "rust_tests": [
+      "endpoints::endpoint_get_logs_data_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:99. Endpoint contract test for GET /__logs/data via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__recentflights": {
+    "rust_tests": [
+      "endpoints::endpoint_get_recentflights_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:437. Endpoint contract test for GET /__recentflights via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::GET /__uilang": {
+    "rust_tests": [
+      "endpoints::endpoint_get_uilang_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/logview.go:153-165. Endpoint contract test for GET /__uilang via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__clearlogs": {
+    "rust_tests": [
+      "endpoints::endpoint_post_clearlogs_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:258-270. Endpoint contract test for POST /__clearlogs via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__config": {
+    "rust_tests": [
+      "endpoints::endpoint_post_config_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/config.go:40-81, internal/logview/logview.go:96-101, internal/proxy/tray_test.go:261-330. Endpoint contract test for POST /__config via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__finishedcap": {
+    "rust_tests": [
+      "endpoints::endpoint_post_finishedcap_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:679-708. Endpoint contract test for POST /__finishedcap via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__hijackdismiss": {
+    "rust_tests": [
+      "endpoints::endpoint_post_hijackdismiss_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:714-731, internal/logview/api_test.go:658-675. Endpoint contract test for POST /__hijackdismiss via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__lazyapply": {
+    "rust_tests": [
+      "endpoints::endpoint_post_lazyapply_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/preview.go:16-36, internal/logview/preview_test.go:14-61. Endpoint contract test for POST /__lazyapply via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__reload": {
+    "rust_tests": [
+      "endpoints::endpoint_post_reload_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/config.go:83-94. Endpoint contract test for POST /__reload via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__resetstats": {
+    "rust_tests": [
+      "endpoints::endpoint_post_resetstats_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/status.go:242-255. Endpoint contract test for POST /__resetstats via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "endpoint::POST /__uilang": {
+    "rust_tests": [
+      "endpoints::endpoint_post_uilang_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go refs: internal/logview/logview.go:166-189. Endpoint contract test for POST /__uilang via p429_logview::router (router_call with ConnectInfo 127.0.0.1:50000): happy path status/headers/JSON/body, method rules, local-only 403 (non-local and missing ConnectInfo). go_subtests empty in manifest."
+  },
+  "internal/logview::TestHijackDismissHandlerRefusesWithoutRisk": {
+    "rust_tests": [
+      "api_tests::test_hijack_dismiss_handler_refuses_without_risk"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:658-675 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLazyApplyPreviewHandler": {
+    "rust_tests": [
+      "preview_tests::test_lazy_apply_preview_handler"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/preview_test.go:14-61 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLineageHandlerSumsWholeSeries": {
+    "rust_tests": [
+      "api_tests::test_lineage_handler_sums_whole_series"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:486-585 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataClassifierSplit": {
+    "rust_tests": [
+      "api_tests::test_log_data_classifier_split"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:50-84 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataConfigError": {
+    "rust_tests": [
+      "api_tests::test_log_data_config_error"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:586-657 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataFlightCacheAgeFreeze": {
+    "rust_tests": [
+      "api_tests::test_log_data_flight_cache_age_freeze"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:283-355 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataFlightCacheAgeLineageParent": {
+    "rust_tests": [
+      "api_tests::test_log_data_flight_cache_age_lineage_parent"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:356-409 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataFlightTokens": {
+    "rust_tests": [
+      "api_tests::test_log_data_flight_tokens"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:196-238 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataFlightTotal": {
+    "rust_tests": [
+      "api_tests::test_log_data_flight_total"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:239-282 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogDataHeat": {
+    "rust_tests": [
+      "api_tests::test_log_data_heat"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:18-49 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerHandlerZHDocBody": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_handler_zh_doc_body"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:272-291 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerHeatmap": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_heatmap"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:366-409 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerInflightCardMerged": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_inflight_card_merged"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:329-344 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerInputCardUncached": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_input_card_uncached"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:345-365 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerTreeExpandsFirstLevel": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_tree_expands_first_level"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:302-310 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerTreeFallsBackToOnscreen": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_tree_falls_back_to_onscreen"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:292-301 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerUpstreamByteCards": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_upstream_byte_cards"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:311-328 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestLogViewerVersionBadge": {
+    "rust_tests": [
+      "lang_tests::test_log_viewer_version_badge"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:182-209 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRecentFlightsCompactionFields": {
+    "rust_tests": [
+      "api_tests::test_recent_flights_compaction_fields"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:112-154 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRecentFlightsNoStopField": {
+    "rust_tests": [
+      "api_tests::test_recent_flights_no_stop_field"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:85-111 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRecentFlightsTokensField": {
+    "rust_tests": [
+      "api_tests::test_recent_flights_tokens_field"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:155-195 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRenderLogViewerEN": {
+    "rust_tests": [
+      "lang_tests::test_render_log_viewer_en"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:78-124 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRenderLogViewerENJSQuoteSafety": {
+    "rust_tests": [
+      "lang_tests::test_render_log_viewer_en_js_quote_safety"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:125-160 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRenderLogViewerENJSSyntax": {
+    "rust_tests": [
+      "lang_tests::test_render_log_viewer_en_js_syntax"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:161-181 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestRenderLogViewerENNoChinese": {
+    "rust_tests": [
+      "lang_tests::test_render_log_viewer_en_no_chinese"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:210-271 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestStreamLineageCacheFields": {
+    "rust_tests": [
+      "api_tests::test_stream_lineage_cache_fields"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/api_test.go:410-485 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  },
+  "internal/logview::TestUILangHandlerWritesProgramSettings": {
+    "rust_tests": [
+      "lang_tests::test_uilang_handler_writes_program_settings"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported faithfully from internal/logview/lang_test.go:20-77 (all assertions and branches preserved; go_subtests empty in manifest). Verified in l_api_lang (--test l_api_lang)."
+  }
+}

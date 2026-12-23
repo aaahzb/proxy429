@@ -1,0 +1,405 @@
+{
+  "internal/proxy::TestConfigPostRemovedKeysRejected": {
+    "rust_tests": [
+      "test_config_post_removed_keys_rejected"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestConfigPostRemovedKeysRejected in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestDegradedReloadRecovers": {
+    "rust_tests": [
+      "test_degraded_reload_recovers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/degraded_startup_test.go::TestDegradedReloadRecovers in crates/proxy/tests/p_part5/degraded_startup.rs."
+  },
+  "internal/proxy::TestDelConfigNotifiesTray": {
+    "rust_tests": [
+      "test_del_config_notifies_tray"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestDelConfigNotifiesTray in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestDualSideDirectFlow": {
+    "rust_tests": [
+      "test_dual_side_direct_flow"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/dualside_test.go::TestDualSideDirectFlow in crates/proxy/tests/p_part5/dualside.rs."
+  },
+  "internal/proxy::TestDualSideModelWriteBack": {
+    "rust_tests": [
+      "test_dual_side_model_write_back"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/dualside_test.go::TestDualSideModelWriteBack in crates/proxy/tests/p_part5/dualside.rs."
+  },
+  "internal/proxy::TestDualSideTranslatedFlow": {
+    "rust_tests": [
+      "test_dual_side_translated_flow"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/dualside_test.go::TestDualSideTranslatedFlow in crates/proxy/tests/p_part5/dualside.rs."
+  },
+  "internal/proxy::TestFlightSideEndpoints": {
+    "rust_tests": [
+      "test_flight_side_endpoints_dual_default_up",
+      "test_flight_side_endpoints_dual_up",
+      "test_flight_side_endpoints_dual_down",
+      "test_flight_side_endpoints_up_only_default_up",
+      "test_flight_side_endpoints_up_only_down_fallback_up",
+      "test_flight_side_endpoints_request_body_and_archived"
+    ],
+    "subtest_map": {
+      "TestFlightSideEndpoints/单侧-down回退up": "test_flight_side_endpoints_up_only_down_fallback_up",
+      "TestFlightSideEndpoints/单侧-缺省up": "test_flight_side_endpoints_up_only_default_up",
+      "TestFlightSideEndpoints/双侧-down": "test_flight_side_endpoints_dual_down",
+      "TestFlightSideEndpoints/双侧-up": "test_flight_side_endpoints_dual_up",
+      "TestFlightSideEndpoints/双侧-缺省为up": "test_flight_side_endpoints_dual_default_up"
+    },
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/dualside_test.go::TestFlightSideEndpoints in crates/proxy/tests/p_part5/dualside.rs; the 5 Go t.Run cases are individual Rust tests (subtest_map) plus test_flight_side_endpoints_request_body_and_archived for the trailing request-body/archived assertions."
+  },
+  "internal/proxy::TestFlightSideFullDownload": {
+    "rust_tests": [
+      "test_flight_side_full_download"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/dualside_test.go::TestFlightSideFullDownload in crates/proxy/tests/p_part5/dualside.rs."
+  },
+  "internal/proxy::TestHasSearchSubagentMarker": {
+    "rust_tests": [
+      "test_has_search_subagent_marker"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestHasSearchSubagentMarker in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestInjectAfterMarkerBlockForm": {
+    "rust_tests": [
+      "test_inject_after_marker_block_form"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestInjectAfterMarkerBlockForm in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestInjectAfterMarkerNoMarker": {
+    "rust_tests": [
+      "test_inject_after_marker_no_marker"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestInjectAfterMarkerNoMarker in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestInjectAfterMarkerSkipsHistoryQuote": {
+    "rust_tests": [
+      "test_inject_after_marker_skips_history_quote"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestInjectAfterMarkerSkipsHistoryQuote in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestInjectAfterMarkerStringForm": {
+    "rust_tests": [
+      "test_inject_after_marker_string_form"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestInjectAfterMarkerStringForm in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestLoadStartupConfigDegradesInsteadOfFailing": {
+    "rust_tests": [
+      "test_load_startup_config_degrades_instead_of_failing"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/degraded_startup_test.go::TestLoadStartupConfigDegradesInsteadOfFailing in crates/proxy/tests/p_part5/degraded_startup.rs."
+  },
+  "internal/proxy::TestMatchPassthroughResponsesRoute": {
+    "rust_tests": [
+      "test_match_passthrough_responses_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestMatchPassthroughResponsesRoute in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestParseNonStreamUsageResponses": {
+    "rust_tests": [
+      "test_parse_non_stream_usage_responses"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestParseNonStreamUsageResponses in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestParseResponsesStreamStats": {
+    "rust_tests": [
+      "test_parse_responses_stream_stats"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestParseResponsesStreamStats in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestParseResponsesToolName": {
+    "rust_tests": [
+      "test_parse_responses_tool_name"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestParseResponsesToolName in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestRenameConfigNotifiesTray": {
+    "rust_tests": [
+      "test_rename_config_notifies_tray"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestRenameConfigNotifiesTray in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestResolveSearchBehavior": {
+    "rust_tests": [
+      "test_resolve_search_behavior"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestResolveSearchBehavior in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestResponsesAPIPath": {
+    "rust_tests": [
+      "test_responses_api_path"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestResponsesAPIPath in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestResponsesFastRouteEntry": {
+    "rust_tests": [
+      "test_responses_fast_route_entry"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_test.go::TestResponsesFastRouteEntry in crates/proxy/tests/p_part5/responses.rs."
+  },
+  "internal/proxy::TestResponsesHandlerEndToEnd": {
+    "rust_tests": [
+      "test_responses_handler_end_to_end"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_test.go::TestResponsesHandlerEndToEnd in crates/proxy/tests/p_part5/responses.rs."
+  },
+  "internal/proxy::TestResponsesRawPassthrough": {
+    "rust_tests": [
+      "test_responses_raw_passthrough"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestResponsesRawPassthrough in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestResponsesRawPassthroughNonStream": {
+    "rust_tests": [
+      "test_responses_raw_passthrough_non_stream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestResponsesRawPassthroughNonStream in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestResponsesRawRouteLost": {
+    "rust_tests": [
+      "test_responses_raw_route_lost"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestResponsesRawRouteLost in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestRewriteSearchThinking": {
+    "rust_tests": [
+      "test_rewrite_search_thinking"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestRewriteSearchThinking in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestRouteSearchFieldsBeatEnhanceLegacy": {
+    "rust_tests": [
+      "test_route_search_fields_beat_enhance_legacy"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestRouteSearchFieldsBeatEnhanceLegacy in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestRouteSearchFieldsOnSearchCapableRoute": {
+    "rust_tests": [
+      "test_route_search_fields_on_search_capable_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestRouteSearchFieldsOnSearchCapableRoute in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestRouteSearchFieldsOverrideSearchFallback": {
+    "rust_tests": [
+      "test_route_search_fields_override_search_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestRouteSearchFieldsOverrideSearchFallback in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestRouteSearchFieldsPartialOverride": {
+    "rust_tests": [
+      "test_route_search_fields_partial_override"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestRouteSearchFieldsPartialOverride in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSaveConfigCreateNotifiesTray": {
+    "rust_tests": [
+      "test_save_config_create_notifies_tray"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestSaveConfigCreateNotifiesTray in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestSearchFallbackClaudeSearchFields": {
+    "rust_tests": [
+      "test_search_fallback_claude_search_fields"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchFallbackClaudeSearchFields in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchFallbackHistoryQuoteNoMarker": {
+    "rust_tests": [
+      "test_search_fallback_history_quote_no_marker"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchFallbackHistoryQuoteNoMarker in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchFallbackLegacySummaryThinking": {
+    "rust_tests": [
+      "test_search_fallback_legacy_summary_thinking"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchFallbackLegacySummaryThinking in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchFallbackNoForce": {
+    "rust_tests": [
+      "test_search_fallback_no_force"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchFallbackNoForce in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchFallbackNoMarkerNoInjection": {
+    "rust_tests": [
+      "test_search_fallback_no_marker_no_injection"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchFallbackNoMarkerNoInjection in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchFallbackSummarySingleRequest": {
+    "rust_tests": [
+      "test_search_fallback_summary_single_request"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchFallbackSummarySingleRequest in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchMarkerQuery": {
+    "rust_tests": [
+      "test_search_marker_query"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchMarkerQuery in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchRewriteKeepsThinkingForThinkingClient": {
+    "rust_tests": [
+      "test_search_rewrite_keeps_thinking_for_thinking_client"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchRewriteKeepsThinkingForThinkingClient in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSearchRewriteStripsThinkingForOffClient": {
+    "rust_tests": [
+      "test_search_rewrite_strips_thinking_for_off_client"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSearchRewriteStripsThinkingForOffClient in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSummaryLevelConfig": {
+    "rust_tests": [
+      "test_summary_level_config"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestSummaryLevelConfig in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestSwitchConfigNotifiesTray": {
+    "rust_tests": [
+      "test_switch_config_notifies_tray"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestSwitchConfigNotifiesTray in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestTrayKickOnStatsChange": {
+    "rust_tests": [
+      "test_tray_kick_on_stats_change"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestTrayKickOnStatsChange in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestTrayState": {
+    "rust_tests": [
+      "test_tray_state"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestTrayState in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestTrayTip": {
+    "rust_tests": [
+      "test_tray_tip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/tray_test.go::TestTrayTip in crates/proxy/tests/p_part5/tray.rs."
+  },
+  "internal/proxy::TestValidateRouteClaudeSearchEnums": {
+    "rust_tests": [
+      "test_validate_route_claude_search_enums"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/search_summary_test.go::TestValidateRouteClaudeSearchEnums in crates/proxy/tests/p_part5/search_summary.rs."
+  },
+  "internal/proxy::TestWriteSSEErrorRawShape": {
+    "rust_tests": [
+      "test_write_sse_error_raw_shape"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestWriteSSEErrorRawShape in crates/proxy/tests/p_part5/responses_raw.rs."
+  },
+  "internal/proxy::TestWriteSSEPingRawShape": {
+    "rust_tests": [
+      "test_write_sse_ping_raw_shape"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestWriteSSEPingRawShape in crates/proxy/tests/p_part5/responses_raw.rs."
+  }
+}

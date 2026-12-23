@@ -1,0 +1,227 @@
+{
+  "internal/translate::TestCustomToolCallReplay": {
+    "rust_tests": [
+      "test_custom_tool_call_replay"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:80-118. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestCustomToolInputUnwrap": {
+    "rust_tests": [
+      "test_custom_tool_input_unwrap"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:141-159. Related golden coverage: golden_translate_misc_pure (custom_tool_input)."
+  },
+  "internal/translate::TestCustomToolWrappedAndChoicePreserved": {
+    "rust_tests": [
+      "test_custom_tool_wrapped_and_choice_preserved"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:18-68. Related golden coverage: golden_translate_tool_registry, golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestFlattenNamespaceToolNameTruncation": {
+    "rust_tests": [
+      "test_flatten_namespace_tool_name_truncation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:233-256. Related golden coverage: golden_translate_tool_registry."
+  },
+  "internal/translate::TestIncompleteCustomToolCallDropped": {
+    "rust_tests": [
+      "test_incomplete_custom_tool_call_dropped"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:119-140. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestInputFileToDocument": {
+    "rust_tests": [
+      "test_input_file_to_document"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:657-704. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestJSONStringNestedToolImage": {
+    "rust_tests": [
+      "test_json_string_nested_tool_image"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:584-632. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestMCPToolImageNotStringified": {
+    "rust_tests": [
+      "test_mcp_tool_image_not_stringified"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:544-583. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestNamespaceCustomToolRegistryAndReplay": {
+    "rust_tests": [
+      "test_namespace_custom_tool_registry_and_replay"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/additional_tools_test.go:75-109. Related golden coverage: golden_translate_tool_registry, golden_translate_responses_to_anthropic, golden_translate_anthropic_to_responses_object."
+  },
+  "internal/translate::TestNamespaceToolRoundTrip": {
+    "rust_tests": [
+      "test_namespace_tool_round_trip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:160-232. Related golden coverage: golden_translate_tool_registry, golden_translate_responses_to_anthropic, golden_translate_anthropic_to_responses_object."
+  },
+  "internal/translate::TestReadToolPagesSanitize": {
+    "rust_tests": [
+      "test_read_tool_pages_sanitize"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:350-418. Related golden coverage: golden_translate_responses_to_anthropic, golden_translate_misc_pure (sanitize_tool_input, sanitize_tool_input_json)."
+  },
+  "internal/translate::TestResponsesHasWebSearchFromAdditionalTools": {
+    "rust_tests": [
+      "test_responses_has_web_search_from_additional_tools"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/additional_tools_test.go:138-152. Related golden coverage: golden_translate_tool_registry (has_web_search)."
+  },
+  "internal/translate::TestResponsesStreamFailedErrorObject": {
+    "rust_tests": [
+      "test_responses_stream_failed_error_object"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_seq_test.go:108-143. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestResponsesStreamSequenceNumbers": {
+    "rust_tests": [
+      "test_responses_stream_sequence_numbers"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_seq_test.go:68-86. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestResponsesStreamSequenceNumbersBackfill": {
+    "rust_tests": [
+      "test_responses_stream_sequence_numbers_backfill"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_seq_test.go:144-168. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestResponsesStreamSequenceNumbersInterrupted": {
+    "rust_tests": [
+      "test_responses_stream_sequence_numbers_interrupted"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_seq_test.go:87-107. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestResponsesToolsDedupesAdditionalAgainstTopLevel": {
+    "rust_tests": [
+      "test_responses_tools_dedupes_additional_against_top_level"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/additional_tools_test.go:67-74. Related golden coverage: golden_translate_tool_registry (collected_tools)."
+  },
+  "internal/translate::TestResponsesToolsMergesAdditionalTools": {
+    "rust_tests": [
+      "test_responses_tools_merges_additional_tools"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/additional_tools_test.go:52-66. Related golden coverage: golden_translate_tool_registry (collected_tools)."
+  },
+  "internal/translate::TestResponsesTranslationSendsAdditionalTools": {
+    "rust_tests": [
+      "test_responses_translation_sends_additional_tools"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/additional_tools_test.go:110-137. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestStreamCustomToolCall": {
+    "rust_tests": [
+      "test_stream_custom_tool_call"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:419-463. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestStreamNamespaceToolCall": {
+    "rust_tests": [
+      "test_stream_namespace_tool_call"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:464-504. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestStreamReadToolSanitize": {
+    "rust_tests": [
+      "test_stream_read_tool_sanitize"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:505-543. Related golden coverage: golden_translate_stream_traces, golden_translate_misc_pure."
+  },
+  "internal/translate::TestStringToolBecomesCustom": {
+    "rust_tests": [
+      "test_string_tool_becomes_custom"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:69-79. Related golden coverage: golden_translate_tool_registry."
+  },
+  "internal/translate::TestToolChoiceNamespaceAndUnknown": {
+    "rust_tests": [
+      "test_tool_choice_namespace_and_unknown"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:257-285. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestToolResultErrorMarker": {
+    "rust_tests": [
+      "test_tool_result_error_marker"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:633-656. Related golden coverage: golden_translate_responses_to_anthropic."
+  },
+  "internal/translate::TestToolSearchRoundTrip": {
+    "rust_tests": [
+      "test_tool_search_round_trip"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:286-349. Related golden coverage: golden_translate_tool_registry, golden_translate_responses_to_anthropic, golden_translate_anthropic_to_responses_object."
+  },
+  "internal/translate::TestTranslatingWriterDownTap": {
+    "rust_tests": [
+      "test_translating_writer_down_tap",
+      "test_translating_writer_down_tap_bridge_refresh_timing"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/dualside_test.go:22-58. Covers both direct writer tap byte equality (stream and non-stream) and end-to-end serve_responses bridge refresh_archived_down once-after-finish timing. Related golden coverage: golden_translate_stream_traces."
+  },
+  "internal/translate::TestUsageCacheWriteTokens": {
+    "rust_tests": [
+      "test_usage_cache_write_tokens"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Ported verbatim from internal/translate/responses_tools_test.go:705-722. Related golden coverage: golden_translate_responses_to_anthropic, golden_translate_anthropic_to_responses_object."
+  }
+}

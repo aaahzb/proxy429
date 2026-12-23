@@ -1,0 +1,101 @@
+{
+  "internal/platform::TestApplyUILangFallback": {
+    "rust_tests": [
+      "test_apply_ui_lang_fallback",
+      "platform_state_lang_defaults_detector_and_isolation",
+      "detect_lang_from_locale_handles_prefix_and_case",
+      "detect_lang_from_env_precedence_and_no_fallthrough_after_non_zh",
+      "detect_system_lang_os_and_os_probe_name_are_consistent_and_read_only"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go lang_test.go:6-19 has no t.Run subtests (manifest go_subtests is empty). Ports explicit en/zh and empty fallback; adds with_lang_detector injection tests (explicit lowercase only, detector call counts) and lang_other.go LC_ALL/LC_MESSAGES/LANG precedence. Parallel-safe: per-instance PlatformState, no env mutation."
+  },
+  "internal/platform::TestDetectHijackRiskGatedWithoutResponsesListen": {
+    "rust_tests": [
+      "test_detect_hijack_risk_gated_without_responses_listen",
+      "windows_hijack_matrix_and_short_circuit_probe_order",
+      "darwin_hijack_matrix_ignores_exceptions_list_and_process_env",
+      "linux_and_default_hijack_matrix_env_priority_and_exact_nonempty",
+      "watch_proxy_hijack_first_tick_immediate_and_self_cancels",
+      "watch_proxy_hijack_gate_skips_probes_and_pre_cancelled_skips_all",
+      "watch_proxy_hijack_spawned_task_observable_and_cancellable",
+      "proxycheck::tests::watchdog_transitions_update_state_and_preserve_go_detail_and_dismissal_rules",
+      "golden_platform_pure"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:99-106 has no t.Run subtests. Uses a PanicProbe mock proving empty/whitespace responses_listen returns (false, \"\") before any OS probe call. Full Windows/darwin/linux hijack matrices run via mock SystemProbe (probe.os_name branch matching Go runtime.GOOS switch); golden_platform_pure also covers the 4 hijack_os golden rows via mock SystemProbe plus armed-mock sensitivity assertions. Includes watch_proxy_hijack immediate-tick, gating, cancellation, and transition tests."
+  },
+  "internal/platform::TestIsLocalRequest": {
+    "rust_tests": [
+      "test_is_local_request",
+      "is_local_remote_matches_go_split_host_port_edges",
+      "is_local_axum_handles_connect_info_variants"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go netguard_test.go:8-28 has no t.Run subtests; all 7 table rows asserted verbatim. Additional cases pin Go net.SplitHostPort behavior (bare host false, empty port allowed, bracket/colon errors, case-sensitive host match, non-numeric port allowed) and is_local_axum with ConnectInfo/None and testkit requests."
+  },
+  "internal/platform::TestNoProxyCoversLoopback": {
+    "rust_tests": [
+      "test_no_proxy_covers_loopback",
+      "no_proxy_covers_loopback_case_and_delimiter_strictness",
+      "golden_platform_pure"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:8-28 has no t.Run subtests; all 8 table rows asserted verbatim. Adds case-sensitivity (LOCALHOST false), comma-only delimiter, and wildcard coverage tests; golden_platform_pure compares all 17 no_proxy golden records."
+  },
+  "internal/platform::TestProxyHijackDetailEmptyByDefault": {
+    "rust_tests": [
+      "test_proxy_hijack_detail_empty_by_default",
+      "detect_hijack_risk_with_is_pure_and_instances_isolated"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:120-124 has no t.Run subtests. Asserts fresh PlatformState detail is \"\" and risk false, and detect_hijack_risk_with is pure (does not store risk/detail flags). Per-instance RwLock<String> replaces Go process-global atomic.Value."
+  },
+  "internal/platform::TestProxyHijackDismissalIsRunScoped": {
+    "rust_tests": [
+      "test_proxy_hijack_dismissal_is_run_scoped",
+      "detect_hijack_risk_with_is_pure_and_instances_isolated",
+      "proxycheck::tests::watchdog_transitions_update_state_and_preserve_go_detail_and_dismissal_rules"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:107-119 has no t.Run subtests. Ports fresh-run undismissed + dismiss-remembered semantics with per-instance AtomicBool (no global flag reset needed), proves dismissal survives watchdog ticks and never leaks to a second PlatformState."
+  },
+  "internal/platform::TestProxyOverrideCoversLoopback": {
+    "rust_tests": [
+      "test_proxy_override_covers_loopback",
+      "proxy_override_covers_loopback_macro_and_case",
+      "golden_platform_pure"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:80-98 has no t.Run subtests; all 5 table rows asserted verbatim. Adds <-loopback> macro, <local> negative, case-sensitivity, and semicolon-only delimiter cases; golden_platform_pure compares all 13 proxy_override golden records."
+  },
+  "internal/platform::TestRegQueryValueData": {
+    "rust_tests": [
+      "test_reg_query_value_data",
+      "reg_query_value_data_last_field_and_field_count_rules",
+      "proxycheck::tests::reg_query_args_match_go_command_shape",
+      "proxycheck::tests::windows_system_proxy_values_require_exact_0x1_and_nonempty_server",
+      "golden_platform_pure"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:64-79 has no t.Run subtests; all 4 assertions verbatim. Adds last-field truncation with spaces, <3 field rejection, exact case-sensitive name match, first-match-wins, and tab separators; tests pure reg query command args and ProxyEnable == \"0x1\" gate without running reg.exe; golden_platform_pure compares all 24 reg records."
+  },
+  "internal/platform::TestScutilProxyEnabled": {
+    "rust_tests": [
+      "test_scutil_proxy_enabled",
+      "scutil_proxy_enabled_edge_cases",
+      "golden_platform_pure"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go proxycheck_test.go:29-63 has no t.Run subtests; on/off/SOCKS-only fixtures asserted verbatim (SOCKS-only and ExceptionsList do not affect enable). Adds host-only/port-only/HTTPS-only detail shapes, HTTPEnable latch, CRLF trim, and exact prefix spacing; golden_platform_pure compares all 7 scutil records."
+  }
+}

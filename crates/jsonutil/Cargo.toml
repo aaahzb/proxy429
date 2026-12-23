@@ -1,0 +1,13 @@
+[package]
+name = "p429-jsonutil"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+base64.workspace = true

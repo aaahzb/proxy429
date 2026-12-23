@@ -1,0 +1,52 @@
+# CLAUDE.md - Proxy429
+
+## 硬性规则（最高优先级，任何改动都不得违反）
+
+**严禁把模型名字显式写到编程工具的配置里！**
+
+NEVER write any model name explicitly into a coding tool's configuration.
+
+- The coding tool (Codex, Claude Code, Grok Build, ...) must keep its OWN
+  built-in model names. They are fully native: no model pin, no default model,
+  no model catalog (`model_catalog_json`, `proxy429-models.json`, ...), no
+  renamed slug, no hardcoded model list may be written into any configuration
+  file, environment variable or generated setup artifact.
+- Setup scripts (web console downloads and the standalone variants in
+  `internal/logview/scripts/`) may configure connectivity only: provider id,
+  `base_url`, `wire_api`, auth placeholder, context-window / auto-compact keys,
+  and capability flags such as `supports_standalone_web_search = true` plus
+  `web_search = "live"`.
+- Internet access is enabled through configuration, never by naming models.
+  For Codex this means the provider capability above; the client then exposes
+  its own web search tool, which calls this proxy's `/alpha/search` endpoint.
+- This prohibition is also written verbatim into every setup script and into
+  the console code that generates or serves those scripts. Keep it there.
+- Grok Build's `[model."<id>"]` context-window tables are the only exception:
+  the ids are read from the installed Grok itself at install time and are used
+  solely as table keys for window settings. No model name literal may live in
+  the script.
+
+## 文档分工（硬性）
+
+**README.md 是门面，不是开发文档。**
+
+- README 只写：项目定位与 tagline、Quick Start、下载与首次启动提示、能力概览
+  （每条一行，讲用户能感知的结果）、截图、文档索引、构建一句、缘起、致谢、贡献、
+  许可证。
+- 新功能的行为细节一律写进 `docs/usage.md`（配置项与开关）或 `docs/DESIGN.md`
+  （实现、协议细节、实测数据）。禁止把它们塞进 README 的能力列表。
+- 改 README 时必须同步增删：新增一条能力就要删掉同类的旧条目或改写它，
+  不许只加不删。提交前核对行数没有净增长，除非确实是新增了一整节。
+- 中英两节结构必须对称：一侧增删条目，另一侧同步。
+- 判断标准：如果一句话里出现函数名、字段路径、日志标签、协议内部结构、
+  或者「实测 99.9% → 3.6%」这类调试数据，它就不属于 README。
+
+## Project notes
+
+- Go proxy for OpenAI Responses / Anthropic Messages / Grok traffic; see
+  `docs/DESIGN.md` and `docs/usage.md`.
+- Build/test: `bash build.sh`, `go test ./...`, `bash test/smoke/smoke.sh`
+  (run `build.sh` first on Windows/MSYS so smoke and the exe-watchdog use a
+  fresh binary).
+- The setup scripts must stay functionally identical between `.ps1` and `.sh`.
+- Run `gofmt`, `go vet ./...` and the full test suite before committing.

@@ -1,0 +1,65 @@
+[package]
+name = "p429-proxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "p429_proxy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "proxy429"
+path = "src/main.rs"
+
+[features]
+default = []
+tray = ["dep:tray-icon"]
+test-support = []
+
+[dependencies]
+p429-jsonutil.workspace = true
+p429-config.workspace = true
+p429-platform.workspace = true
+p429-pipeline.workspace = true
+p429-translate.workspace = true
+p429-recorder.workspace = true
+p429-logview.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tokio-stream.workspace = true
+reqwest.workspace = true
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+arc-swap.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+rand.workspace = true
+chrono.workspace = true
+regex.workspace = true
+base64.workspace = true
+sha2.workspace = true
+hex.workspace = true
+png.workspace = true
+url.workspace = true
+log.workspace = true
+dirs.workspace = true
+tray-icon = { workspace = true, optional = true }
+
+[dev-dependencies]
+p429-testkit.workspace = true
+p429-docgen.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Shell"] }

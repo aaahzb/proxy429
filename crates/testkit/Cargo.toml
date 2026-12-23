@@ -1,0 +1,24 @@
+[package]
+name = "p429-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+p429-pipeline.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bytes.workspace = true
+http.workspace = true
+futures.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+base64.workspace = true
+
+[dev-dependencies]

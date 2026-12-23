@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Rust port of the Proxy429 end-to-end smoke suite: drives the built release/proxy429.exe against the
+# built release/mock429.exe. Derived from assets/smoke/smoke-reference.sh (Go baseline); only host
+# bootstrap differs (MSYS PATH, staged config/mock in the scratch dir, no `go build`). Run with MSYS
+# sh.exe after `bash build.sh`:  sh.exe test/smoke/smoke.sh
 # Lineage smoke v3 (cross-platform, CI-ready): chained same-session requests on Anthropic (18083) + Responses (18084) ports.
 # Pairs: a1/a2 plain chain (sess A), b1/b2 cache_control breakpoint migration (sess B),
 # c1/c2 interior tail-element growth (sess C), r1/r2 Responses chain. a3 = session-less control.
@@ -53,8 +57,10 @@
 # manifest claims it), UTF-8 BOM / inline-comment parsing on the two-action menu's install option, and
 # restore back to the original bytes.
 set -u
+export PATH="/usr/bin:/usr/local/bin:$PATH"
 cd "$(dirname "$0")/../.."
-CFG="$(pwd -W 2>/dev/null || pwd)/test/smoke/config.json"
+ROOT_WIN="$(pwd -W 2>/dev/null || pwd)"
+CFG_SRC="$ROOT_WIN/test/smoke/config.json"
 # Scratch space outside the checkout: on a machine where the repo sits in a client-synced folder
 # (Synology Drive and friends) the filter driver can replay truncate-and-stream writes and flake
 # the run with torn logs and stale config images. The dir is kept after a run for post-mortem.
@@ -63,6 +69,11 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) command -v cygpath >/dev/null 2>&1 && OUT=$(cygpath -m "$OUT") ;;
 esac
 echo "work dir: $OUT"
+# Stage the config in the scratch dir: the proxy writes active-config.txt, program-settings.txt and
+# heat.json next to its config, and the checkout must stay clean.
+OUT_WIN="$(cd "$OUT" && pwd -W 2>/dev/null || echo "$OUT")"
+CFG="$OUT_WIN/config.json"
+cp -f "$CFG_SRC" "$CFG" || { echo "ABORT: cannot stage config.json"; exit 1; }
 
 # Shell for the setup scripts under test: a bare `bash` on Windows can be the WSL launcher, which cannot
 # see MSYS paths or the planted HOME/GROK_HOME/CODEX_HOME variables. $SHBIN picks one that can.
@@ -107,8 +118,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Build the mock once: killing a "go run" wrapper would orphan the real child process.
-go build -o "$OUT/mock$EXE_SUFFIX" ./test
+# Rust port: stage the prebuilt mock429 binary (same routes/SSE as Go test/mock_429.go; honors MOCK429_LISTEN).
+MOCK_SRC="release/mock429$EXE_SUFFIX"
+[ -f "$MOCK_SRC" ] || MOCK_SRC="target/release/mock429$EXE_SUFFIX"
+[ -f "$MOCK_SRC" ] || { echo "ABORT: no built mock429 found (run bash build.sh first)"; exit 1; }
+cp -f "$MOCK_SRC" "$OUT/mock$EXE_SUFFIX" || { echo "ABORT: cannot stage mock429"; exit 1; }
 "$OUT/mock$EXE_SUFFIX" >"$OUT/mock.log" 2>&1 &
 MOCK_PID=$!
 "$EXE" -config "$CFG" -no-tray &

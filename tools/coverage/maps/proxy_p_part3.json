@@ -1,0 +1,401 @@
+{
+  "internal/proxy::TestAppendContentAlignsToEventBoundary": {
+    "rust_tests": [
+      "flight_content::test_append_content_aligns_to_event_boundary"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/flight_content_test.go:18-66. Go global recorder.Flight mapped to a fresh p429_recorder::Flight; cap/alignment assertions exact."
+  },
+  "internal/proxy::TestCodexAlphaSearchGuardKeepsRealResults": {
+    "rust_tests": [
+      "search_guard_responses::test_codex_alpha_search_guard_keeps_real_results"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:304-317. Alpha lane via support::run_alpha_guard_lane (real serve_alpha_lane wrapping AlphaSearchHandler)."
+  },
+  "internal/proxy::TestCodexAlphaSearchGuardLeavesDirectCommandsAlone": {
+    "rust_tests": [
+      "search_guard_responses::test_codex_alpha_search_guard_leaves_direct_commands_alone"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:318-347. Alpha lane via support::run_alpha_guard_lane with want_flight=false for direct commands."
+  },
+  "internal/proxy::TestCodexAlphaSearchGuardReplacesEmptySearch": {
+    "rust_tests": [
+      "search_guard_responses::test_codex_alpha_search_guard_replaces_empty_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:278-303. Alpha lane via support::run_alpha_guard_lane; parses SearchResponse JSON (output/results) with Go-like type checks."
+  },
+  "internal/proxy::TestFlightReqHandler": {
+    "rust_tests": [
+      "flight_content::test_flight_req_handler"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/flight_content_test.go:67-104. Per-rig RecorderState/Flights replace Go globals; /__flightreq queried through the real p429_logview router with local ConnectInfo 127.0.0.1:43210."
+  },
+  "internal/proxy::TestFullStoreAlwaysOn": {
+    "rust_tests": [
+      "flight_content::test_full_store_always_on"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/flight_content_test.go:140-174. Asserts per-rig recorder.full_store defaults true; /__flight?full=1 queried through real p429_logview router."
+  },
+  "internal/proxy::TestFullStoreMidStreamToggleNotFull": {
+    "rust_tests": [
+      "flight_content::test_full_store_mid_stream_toggle_not_full"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/flight_content_test.go:214-276. Go global recorder.FullStore flips mapped to per-flight Flight::set_full_store mid-stream (recorder.full_store stays true so /__flight?full=1 reaches the 404 guard)."
+  },
+  "internal/proxy::TestParseSSEStatsIgnoresNonData": {
+    "rust_tests": [
+      "main_part3::test_parse_sse_stats_ignores_non_data"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:145-159. Uses isolated LiveStats::default() + support::parse_sse_stats_go instead of Go global recorder.Stats. Extra unrecorded Go test branch (empty line) covered via b\"\"."
+  },
+  "internal/proxy::TestParseSSEStatsMessageStart": {
+    "rust_tests": [
+      "main_part3::test_parse_sse_stats_message_start"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:94-118. Uses isolated LiveStats::default() + support::parse_sse_stats_go."
+  },
+  "internal/proxy::TestParseSSEStatsMultiStream": {
+    "rust_tests": [
+      "main_part3::test_parse_sse_stats_multi_stream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:133-144. Uses isolated LiveStats::default() + support::parse_sse_stats_go with two per-stream trackers."
+  },
+  "internal/proxy::TestParseSSEStatsOutputDelta": {
+    "rust_tests": [
+      "main_part3::test_parse_sse_stats_output_delta"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:119-132. Uses isolated LiveStats::default() + support::parse_sse_stats_go."
+  },
+  "internal/proxy::TestParseSSEStatsUsageMissingField": {
+    "rust_tests": [
+      "main_part3::test_parse_sse_stats_usage_missing_field"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:182-204. Uses isolated LiveStats::default() + support::parse_sse_stats_go."
+  },
+  "internal/proxy::TestParseSSEStatsUsageNoDoubleCount": {
+    "rust_tests": [
+      "main_part3::test_parse_sse_stats_usage_no_double_count"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:160-181. Uses isolated LiveStats::default() + support::parse_sse_stats_go."
+  },
+  "internal/proxy::TestParseToolCallName": {
+    "rust_tests": [
+      "main_part3::test_parse_tool_call_name"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:815-837. All 9 Go table rows asserted verbatim via p429_recorder::parse_tool_call_name."
+  },
+  "internal/proxy::TestParseToolEmptySignals": {
+    "rust_tests": [
+      "main_part3::test_parse_tool_empty_signals"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:838-893. All Go assertions: parse_tool_call_start/args_delta/block_stop, 8 Responses done cases, isEmptyArgsJSON boundaries. Related golden: golden_proxy_body_analysis / golden_proxy_misc_pure."
+  },
+  "internal/proxy::TestRecentLatency": {
+    "rust_tests": [
+      "main_part3::test_recent_latency"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:335-356. Uses isolated LiveStats::default() (push_first_byte/push_throughput/recent_latency)."
+  },
+  "internal/proxy::TestRecentLatencyEmpty": {
+    "rust_tests": [
+      "main_part3::test_recent_latency_empty"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:378-388. Uses isolated LiveStats::default()."
+  },
+  "internal/proxy::TestRecentLatencyRingOverwrite": {
+    "rust_tests": [
+      "main_part3::test_recent_latency_ring_overwrite"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:357-377. Uses isolated LiveStats::default()."
+  },
+  "internal/proxy::TestReplaceModelValue": {
+    "rust_tests": [
+      "main_part3::test_replace_model_value"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:1675-1698. p429_proxy::replace_model_value + extract_model; nested-model byte preservation exact. Related golden: golden_proxy_body_analysis (replace_model_b64)."
+  },
+  "internal/proxy::TestReservedRoutePattern": {
+    "rust_tests": [
+      "main_part3::test_reserved_route_pattern"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:1832-1908. Real handler over serve_handler with four local 127.0.0.1:0 upstreams; hit vectors cleared between each of the 3 Go post/check cases."
+  },
+  "internal/proxy::TestResolveProgramUILangMigration": {
+    "rust_tests": [
+      "lang::test_resolve_program_ui_lang_migration"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/lang_test.go:16-55. Uses per-rig TempConfigDir + PlatformState lang detector (no env/user-profile mutation); program-settings.txt write and config text surgery asserted byte-exact."
+  },
+  "internal/proxy::TestResponsesEffortEchoAbsent": {
+    "rust_tests": [
+      "responses_effort_echo::test_responses_effort_echo_absent"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/responses_effort_echo_e2e_test.go:109-121. Responses lane via support::serve_responses_lane; upstream request body + client JSON reasoning assertions exact."
+  },
+  "internal/proxy::TestResponsesEffortEchoClearedByThinkingOffFallback": {
+    "rust_tests": [
+      "responses_effort_echo::test_responses_effort_echo_cleared_by_thinking_off_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/responses_effort_echo_e2e_test.go:122-192. Responses lane via support::serve_responses_lane against scripted 400-then-200 custom upstream; asserts 2 upstream calls, first output_config.effort=max, second thinking disabled + no output_config, client reasoning.effort absent + summary concise."
+  },
+  "internal/proxy::TestResponsesEffortEchoNoPin": {
+    "rust_tests": [
+      "responses_effort_echo::test_responses_effort_echo_no_pin"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/responses_effort_echo_e2e_test.go:92-108. Responses lane via support::serve_responses_lane."
+  },
+  "internal/proxy::TestResponsesEffortEchoPinnedAlreadyAtLevel": {
+    "rust_tests": [
+      "responses_effort_echo::test_responses_effort_echo_pinned_already_at_level"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/responses_effort_echo_e2e_test.go:79-91. Responses lane via support::serve_responses_lane."
+  },
+  "internal/proxy::TestResponsesEffortEchoPinnedUpstream": {
+    "rust_tests": [
+      "responses_effort_echo::test_responses_effort_echo_pinned_upstream"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/responses_effort_echo_e2e_test.go:60-78. Responses lane via support::serve_responses_lane."
+  },
+  "internal/proxy::TestResponsesSearchGuardIgnoresOrdinaryTurn": {
+    "rust_tests": [
+      "search_guard_responses::test_responses_search_guard_ignores_ordinary_turn"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:161-174. Responses lane via support::run_responses_guard_lane."
+  },
+  "internal/proxy::TestResponsesSearchGuardKeepsRealResults": {
+    "rust_tests": [
+      "search_guard_responses::test_responses_search_guard_keeps_real_results"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:129-144. Responses lane via support::run_responses_guard_lane."
+  },
+  "internal/proxy::TestResponsesSearchGuardNeedsSearchEvidence": {
+    "rust_tests": [
+      "search_guard_responses::test_responses_search_guard_needs_search_evidence"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:145-160. Responses lane via support::run_responses_guard_lane; multi-event no-search SSE copied verbatim."
+  },
+  "internal/proxy::TestResponsesSearchGuardOffByDefault": {
+    "rust_tests": [
+      "search_guard_responses::test_responses_search_guard_off_by_default"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:175-189. Responses lane via support::run_responses_guard_lane with unguarded grok* route."
+  },
+  "internal/proxy::TestResponsesSearchGuardReplacesEmptyGrokSearch": {
+    "rust_tests": [
+      "search_guard_responses::test_responses_search_guard_replaces_empty_grok_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:98-128. Responses lane via support::run_responses_guard_lane; responsesOutputText helper ported; usage.output_tokens=321 and recent searchGuard badge asserted."
+  },
+  "internal/proxy::TestResponsesSearchGuardSkipsStreamingClient": {
+    "rust_tests": [
+      "search_guard_responses::test_responses_search_guard_skips_streaming_client"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/search_guard_responses_test.go:190-277. Responses lane via support::run_responses_guard_lane with streaming Grok request."
+  },
+  "internal/proxy::TestRetryBackoffCancellable": {
+    "rust_tests": [
+      "main_part3::test_retry_backoff_cancellable"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3336-3381. Go ctx cancel at 200ms mirrored by tokio::select timeout dropping the request future; elapsed<=2s assertion exact (Go config 10s backoff)."
+  },
+  "internal/proxy::TestRetryExhaustedSSEError": {
+    "rust_tests": [
+      "main_part3::test_retry_exhausted_sse_error"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3382-3427. Real handler + always-429 local upstream; asserts 200 keepalive status, event: error, overloaded_error."
+  },
+  "internal/proxy::TestRetryPingKeepalive": {
+    "rust_tests": [
+      "main_part3::test_retry_ping_keepalive"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3280-3335. Real handler + scripted 429/429/200 upstream; asserts event: ping and message_start in body."
+  },
+  "internal/proxy::TestRewriteResponseModel": {
+    "rust_tests": [
+      "main_part3::test_rewrite_response_model"
+    ],
+    "subtest_map": {
+      "TestRewriteResponseModel/anthropic_message_start_嵌套model": "main_part3::test_rewrite_response_model",
+      "TestRewriteResponseModel/chat分块顶层model": "main_part3::test_rewrite_response_model",
+      "TestRewriteResponseModel/responses_response.created_嵌套model": "main_part3::test_rewrite_response_model",
+      "TestRewriteResponseModel/响应内容中的model原样": "main_part3::test_rewrite_response_model",
+      "TestRewriteResponseModel/已等于原模型": "main_part3::test_rewrite_response_model",
+      "TestRewriteResponseModel/非data行原样": "main_part3::test_rewrite_response_model"
+    },
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:1699-1762. Table drives all 6 Go t.Run subtests and asserts exact (line, model, modified) triples. Related golden: golden_proxy_body_analysis (rewrite_resp_model)."
+  },
+  "internal/proxy::TestRollbackUsageStats": {
+    "rust_tests": [
+      "main_part3::test_rollback_usage_stats"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:221-234. Uses isolated LiveStats::default() + support::parse_sse_stats_go + p429_recorder::rollback_usage_stats."
+  },
+  "internal/proxy::TestRouteHandler": {
+    "rust_tests": [
+      "main_part3::test_route_handler"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:1763-1831. Real handler over serve_handler with two local upstreams; asserts default not hit, route hit, model and Bearer auth replaced."
+  },
+  "internal/proxy::TestSearchFallbackNoSearch": {
+    "rust_tests": [
+      "main_part3::test_search_fallback_no_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:2894-2958. Real handler + SearchFallback configured; asserts no-search request stays on route upstream with model ark-opus."
+  },
+  "internal/proxy::TestSearchFallbackNotConfigured": {
+    "rust_tests": [
+      "main_part3::test_search_fallback_not_configured"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3232-3279. Real handler; no fallbacks configured, asserts route upstream is hit."
+  },
+  "internal/proxy::TestSearchFallbackNotNoSearch": {
+    "rust_tests": [
+      "main_part3::test_search_fallback_not_no_search"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:2959-3018. Real handler; route no_search=false, asserts search_fallback not hit and route upstream hit."
+  },
+  "internal/proxy::TestSearchFallbackRoute": {
+    "rust_tests": [
+      "main_part3::test_search_fallback_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:2824-2893. Real handler; asserts no_search route not hit, search_fallback hit with model deepseek-search and Bearer sk-sf-xxx."
+  },
+  "internal/proxy::TestSearchFallbackWithImage": {
+    "rust_tests": [
+      "main_part3::test_search_fallback_with_image"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3092-3165. Real handler; image+search request takes search_fallback, not route or multimodal_fallback."
+  },
+  "internal/proxy::TestSearchFallbackWithImageSfSupports": {
+    "rust_tests": [
+      "main_part3::test_search_fallback_with_image_sf_supports"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3166-3231. Real handler; search_fallback hit with model kimi-vl, multimodal_fallback not hit."
+  },
+  "internal/proxy::TestSetReqBodyTruncation": {
+    "rust_tests": [
+      "flight_content::test_set_req_body_truncation"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/flight_content_test.go:105-139. Go global recorder.FullStore=false mapped to Flight::set_full_store(false) on a fresh Flight; cap truncation asserted byte-exact."
+  },
+  "internal/proxy::TestSetStageColorDuration": {
+    "rust_tests": [
+      "flight_content::test_set_stage_color_duration"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/flight_content_test.go:175-213. Exact color-change reset / same-color retention checks using Flight::set_stage/stage_ms with tokio sleeps (30ms/20ms) mirroring Go time.Sleep."
+  },
+  "internal/proxy::TestToolCallsTag": {
+    "rust_tests": [
+      "main_part3::test_tool_calls_tag"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:919-960. Asserts empty tag, empty-name ignore, first-appearance order, *3/*1 then *3/*0 transitions."
+  },
+  "internal/proxy::TestTrafficRTCountsUpstreamBytes": {
+    "rust_tests": [
+      "main_part3::test_traffic_rt_counts_upstream_bytes"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:28-93. Go recorder.TrafficRT mapped to production UpstreamClient::execute on a fresh rig; asserts bytes_up=20 and bytes_down=10 on per-rig recorder.stats (mirrors support_smoke plain-upstream test)."
+  },
+  "internal/proxy::TestWriteSSEErrorGaveUp": {
+    "rust_tests": [
+      "main_part3::test_write_sse_error_gave_up"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go internal/proxy/main_test.go:3428-3452. Uses support::writeSSEError test_internals adapter; asserts gave_up for both Anthropic and TranslatedResponsesRaw, plus overloaded_error / response.failed bodies."
+  }
+}

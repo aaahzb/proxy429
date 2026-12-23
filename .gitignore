@@ -1,35 +1,49 @@
 # Build artifacts
+/target/
+/target-*/
+**/*.rs.bk
 *.exe
 *.exe~
 /proxy429
 /proxy429-*
 
-# macOS directory metadata
+# Local release directory (binaries + templates, never committed)
+/release/
+/dmg-staging/
+
+# macOS / Windows directory metadata
 .DS_Store
+Thumbs.db
 
 # Log files
 *.log
 
-# Local config (contains API keys — never commit)
+# Local config and runtime state (contain API keys, never commit)
 config.json
+/state.json
+active-config.txt
+program-settings.txt
+heat*.json
+heatmap.dat
+/.cargo/config.toml
 
-# Claude Code local metadata
+# IDE / local agent metadata
 .claude/
+.vscode/
+.idea/
+__pycache__/
+*.pyc
 
-# Local scratch: agent session patches/logs/smoke configs, never committed.
-# .gitignore does not hide files from Go tooling: `go build/vet/test ./...` still
-# walks Temp/, so a half-written .go file there breaks the whole-module run until
-# removed (Temp/tools/* are deliberately complete main packages).
-Temp/
+# Local scratch and port-baseline directories (never committed)
+/Temp/
+/tmp/
+/.arena/
+/.baseline/
 
 # Local screenshots dropped into the repo root
-/捕获.JPG
+/捕获*.JPG
 
-# Local release directory (binaries + config templates, local-only, never committed)
-release/
-
-# Smoke rig (test/smoke/): the committed config fixture is synthetic localhost-only — the global
-# config.json ignore above guards real user configs; smoke outputs never enter git.
+# Smoke rig outputs (test/smoke/config.json is a synthetic localhost fixture)
 !test/smoke/config.json
 test/smoke/out/
 test/smoke/heatmap.dat

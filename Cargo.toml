@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/jsonutil",
+    "crates/config",
+    "crates/platform",
+    "crates/pipeline",
+    "crates/docgen",
+    "crates/testkit",
+    "crates/mock429",
+    "crates/translate",
+    "crates/recorder",
+    "crates/logview",
+    "crates/proxy",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full", "test-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+bytes = "1"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["unbounded_depth"] }
+thiserror = "2"
+anyhow = "1"
+parking_lot = "0.12"
+arc-swap = "1"
+regex = "1"
+aho-corasick = "1"
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+html-escape = "0.2"
+url = "2"
+chrono = { version = "0.4", features = ["clock"] }
+dirs = "6"
+rand = "0.8"
+png = "0.17"
+log = { version = "0.4", features = ["std"] }
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+tray-icon = { version = "0.19" }
+
+p429-jsonutil = { path = "crates/jsonutil" }
+p429-config = { path = "crates/config" }
+p429-platform = { path = "crates/platform" }
+p429-pipeline = { path = "crates/pipeline" }
+p429-docgen = { path = "crates/docgen" }
+p429-testkit = { path = "crates/testkit" }
+p429-translate = { path = "crates/translate" }
+p429-recorder = { path = "crates/recorder" }
+p429-logview = { path = "crates/logview" }
+
+[profile.dev]
+# Faster link times on Windows MSVC for large test binaries
+debug = 1

@@ -1,0 +1,1575 @@
+//! Main request handler, routing, retry loop, and upstream forwarding driver
+//! (`internal/proxy/handler.go`).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant, SystemTime};
+
+use bytes::Bytes;
+use http::{HeaderMap, HeaderValue, Method};
+use p429_config::{
+    classifier_convert_off2low, classifier_thinking_mode_for, effective_convert_off2low,
+    effective_direct_search_settings, effective_fallback_search_settings, effective_route_no_search,
+    effective_route_text_only, effective_route_thinking, effective_search_guard,
+    is_reserved_route_pattern, match_model, match_route_rule, resolve_search_behavior, ClassifierSource,
+    Config,
+};
+use p429_jsonutil::set_top_level_json_value;
+use p429_pipeline::{
+    http_plain_error, DownMsg, NextHandler, N2LMode, ProxyError, ProxyRequest, ProxyResponse,
+    RequestMeta, SharedFut,
+};
+use p429_recorder::{human_bytes, Flight, LiveStats, RecorderState, STAGE_ATTEMPT, STAGE_ROUTE};
+use p429_recorder::{
+    ROUTE_CLASSIFIER, ROUTE_FAST, ROUTE_MULTIMODAL, ROUTE_PATTERN, ROUTE_SEARCH,
+};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::forward::{
+    compute_backoff_ns, compute_backoff_ra, copy_headers, duration_from_signed_ns, first_line,
+    head_has_error, keepalive_headers, peek_head_cancellable, read_line_cancellable,
+    should_retry_with, sse_error_body, sse_ping_bytes, sleep_with_ping, unix_nanos_now, ForwardOpts,
+    ForwardProcessor, StreamLineReader,
+};
+use crate::main_state::{AppState, MAX_BODY};
+use crate::request::{
+    contains_subslice, count_classifier_rewrite_counters, detect_classifier,
+    disable_thinking_in_body, extract_conv_id, extract_model, extract_think_mode,
+    force_adaptive_effort, force_stream_true, get_bool_field, has_image, has_search_subagent_marker,
+    has_web_search, inject_after_marker, is_compaction_request, is_deepseek_harness_ua,
+    is_legacy_title_refresh_request, is_standalone_search_request, is_title_refresh_request,
+    log_request_detail, maybe_rewrite_classifier, replace_model_value, responses_api_path,
+    restore_title_tools, rewrite_search_thinking, search_marker_query, summary_level_config,
+    wire_effort,
+};
+use crate::search_guard::SEARCH_GUARD_FIXED_TEXT;
+
+pub use crate::forward::COUNT_TOKENS_PATH;
+
+pub struct FlightFinalizer {
+    app: Arc<AppState>,
+    pub f: Arc<Flight>,
+    client_ctx: CancellationToken,
+    meta_cancel: CancellationToken,
+    done_token: CancellationToken,
+    up_cancel: CancellationToken,
+    finished: AtomicBool,
+}
+
+impl FlightFinalizer {
+    pub fn finish_now(&self) {
+        if self.finished.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let client_cancelled = self.client_ctx.is_cancelled() || self.meta_cancel.is_cancelled();
+        p429_recorder::mark_client_gone(&self.f, client_cancelled);
+        self.app.recorder.flights.unregister(self.f.id);
+        self.app.recorder.add_finished(&self.f);
+        self.done_token.cancel();
+        self.up_cancel.cancel();
+        self.client_ctx.cancel();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let app_w: Weak<AppState> = Arc::downgrade(&self.app);
+            let f_c = self.f.clone();
+            handle.spawn(async move {
+                for ms in [20u64, 80, 200] {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    if let Some(app) = app_w.upgrade() {
+                        app.recorder.refresh_archived_down(&f_c);
+                    } else {
+                        break;
+                    }
+                }
+            });
+        }
+    }
+}
+
+impl Drop for FlightFinalizer {
+    fn drop(&mut self) {
+        self.finish_now();
+    }
+}
+
+pub struct ClientWatchStream {
+    inner: p429_pipeline::ByteStream,
+    client_ctx: CancellationToken,
+    done_token: CancellationToken,
+}
+
+impl futures::Stream for ClientWatchStream {
+    type Item = Result<Bytes, std::io::Error>;
+
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.inner.as_mut().poll_next(cx)
+    }
+}
+
+impl Drop for ClientWatchStream {
+    fn drop(&mut self) {
+        if !self.done_token.is_cancelled() {
+            self.client_ctx.cancel();
+        }
+    }
+}
+
+pub fn main_router(app: Arc<AppState>) -> axum::Router<()> {
+    let lv: axum::Router<()> = p429_logview::router(app.logview.clone());
+    let core: axum::Router<Arc<AppState>> = axum::Router::new().fallback(proxy_entry);
+    core.merge(lv.with_state(())).with_state(app)
+}
+
+pub async fn proxy_entry(
+    axum::extract::State(app): axum::extract::State<Arc<AppState>>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    let remote_addr = p429_pipeline::peer_addr_from_extensions(req.extensions());
+    match ProxyRequest::from_axum(req, remote_addr, RequestMeta::default(), MAX_BODY).await {
+        Ok(preq) => match (main_next_handler(&app))(preq).await {
+            Ok(resp) => resp.into_axum(),
+            Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+        },
+        Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+    }
+}
+
+pub fn main_next_handler(app: &Arc<AppState>) -> NextHandler {
+    let app = app.clone();
+    Arc::new(move |req: ProxyRequest| {
+        let app = app.clone();
+        let fut: SharedFut<Result<ProxyResponse, ProxyError>> = Box::pin(async move {
+            if !p429_platform::is_local_remote(&req.remote_addr) {
+                return Ok(http_plain_error(403, "forbidden (local only)"));
+            }
+            if req.method == Method::HEAD {
+                return Ok(ProxyResponse::empty(200));
+            }
+            if req.path() == "/favicon.ico" {
+                return Ok(ProxyResponse::empty(204));
+            }
+            main_pipeline(app, req).await
+        });
+        fut
+    })
+}
+
+struct DriverParams {
+    app: Arc<AppState>,
+    cfg: Arc<Config>,
+    method: Method,
+    path: String,
+    raw_query: Option<String>,
+    client_headers: HeaderMap,
+    upstream: String,
+    auth_token: String,
+    fast_route_hit: bool,
+    body: Vec<u8>,
+    down_body: Option<Vec<u8>>,
+    convert_to_stream: bool,
+    n2l_mode: N2LMode,
+    downstream_tapped: bool,
+    ctrl: Option<Arc<p429_pipeline::ResponseControl>>,
+    f: Arc<Flight>,
+    finalizer: FlightFinalizer,
+    client_ctx: CancellationToken,
+    up_cancel: CancellationToken,
+    tx: mpsc::Sender<DownMsg>,
+}
+
+async fn send_chunk(tx: &mpsc::Sender<DownMsg>, data: &[u8]) {
+    if !data.is_empty() {
+        let _ = tx.send(DownMsg::Chunk(Bytes::from(data.to_vec()))).await;
+    }
+}
+
+async fn send_plain_error(
+    tx: &mpsc::Sender<DownMsg>,
+    status: u16,
+    msg: &str,
+    head_sent: &mut bool,
+) {
+    let pr = http_plain_error(status, msg);
+    if !*head_sent {
+        let _ = tx
+            .send(DownMsg::Head(pr.status.as_u16(), pr.headers.clone()))
+            .await;
+        *head_sent = true;
+    }
+    send_chunk(tx, format!("{msg}\n").as_bytes()).await;
+}
+
+fn write_sse_error_sync(msg: &str, f: &Flight, gave_up: bool, status_override: Option<u16>) -> Vec<u8> {
+    let data = sse_error_body(msg, f.responses_raw());
+    f.append_content(&data);
+    if gave_up {
+        f.set_gave_up(true);
+    }
+    if let Some(st) = status_override {
+        f.set_status(st);
+    }
+    data
+}
+
+fn format_water_time(ts: SystemTime) -> String {
+    chrono::DateTime::<chrono::Local>::from(ts)
+        .format("%m-%d %H:%M:%S")
+        .to_string()
+}
+
+async fn run_forward_streaming(
+    mut reader: StreamLineReader,
+    head: &[u8],
+    status: u16,
+    upstream_headers: &HeaderMap,
+    f: &Arc<Flight>,
+    stats: &LiveStats,
+    downstream_tapped: bool,
+    headers_sent: bool,
+    up_cancel: &CancellationToken,
+    tx: &mpsc::Sender<DownMsg>,
+    head_sent_flag: &mut bool,
+) -> i64 {
+    let opts = ForwardOpts {
+        headers_sent,
+        downstream_tapped,
+        request_cancelled: false,
+    };
+    let mut proc = ForwardProcessor::new(status, upstream_headers, f, stats, &opts);
+    if !headers_sent && !*head_sent_flag {
+        let _ = tx
+            .send(DownMsg::Head(status, proc.client_headers.clone()))
+            .await;
+        *head_sent_flag = true;
+    }
+    if !head.is_empty() {
+        let out = proc.push(head, f, stats);
+        send_chunk(tx, &out).await;
+    }
+    let mut clean_eof = false;
+    loop {
+        let (line_opt, ce, failed) = read_line_cancellable(&mut reader, up_cancel).await;
+        match line_opt {
+            Some(line) => {
+                if !line.is_empty() {
+                    let out = proc.push(&line, f, stats);
+                    send_chunk(tx, &out).await;
+                }
+                if failed {
+                    break;
+                }
+            }
+            None => {
+                clean_eof = ce && !failed;
+                break;
+            }
+        }
+    }
+    let tail = proc.finish(clean_eof, up_cancel.is_cancelled(), f, stats);
+    drop(reader);
+    send_chunk(tx, &tail).await;
+    proc.acc.last_output
+}
+
+fn record_latency_and_tps(
+    rec: &RecorderState,
+    f: &Flight,
+    stats: &LiveStats,
+    t_send: Instant,
+    t_first: Instant,
+    last_out: i64,
+) {
+    let now = Instant::now();
+    let first_byte_ms = t_first.saturating_duration_since(t_send).as_millis() as i64;
+    let stream_ms = now.saturating_duration_since(t_first).as_millis() as i64;
+    stats.push_throughput(stream_ms, last_out);
+    let tps = if stream_ms > 0 {
+        last_out as f64 / (stream_ms as f64 / 1000.0)
+    } else {
+        0.0
+    };
+    f.note_first_byte(first_byte_ms);
+    f.set_tps(tps);
+    rec.log_line(&format!(
+        "[flight] #{} TTFT {:.2}s stream {:.2}s {} tok {:.1} tok/s",
+        f.id,
+        first_byte_ms as f64 / 1000.0,
+        stream_ms as f64 / 1000.0,
+        last_out,
+        tps
+    ));
+}
+
+async fn driver_main(mut p: DriverParams) {
+    let mut head_sent = false;
+    run_driver_loop(&mut p, &mut head_sent).await;
+    if !head_sent {
+        let _ = p
+            .tx
+            .send(DownMsg::Head(200, HeaderMap::new()))
+            .await;
+    }
+    // Archive BEFORE dropping `tx` so translate's `tw.finish_conv()` and refresh_archived_down find the row.
+    p.finalizer.finish_now();
+}
+
+async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
+    let DriverParams {
+        app,
+        cfg,
+        method,
+        path,
+        raw_query,
+        client_headers,
+        upstream,
+        auth_token,
+        fast_route_hit,
+        body,
+        down_body,
+        convert_to_stream,
+        n2l_mode,
+        downstream_tapped,
+        ctrl,
+        f,
+        finalizer: _,
+        client_ctx,
+        up_cancel,
+        tx,
+    } = p;
+    let mut body = body.clone();
+    let mut down_body = down_body.clone();
+    let mut n2l_mode = *n2l_mode;
+    let upstream = upstream.clone();
+    let auth_token = auth_token.clone();
+    let path = path.clone();
+    let method = method.clone();
+    let client_headers = client_headers.clone();
+    let convert_to_stream = *convert_to_stream;
+    let downstream_tapped = *downstream_tapped;
+    let stats = &app.recorder.stats;
+
+    let budget_ns = (cfg.total_budget_s * 1_000_000_000.0) as i64;
+    let deadline_ns = unix_nanos_now().saturating_add(budget_ns);
+    let ping_interval = if cfg.ping_interval_s > 0.0 {
+        Duration::from_secs_f64(cfg.ping_interval_s)
+    } else {
+        Duration::from_millis(1)
+    };
+    let ping_bytes = Bytes::from_static(sse_ping_bytes(f.responses_raw()));
+
+    let (ping_tx, mut ping_rx) = mpsc::channel::<Bytes>(16);
+    let tx_for_pings = tx.clone();
+    let ping_fwd = tokio::spawn(async move {
+        while let Some(b) = ping_rx.recv().await {
+            if tx_for_pings.send(DownMsg::Chunk(b)).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut keepalive_sent = false;
+    let mut search_stripped = false;
+    let mut pending_search_water: Option<SystemTime> = None;
+    let mut attempt: i64 = 0;
+
+    macro_rules! start_keepalive {
+        ($reason:expr) => {{
+            if !keepalive_sent && !convert_to_stream {
+                let _ = tx.send(DownMsg::Head(200, keepalive_headers())).await;
+                *head_sent = true;
+                let _ = tx.send(DownMsg::Chunk(ping_bytes.clone())).await;
+                keepalive_sent = true;
+                app.recorder
+                    .log_line(&format!("[keepalive] #{} retrying ({}); SSE ping keepalive on", f.id, $reason));
+            }
+        }};
+    }
+
+    macro_rules! backoff_sleep {
+        ($wait_ns:expr, $reason:expr) => {{
+            let wns: i64 = $wait_ns;
+            if !keepalive_sent && !convert_to_stream {
+                start_keepalive!($reason);
+            }
+            let pings = if keepalive_sent {
+                Some(ping_tx.clone())
+            } else {
+                None
+            };
+            let ok = sleep_with_ping(
+                duration_from_signed_ns(wns),
+                ping_interval,
+                pings,
+                ping_bytes.clone(),
+                client_ctx,
+            )
+            .await;
+            if !ok {
+                app.recorder.log_line(&format!(
+                    "[keepalive] #{} client disconnected; stopping retries",
+                    f.id
+                ));
+                ping_fwd.abort();
+                return;
+            }
+        }};
+    }
+
+    while attempt <= cfg.max_retries {
+        f.attempt.store((attempt + 1) as i32, Ordering::SeqCst);
+        f.set_stage(STAGE_ATTEMPT);
+
+        let up_path = if f.responses_raw() {
+            responses_api_path(&upstream)
+        } else {
+            path.as_str()
+        };
+        f.set_req_body(&body);
+        let store_down = down_body.as_ref().map_or(false, |db| db != &body);
+        if store_down {
+            if let Some(db) = down_body.take() {
+                f.set_req_down(&db);
+            }
+        }
+
+        let mut up_url = format!("{upstream}{up_path}");
+        if let Some(q) = raw_query.as_deref() {
+            if !q.is_empty() {
+                up_url.push('?');
+                up_url.push_str(q);
+            }
+        }
+
+        let parsed_url = match reqwest::Url::parse(&up_url) {
+            Ok(u) => u,
+            Err(e) => {
+                app.recorder
+                    .log_line(&format!("[error] failed to build upstream request: {e}"));
+                send_plain_error(tx, 502, "build request failed", head_sent).await;
+                break;
+            }
+        };
+        let mut up_req = reqwest::Request::new(method.clone(), parsed_url);
+        let mut up_headers = HeaderMap::new();
+        copy_headers(&mut up_headers, &client_headers);
+        up_headers.insert(
+            http::header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+        if !auth_token.is_empty() {
+            up_headers.remove(http::header::AUTHORIZATION);
+            up_headers.remove("x-api-key");
+            if let Ok(hv) = HeaderValue::from_str(&format!("Bearer {auth_token}")) {
+                up_headers.insert(http::header::AUTHORIZATION, hv);
+            }
+        }
+        if *fast_route_hit {
+            up_headers.remove("anthropic-beta");
+        }
+        *up_req.headers_mut() = up_headers;
+        *up_req.body_mut() = Some(reqwest::Body::from(Bytes::from(body.clone())));
+
+        stats.add_waiting(1);
+        let t_send = Instant::now();
+        f.attempt_start.store(unix_nanos_now(), Ordering::SeqCst);
+        let exec_res = app
+            .upstream_client
+            .execute_with_cancel(up_req, &app.recorder, up_cancel)
+            .await;
+        stats.add_waiting(-1);
+
+        let up_resp = match exec_res {
+            Ok(r) => r,
+            Err(err) => {
+                app.recorder.log_line(&format!(
+                    "[attempt {}] #{} request error: {}",
+                    attempt + 1,
+                    f.id,
+                    err
+                ));
+                if client_ctx.is_cancelled() || up_cancel.is_cancelled() {
+                    if !keepalive_sent {
+                        send_plain_error(tx, 503, "client canceled", head_sent).await;
+                    }
+                    ping_fwd.abort();
+                    return;
+                }
+                let now_ns = unix_nanos_now();
+                let wait_ns = compute_backoff_ra(cfg, None, attempt, app.rand01());
+                if attempt < cfg.max_retries
+                    && now_ns < deadline_ns
+                    && now_ns.saturating_add(wait_ns) <= deadline_ns
+                {
+                    app.recorder
+                        .log_line(&format!("[retry] waiting {}ns before network retry", wait_ns));
+                    stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                    stats.add_model_retry(&f.real_model());
+                    f.attempt.store((attempt + 2) as i32, Ordering::SeqCst);
+                    f.attempt_start.store(0, Ordering::SeqCst);
+                    backoff_sleep!(wait_ns, "network error");
+                    attempt += 1;
+                    continue;
+                }
+                app.recorder.log_line(&format!(
+                    "[passthrough] timed out or retries exhausted; passing 503 through to the client: {err}"
+                ));
+                if keepalive_sent {
+                    let data = write_sse_error_sync(
+                        &format!("upstream timeout/error: {err}"),
+                        f,
+                        true,
+                        None,
+                    );
+                    send_chunk(tx, &data).await;
+                } else {
+                    send_plain_error(
+                        tx,
+                        503,
+                        &format!("upstream timeout/error: {err}"),
+                        head_sent,
+                    )
+                    .await;
+                }
+                ping_fwd.abort();
+                return;
+            }
+        };
+
+        let status = up_resp.status;
+        let mut up_headers = up_resp.headers.clone();
+        app.recorder.log_line(&format!(
+            "[attempt {}] upstream response status: {status}",
+            attempt + 1
+        ));
+
+        // Case A: status code in retry_status_codes.
+        if should_retry_with(cfg, status) {
+            let now_ns = unix_nanos_now();
+            let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
+            if attempt < cfg.max_retries
+                && now_ns < deadline_ns
+                && now_ns.saturating_add(wait_ns) <= deadline_ns
+            {
+                app.recorder.log_line(&format!(
+                    "[retry] status {status}; waiting {wait_ns}ns before retry"
+                ));
+                stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                stats.add_model_retry(&f.real_model());
+                f.attempt.store((attempt + 2) as i32, Ordering::SeqCst);
+                f.attempt_start.store(0, Ordering::SeqCst);
+                drop(up_resp);
+                backoff_sleep!(wait_ns, format!("status {status}"));
+                attempt += 1;
+                continue;
+            }
+            app.recorder.log_line(&format!(
+                "[passthrough] attempts or budget exhausted; passing through status {status}"
+            ));
+            if keepalive_sent {
+                drop(up_resp);
+                let data = write_sse_error_sync(&format!("upstream status {status}"), f, true, None);
+                send_chunk(tx, &data).await;
+            } else {
+                let reader = StreamLineReader::new(up_resp.body);
+                let _ = run_forward_streaming(
+                    reader,
+                    &[],
+                    status,
+                    &up_headers,
+                    f,
+                    stats,
+                    downstream_tapped,
+                    false,
+                    up_cancel,
+                    tx,
+                    head_sent,
+                )
+                .await;
+            }
+            ping_fwd.abort();
+            return;
+        }
+
+        // Case B: status not on retry list — peek head and look for in-body error events.
+        let mut reader = StreamLineReader::new(up_resp.body);
+        let head = peek_head_cancellable(&mut reader, 8192, up_cancel).await;
+        let t_first_byte = Instant::now();
+
+        if head_has_error(&head) {
+            let kimi_no_id = contains_subslice(&head, b"tool_call_id");
+            let thinking_mask = contains_subslice(&head, b"content[].thinking");
+            if !search_stripped && (kimi_no_id || thinking_mask) {
+                let (nb, n, ok) = p429_translate::strip_search_blocks_in_body(&body);
+                if ok {
+                    f.search_stripped.fetch_add(n as i32, Ordering::SeqCst);
+                    let mut water_note = String::new();
+                    if let Some(sr) = f.search_replay_snapshot() {
+                        if let Some(oldest) = sr.restored.iter().min().copied() {
+                            if kimi_no_id {
+                                app.translate.learn_search_cutoff(&sr.conv_id, oldest);
+                                water_note = format!(
+                                    ", conversation watermark learned as {}",
+                                    format_water_time(oldest)
+                                );
+                            } else {
+                                pending_search_water = Some(oldest);
+                                water_note =
+                                    ", watermark pending until this strip proves out".to_string();
+                            }
+                        }
+                    }
+                    app.recorder.log_line(&format!(
+                        "[fallback] #{} upstream rejected the replayed search id (HTTP {status}); stripped {n} search blocks and retried{water_note}",
+                        f.id
+                    ));
+                    stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                    stats.add_model_retry(&f.real_model());
+                    body = nb;
+                    search_stripped = true;
+                    drop(reader);
+                    continue;
+                }
+            }
+
+            if n2l_mode != N2LMode::None && contains_subslice(&head, b"thinking") {
+                if let Some(nb0) = disable_thinking_in_body(&body) {
+                    pending_search_water = None;
+                    if n2l_mode == N2LMode::TryOn {
+                        app.recorder.log_line(&format!("[fallback] #{} upstream rejected thinking over a no-thinking-block history (HTTP {status}); reverted to thinking-off and retried", f.id));
+                    } else {
+                        app.recorder.log_line(&format!("[fallback] #{} upstream rejected the low-thinking upgrade (HTTP {status}); reverted to thinking-off and retried", f.id));
+                    }
+                    stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                    stats.add_model_retry(&f.real_model());
+                    let mut nb = nb0;
+                    if let Some(nb2) =
+                        set_top_level_json_value(&nb, "reasoning_effort", Some(b"\"none\""))
+                    {
+                        nb = nb2;
+                    }
+                    body = nb;
+                    n2l_mode = N2LMode::None;
+                    let tm = extract_think_mode(&body);
+                    f.set_think(&tm);
+                    f.set_think_rewrite("", "");
+                    f.strip_thinking.store(false, Ordering::SeqCst);
+                    if let Some(c) = ctrl {
+                        c.clear_reasoning_effort();
+                    }
+                    drop(reader);
+                    continue;
+                }
+            }
+
+            if crate::forward::deterministic_4xx_with(cfg, status) {
+                app.recorder.log_line(&format!(
+                    "[passthrough] #{} upstream status {status} is a deterministic 4xx; passing the error through",
+                    f.id
+                ));
+                if keepalive_sent {
+                    drop(reader);
+                    let msg = format!("upstream status {status}: {}", first_line(&head));
+                    let data = write_sse_error_sync(&msg, f, false, Some(status));
+                    send_chunk(tx, &data).await;
+                } else {
+                    let _ = run_forward_streaming(
+                        reader,
+                        &head,
+                        status,
+                        &up_headers,
+                        f,
+                        stats,
+                        downstream_tapped,
+                        false,
+                        up_cancel,
+                        tx,
+                        head_sent,
+                    )
+                    .await;
+                }
+                ping_fwd.abort();
+                return;
+            }
+
+            app.recorder.log_line(&format!(
+                "[error] status {status} but response body contains an error: {}",
+                first_line(&head)
+            ));
+            let now_ns = unix_nanos_now();
+            let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
+            if attempt < cfg.max_retries
+                && now_ns < deadline_ns
+                && now_ns.saturating_add(wait_ns) <= deadline_ns
+            {
+                app.recorder
+                    .log_line(&format!("[retry] waiting {wait_ns}ns before retry"));
+                stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                stats.add_model_retry(&f.real_model());
+                f.attempt.store((attempt + 2) as i32, Ordering::SeqCst);
+                f.attempt_start.store(0, Ordering::SeqCst);
+                drop(reader);
+                backoff_sleep!(wait_ns, "in-body error");
+                attempt += 1;
+                continue;
+            }
+            app.recorder
+                .log_line("[passthrough] attempts or budget exhausted; passing through the in-body error");
+            if keepalive_sent {
+                drop(reader);
+                let data = write_sse_error_sync(
+                    "upstream stream error after retries",
+                    f,
+                    true,
+                    None,
+                );
+                send_chunk(tx, &data).await;
+            } else {
+                let _ = run_forward_streaming(
+                    reader,
+                    &head,
+                    status,
+                    &up_headers,
+                    f,
+                    stats,
+                    downstream_tapped,
+                    false,
+                    up_cancel,
+                    tx,
+                    head_sent,
+                )
+                .await;
+            }
+            ping_fwd.abort();
+            return;
+        }
+
+        if let Some(water) = pending_search_water.take() {
+            if let Some(sr) = f.search_replay_snapshot() {
+                app.translate.learn_search_cutoff(&sr.conv_id, water);
+            }
+            app.recorder.log_line(&format!(
+                "[fallback] #{} stripped retry succeeded; conversation watermark learned as {}",
+                f.id,
+                format_water_time(water)
+            ));
+        }
+
+        app.recorder
+            .log_line(&format!("[response] passed through normally ({} attempts)", attempt + 1));
+
+        if cfg.fast_route.as_ref().map_or(false, |fr| !fr.url.is_empty()) {
+            let now_rfc = chrono::Local::now()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+                .to_string();
+            for k in [
+                "anthropic-fast-output-tokens-remaining",
+                "anthropic-fast-input-tokens-remaining",
+            ] {
+                if let Ok(hn) = http::header::HeaderName::from_bytes(k.as_bytes()) {
+                    up_headers.insert(hn, HeaderValue::from_static("999999"));
+                }
+            }
+            if let Ok(hv) = HeaderValue::from_str(&now_rfc) {
+                if let Ok(hn1) = http::header::HeaderName::from_bytes(
+                    b"anthropic-fast-output-tokens-reset",
+                ) {
+                    up_headers.insert(hn1, hv.clone());
+                }
+                if let Ok(hn2) = http::header::HeaderName::from_bytes(
+                    b"anthropic-fast-input-tokens-reset",
+                ) {
+                    up_headers.insert(hn2, hv);
+                }
+            }
+        }
+
+        let is_sse_ct = up_headers
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .contains("text/event-stream");
+
+        if convert_to_stream && is_sse_ct {
+            let (ok, out, rebuilt) = crate::forward::collect_stream_to_json_with_cancel(
+                &mut reader,
+                &head,
+                f,
+                stats,
+                status,
+                up_cancel,
+            )
+            .await;
+            drop(reader);
+            if ok {
+                let mut h = HeaderMap::new();
+                h.insert(
+                    http::header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                );
+                if !*head_sent {
+                    let _ = tx.send(DownMsg::Head(200, h)).await;
+                    *head_sent = true;
+                }
+                send_chunk(tx, &rebuilt).await;
+                record_latency_and_tps(&app.recorder, f, stats, t_send, t_first_byte, out);
+                app.recorder.log_line(&format!(
+                    "[streamify] #{} stream complete; non-streaming JSON returned to client in one piece ({out} output tokens)",
+                    f.id
+                ));
+                ping_fwd.abort();
+                return;
+            }
+            app.recorder
+                .log_line(&format!("[streamify] #{} upstream stream incomplete; retrying", f.id));
+            stats.status_retries.fetch_add(1, Ordering::SeqCst);
+            stats.add_model_retry(&f.real_model());
+            let now_ns = unix_nanos_now();
+            let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
+            if attempt < cfg.max_retries
+                && now_ns < deadline_ns
+                && now_ns.saturating_add(wait_ns) <= deadline_ns
+            {
+                f.attempt.store((attempt + 2) as i32, Ordering::SeqCst);
+                f.attempt_start.store(0, Ordering::SeqCst);
+                if !sleep_with_ping(
+                    duration_from_signed_ns(wait_ns),
+                    ping_interval,
+                    None,
+                    ping_bytes.clone(),
+                    client_ctx,
+                )
+                .await
+                {
+                    app.recorder.log_line(&format!(
+                        "[keepalive] #{} client disconnected; stopping retries",
+                        f.id
+                    ));
+                    ping_fwd.abort();
+                    return;
+                }
+                attempt += 1;
+                continue;
+            }
+            app.recorder.log_line(
+                "[passthrough] attempts or budget exhausted; streamified flow incomplete, passing through 502",
+            );
+            send_plain_error(
+                tx,
+                502,
+                "upstream stream interrupted after retries",
+                head_sent,
+            )
+            .await;
+            ping_fwd.abort();
+            return;
+        }
+
+        stats.push_first_byte(t_first_byte.saturating_duration_since(t_send).as_millis() as i64);
+        let out = run_forward_streaming(
+            reader,
+            &head,
+            status,
+            &up_headers,
+            f,
+            stats,
+            downstream_tapped,
+            keepalive_sent,
+            up_cancel,
+            tx,
+            head_sent,
+        )
+        .await;
+        record_latency_and_tps(&app.recorder, f, stats, t_send, t_first_byte, out);
+        ping_fwd.abort();
+        return;
+    }
+
+    ping_fwd.abort();
+}
+
+pub async fn main_pipeline(
+    app: Arc<AppState>,
+    req: ProxyRequest,
+) -> Result<ProxyResponse, ProxyError> {
+    let meta = req.meta.clone();
+    let ctrl = meta.ctrl.clone();
+    let meta_cancel = meta.cancel.clone();
+    let cfg: Arc<Config> = app
+        .config
+        .current()
+        .unwrap_or_else(|| Arc::new(Config::default()));
+
+    let f = app.recorder.new_flight();
+    app.recorder.register(f.clone());
+
+    if !meta.translated.as_str().is_empty() {
+        f.set_translated(meta.translated.as_str());
+    }
+    if !meta.conv_id.is_empty() {
+        f.set_conv_id(&meta.conv_id);
+    }
+    if !meta.think.is_empty() {
+        f.set_think(&meta.think);
+    }
+    let mut n2l_mode = meta.n2l;
+
+    let downstream_tapped = ctrl.as_ref().map_or(false, |c| c.supports_down_tap());
+    if downstream_tapped {
+        if let Some(c) = &ctrl {
+            let tap: Arc<dyn p429_pipeline::FlightTap> = f.clone();
+            c.set_down_tap(tap);
+        }
+    }
+
+    if let Some(sr) = &meta.search_replay {
+        f.set_search_replay(Some(sr.clone()));
+        if sr.proactive_cutoff > 0 {
+            f.search_stripped.store(sr.proactive_cutoff as i32, Ordering::SeqCst);
+            app.recorder.log_line(&format!(
+                "[strip] #{} conversation watermark stripped {} replayed search blocks",
+                f.id, sr.proactive_cutoff
+            ));
+        }
+    }
+
+    if req.path() == COUNT_TOKENS_PATH {
+        f.set_count_tokens(true);
+    }
+
+    let client_ctx = CancellationToken::new();
+    let up_cancel = CancellationToken::new();
+    let done_token = CancellationToken::new();
+    let mut finalizer_opt = Some(FlightFinalizer {
+        app: app.clone(),
+        f: f.clone(),
+        client_ctx: client_ctx.clone(),
+        meta_cancel: meta_cancel.clone(),
+        done_token: done_token.clone(),
+        up_cancel: up_cancel.clone(),
+        finished: AtomicBool::new(false),
+    });
+
+    macro_rules! early_error {
+        ($status:expr, $msg:expr) => {{
+            if let Some(fg) = finalizer_opt.take() {
+                fg.finish_now();
+                drop(fg);
+            }
+            return Ok(http_plain_error($status, $msg));
+        }};
+    }
+
+    let mut body: Vec<u8> = req.body.to_vec();
+    f.set_req_body(&body);
+    let mut down_body: Option<Vec<u8>> = None;
+    let client_body: Vec<u8>;
+    if let Some(rd) = meta.req_down.as_ref().filter(|b| !b.is_empty()) {
+        f.set_req_down(rd);
+        client_body = rd.to_vec();
+    } else {
+        down_body = Some(body.clone());
+        client_body = body.clone();
+    }
+
+    f.compaction
+        .store(is_compaction_request(&client_body), Ordering::SeqCst);
+    f.title_refresh
+        .store(is_title_refresh_request(&client_body), Ordering::SeqCst);
+    if f.compaction.load(Ordering::SeqCst) && !cfg.compact_effort.is_empty() {
+        f.set_compact_effort(&wire_effort(&cfg.compact_effort));
+    }
+    if f.conv_id().is_empty() {
+        let cid = extract_conv_id(&body);
+        f.set_conv_id(&cid);
+    }
+    if f.conv_id().is_empty() && is_deepseek_harness_ua(req.user_agent()) {
+        app.recorder.compute_anonymous_lineage(&f, &body);
+    } else {
+        app.recorder.compute_lineage(&f, &body);
+    }
+
+    if cfg.log_request_detail {
+        log_request_detail(&app.recorder, req.method.as_str(), req.path(), &body);
+    }
+
+    let orig_model = extract_model(&body);
+    let mut model_part = if orig_model.is_empty() {
+        String::new()
+    } else {
+        format!(" model={orig_model}")
+    };
+    let tr_label = f.translated();
+    if tr_label == "responses-raw" {
+        model_part.push_str(" [direct:responses]");
+    } else if !tr_label.is_empty() {
+        model_part.push_str(&format!(" [translate:{tr_label}]"));
+    }
+    app.recorder.log_line(&format!(
+        "[request] #{} {} {}{} (body={} bytes) from {}",
+        f.id,
+        req.method,
+        req.path(),
+        model_part,
+        body.len(),
+        req.remote_addr
+    ));
+
+    let cls_kind = detect_classifier(&body);
+    if cls_kind != ClassifierSource::None {
+        app.recorder
+            .stats
+            .classifier_hits
+            .fetch_add(1, Ordering::SeqCst);
+        match cls_kind {
+            ClassifierSource::Codex => {
+                app.recorder
+                    .stats
+                    .classifier_hits_codex
+                    .fetch_add(1, Ordering::SeqCst);
+            }
+            ClassifierSource::Grok => {
+                app.recorder
+                    .stats
+                    .classifier_hits_grok
+                    .fetch_add(1, Ordering::SeqCst);
+            }
+            _ => {
+                app.recorder
+                    .stats
+                    .classifier_hits_cc
+                    .fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+    let (nb_cls, cls_rewrote) = maybe_rewrite_classifier(Some(&cfg), &app.recorder.stats, &body);
+    body = nb_cls;
+
+    if f.with_inner(|i| i.think.is_empty()) {
+        let tm = extract_think_mode(&body);
+        f.set_think(&tm);
+    }
+    if n2l_mode == N2LMode::Stealth {
+        f.set_think("off->low");
+    }
+
+    f.set_stage(STAGE_ROUTE);
+    let mut upstream = cfg.upstream.clone();
+    let mut auth_token = String::new();
+    let mut target_model = String::new();
+    let mut fast_route_hit = false;
+    let mut conv_flag = String::new();
+    let mut route_think_style = String::new();
+    let mut route_effort = String::new();
+    let mut search_inject_level = String::new();
+    let mut search_think_level = String::new();
+    let mut search_guard_enabled = false;
+
+    if cls_kind != ClassifierSource::None
+        && cfg.classifier_route.as_ref().map_or(false, |cr| !cr.url.is_empty())
+    {
+        if let Some(cr) = cfg.classifier_route.as_ref() {
+            upstream = cr.url.clone();
+            auth_token = cr.api.clone();
+            if !cr.model.is_empty() && cr.model != orig_model {
+                body = replace_model_value(&body, &cr.model);
+                target_model = cr.model.clone();
+            }
+            app.recorder.log_line(&format!(
+                "[route] #{}{} classifier{} {} -> {} (model {} -> {})",
+                f.id,
+                "",
+                crate::request::classifier_tag(cls_kind),
+                orig_model,
+                cr.url,
+                orig_model,
+                cr.model
+            ));
+            f.route_reason.store(ROUTE_CLASSIFIER, Ordering::SeqCst);
+            f.set_conv_anchor("classifier");
+            let rr = match_route_rule(&cfg, &orig_model);
+            conv_flag = classifier_convert_off2low(Some(&cfg), rr);
+            if let Some(rr) = rr {
+                route_think_style = effective_route_thinking(Some(&cfg), Some(rr));
+            }
+        }
+    } else if cfg.fast_route.as_ref().map_or(false, |fr| !fr.url.is_empty())
+        && crate::request::is_fast_request(&body)
+    {
+        if let Some(fr) = cfg.fast_route.as_ref() {
+            upstream = fr.url.clone();
+            auth_token = fr.api.clone();
+            fast_route_hit = true;
+            conv_flag = effective_convert_off2low(
+                Some(&cfg),
+                &fr.convert_off2low,
+                fr.presence.written("convertOff2Low", !fr.convert_off2low.is_empty()),
+                fr.no_lazy_apply,
+            );
+            if !fr.model.is_empty() && fr.model != orig_model {
+                body = replace_model_value(&body, &fr.model);
+                target_model = fr.model.clone();
+            }
+            body = crate::request::remove_speed_field(&body);
+            app.recorder.log_line(&format!(
+                "[route] #{} fast {} -> {} (model {} -> {})",
+                f.id, orig_model, fr.url, orig_model, fr.model
+            ));
+            f.route_reason.store(ROUTE_FAST, Ordering::SeqCst);
+            f.set_conv_anchor("fast");
+        }
+    } else if !cfg.routes.is_empty() && !orig_model.is_empty() {
+        for rr in &cfg.routes {
+            if is_reserved_route_pattern(&rr.pattern) {
+                continue;
+            }
+            if !match_model(&rr.pattern, &orig_model) {
+                continue;
+            }
+            f.set_conv_anchor(&format!("route:{}", rr.pattern));
+            if f.responses_raw() {
+                if rr.url_response_api.is_empty() {
+                    app.recorder.log_line(&format!(
+                        "[error] #{} Responses passthrough request hit route {:?} but its url_response_api is gone",
+                        f.id, rr.pattern
+                    ));
+                    early_error!(502, "route lost url_response_api mid-request");
+                }
+                upstream = rr.url_response_api.clone();
+                auth_token = rr.api.clone();
+                if !rr.model.is_empty() && rr.model != orig_model {
+                    body = replace_model_value(&body, &rr.model);
+                    target_model = rr.model.clone();
+                }
+                app.recorder.log_line(&format!(
+                    "[route] #{} {} -> {} (Responses native passthrough, model {} -> {})",
+                    f.id, orig_model, rr.url_response_api, orig_model, rr.model
+                ));
+                f.route_reason.store(ROUTE_PATTERN, Ordering::SeqCst);
+                break;
+            }
+
+            let need_image = effective_route_text_only(Some(&cfg), Some(rr)) && has_image(&body);
+            let need_search = effective_route_no_search(Some(&cfg), Some(rr)) && has_web_search(&body);
+            if need_image || need_search {
+                if need_search {
+                    if let Some(sf) = cfg.search_fallback.as_ref().filter(|s| !s.url.is_empty()) {
+                        upstream = sf.url.clone();
+                        auth_token = sf.api.clone();
+                        if !sf.model.is_empty() && sf.model != orig_model {
+                            body = replace_model_value(&body, &sf.model);
+                            target_model = sf.model.clone();
+                        }
+                        f.route_reason.store(ROUTE_SEARCH, Ordering::SeqCst);
+                        app.recorder.log_line(&format!(
+                            "[route] #{} search-fallback {} -> {} (model {} -> {})",
+                            f.id, orig_model, sf.url, orig_model, sf.model
+                        ));
+                        let eff_fb = effective_fallback_search_settings(Some(&cfg), Some(rr), Some(sf));
+                        conv_flag = eff_fb.convert_off2low.clone();
+                        let (inj, thk) = resolve_search_behavior(Some(&eff_fb));
+                        search_inject_level = inj;
+                        search_think_level = thk;
+                        search_guard_enabled = effective_search_guard(Some(&cfg), Some(rr), Some(sf));
+                        break;
+                    }
+                }
+                if need_image && !need_search {
+                    if let Some(mf) = cfg.multimodal_fallback.as_ref().filter(|m| !m.url.is_empty()) {
+                        upstream = mf.url.clone();
+                        auth_token = mf.api.clone();
+                        if !mf.model.is_empty() && mf.model != orig_model {
+                            body = replace_model_value(&body, &mf.model);
+                            target_model = mf.model.clone();
+                        }
+                        f.route_reason.store(ROUTE_MULTIMODAL, Ordering::SeqCst);
+                        app.recorder.log_line(&format!(
+                            "[route] #{} image-fallback {} -> {} (model {} -> {})",
+                            f.id, orig_model, mf.url, orig_model, mf.model
+                        ));
+                        conv_flag = effective_convert_off2low(
+                            Some(&cfg),
+                            &mf.convert_off2low,
+                            mf.presence.written("convertOff2Low", !mf.convert_off2low.is_empty()),
+                            mf.no_lazy_apply,
+                        );
+                        break;
+                    }
+                }
+            }
+
+            if !rr.url.is_empty() {
+                upstream = rr.url.clone();
+            }
+            auth_token = rr.api.clone();
+            if !rr.model.is_empty() && rr.model != orig_model {
+                body = replace_model_value(&body, &rr.model);
+                target_model = rr.model.clone();
+            }
+            app.recorder.log_line(&format!(
+                "[route] #{} {} -> {} (model {} -> {})",
+                f.id, orig_model, upstream, orig_model, rr.model
+            ));
+            f.route_reason.store(ROUTE_PATTERN, Ordering::SeqCst);
+            conv_flag = effective_convert_off2low(
+                Some(&cfg),
+                &rr.convert_off2low,
+                rr.presence.written("convertOff2Low", !rr.convert_off2low.is_empty()),
+                rr.no_lazy_apply,
+            );
+            route_think_style = effective_route_thinking(Some(&cfg), Some(rr));
+            route_effort = rr.effort.clone();
+            f.set_effort(&wire_effort(&rr.effort));
+            search_guard_enabled = effective_search_guard(Some(&cfg), Some(rr), None);
+            if has_web_search(&body)
+                && !effective_route_no_search(Some(&cfg), Some(rr))
+                && !(effective_route_text_only(Some(&cfg), Some(rr)) && has_image(&body))
+            {
+                let synth = effective_direct_search_settings(Some(&cfg), Some(rr));
+                let (inj, thk) = resolve_search_behavior(Some(&synth));
+                search_inject_level = inj;
+                search_think_level = thk;
+                if !search_inject_level.is_empty() || !search_think_level.is_empty() {
+                    app.recorder.log_line(&format!(
+                        "[route] #{} enhanced search {} -> {} (model {})",
+                        f.id, orig_model, upstream, rr.model
+                    ));
+                }
+            }
+            break;
+        }
+    }
+
+    f.set_models(&orig_model, &target_model);
+
+    let compact_pin = f.compaction.load(Ordering::SeqCst) && !cfg.compact_effort.is_empty();
+    let pin_effort = if compact_pin {
+        cfg.compact_effort.clone()
+    } else {
+        route_effort.clone()
+    };
+    if !pin_effort.is_empty() && n2l_mode != N2LMode::Stealth {
+        let (nb, level, changed) = force_adaptive_effort(&body, &pin_effort);
+        if !level.is_empty() {
+            if changed {
+                let from = f.with_inner(|i| i.think.clone());
+                if compact_pin {
+                    app.recorder.log_line(&format!(
+                        "[effort] #{} compact adaptive thinking effort forced {from:?} -> {level:?} (compactEffort beats the route pin)",
+                        f.id
+                    ));
+                } else {
+                    app.recorder.log_line(&format!(
+                        "[effort] #{} adaptive thinking effort forced {from:?} -> {level:?}",
+                        f.id
+                    ));
+                }
+                body = nb;
+                f.set_think_rewrite(&from, &level);
+                f.set_think(&level);
+            }
+            if let Some(c) = &ctrl {
+                c.set_reasoning_effort(&level);
+            }
+        }
+    }
+
+    let marker_search = has_search_subagent_marker(&body);
+    let alpha_search = meta.alpha_search;
+    let structural_search =
+        !marker_search && !alpha_search && is_standalone_search_request(&client_body);
+    if marker_search || structural_search || alpha_search {
+        f.set_search_marker(true);
+        if marker_search {
+            f.set_search_guard_armed(search_guard_enabled);
+        } else if search_guard_enabled {
+            if let Some(c) = &ctrl {
+                let f_weak = Arc::downgrade(&f);
+                let rec_weak = Arc::downgrade(&app.recorder);
+                let fid = f.id;
+                c.arm_search_guard(SEARCH_GUARD_FIXED_TEXT, move |discarded: usize| {
+                    if let Some(ff) = f_weak.upgrade() {
+                        ff.set_search_guard(true);
+                    }
+                    if let Some(rec) = rec_weak.upgrade() {
+                        rec.log_line(&format!(
+                            "[search-guard] #{fid} standalone search returned no results; discarded {} of translated answer and answered with the fixed no-results text",
+                            human_bytes(discarded as i64)
+                        ));
+                    }
+                });
+            }
+        }
+        if !search_think_level.is_empty() {
+            let mut think_from = f.with_inner(|i| i.think.clone());
+            if think_from == "off->low" {
+                think_from = "off".to_string();
+            }
+            let (nb, applied, ok) = rewrite_search_thinking(&body, &search_think_level);
+            if ok {
+                body = nb;
+                f.set_think_rewrite(&think_from, &search_think_level);
+                if search_think_level != "off" && (think_from.is_empty() || think_from == "off") {
+                    f.strip_thinking.store(true, Ordering::SeqCst);
+                }
+                if let Some(c) = &ctrl {
+                    if applied == "off" {
+                        c.clear_reasoning_effort();
+                    } else {
+                        c.set_reasoning_effort(&applied);
+                    }
+                }
+            } else {
+                app.recorder.log_line(&format!(
+                    "[searchsum] #{} thinking rewrite to {:?} abandoned (body unparsable or unknown level); request kept as sent",
+                    f.id, search_think_level
+                ));
+                search_think_level.clear();
+            }
+        }
+        if marker_search {
+            let mut instructions: Vec<String> = Vec::new();
+            if !search_inject_level.is_empty() {
+                instructions.push(summary_level_config(
+                    &search_inject_level,
+                    &search_marker_query(&body),
+                ));
+            }
+            if !instructions.is_empty() {
+                let instr = instructions.join("\n\n");
+                let (nb, ok) = inject_after_marker(&body, &instr);
+                if ok {
+                    body = nb;
+                    f.set_search_prompt(&instr);
+                    f.set_search_level(&search_inject_level);
+                }
+            }
+        }
+        let inject_applied = if structural_search || alpha_search {
+            ""
+        } else {
+            search_inject_level.as_str()
+        };
+        if !inject_applied.is_empty() || !search_think_level.is_empty() {
+            let tm = extract_think_mode(&body);
+            f.set_think(&tm);
+            let kind = if alpha_search {
+                "codex-alpha"
+            } else if structural_search {
+                "structural"
+            } else {
+                "marker"
+            };
+            app.recorder.log_line(&format!(
+                "[searchsum] #{} standalone search sub-agent request ({kind}): summary-level={inject_applied:?} thinking={search_think_level:?} (single-request)",
+                f.id
+            ));
+        }
+    }
+
+    if upstream.is_empty() {
+        app.recorder.log_line(&format!(
+            "[error] #{} no route matched and default upstream is empty; cannot forward",
+            f.id
+        ));
+        early_error!(502, "no route matched and upstream is empty");
+    }
+
+    {
+        let m = if !target_model.is_empty() {
+            target_model.as_str()
+        } else {
+            orig_model.as_str()
+        };
+        f.set_upstream_key(&format!("{upstream}|{m}"));
+        if let Some(c) = &ctrl {
+            let eff_key = if !auth_token.is_empty() {
+                auth_token.as_str()
+            } else {
+                req.header("authorization")
+            };
+            c.set_search_triple(&upstream, eff_key, m);
+        }
+    }
+
+    if f.title_refresh.load(Ordering::SeqCst)
+        && cfg.fix_grok_title_tools_miss
+        && f.last_flight() != 0
+        && is_legacy_title_refresh_request(&client_body)
+    {
+        let parent_id = f.last_flight();
+        let tr = f.translated();
+        let (nb, n, ok, reason) = restore_title_tools(
+            &app.recorder.flights,
+            &app.recorder.finished,
+            &body,
+            parent_id,
+            &tr,
+        );
+        if ok {
+            app.recorder.log_line(&format!(
+                "[titlefix] #{} title refresh restored {n} tools from parent #{parent_id} (body {}->{} bytes)",
+                f.id,
+                body.len(),
+                nb.len()
+            ));
+            body = nb;
+        } else {
+            app.recorder.log_line(&format!(
+                "[titlefix] #{} title refresh kept as sent: {reason} (parent #{parent_id})",
+                f.id
+            ));
+        }
+    }
+
+    let cls_mode = if cls_kind != ClassifierSource::None {
+        classifier_thinking_mode_for(Some(&cfg), cls_kind)
+    } else {
+        String::new()
+    };
+    let cls_low = cls_mode == "low";
+    let inherit_cls = cls_mode == "inherit";
+    if cls_low
+        || (conv_flag == "all"
+            && (cls_kind == ClassifierSource::None || inherit_cls)
+            && f.translated().is_empty()
+            && req.path() == "/v1/messages")
+    {
+        let eff_model = if !target_model.is_empty() {
+            target_model.clone()
+        } else {
+            orig_model.clone()
+        };
+        let (nb, upgraded, abandoned) =
+            p429_translate::maybe_upgrade_off_to_low(&body, &eff_model, &route_think_style);
+        if upgraded {
+            if cls_low && !cls_rewrote {
+                count_classifier_rewrite_counters(&app.recorder.stats, cls_kind);
+            }
+            app.recorder.log_line(&format!(
+                "[off->low] #{} thinking-off quietly upgraded to low thinking (body {}->{} bytes); thinking blocks stripped on return",
+                f.id,
+                body.len(),
+                nb.len()
+            ));
+            body = nb;
+            n2l_mode = N2LMode::Stealth;
+            f.set_think("off->low");
+            f.strip_thinking.store(true, Ordering::SeqCst);
+        } else if abandoned {
+            app.recorder.log_line(&format!(
+                "[off->low] #{} upgrade abandoned: max_tokens too small for low thinking (client's ceiling left untouched); request stays thinking-off",
+                f.id
+            ));
+        }
+    }
+
+    let mut convert_to_stream = false;
+    if cfg.convert_all_to_stream && req.path() == "/v1/messages" {
+        let stream = get_bool_field(&body, "stream");
+        if !stream.unwrap_or(false) {
+            body = force_stream_true(&body);
+            convert_to_stream = true;
+            app.recorder.log_line(&format!(
+                "[streamify] #{} non-streaming request sent upstream as streaming (stream:{} -> true)",
+                f.id,
+                stream.map_or("false", |b| if b { "true" } else { "false" })
+            ));
+        }
+    }
+
+    // Watcher bridging `meta.cancel` and `client_ctx` to `up_cancel` with Go's post-delivery drain grace.
+    {
+        let f_w = f.clone();
+        let client_ctx_w = client_ctx.clone();
+        let up_cancel_w = up_cancel.clone();
+        let done_w = done_token.clone();
+        let meta_cancel_w = meta_cancel.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = done_w.cancelled() => return,
+                _ = meta_cancel_w.cancelled() => { client_ctx_w.cancel(); }
+                _ = client_ctx_w.cancelled() => {}
+            }
+            tokio::select! {
+                _ = done_w.cancelled() => {}
+                _ = async {
+                    if f_w.delivered.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_secs(10)).await;
+                    }
+                } => {
+                    up_cancel_w.cancel();
+                }
+            }
+        });
+    }
+
+    let finalizer = match finalizer_opt.take() {
+        Some(fg) => fg,
+        None => return Ok(http_plain_error(502, "flight already finished")),
+    };
+
+    let params = DriverParams {
+        app: app.clone(),
+        cfg: cfg.clone(),
+        method: req.method.clone(),
+        path: req.path().to_string(),
+        raw_query: req.raw_query().map(|s| s.to_string()),
+        client_headers: req.headers.clone(),
+        upstream,
+        auth_token,
+        fast_route_hit,
+        body,
+        down_body,
+        convert_to_stream,
+        n2l_mode,
+        downstream_tapped,
+        ctrl,
+        f: f.clone(),
+        finalizer,
+        client_ctx: client_ctx.clone(),
+        up_cancel: up_cancel.clone(),
+        tx: {
+            // placeholder replaced below
+            let (t, _) = mpsc::channel(1);
+            t
+        },
+    };
+
+    let (tx, bh) = p429_pipeline::bridge(32);
+    let params = DriverParams { tx, ..params };
+    // If this future is dropped before `ProxyResponse` is returned (client disconnects while we wait
+    // for upstream headers), cancel `client_ctx` so the watcher aborts the upstream request promptly
+    // (Go: `r.Context().Done()` fires immediately and cancels `upCtx`; handler.go:64-73).
+    let mut client_guard = ClientCtxDropGuard {
+        client_ctx: client_ctx.clone(),
+        armed: true,
+    };
+    tokio::spawn(driver_main(params));
+
+    let pr = bh.into_proxy_response().await;
+    let watched = ClientWatchStream {
+        inner: pr.body,
+        client_ctx,
+        done_token,
+    };
+    client_guard.armed = false;
+    Ok(ProxyResponse {
+        status: pr.status,
+        headers: pr.headers,
+        body: Box::pin(watched),
+    })
+}
+
+struct ClientCtxDropGuard {
+    client_ctx: CancellationToken,
+    armed: bool,
+}
+
+impl Drop for ClientCtxDropGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            self.client_ctx.cancel();
+        }
+    }
+}

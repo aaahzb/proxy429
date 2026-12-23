@@ -1,0 +1,506 @@
+{
+  "endpoint::POST /v1/messages": {
+    "rust_tests": [
+      "endpoints::endpoint_post_v1_messages_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go handler.go:21-42 main native Anthropic lane contract: 200 SSE byte-exact passthrough, route model/effort rewrite, non-stream JSON passthrough, convertAlltoStream stream rewrite, Accept-Encoding: identity + auth forwarding, non-local 403 / HEAD 200 empty / favicon.ico 204 guards, flight/stats/heat recorded."
+  },
+  "endpoint::POST /v1/messages/count_tokens": {
+    "rust_tests": [
+      "endpoints::endpoint_post_v1_messages_count_tokens_contract"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go handler.go:114 (r.URL.Path == countTokensPath sets f.CountTokens = true, telemetry only, still forwards to upstream /v1/messages/count_tokens with body intact; Go handler.go:609-619 path gate keeps it non-streamed even with convertAlltoStream), heat req/tokens excluded per Go recorder/flight.go:832-835."
+  },
+  "internal/proxy::TestAddFinishedAttempts": {
+    "rust_tests": [
+      "main_core::test_add_finished_attempts"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:514-526"
+  },
+  "internal/proxy::TestAddFinishedTotalMs": {
+    "rust_tests": [
+      "main_core::test_add_finished_total_ms"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:495-513"
+  },
+  "internal/proxy::TestAddModelUsage": {
+    "rust_tests": [
+      "main_core::test_add_model_usage"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:258-287"
+  },
+  "internal/proxy::TestCacheHitRate": {
+    "rust_tests": [
+      "main_core::test_cache_hit_rate"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:288-305"
+  },
+  "internal/proxy::TestClassifierAlreadyTargetPassThrough": {
+    "rust_tests": [
+      "main_core::test_classifier_already_target_pass_through"
+    ],
+    "subtest_map": {
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_adaptive_+_effort_high": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_adaptive_+_output_config_low": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_already_disabled_(off_phase_skips;_the_upgrade_owns_the_rewrite)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_bare_adaptive_(default_effort_is_not_low)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_disabled_+_effort_high_(aux_contradiction_ignored;_the_upgrade_fixes_it)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_effort_low_word_alone_(thinking_absent:_not_enforceably_low)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_enabled_budget_1024": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_enabled_budget_1024_+_native_effort_high_(contradicting_native_knobs)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_enabled_budget_2048": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/low_policy,_enabled_budget_8192": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/off_policy,_already_disabled": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/off_policy,_disabled_+_effort_none_(aux_field_irrelevant)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/off_policy,_disabled_+_reasoning_present_(aux_field_irrelevant)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/off_policy,_enabled_1024_(low_is_not_off)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/off_policy,_no_thinking_fields_at_all_(adaptive_default_thinks)": "main_core::test_classifier_already_target_pass_through",
+      "TestClassifierAlreadyTargetPassThrough/off_policy,_off_word_but_thinking_absent_(not_enforceably_off)": "main_core::test_classifier_already_target_pass_through"
+    },
+    "status": "verified",
+    "notes": "Go main_test.go:3657-3719; table loop over all 16 rows. Golden suite golden_proxy_classifier_policies also covers maybe_rewrite_classifier policies."
+  },
+  "internal/proxy::TestClassifierHitCounting": {
+    "rust_tests": [
+      "main_core::test_classifier_hit_counting"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:1163-1241"
+  },
+  "internal/proxy::TestClassifierLowOffThenUpgrade": {
+    "rust_tests": [
+      "main_core::test_classifier_low_off_then_upgrade"
+    ],
+    "subtest_map": {
+      "TestClassifierLowOffThenUpgrade/adaptive_model:_upgraded_to_adaptive_low_and_stripped": "main_core::test_classifier_low_off_then_upgrade",
+      "TestClassifierLowOffThenUpgrade/already_low:_full_pass-through,_thinking_kept_in_the_response,_no_count": "main_core::test_classifier_low_off_then_upgrade",
+      "TestClassifierLowOffThenUpgrade/already_thinking-off,_tiny_ceiling:_stays_off,_no_rewrite_counted": "main_core::test_classifier_low_off_then_upgrade",
+      "TestClassifierLowOffThenUpgrade/already_thinking-off:_off_phase_passes_through,_upgrade_counts_the_one_real_rewrite": "main_core::test_classifier_low_off_then_upgrade",
+      "TestClassifierLowOffThenUpgrade/budget_model:_upgraded_to_enabled_2048_and_stripped": "main_core::test_classifier_low_off_then_upgrade",
+      "TestClassifierLowOffThenUpgrade/tiny_ceiling:_upgrade_abandoned,_max_tokens_untouched,_stays_thinking-off": "main_core::test_classifier_low_off_then_upgrade"
+    },
+    "status": "verified",
+    "notes": "Go main_test.go:3508-3656; all 6 subtest cases run in one E2E test."
+  },
+  "internal/proxy::TestClassifierRouteFallback": {
+    "rust_tests": [
+      "main_core::test_classifier_route_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2055-2119"
+  },
+  "internal/proxy::TestClassifierRouteHit": {
+    "rust_tests": [
+      "main_core::test_classifier_route_hit"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:1967-2054"
+  },
+  "internal/proxy::TestClassifierRouteNotClassifier": {
+    "rust_tests": [
+      "main_core::test_classifier_route_not_classifier"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2120-2200"
+  },
+  "internal/proxy::TestClassifierThinkingPerSource": {
+    "rust_tests": [
+      "main_core::test_classifier_thinking_per_source"
+    ],
+    "subtest_map": {
+      "TestClassifierThinkingPerSource/cc_override_off_wins_over_shared_low": "main_core::test_classifier_thinking_per_source",
+      "TestClassifierThinkingPerSource/codex-only_policy_leaves_cc_untouched": "main_core::test_classifier_thinking_per_source",
+      "TestClassifierThinkingPerSource/empty_override_falls_back_to_shared,_not_to_empty": "main_core::test_classifier_thinking_per_source"
+    },
+    "status": "verified",
+    "notes": "Go main_test.go:3453-3507; all 3 subtest blocks."
+  },
+  "internal/proxy::TestClearStatsFinished": {
+    "rust_tests": [
+      "main_core::test_clear_stats_finished"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:552-565"
+  },
+  "internal/proxy::TestClearStatsHeat": {
+    "rust_tests": [
+      "main_core::test_clear_stats_heat"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:716-728"
+  },
+  "internal/proxy::TestClearStatsUpstreamBytes": {
+    "rust_tests": [
+      "main_core::test_clear_stats_upstream_bytes"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:566-579"
+  },
+  "internal/proxy::TestCodexAlphaSearchEffortDirectRoute": {
+    "rust_tests": [
+      "search_alpha::test_codex_alpha_search_effort_direct_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_alpha_test.go:100-134"
+  },
+  "internal/proxy::TestCodexAlphaSearchEffortSearchFallback": {
+    "rust_tests": [
+      "search_alpha::test_codex_alpha_search_effort_search_fallback"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_alpha_test.go:135-157"
+  },
+  "internal/proxy::TestCodexAlphaSearchWithoutThinkingConfig": {
+    "rust_tests": [
+      "search_alpha::test_codex_alpha_search_without_thinking_config"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_alpha_test.go:158-168"
+  },
+  "internal/proxy::TestCollectStreamToJSONAllBlocks": {
+    "rust_tests": [
+      "convert_allblocks::test_collect_stream_to_json_all_blocks"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go convert_allblocks_test.go:56-122"
+  },
+  "internal/proxy::TestCountTokensFlightTag": {
+    "rust_tests": [
+      "main_core::test_count_tokens_flight_tag"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:440-494"
+  },
+  "internal/proxy::TestDeleteFieldSpanWhitespace": {
+    "rust_tests": [
+      "main_core::test_delete_field_span_whitespace"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:3755-3772"
+  },
+  "internal/proxy::TestDetectClassifierSource": {
+    "rust_tests": [
+      "main_core::test_detect_classifier_source"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:1044-1072"
+  },
+  "internal/proxy::TestEffectiveSearchGuardBaseRule": {
+    "rust_tests": [
+      "search_guard::test_effective_search_guard_base_rule"
+    ],
+    "subtest_map": {
+      "TestEffectiveSearchGuardBaseRule/all_unset": "search_guard::test_effective_search_guard_base_rule",
+      "TestEffectiveSearchGuardBaseRule/inherit_fallback_off": "search_guard::test_effective_search_guard_base_rule",
+      "TestEffectiveSearchGuardBaseRule/inherit_fallback_on": "search_guard::test_effective_search_guard_base_rule",
+      "TestEffectiveSearchGuardBaseRule/route_off_direct": "search_guard::test_effective_search_guard_base_rule",
+      "TestEffectiveSearchGuardBaseRule/route_off_overrides_fallback_on": "search_guard::test_effective_search_guard_base_rule",
+      "TestEffectiveSearchGuardBaseRule/route_on_direct": "search_guard::test_effective_search_guard_base_rule",
+      "TestEffectiveSearchGuardBaseRule/route_on_overrides_fallback_off": "search_guard::test_effective_search_guard_base_rule"
+    },
+    "status": "verified",
+    "notes": "Go search_guard_test.go:100-130; table loop over all 7 rows plus the nil-routes default check."
+  },
+  "internal/proxy::TestEnhanceSearchRoute": {
+    "rust_tests": [
+      "main_core::test_enhance_search_route"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:3019-3091"
+  },
+  "internal/proxy::TestExtractModel": {
+    "rust_tests": [
+      "main_core::test_extract_model"
+    ],
+    "subtest_map": {
+      "TestExtractModel/model在后": "main_core::test_extract_model",
+      "TestExtractModel/model非字符串": "main_core::test_extract_model",
+      "TestExtractModel/仅嵌套model": "main_core::test_extract_model",
+      "TestExtractModel/历史中的model不劫持": "main_core::test_extract_model",
+      "TestExtractModel/带空格": "main_core::test_extract_model",
+      "TestExtractModel/无model字段": "main_core::test_extract_model",
+      "TestExtractModel/正常": "main_core::test_extract_model",
+      "TestExtractModel/转义引号不提前终止": "main_core::test_extract_model"
+    },
+    "status": "verified",
+    "notes": "Go main_test.go:1242-1269; table loop over all 8 rows. Golden suite golden_proxy_body_analysis also covers extract_model."
+  },
+  "internal/proxy::TestExtractThinkMode": {
+    "rust_tests": [
+      "main_core::test_extract_think_mode"
+    ],
+    "subtest_map": {
+      "TestExtractThinkMode/adaptive_带_effort_只显档位": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/adaptive_无_effort": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/thinking_非对象": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/仅_output_config_只显档位": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/关思考": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/开带预算": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/开无预算": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/无思考字段": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/未知_type_原样": "main_core::test_extract_think_mode",
+      "TestExtractThinkMode/非_JSON": "main_core::test_extract_think_mode"
+    },
+    "status": "verified",
+    "notes": "Go main_test.go:1270-1297; table loop over all 10 rows. Golden suite golden_proxy_body_analysis also covers extract_think_mode."
+  },
+  "internal/proxy::TestFastRouteBodyWhitespace": {
+    "rust_tests": [
+      "main_core::test_fast_route_body_whitespace"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2477-2536"
+  },
+  "internal/proxy::TestFastRouteClassifierPriority": {
+    "rust_tests": [
+      "main_core::test_fast_route_classifier_priority"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2360-2417"
+  },
+  "internal/proxy::TestFastRouteHeaderOnly": {
+    "rust_tests": [
+      "main_core::test_fast_route_header_only"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2418-2476"
+  },
+  "internal/proxy::TestFastRouteHit": {
+    "rust_tests": [
+      "main_core::test_fast_route_hit"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2201-2301"
+  },
+  "internal/proxy::TestFastRouteNotConfigured": {
+    "rust_tests": [
+      "main_core::test_fast_route_not_configured"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:2302-2359"
+  },
+  "internal/proxy::TestFlightAttemptMs": {
+    "rust_tests": [
+      "main_core::test_flight_attempt_ms"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:527-538"
+  },
+  "internal/proxy::TestForwardDeliveredOnMessageStop": {
+    "rust_tests": [
+      "main_core::test_forward_delivered_on_message_stop"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:774-814"
+  },
+  "internal/proxy::TestForwardNoStopBadge": {
+    "rust_tests": [
+      "main_core::test_forward_no_stop_badge"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:1453-1486"
+  },
+  "internal/proxy::TestForwardToolCallCount": {
+    "rust_tests": [
+      "main_core::test_forward_tool_call_count"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:894-918"
+  },
+  "internal/proxy::TestGrok20TitleSideCalls": {
+    "rust_tests": [
+      "title_refresh::test_grok20_title_side_calls"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go title_refresh_test.go:479-561"
+  },
+  "internal/proxy::TestHandlerLatencySampling": {
+    "rust_tests": [
+      "main_core::test_handler_latency_sampling"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go main_test.go:389-439"
+  },
+  "internal/proxy::TestIsLegacyTitleRefreshRequest": {
+    "rust_tests": [
+      "title_refresh::test_is_legacy_title_refresh_request"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go title_refresh_test.go:83-105; all 3 cases (1 legacy true, 2 Grok 2.0 side calls false)."
+  },
+  "internal/proxy::TestIsTitleRefreshRequest": {
+    "rust_tests": [
+      "title_refresh::test_is_title_refresh_request"
+    ],
+    "subtest_map": {
+      "TestIsTitleRefreshRequest/anthropic_content_blocks": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/anthropic_messages,_reminder_as_final_user_string": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/conversation_block_without_the_title_system_prompt": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/empty_body": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/grok_build_2.0_first-prompt_title_side_call": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/grok_build_2.0_whole-conversation_title_refresh": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/grok_main_turn_quoting_both_title_prompts": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/grok_main_turn_quoting_the_legacy_reminder": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/leading_whitespace_before_the_reminder": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/non-JSON_body": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/reminder_inside_a_tool_description": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/reminder_inside_the_final_tool_result": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/reminder_mid-sentence_in_the_final_turn": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/reminder_only_in_history": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/reminder_quoted_by_the_final_assistant_turn": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/responses_input,_reminder_opens_the_final_user_item": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/responses_plain_string_input": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/title_system_prompt_quoted_in_a_normal_turn": "title_refresh::test_is_title_refresh_request",
+      "TestIsTitleRefreshRequest/user_query_turn_without_the_title_system_prompt": "title_refresh::test_is_title_refresh_request"
+    },
+    "status": "verified",
+    "notes": "Go title_refresh_test.go:35-82; table loop over all 19 rows plus the escaped-reminder check after the table. Golden suite golden_proxy_body_analysis also covers is_title_refresh/is_legacy_title."
+  },
+  "internal/proxy::TestOnlyEmptySearchResults": {
+    "rust_tests": [
+      "search_guard::test_only_empty_search_results"
+    ],
+    "subtest_map": {
+      "TestOnlyEmptySearchResults/empty_array_in_prose_does_not_count": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/error_object_is_not_an_empty_array": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/malformed_result_JSON": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/missing_content": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/mixed_empty_and_non_empty": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/multiple_empty": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/no_result_block": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/non_empty": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/null_is_not_an_empty_array": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/object_is_not_an_empty_array": "search_guard::test_only_empty_search_results",
+      "TestOnlyEmptySearchResults/one_empty": "search_guard::test_only_empty_search_results"
+    },
+    "status": "verified",
+    "notes": "Go search_guard_test.go:16-43; table loop over all 11 rows. Golden suite golden_proxy_body_analysis also covers only_empty_search."
+  },
+  "internal/proxy::TestRestoreTitleTools": {
+    "rust_tests": [
+      "title_refresh::test_restore_title_tools"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go title_refresh_test.go:119-244"
+  },
+  "internal/proxy::TestSearchGuardFallbackKeepsRequestBody": {
+    "rust_tests": [
+      "search_guard::test_search_guard_fallback_keeps_request_body"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:201-214"
+  },
+  "internal/proxy::TestSearchGuardFromLegacyConfigFile": {
+    "rust_tests": [
+      "search_guard::test_search_guard_from_legacy_config_file"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_legacy_test.go:19-52"
+  },
+  "internal/proxy::TestSearchGuardJSONOptionName": {
+    "rust_tests": [
+      "search_guard::test_search_guard_json_option_name"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:131-148"
+  },
+  "internal/proxy::TestSearchGuardLeavesSummaryInjectionAlone": {
+    "rust_tests": [
+      "search_guard::test_search_guard_leaves_summary_injection_alone"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:183-200"
+  },
+  "internal/proxy::TestSearchGuardMarkerBodyByteIdentical": {
+    "rust_tests": [
+      "search_guard::test_search_guard_marker_body_byte_identical"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:167-182"
+  },
+  "internal/proxy::TestSearchGuardMarkerKeepsRequestBody": {
+    "rust_tests": [
+      "search_guard::test_search_guard_marker_keeps_request_body"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:149-166"
+  },
+  "internal/proxy::TestSearchGuardNoMarkerLeavesBodyAlone": {
+    "rust_tests": [
+      "search_guard::test_search_guard_no_marker_leaves_body_alone"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:215-227"
+  },
+  "internal/proxy::TestSynthesizeSearchGuardSSE": {
+    "rust_tests": [
+      "search_guard::test_synthesize_search_guard_sse"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go search_guard_test.go:44-99"
+  },
+  "internal/proxy::TestTitleRefreshRestoreDisabled": {
+    "rust_tests": [
+      "title_refresh::test_title_refresh_restore_disabled"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go title_refresh_test.go:409-478"
+  },
+  "internal/proxy::TestTitleRefreshToolsRestoreEndToEnd": {
+    "rust_tests": [
+      "title_refresh::test_title_refresh_tools_restore_end_to_end"
+    ],
+    "subtest_map": {},
+    "status": "verified",
+    "notes": "Go title_refresh_test.go:245-408"
+  }
+}
