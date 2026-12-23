@@ -1,6 +1,6 @@
 //! `p429-config`: faithful Rust port of Go `proxy429/internal/config`.
 //!
-//! Public API follows `docs/contracts/03-config.md`. Contract notes for downstream crates:
+//! Public API follows `docs/porting/contracts/03-config.md`. Contract notes for downstream crates:
 //!
 //! - `parse_config` / `load_config` return `Result<(Config, Vec<String>), ConfigError>`. Error
 //!   `Display` strings match Go `encoding/json` / `ParseConfig` messages verbatim.

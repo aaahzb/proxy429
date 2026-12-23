@@ -12,7 +12,7 @@ NEVER write any model name explicitly into a coding tool's configuration.
   renamed slug, no hardcoded model list may be written into any configuration
   file, environment variable or generated setup artifact.
 - Setup scripts (web console downloads and the standalone variants in
-  `internal/logview/scripts/`) may configure connectivity only: provider id,
+  `assets/scripts/`) may configure connectivity only: provider id,
   `base_url`, `wire_api`, auth placeholder, context-window / auto-compact keys,
   and capability flags such as `supports_standalone_web_search = true` plus
   `web_search = "live"`.
@@ -43,10 +43,33 @@ NEVER write any model name explicitly into a coding tool's configuration.
 
 ## Project notes
 
-- Go proxy for OpenAI Responses / Anthropic Messages / Grok traffic; see
-  `docs/DESIGN.md` and `docs/usage.md`.
-- Build/test: `bash build.sh`, `go test ./...`, `bash test/smoke/smoke.sh`
-  (run `build.sh` first on Windows/MSYS so smoke and the exe-watchdog use a
-  fresh binary).
+- Rust proxy for OpenAI Responses / Anthropic Messages / Grok traffic. Implementation
+  lives in the Cargo workspace (`crates/`). Behavioral design is in `docs/DESIGN.md`,
+  config keys are in `docs/usage.md`, and contributor build and test details are in
+  `docs/development.md`.
+- Build with `bash build.sh` (Windows PowerShell:
+  `powershell -ExecutionPolicy Bypass -File build.ps1 -Check`). Run `build.sh` before
+  `bash test/smoke/smoke.sh` so smoke and the watchdog test a fresh binary. Both
+  `build.sh` and `build.ps1` honor `CARGO_TARGET_DIR`, which helps keep `target/` out of
+  file-synced folders.
+- Before committing, run:
+  - `cargo fmt --all` (CI runs `cargo fmt --all -- --check` on Linux)
+  - `cargo clippy --workspace --all-targets --locked` (warnings are non-blocking, errors fail)
+  - `cargo test --workspace --locked`
+  - `cargo test -p p429-proxy --features tray --locked` (Windows and macOS tray tests)
+  - `python -B tools/check_repo_rules.py`
+  - `python -B tools/coverage/verify_completeness.py`
+  - `bash test/smoke/smoke.sh` after `bash build.sh` (Windows CI also runs
+    `bash test/smoke/exe-watchdog.sh`, and macOS CI runs `bash test/smoke/tray-launch-macos.sh`)
+- Console doc fragments live in `assets/console-doc/doc-zh.html` and
+  `assets/console-doc/doc-en.html` (canonical, only copy). Regenerate embedded
+  `crates/logview/src/doc_generated.rs` with `cargo run -p p429-docgen --bin docgen`.
+  Check sync with `cargo run -p p429-docgen --bin docgen -- -check` or
+  `release/docgen -check`. After intentional edits to files under `assets/`, run
+  `python -B tools/coverage/verify_completeness.py --refresh-assets` to refresh asset pins.
 - The setup scripts must stay functionally identical between `.ps1` and `.sh`.
-- Run `gofmt`, `go vet ./...` and the full test suite before committing.
+- `main` is pure Rust. Never reintroduce Go sources (`*.go`, `go.mod`, `go.sum`) on `main`.
+  The `go-final` branch holds the last Go implementation (`5393383`, tag `v2026.12.22.1`).
+- `.cargo/config.toml` is gitignored and not committed, so CI uses crates.io directly.
+  For a faster local mirror in China, `docs/development.md` shows an optional local
+  `.cargo/config.toml` snippet.

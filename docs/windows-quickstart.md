@@ -1,6 +1,6 @@
 # Windows Quickstart
 
-The new Proxy429 is a pure tray app — **no console window**. Status, logs, and config all live in the local web console.
+Proxy429 on Windows runs as a tray app with **no console window**. Status, logs, and config all live in the local web console.
 
 ## 1. Prepare the files
 
@@ -17,8 +17,8 @@ Copy `config.example.json` to `config.json` and replace the placeholder API keys
 - `upstream`: the default upstream, e.g. a Volcano/ARK address
 - `routes[].api`: each routed model's upstream key
 - `classifier_route.api`, `fast_route.api`, `multimodal_fallback.api`, `search_fallback.api`: the fallback routes' keys
-- `search_fallback` supports search summary mode (`summary_mode: true`): the proxy builds the response itself in two steps (step1 search + step2 summary) without calling the main model; summary verbosity is controlled by `summary_level` (`low`/`mid`/`high`/`max`, default `low`) — see "Search summary mode" in `docs/DESIGN.md`.
-- A `routes[]` entry can also set `"enhance_search": {...}` to enable **enhanced search**: when the main upstream supports search, search-tool-carrying requests don't call the main model; the route's own upstream runs the kimi summary mode instead. See "Enhanced search" in `docs/DESIGN.md`.
+- `search_fallback` supports search summary mode (`summary_mode: true`): the proxy builds the response itself in two steps (step1 search + step2 summary) without calling the main model. Summary verbosity is controlled by `summary_level` (`low`/`mid`/`high`/`max`, default `low`). See "Search summary mode" in [DESIGN.md](DESIGN.md).
+- A `routes[]` entry can also set `"enhance_search": {...}` to enable **enhanced search**: when the main upstream supports search, search-tool-carrying requests don't call the main model; the route's own upstream runs the kimi summary mode instead. See "Enhanced search" in [DESIGN.md](DESIGN.md).
 
 Quick reference for common fields:
 
@@ -34,7 +34,7 @@ The config can also be edited live on the web console's 「配置」 (Config) ta
 
 ### Multiple config files
 
-Multiple configs can sit in the same directory (e.g. `config.json`, `config-work.json`), switchable anytime and effective immediately — in-flight requests aren't interrupted (they finish on the old config):
+Multiple configs can sit in the same directory (e.g. `config.json`, `config-work.json`), switchable anytime and effective immediately. In-flight requests aren't interrupted (they finish on the old config):
 
 - **Tray**: right-click the icon -> the 「切换配置」 (switch config) submenu lists all `.json` files, the current one ticked; clicking switches instantly. Web-side switches/creates/deletes/renames refresh the tick and list instantly too. 「刷新列表」 (refresh list) rebuilds the menu manually after you drop config files into the directory directly.
 - **Web**: switch via the config-area dropdown; 「新建」 (New) creates from `config.example.json` as a blank template and switches to it; 「重命名」 (Rename) / 「删除」 (Delete) require typing the file name (delete double-confirms; the currently active config can't be deleted).
@@ -91,12 +91,19 @@ Closing the browser tab does **not** quit the proxy; it merely hides the web con
 
 ## 7. Rebuilding
 
-In the project root (the level containing `go.mod`):
+You need the Rust toolchain (`cargo` and the MSVC build tools) installed. In the project root (the level containing `Cargo.toml`):
 
+```powershell
+# PowerShell
+.\build.ps1
+```
 ```bash
+# Git Bash / MSYS
 bash build.sh
 ```
 
-The Windows artifact is `release/proxy429.exe`.
+The Windows tray artifact is `release/proxy429.exe`. By default both scripts build the windowless GUI-subsystem app with `--features tray` (`P429_GUI_SUBSYSTEM=1` in `crates/proxy/build.rs`). Pass `-NoTray` (`build.ps1`) or `--no-tray` (`build.sh`) for the console-subsystem variant, and `-Check` (`build.ps1 -Check`) to also assert `--version` matches the stamp.
 
-Full config documentation, routing rules, the 429 keepalive mechanism etc. are in `docs/DESIGN.md`.
+The build scripts also place `mock429.exe`, `docgen.exe`, `usage.md` (from `docs/usage.md`), and `config.example.json` (from `assets/config.example.json`) into `release/`, and run `docgen -check`.
+
+Full config documentation, routing rules, and the 429 keepalive mechanism are in [DESIGN.md](DESIGN.md). Contributor build, lint, and test commands are in [development.md](development.md).

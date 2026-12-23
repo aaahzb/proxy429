@@ -1,7 +1,7 @@
 # Proxy429 Usage Guide
 
 A local Anthropic-compatible HTTP proxy: absorbs upstream 429 / 5xx with automatic exponential-backoff retries, transparent to Claude Code.
-**Identical across platforms**: macOS / Windows / Linux behave exactly the same — after startup it runs tray-only (no terminal window), and status, logs, and config all live in one local web console.
+**Platform behavior**: on Windows and macOS, Proxy429 runs from the system tray or menu bar with no terminal window after launch. On Linux, the release binary runs headless with no tray icon. Status, logs, and config all live in the same local web console on every platform.
 
 ---
 
@@ -14,7 +14,7 @@ A local Anthropic-compatible HTTP proxy: absorbs upstream 429 / 5xx with automat
 - Click the menu-bar icon -> **「查看日志」 (Open console)**: the default browser opens the web console `http://127.0.0.1:8080/__logs`.
 - **Quitting**: menu-bar icon -> **「退出代理」 (Quit proxy)**. Closing the browser tab does **not** quit the proxy (it merely hides the console).
 
-> On Windows double-click `proxy429.exe` (no console window pops up); right-click the system-tray icon -> 「查看日志」 ("Open console" in the English UI). On Linux run `./proxy429`, same system tray. The web console is identical on all three platforms.
+> On Windows double-click `proxy429.exe` (no console window pops up); right-click the system-tray icon -> 「查看日志」 ("Open console" in the English UI). On Linux run `./proxy429`; it runs headless, so open `http://127.0.0.1:8080/__logs` in a browser and press Ctrl+C in its terminal to stop it. The web console is identical on all three platforms.
 
 ---
 
@@ -79,16 +79,16 @@ The script writes **no model name and no model catalog**: the client's model nam
 
 The write action rebuilds `config.toml` from scratch as a fresh Codex install plus this proxy's wiring (which also writes `forced_login_method = "api"`). Only permission/trust settings survive — the top-level keys `approval_policy`, `approvals_reviewer`, `sandbox_mode`, `permission_profile` and the sections `[projects.*]`, `[windows]`, `[sandbox_workspace_write]`, `[permissions.*]`, `[permission_profiles.*]` — exactly the state a user would re-create by hand on a new machine; `model`, `model_reasoning_effort`, any `model_catalog_json`, every other `[model_providers.*]`, all other top-level keys and client-state sections (`[tui]`, `[mcp_servers]`, `[plugins]`, `[profiles.*]`, …) are dropped. It writes the shared window settings as top-level `model_context_window` and `model_auto_compact_token_limit`, and the internet switches as top-level `web_search = "live"` plus `supports_standalone_web_search = true` inside the provider section. It writes no model name and no catalog: with no model pin, Codex sends its own release's built-in default model name, so catch it with a route pattern like `gpt-*`. The file before each re-run's rewrite is snapshotted to `backup-proxy429/config.toml.prev` (the pre-install backup itself is never updated), and restore asks for confirmation before putting the pre-install backup back byte-identically (or deleting the script-written file when none existed). Chat history lives in `sessions/` and the sqlite state files, never in `config.toml`, so it is untouched. A config on which this ever ran therefore never shows old model pins or other providers (deepseek, …) again.
 
-**Repo scripts (interactive)**: `codex-setup.ps1` (Windows) and `codex-setup.sh` (macOS/Linux) under `internal/logview/scripts/` in the repo are the interactive versions (a two-action menu — write the proxy config or restore; the proxy address and window values are asked for only when the console has not baked them; the script UI is all-English, avoiding some systems' Chinese encoding issues) with the same effect (structure modeled on DeepSeek's official Codex install script: backup first, surgical TOML rewrites, atomic write after validation):
+**Repo scripts (interactive)**: `codex-setup.ps1` (Windows) and `codex-setup.sh` (macOS/Linux) under `assets/scripts/` in the repo are the interactive versions (a two-action menu — write the proxy config or restore; the proxy address and window values are asked for only when the console has not baked them; the script UI is all-English, avoiding some systems' Chinese encoding issues) with the same effect (structure modeled on DeepSeek's official Codex install script: backup first, surgical TOML rewrites, atomic write after validation):
 
 ```powershell
 # Windows PowerShell
-powershell -ExecutionPolicy Bypass -File .\internal\logview\scripts\codex-setup.ps1
+powershell -ExecutionPolicy Bypass -File .\assets\scripts\codex-setup.ps1
 ```
 
 ```bash
 # macOS / Linux
-bash ./internal/logview/scripts/codex-setup.sh
+bash ./assets/scripts/codex-setup.sh
 ```
 
 Choose option 1 to write the proxy config (a first install, or a refresh when a backup already exists) or option 2 to restore. What the script does:
@@ -327,22 +327,48 @@ usage mapping: `input_tokens`, `output_tokens` translated verbatim; `cached_toke
 - **The proxy won't start / the web console won't open**: most likely a `listen` port conflict or a config error. The web page is unusable in this case — edit the config file at the path above directly, fix `listen`, and restart. To troubleshoot startup errors, temporarily set `"log_file": "proxy.log"` to put logs on disk.
 - **No retry logs visible**: the 「日志」 tab shows `[attempt N] upstream response status: 429` -> `[retry] status 429; waiting ... before retry (budget left ...)`. A deterministic 4xx outside `retry_status_codes` (e.g. a 400 `invalid_request_error`: malformed body, unsigned thinking history) is never retried; after the semantic fallbacks (search-block strip, thinking-off revert) get their one shot, the upstream error passes straight through with its body intact instead of burning the budget on keepalive pings (if a keepalive stream is already open, the detail rides inside the SSE error event and the status column records the real code, not [retries exhausted]). Transient statuses keep the retry: 408/425/429 and every 5xx, listed or not.
 - **Keeping logs**: set `"log_file": "proxy.log"` in the config; by default logs stay only in memory (a 500-line ring buffer for the web page), never hitting disk.
-- **No window visible after startup**: that's expected — the program runs tray-only; click 「查看日志」 ("Open console") on the menu-bar/tray icon to see status.
+- **No window visible after startup**: on Windows and macOS tray or menu-bar builds, no terminal window stays open. Click Open console (「查看日志」) on the tray or menu-bar icon, or open `http://127.0.0.1:8080/__logs` in a browser. The Linux release binary runs headless, so there is no tray icon on Linux. Open `http://127.0.0.1:8080/__logs` directly and press Ctrl+C in its terminal to stop it.
 
 ---
 
 ## Rebuilding for other platforms
 
-Go 1.26+ required. In the project root (the level containing `go.mod`):
+Requires Rust stable (`rustup` is recommended, with the MSVC toolchain on Windows). Building also needs a C toolchain for native dependencies such as `ring` (Visual Studio C++ Build Tools on Windows, Xcode Command Line Tools on macOS, and a C compiler on Linux). Install Node.js and Python 3.11+ (`tomllib`) when running the script and page tests.
+
+Run builds from the repository root, the directory whose `Cargo.toml` contains `[workspace]`:
 
 ```bash
-bash build.sh                                  # host platform: .app on macOS, .exe on Windows, bare binary on Linux
-GOOS=darwin  GOARCH=amd64 bash build.sh        # Intel Mac (still produces .app)
-GOOS=windows GOARCH=amd64 bash build.sh        # Windows x64
-GOOS=linux   GOARCH=amd64 bash build.sh        # Linux x64
+bash build.sh              # host release build: tray proxy429.exe on Windows, Proxy429.app on macOS, headless proxy429 on Linux
+bash build.sh --no-tray    # headless binary on Windows or macOS
 ```
 
-Artifacts land in `release/` (binary + this guide). macOS needs cgo (the tray uses Cocoa; the system-bundled clang suffices); Windows / Linux are pure Go, no C compiler needed.
+On Windows you can also build from PowerShell without a bash shell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1          # windowless tray build
+powershell -ExecutionPolicy Bypass -File build.ps1 -NoTray   # console-subsystem build without tray
+powershell -ExecutionPolicy Bypass -File build.ps1 -Check    # also checks proxy429.exe --version
+```
+
+Artifacts land in `release/`:
+
+- Windows gets `release/proxy429.exe` (GUI tray app by default, console app with `--no-tray` or `-NoTray`).
+- macOS gets `release/Proxy429.app` (ad-hoc signed menu-bar app with the proxy binary inside `Contents/MacOS/proxy429`) by default, or a bare headless `release/proxy429` with `bash build.sh --no-tray`.
+- Linux gets a headless `release/proxy429`. The Linux build has no tray GUI.
+- `mock429`, `docgen`, `usage.md` (this guide), and `config.example.json` are placed in `release/` with the app. On macOS tray builds `build.sh` removes the bare `release/proxy429` after moving it into `Proxy429.app`.
+
+Set `CARGO_TARGET_DIR` to move Cargo's build cache and intermediate artifacts out of the checkout. This helps when the checkout sits in a synced folder such as OneDrive or Synology Drive. Both build scripts read binaries from `CARGO_TARGET_DIR` (default `./target`) and still copy packaged files into `./release/`. Both scripts also run `docgen -check` to verify that `crates/logview/src/doc_generated.rs` matches the console doc fragments in `assets/console-doc/`.
+
+Cargo cross-compilation uses a target triple:
+
+```bash
+rustup target add <triple>
+cargo build --release --locked -p p429-proxy --bin proxy429 --target <triple>
+```
+
+Add `--features tray` for Windows or macOS tray builds, and set `P429_GUI_SUBSYSTEM=1` on a release Windows build for the GUI subsystem (windowless) executable. Cross-compiling also requires a working cross-linker and platform SDK for the target triple. C dependencies such as `ring` and OS frameworks (Cocoa/AppKit on macOS and Windows system libraries) must link for the target platform. Native builds on each OS or GitHub release CI are the supported way to produce release packages.
+
+For full build, test, and coverage gate details, see `docs/development.md`. Protocol and routing internals are in `docs/DESIGN.md`.
 
 ---
 

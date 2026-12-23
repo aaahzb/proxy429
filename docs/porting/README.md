@@ -5,7 +5,7 @@ Files in this directory record how Proxy429 was ported from Go (last Go commit `
 
 These are historical records, not current user documentation:
 
-- Paths inside them (such as `ARCHITECTURE.md`, `docs/contracts/`, `docs/PORTING_GUIDE.md`,
+- Paths inside them (such as `ARCHITECTURE.md`, `docs/contracts/` (now `docs/porting/contracts/`), `docs/PORTING_GUIDE.md`,
   `decisions.tsv`, or `.baseline/`) are relative to the temporary port repository before merge.
   Paths that no longer exist on `main` (`internal/`, `.baseline/`, Go generator scripts) live in
   git history and on branch `go-final`.
