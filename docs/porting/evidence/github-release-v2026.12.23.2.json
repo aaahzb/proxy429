@@ -1,0 +1,63 @@
+{
+  "tag": "v2026.12.23.2",
+  "commit": "7b546454584d57e77bab96f412b72eb6225fd1fb",
+  "html_url": "https://github.com/aaahzb/proxy429/releases/tag/v2026.12.23.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-23T06:53:37Z",
+  "assets": [
+    {
+      "name": "Proxy429-linux-x64.tar.gz",
+      "size": 5313279,
+      "sha256": "9b1798b4dfe93d1045fe6a7caaf71e8d4818ad843a4f925bab8b7635e60be6af",
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2026.12.23.2/Proxy429-linux-x64.tar.gz"
+    },
+    {
+      "name": "Proxy429-macOS-AppleSilicon-arm64.dmg",
+      "size": 5590880,
+      "sha256": "1a1614b456aaaa010d7bc1f774fa159ca203bbee4b84b15bd753fa133f350664",
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2026.12.23.2/Proxy429-macOS-AppleSilicon-arm64.dmg"
+    },
+    {
+      "name": "Proxy429-windows-x64.exe",
+      "size": 12144640,
+      "sha256": "c804c33bb57bff5fa7c31741e3976fdf8e9c455f52f37e2f7a22cae517923e8a",
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2026.12.23.2/Proxy429-windows-x64.exe"
+    }
+  ],
+  "asset_verification": {
+    "linux_tar_gz_members_and_exec_bit": "ok",
+    "macos_dmg_udif_koly_and_dataForkLength": "ok (koly trailer magic; dataForkOffset=0, dataForkLength=5581624, dataForkOffset+dataForkLength=xmlOffset=5581624, 8 blkx block maps)",
+    "windows_cli_version": "proxy429 release v2026.12.23.2",
+    "windows_isolated_http_and_html_checks": "ok"
+  },
+  "workflow_runs": [
+    {
+      "id": 51263945154,
+      "name": "Release",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2,
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51263945154"
+    },
+    {
+      "id": 51263944308,
+      "name": "CI",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2,
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51263944308"
+    }
+  ],
+  "note": "First push had two macOS jobs queued concurrently and cancelled by GitHub after 15m without runner assignment (runner_name empty, no code ran). Rerun-failed-jobs serially on CI (run_attempt=2) then Release (run_attempt=2, event=push) got runners immediately; publish GitHub Release ran via original push event on refs/tags/v2026.12.23.2.",
+  "languages_after_main_push": {
+    "Rust": 3545123,
+    "HTML": 333429,
+    "Shell": 248660,
+    "PowerShell": 120207,
+    "Python": 54513,
+    "Go": 0
+  }
+}
