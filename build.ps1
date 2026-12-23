@@ -13,13 +13,20 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
+$targetDir = $env:CARGO_TARGET_DIR
+if (-not $targetDir) {
+    $targetDir = Join-Path $PSScriptRoot "target"
+} elseif (-not [System.IO.Path]::IsPathRooted($targetDir)) {
+    $targetDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot $targetDir))
+}
+$env:CARGO_TARGET_DIR = $targetDir
+
 $version = $null
 if (Get-Command git -ErrorAction SilentlyContinue) {
-    # Windows PowerShell 5.1 turns native stderr into a terminating error under EAP=Stop
-    # (e.g. `git describe` on an untagged HEAD), so relax it around the probe.
+    # Windows PowerShell 5.1 turns native stderr into a terminating error under EAP=Stop.
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $tag = (git describe --exact-match --tags HEAD 2>$null)
+    $tag = (git describe --exact-match --tags --match "v*" HEAD 2>$null)
     $tagExit = $LASTEXITCODE
     $hash = (git rev-parse --short HEAD 2>$null)
     $hashExit = $LASTEXITCODE
@@ -35,8 +42,7 @@ if (-not $version) { $version = "dev" }
 $env:PROXY429_VERSION = $version
 New-Item -ItemType Directory -Force -Path release | Out-Null
 
-# Match the Go build (-H=windowsgui + systray): the default release is a windowless tray app.
-# -NoTray builds the headless console variant instead; -Tray is accepted for backwards compatibility.
+# Windows default: windowless tray app (GUI subsystem + tray feature), matching Go -H=windowsgui.
 $trayBuild = -not $NoTray
 if ($trayBuild) { $env:P429_GUI_SUBSYSTEM = "1" } else { $env:P429_GUI_SUBSYSTEM = "0" }
 
@@ -49,17 +55,20 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 cargo build --release --locked -p p429-docgen --bin docgen
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Copy-Item -Force target\release\proxy429.exe release\proxy429.exe
-Copy-Item -Force target\release\mock429.exe release\mock429.exe
-Copy-Item -Force target\release\docgen.exe release\docgen.exe
-if (Test-Path docs\usage.md) { Copy-Item -Force docs\usage.md release\usage.md }
-elseif (Test-Path assets\docs\usage.md) { Copy-Item -Force assets\docs\usage.md release\usage.md }
-if (Test-Path assets\config.example.json) { Copy-Item -Force assets\config.example.json release\config.example.json }
+Copy-Item -Force (Join-Path $targetDir "release\proxy429.exe") "release\proxy429.exe"
+Copy-Item -Force (Join-Path $targetDir "release\mock429.exe") "release\mock429.exe"
+Copy-Item -Force (Join-Path $targetDir "release\docgen.exe") "release\docgen.exe"
+Copy-Item -Force "docs\usage.md" "release\usage.md"
+Copy-Item -Force "assets\config.example.json" "release\config.example.json"
 
 & release\docgen.exe -check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($Check) {
-    & release\proxy429.exe --version | Out-Null
+    $got = (& release\proxy429.exe --version | Out-String).Trim()
+    if ($got -ne "proxy429 $version") {
+        Write-Error "version mismatch from release\proxy429.exe: got [$got], want [proxy429 $version]"
+        exit 1
+    }
 }
 Write-Output "BUILD_OK version=$version platform=windows/x86_64 -> release/proxy429.exe"

@@ -1,13 +1,17 @@
-# CI: run the Rust verification pipeline (workspace tests, clippy, build.sh, smoke) on every
-# push to main and every PR, on all three target platforms.
-# Node (console JS checks) and Python 3.12 (tomllib assertions) are pinned via setup actions
-# because the logview script/page tests invoke both on every platform.
+# CI: Rust verification on push to main, every PR, and manual workflow_dispatch.
+# Runs cargo fmt (ubuntu), clippy, workspace tests, tray-feature proxy tests (Windows/macOS),
+# repo hard-rule and coverage gates, build.sh, and end-to-end smoke / watchdog / tray-launch tests
+# on ubuntu-latest (x64), windows-latest (x64), and macos-latest (arm64).
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,6 +21,7 @@ jobs:
   check:
     name: ${{ matrix.os }} (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -40,14 +45,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
-
-      # The committed .cargo/config.toml pins a local cn mirror (rsproxy.cn). GitHub runners use
-      # the official crates.io sparse index instead; Cargo.lock is unaffected.
-      - name: Use the official crates.io index
-        run: rm -f .cargo/config.toml
 
       - uses: actions/setup-node@v4
         with:
@@ -57,15 +57,41 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Cargo tests
-        run: cargo test --workspace --locked
+      # Like gofmt in the Go pipeline, enforce formatting once on an LF checkout.
+      - name: cargo fmt check
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
 
       - name: Cargo clippy
         run: cargo clippy --workspace --all-targets --locked
 
+      - name: Cargo tests
+        run: cargo test --workspace --locked
+
+      # The tray GUI feature is compiled into release builds on Windows and macOS; keep its
+      # tests running in CI so platform-gated tray code cannot rot unnoticed.
+      - name: Cargo tray-feature proxy tests
+        if: matrix.os != 'ubuntu-latest'
+        run: cargo test -p p429-proxy --features tray --locked
+
+      - name: Repository hard-rule gate
+        run: python -B tools/check_repo_rules.py
+
+      - name: Coverage and asset integrity gate
+        if: matrix.os == 'ubuntu-latest'
+        run: python -B tools/coverage/verify_completeness.py
+
       - name: build.sh
         run: bash build.sh
 
-      # Headless end-to-end: mock upstream on 9099 + the just-built binary on 18083/18084 (-no-tray).
+      # Headless end-to-end: mock upstream on 9099 + the just-built binary on 18083/18084 with -no-tray.
       - name: smoke test
         run: bash test/smoke/smoke.sh
+
+      - name: proxycheck watchdog E2E (Windows-only)
+        if: matrix.os == 'windows-latest'
+        run: bash test/smoke/exe-watchdog.sh
+
+      - name: menu-bar tray launch E2E (macOS-only)
+        if: matrix.os == 'macos-latest'
+        run: bash test/smoke/tray-launch-macos.sh
