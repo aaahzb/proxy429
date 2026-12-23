@@ -658,7 +658,7 @@ async fn test_claude_script_sh_lifecycle() {
     let stub_dir = work.path().join("stub");
     sh::write_sh_stubs(&stub_dir).unwrap();
 
-    let rc_name = ".bashrc";
+    let rc_name = sh::bash_rc_name();
     let rc_path = home.join(rc_name);
     let seed = "# user line\nexport FOO=1\n";
     helpers::write_text(&rc_path, seed);

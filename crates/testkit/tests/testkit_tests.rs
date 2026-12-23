@@ -381,11 +381,27 @@ fn sse_helpers_and_child_env_and_js_extract() {
     }
 
     let env = child_env_base(&[("PATH", "C:\\custom"), ("path", "C:\\custom2")]);
-    let path_count = env
+    let path_matches: Vec<_> = env
         .iter()
         .filter(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case("path"))
-        .count();
-    assert_eq!(path_count, 1);
+        .collect();
+    if cfg!(windows) {
+        assert_eq!(path_matches.len(), 1);
+        assert_eq!(path_matches[0].1.to_string_lossy(), "C:\\custom2");
+    } else {
+        assert_eq!(path_matches.len(), 2);
+        let by_key: std::collections::BTreeMap<String, String> = env
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(by_key.get("PATH").map(String::as_str), Some("C:\\custom"));
+        assert_eq!(by_key.get("path").map(String::as_str), Some("C:\\custom2"));
+    }
 
     assert_eq!(
         msys_path(std::path::Path::new("D:\\foo\\bar")),

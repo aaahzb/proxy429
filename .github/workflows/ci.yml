@@ -66,13 +66,13 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked
 
       - name: Cargo tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       # The tray GUI feature is compiled into release builds on Windows and macOS; keep its
       # tests running in CI so platform-gated tray code cannot rot unnoticed.
       - name: Cargo tray-feature proxy tests
         if: matrix.os != 'ubuntu-latest'
-        run: cargo test -p p429-proxy --features tray --locked
+        run: cargo test -p p429-proxy --features tray --locked --no-fail-fast
 
       - name: Repository hard-rule gate
         run: python -B tools/check_repo_rules.py

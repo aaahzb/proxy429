@@ -153,6 +153,14 @@ pub fn msys_forward_path(p: &Path) -> String {
     msys_path(p)
 }
 
+pub fn bash_rc_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        ".bash_profile"
+    } else {
+        ".bashrc"
+    }
+}
+
 /// `D:/...` forward-slash Windows path for native Windows executables (python, powershell, etc.).
 pub fn win_slash_path(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")

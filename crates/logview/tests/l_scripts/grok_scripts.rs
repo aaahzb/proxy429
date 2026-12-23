@@ -54,7 +54,7 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     let stub_holder = tempfile::tempdir().unwrap();
     let (stub_native, _stub_msys) = sh::write_grok_stub(stub_holder.path(), false);
 
-    let rc_name = ".bashrc";
+    let rc_name = sh::bash_rc_name();
     let block_open = "# >>> proxy429 grok build setup >>>";
     let q = "?base=http://127.0.0.1:8081/v1";
 

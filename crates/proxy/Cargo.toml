@@ -67,4 +67,4 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6.0", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.0", default-features = false, features = ["std", "NSApplication", "NSRunningApplication", "NSResponder", "NSEvent", "NSMenu", "NSImage", "NSStatusBar"] }
-objc2-foundation = { version = "0.3.0", default-features = false, features = ["std", "NSString", "NSObjCRuntime", "NSDate"] }
+objc2-foundation = { version = "0.3.0", default-features = false, features = ["std", "NSString", "NSObjCRuntime", "NSDate", "NSRunLoop"] }

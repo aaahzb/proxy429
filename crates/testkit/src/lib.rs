@@ -603,13 +603,17 @@ fn msys_shell_candidates() -> Vec<PathBuf> {
 
     if cfg!(windows) {
         if let Some(path_env) = std::env::var_os("PATH") {
-            for dir in std::env::split_paths(&path_env) {
-                let lower = dir.to_string_lossy().to_lowercase();
-                if lower.contains("\\windows\\system32") || lower.contains("\\windows\\syswow64") {
-                    continue; // skip WSL launcher stubs
+            let dirs: Vec<PathBuf> = std::env::split_paths(&path_env)
+                .into_iter()
+                .filter(|dir| {
+                    let lower = dir.to_string_lossy().to_lowercase();
+                    !lower.contains("\\windows\\system32") && !lower.contains("\\windows\\syswow64")
+                })
+                .collect();
+            for name in ["sh.exe", "bash.exe"] {
+                for dir in &dirs {
+                    push_unique(dir.join(name));
                 }
-                push_unique(dir.join("bash.exe"));
-                push_unique(dir.join("sh.exe"));
             }
         }
     } else {
@@ -654,8 +658,8 @@ fn msys_shell_candidates() -> Vec<PathBuf> {
     for root in roots {
         for rel in [
             "usr/bin/sh.exe",
-            "usr/bin/bash.exe",
             "bin/sh.exe",
+            "usr/bin/bash.exe",
             "bin/bash.exe",
         ] {
             push_unique(root.join(rel));

@@ -1,6 +1,6 @@
 mod support;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1362,7 +1362,7 @@ async fn smoke_grok_sh_xai_api_key_full_lifecycle() {
     let stub_holder = tempfile::tempdir().unwrap();
     let (stub_native, stub_msys) = sh::write_grok_stub(stub_holder.path(), false);
     let q = "?base=http://127.0.0.1:8081/v1";
-    let rc_name = ".bashrc";
+    let rc_name = sh::bash_rc_name();
     let block_open = "# >>> proxy429 grok build setup >>>";
 
     let rig = new_rig();
@@ -1478,16 +1478,16 @@ async fn smoke_grok_sh_xai_api_key_full_lifecycle() {
 async fn smoke_msys_stubs_and_sh_lifecycles() {
     sh::test_msys_sh_available();
     let sh_path = sh::msys_sh();
+    assert!(
+        sh_path.is_file(),
+        "MSYS/POSIX shell must exist: {}",
+        sh_path.display()
+    );
     if cfg!(windows) {
-        assert_eq!(
-            sh_path,
-            PathBuf::from(r"C:\Users\aaahzb\AppData\Local\Programs\Git\usr\bin\sh.exe"),
-            "find_msys_sh path"
-        );
-    } else {
+        let lower = sh_path.to_string_lossy().to_lowercase();
         assert!(
-            sh_path.is_file(),
-            "native POSIX shell must exist: {}",
+            !lower.contains(r"\windows\system32\") && !lower.contains(r"\windows\syswow64\"),
+            "shell must never be a WSL launcher stub: {}",
             sh_path.display()
         );
     }
@@ -1542,7 +1542,8 @@ async fn smoke_msys_stubs_and_sh_lifecycles() {
     // 2) Full TestClaudeScriptSHLifecycle via MSYS sh.exe (Go skipped this on baseline!)
     let home = work.path().join("claude-home");
     std::fs::create_dir_all(&home).unwrap();
-    let rc_path = home.join(".bashrc");
+    let rc_name = sh::bash_rc_name();
+    let rc_path = home.join(rc_name);
     write_lf(&rc_path, "# user line\nexport FOO=1\n");
     let sh_bake_rig = new_rig();
     let script1 = bake_claude_sh(
@@ -1588,8 +1589,9 @@ async fn smoke_msys_stubs_and_sh_lifecycles() {
         .join("backup-proxy429")
         .join("manifest.txt");
     let want_manifest = format!(
-        "format=rc-v1\nrc_file={}/.bashrc\n",
-        sh::msys_forward_path(&home)
+        "format=rc-v1\nrc_file={}/{}\n",
+        sh::msys_forward_path(&home),
+        rc_name
     );
     assert_eq!(read_file_str(&manifest_path), want_manifest);
 
@@ -1628,7 +1630,9 @@ async fn smoke_msys_stubs_and_sh_lifecycles() {
     let ghome = work.path().join("grok-home");
     let ggrok = ghome.join("grokhome");
     std::fs::create_dir_all(&ggrok).unwrap();
-    write_lf(&ghome.join(".bashrc"), "# user line\nexport FOO=1\n");
+    let grc_name = sh::bash_rc_name();
+    let grc_path = ghome.join(grc_name);
+    write_lf(&grc_path, "# user line\nexport FOO=1\n");
     let rig_g = new_rig();
     let bake_g = |q: &str| {
         let st = rig_g.state.clone();
@@ -1666,7 +1670,7 @@ async fn smoke_msys_stubs_and_sh_lifecycles() {
         "grok sh install failed:\n{}",
         sh::combined_output(&g1)
     );
-    let grc = read_file_str(&ghome.join(".bashrc"));
+    let grc = read_file_str(&grc_path);
     assert_eq!(
         grc.matches("# >>> proxy429 grok build setup >>>").count(),
         1
@@ -1676,7 +1680,7 @@ async fn smoke_msys_stubs_and_sh_lifecycles() {
     let marker = ggrok.join("backup-proxy429").join("xai-api-key-created");
     assert_eq!(
         read_file_str(&marker),
-        format!("rc_file={}/.bashrc\n", sh::msys_forward_path(&ghome))
+        format!("rc_file={}/{}\n", sh::msys_forward_path(&ghome), grc_name)
     );
     let gr = bake_g("?action=restore").await;
     std::fs::write(work.path().join("grok-restore.sh"), &gr).unwrap();
@@ -1695,10 +1699,7 @@ async fn smoke_msys_stubs_and_sh_lifecycles() {
         "grok sh restore failed:\n{}",
         sh::combined_output(&g2)
     );
-    assert_eq!(
-        read_file_str(&ghome.join(".bashrc")),
-        "# user line\nexport FOO=1\n"
-    );
+    assert_eq!(read_file_str(&grc_path), "# user line\nexport FOO=1\n");
 }
 
 async fn bake_claude_sh(state: &p429_logview::LogviewState, q: &str) -> Vec<u8> {

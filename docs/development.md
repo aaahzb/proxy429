@@ -110,8 +110,8 @@ The single job `check` uses `timeout-minutes: 60`, `fail-fast: false`, and `shel
 6. `actions/setup-python@v5` with `python-version: '3.12'`
 7. `cargo fmt check` (`cargo fmt --all -- --check`, `if: matrix.os == 'ubuntu-latest'`)
 8. `Cargo clippy` (`cargo clippy --workspace --all-targets --locked`, all three OSes)
-9. `Cargo tests` (`cargo test --workspace --locked`, all three OSes)
-10. `Cargo tray-feature proxy tests` (`cargo test -p p429-proxy --features tray --locked`, `if: matrix.os != 'ubuntu-latest'`)
+9. `Cargo tests` (`cargo test --workspace --locked --no-fail-fast`, all three OSes)
+10. `Cargo tray-feature proxy tests` (`cargo test -p p429-proxy --features tray --locked --no-fail-fast`, `if: matrix.os != 'ubuntu-latest'`)
 11. `Repository hard-rule gate` (`python -B tools/check_repo_rules.py`, all three OSes)
 12. `Coverage and asset integrity gate` (`python -B tools/coverage/verify_completeness.py`, `if: matrix.os == 'ubuntu-latest'`)
 13. `build.sh` (`bash build.sh`, all three OSes)
