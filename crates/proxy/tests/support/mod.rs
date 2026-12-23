@@ -15,42 +15,48 @@ pub use server::*;
 pub use upstream::*;
 
 pub use p429_proxy::test_internals;
-pub use p429_proxy::{
-    clear_stats, clear_stats_window, clear_stats_with_cfg, console_addr, count_traffic_chunks,
-    fatal_startup_error, load_startup_config, main_next_handler, main_pipeline, main_router,
-    parse_cli_args, reload_config, resolve_program_ui_lang, run_from_args, start_server, switch_config,
-    wrap_counting_byte_stream, AppState, AppStateOptions, CliFlags, ClientWatchStream, FlightFinalizer,
-    ForwardCollectResult, ForwardOpts, ForwardProcessor, SearchGuardUsage, SearchGuardWriter,
-    ServerGuard, ServerHandle, StreamLineReader, TrayColor, TrayMenuItemSpec, TrayMenuSpec,
-    TrayPollSnapshot, TrayState, UpstreamClient, UpstreamError, UpstreamResponse, MAX_BODY,
-    forward_to_sink, forward_collect, collect_stream_to_json, collect_stream_to_json_to_sink,
-    collect_stream_to_json_with_status, peek_head_from_bytes, compute_backoff_ra, compute_backoff_ns,
-    compute_backoff_with, should_retry, should_retry_with, deterministic_4xx, deterministic_4xx_with,
-    head_has_error, first_line, truncate, truncate_str, copy_headers, sse_ping_bytes, sse_error_body,
-    write_sse_ping_to, write_sse_error_to, write_sse_upstream_error_to, start_sse_keepalive_to,
-    unix_nanos_now, unix_secs_now, COUNT_TOKENS_PATH,
-};
-pub use p429_proxy::{
-    only_empty_search_results, synthesize_search_guard_sse, SEARCH_GUARD_FIXED_TEXT, VERSION,
-    build_tray_menu_spec, config_menu_item_id, compute_tray_poll_snapshot, kick_tray, logs_label,
-    make_status_icon, make_status_icon_format, notify_tray_cfg_changed, open_log_viewer,
-    parse_config_menu_item_id, poll_tray_decision, quit_label, refresh_list_label, rgba_to_ico,
-    rgba_to_png, should_update_tray, status_circle_pixels, status_rgb_for_state, switch_cfg_label,
-    tray_info, tray_state, tray_stats_observer_for, tray_text, tray_tip, MENU_ID_CONFIG_PREFIX,
-    MENU_ID_LOGS, MENU_ID_QUIT, MENU_ID_REFRESH, MENU_ID_SWITCH_CFG,
-};
 pub use p429_proxy::test_internals::{
     computeBackoff, computeBackoffNs, disableThinkingInBody, getBoolField, getStringField,
     maybeRewriteClassifier, peekHead, peekHeadBytes, sleepWithPing, writeSSEError, writeSSEPing,
     writeSSEUpstreamError,
 };
+pub use p429_proxy::{
+    build_tray_menu_spec, compute_tray_poll_snapshot, config_menu_item_id, kick_tray, logs_label,
+    make_status_icon, make_status_icon_format, notify_tray_cfg_changed, only_empty_search_results,
+    open_log_viewer, parse_config_menu_item_id, poll_tray_decision, quit_label, refresh_list_label,
+    rgba_to_ico, rgba_to_png, should_update_tray, status_circle_pixels, status_rgb_for_state,
+    switch_cfg_label, synthesize_search_guard_sse, tray_info, tray_state, tray_stats_observer_for,
+    tray_text, tray_tip, MENU_ID_CONFIG_PREFIX, MENU_ID_LOGS, MENU_ID_QUIT, MENU_ID_REFRESH,
+    MENU_ID_SWITCH_CFG, SEARCH_GUARD_FIXED_TEXT, VERSION,
+};
+pub use p429_proxy::{
+    clear_stats, clear_stats_window, clear_stats_with_cfg, collect_stream_to_json,
+    collect_stream_to_json_to_sink, collect_stream_to_json_with_status, compute_backoff_ns,
+    compute_backoff_ra, compute_backoff_with, console_addr, copy_headers, count_traffic_chunks,
+    deterministic_4xx, deterministic_4xx_with, fatal_startup_error, first_line, forward_collect,
+    forward_to_sink, head_has_error, load_startup_config, main_next_handler, main_pipeline,
+    main_router, parse_cli_args, peek_head_from_bytes, reload_config, resolve_program_ui_lang,
+    run_from_args, should_retry, should_retry_with, sse_error_body, sse_ping_bytes, start_server,
+    start_sse_keepalive_to, switch_config, truncate, truncate_str, unix_nanos_now, unix_secs_now,
+    wrap_counting_byte_stream, write_sse_error_to, write_sse_ping_to, write_sse_upstream_error_to,
+    AppState, AppStateOptions, CliFlags, ClientWatchStream, FlightFinalizer, ForwardCollectResult,
+    ForwardOpts, ForwardProcessor, SearchGuardUsage, SearchGuardWriter, ServerGuard, ServerHandle,
+    StreamLineReader, TrayColor, TrayMenuItemSpec, TrayMenuSpec, TrayPollSnapshot, TrayState,
+    UpstreamClient, UpstreamError, UpstreamResponse, COUNT_TOKENS_PATH, MAX_BODY,
+};
 
 pub use p429_config::{
     classifier_convert_off2low, classifier_thinking_mode_for, effective_search_guard, load_config,
-    match_model, match_route_rule, parse_config, salvage_config, ClassifierRoute, ClassifierSource,
-    Config, ConfigPresence, ConfigState, EnhanceSearchConfig, FastRoute, LazyApplyConfig,
-    MultimodalRoute, RouteRule, SearchRoute, CLASSIFIER_CC, CLASSIFIER_CODEX, CLASSIFIER_GROK,
-    CLASSIFIER_NONE, ClassifierCC, ClassifierCodex, ClassifierGrok, ClassifierNone,
+    match_model, match_route_rule, parse_config, salvage_config, ClassifierCC, ClassifierCodex,
+    ClassifierGrok, ClassifierNone, ClassifierRoute, ClassifierSource, Config, ConfigPresence,
+    ConfigState, EnhanceSearchConfig, FastRoute, LazyApplyConfig, MultimodalRoute, RouteRule,
+    SearchRoute, CLASSIFIER_CC, CLASSIFIER_CODEX, CLASSIFIER_GROK, CLASSIFIER_NONE,
+};
+pub use p429_pipeline::{
+    http_plain_error, BufferSink, ByteSink, ByteStream, DownMsg, FlightTap, N2LMode, NextHandler,
+    ProxyError, ProxyRequest, ProxyResponse, RequestMeta, ResponseControl, SearchReplayCtx,
+    SharedFut, TranslatedKind, WriterKind, DEFAULT_LOCAL_ADDR, N2L_NONE, N2L_STEALTH, N2L_TRY_ON,
+    TRANSLATED_CHAT, TRANSLATED_RESPONSES, TRANSLATED_RESPONSES_RAW,
 };
 pub use p429_recorder::{
     cache_hit_rate, classify_cache_observation, compact_result, conv_key_of, find_req_body,
@@ -59,17 +65,11 @@ pub use p429_recorder::{
     parse_responses_stream_stats, parse_responses_stream_stats_opt, parse_responses_tool_done,
     parse_responses_tool_name, parse_responses_tool_start, parse_sse_stats, parse_sse_stats_opt,
     parse_tool_args_delta, parse_tool_block_stop, parse_tool_call_name, parse_tool_call_start,
-    rollback_usage_stats, stage_color, FinishedFlight, Flight, FlightInner, FlightSnapshot, HeatMap,
-    HeatSlot, LiveStats, LiveStatsSnapshot, OpenToolCall, RecorderState, StatsInner, ToolCallStart,
-    UsageAccumulator, HEAT_SLOTS, MAX_LOG_BUF, OBS_ALIVE, OBS_DEAD, OBS_NONE, ROUTE_CLASSIFIER,
-    ROUTE_FAST, ROUTE_MULTIMODAL, ROUTE_PASSTHROUGH, ROUTE_PATTERN, ROUTE_SEARCH, STAGE_ATTEMPT,
-    STAGE_FORWARD, STAGE_REQUEST, STAGE_ROUTE,
-};
-pub use p429_pipeline::{
-    http_plain_error, BufferSink, ByteSink, ByteStream, DownMsg, FlightTap, N2LMode, NextHandler,
-    ProxyError, ProxyRequest, ProxyResponse, RequestMeta, ResponseControl, SearchReplayCtx,
-    SharedFut, TranslatedKind, WriterKind, DEFAULT_LOCAL_ADDR, N2L_NONE, N2L_STEALTH, N2L_TRY_ON,
-    TRANSLATED_CHAT, TRANSLATED_RESPONSES, TRANSLATED_RESPONSES_RAW,
+    rollback_usage_stats, stage_color, FinishedFlight, Flight, FlightInner, FlightSnapshot,
+    HeatMap, HeatSlot, LiveStats, LiveStatsSnapshot, OpenToolCall, RecorderState, StatsInner,
+    ToolCallStart, UsageAccumulator, HEAT_SLOTS, MAX_LOG_BUF, OBS_ALIVE, OBS_DEAD, OBS_NONE,
+    ROUTE_CLASSIFIER, ROUTE_FAST, ROUTE_MULTIMODAL, ROUTE_PASSTHROUGH, ROUTE_PATTERN, ROUTE_SEARCH,
+    STAGE_ATTEMPT, STAGE_FORWARD, STAGE_REQUEST, STAGE_ROUTE,
 };
 
 pub use std::collections::{BTreeMap, HashMap};
@@ -199,7 +199,11 @@ impl ProxyRigBuilder {
     }
 
     pub fn ui_lang(mut self, lang: &str) -> Self {
-        self.options.ui_lang = if lang.is_empty() { None } else { Some(lang.to_string()) };
+        self.options.ui_lang = if lang.is_empty() {
+            None
+        } else {
+            Some(lang.to_string())
+        };
         self
     }
 
@@ -433,7 +437,11 @@ impl RespOut {
 
 impl From<(u16, HeaderMap, Vec<u8>)> for RespOut {
     fn from((status, headers, body): (u16, HeaderMap, Vec<u8>)) -> Self {
-        Self { status, headers, body }
+        Self {
+            status,
+            headers,
+            body,
+        }
     }
 }
 
@@ -502,7 +510,10 @@ pub async fn call_next_in_process(next: &NextHandler, mut req: ProxyRequest) -> 
         Ok(r) => collect_proxy_resp_out(r).await,
         Err(e) => {
             let mut headers = HeaderMap::new();
-            headers.insert("content-type", HeaderValue::from_static("text/plain; charset=utf-8"));
+            headers.insert(
+                "content-type",
+                HeaderValue::from_static("text/plain; charset=utf-8"),
+            );
             RespOut {
                 status: 502,
                 headers,
@@ -578,7 +589,12 @@ pub async fn call_responses_in_process(
     body: &str,
 ) -> RespOut {
     let next = p429_translate::responses_handler(app.translate.clone(), main_next_handler(app));
-    let req = make_req(method, path_and_query, &[("Content-Type", "application/json")], body.as_bytes().to_vec());
+    let req = make_req(
+        method,
+        path_and_query,
+        &[("Content-Type", "application/json")],
+        body.as_bytes().to_vec(),
+    );
     call_next_in_process(&next, req).await
 }
 
@@ -588,8 +604,14 @@ pub async fn call_chat_in_process(
     path_and_query: &str,
     body: &str,
 ) -> RespOut {
-    let next = p429_translate::chat_completions_handler(app.translate.clone(), main_next_handler(app));
-    let req = make_req(method, path_and_query, &[("Content-Type", "application/json")], body.as_bytes().to_vec());
+    let next =
+        p429_translate::chat_completions_handler(app.translate.clone(), main_next_handler(app));
+    let req = make_req(
+        method,
+        path_and_query,
+        &[("Content-Type", "application/json")],
+        body.as_bytes().to_vec(),
+    );
     call_next_in_process(&next, req).await
 }
 
@@ -600,7 +622,12 @@ pub async fn call_alpha_in_process(
     body: &str,
 ) -> RespOut {
     let next = p429_translate::alpha_search_handler(app.translate.clone(), main_next_handler(app));
-    let req = make_req(method, path_and_query, &[("Content-Type", "application/json")], body.as_bytes().to_vec());
+    let req = make_req(
+        method,
+        path_and_query,
+        &[("Content-Type", "application/json")],
+        body.as_bytes().to_vec(),
+    );
     call_next_in_process(&next, req).await
 }
 
@@ -647,7 +674,9 @@ pub async fn http_client_call(
     let status = resp.status().as_u16();
     let headers_out = resp.headers().clone();
     let mut buf = Vec::new();
-    while let Ok(Ok(Some(chunk))) = tokio::time::timeout(Duration::from_secs(30), resp.chunk()).await {
+    while let Ok(Ok(Some(chunk))) =
+        tokio::time::timeout(Duration::from_secs(30), resp.chunk()).await
+    {
         buf.extend_from_slice(&chunk);
         if buf.len() > MAX_BODY {
             break;
@@ -691,7 +720,8 @@ pub async fn call_logview_router(
     let mut req = builder
         .body(axum::body::Body::from(body.to_string()))
         .expect("build axum logview request");
-    req.extensions_mut().insert(axum::extract::ConnectInfo(addr));
+    req.extensions_mut()
+        .insert(axum::extract::ConnectInfo(addr));
     let router = p429_logview::router(app.logview.clone());
     let resp = router.oneshot(req).await.expect("logview router oneshot");
     let status = resp.status().as_u16();
@@ -719,11 +749,7 @@ pub async fn recent_flights_json(app: &Arc<AppState>) -> String {
     String::from_utf8_lossy(&body).into_owned()
 }
 
-pub async fn poll_recent_flights_until<F>(
-    app: &Arc<AppState>,
-    pred: F,
-    max_iters: usize,
-) -> String
+pub async fn poll_recent_flights_until<F>(app: &Arc<AppState>, pred: F, max_iters: usize) -> String
 where
     F: Fn(&str) -> bool,
 {

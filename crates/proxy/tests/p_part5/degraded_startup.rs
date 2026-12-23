@@ -86,7 +86,8 @@ fn test_degraded_reload_recovers() {
     );
     let cur = rig.app.config.current();
     assert!(
-        cur.as_ref().map_or(false, |c| c.listen == "127.0.0.1:19194"),
+        cur.as_ref()
+            .map_or(false, |c| c.listen == "127.0.0.1:19194"),
         "fixed config not applied: {:?}",
         cur
     );

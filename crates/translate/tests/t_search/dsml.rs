@@ -3,7 +3,10 @@
 use http::header::CONTENT_TYPE;
 use http::HeaderValue;
 use p429_translate::test_internals as ti;
-use p429_translate::{anthropic_to_responses_object_opt, split_dsml_text, DsmlCall, DsmlEvent, DsmlEventKind, TranslatingWriter};
+use p429_translate::{
+    anthropic_to_responses_object_opt, split_dsml_text, DsmlCall, DsmlEvent, DsmlEventKind,
+    TranslatingWriter,
+};
 use serde_json::{json, Map, Value};
 
 const DSML_LEAKED_TEXT: &str = "我先查询广州的实时天气和今天的预报。\n\n\
@@ -61,7 +64,10 @@ fn assert_exec_command_call(call: &DsmlCall) {
 #[test]
 fn test_dsml_recovers_leaked_envelope() {
     let (text, calls) = collect_dsml_events(&split_dsml_text(DSML_LEAKED_TEXT));
-    assert_eq!(text, "我先查询广州的实时天气和今天的预报。\n\n", "text = {text:?}");
+    assert_eq!(
+        text, "我先查询广州的实时天气和今天的预报。\n\n",
+        "text = {text:?}"
+    );
     assert_eq!(calls.len(), 1, "calls = {}, want 1", calls.len());
     assert_exec_command_call(&calls[0]);
 }
@@ -76,8 +82,14 @@ fn test_dsml_scanner_chunk_boundaries() {
     }
     all_evs.extend(sc.flush());
     let (text, calls) = collect_dsml_events(&all_evs);
-    assert!(!text.contains("DSML") && !text.contains("exec_command"), "markup leaked into text: {text:?}");
-    assert_eq!(text, "我先查询广州的实时天气和今天的预报。\n\n", "text = {text:?}");
+    assert!(
+        !text.contains("DSML") && !text.contains("exec_command"),
+        "markup leaked into text: {text:?}"
+    );
+    assert_eq!(
+        text, "我先查询广州的实时天气和今天的预报。\n\n",
+        "text = {text:?}"
+    );
     assert_eq!(calls.len(), 1, "calls = {}, want 1", calls.len());
     assert_exec_command_call(&calls[0]);
 }
@@ -102,7 +114,11 @@ fn test_dsml_official_and_halfwidth_variants() {
         assert_eq!(text, "前言\n", "{name}: text = {text:?}");
         assert_eq!(calls.len(), 1, "{name}: calls len = {}", calls.len());
         assert_eq!(calls[0].name, "shell", "{name}: call name");
-        assert_eq!(calls[0].args.get("command"), Some(&json!("ls -la")), "{name}: calls = {calls:?}");
+        assert_eq!(
+            calls[0].args.get("command"),
+            Some(&json!("ls -la")),
+            "{name}: calls = {calls:?}"
+        );
     }
 }
 
@@ -119,7 +135,11 @@ fn test_dsml_parallel_calls_and_trailing_text() {
     assert_eq!(calls[0].name, "first", "calls = {calls:?}");
     assert_eq!(calls[1].name, "second", "calls = {calls:?}");
     assert_eq!(
-        calls[0].args.get("x").and_then(|v| v.as_array()).map(|a| a.len()),
+        calls[0]
+            .args
+            .get("x")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len()),
         Some(2),
         "first.x = {:?}",
         calls[0].args.get("x")
@@ -143,7 +163,11 @@ fn test_dsml_truncated_envelope_recovers_complete_call() {
     assert_eq!(text, "", "text = {text:?}, want empty");
     assert_eq!(calls.len(), 1, "calls len = {}", calls.len());
     assert_eq!(calls[0].name, "exec_command", "calls = {calls:?}");
-    assert_eq!(calls[0].args.get("cmd"), Some(&json!("echo hi")), "calls = {calls:?}");
+    assert_eq!(
+        calls[0].args.get("cmd"),
+        Some(&json!("echo hi")),
+        "calls = {calls:?}"
+    );
 }
 
 // Go TestDSMLTruncatedInvokeDropped (dsml_test.go:161-173)
@@ -154,7 +178,10 @@ fn test_dsml_truncated_invoke_dropped() {
 <｜｜DSML｜｜ parameter name=\"cmd\" string=\"true\">rm -rf /";
     let (text, calls) = collect_dsml_events(&split_dsml_text(src));
     assert_eq!(text, "", "text = {text:?}, want empty");
-    assert!(calls.is_empty(), "truncated invoke must not produce a call: {calls:?}");
+    assert!(
+        calls.is_empty(),
+        "truncated invoke must not produce a call: {calls:?}"
+    );
 }
 
 // Go TestDSMLPlainTextUnchanged (dsml_test.go:174-192)
@@ -191,18 +218,48 @@ fn test_dsml_buffered_conversion() {
     .clone();
     // Go passes nil reg -> None enables DSML recovery.
     let obj = anthropic_to_responses_object_opt(&msg, "gpt-5-codex", None, None, false);
-    let out = obj.get("output").and_then(|v| v.as_array()).expect("output array");
-    assert_eq!(out.len(), 2, "output items = {}, want 2: {out:?}", out.len());
+    let out = obj
+        .get("output")
+        .and_then(|v| v.as_array())
+        .expect("output array");
+    assert_eq!(
+        out.len(),
+        2,
+        "output items = {}, want 2: {out:?}",
+        out.len()
+    );
     let msg_item = out[0].as_object().expect("first item map");
-    assert_eq!(msg_item.get("type").and_then(|v| v.as_str()), Some("message"), "first item type = {:?}", msg_item.get("type"));
-    let content_arr = msg_item.get("content").and_then(|v| v.as_array()).expect("content array");
+    assert_eq!(
+        msg_item.get("type").and_then(|v| v.as_str()),
+        Some("message"),
+        "first item type = {:?}",
+        msg_item.get("type")
+    );
+    let content_arr = msg_item
+        .get("content")
+        .and_then(|v| v.as_array())
+        .expect("content array");
     let content = content_arr[0].as_object().expect("content[0] map");
-    let got = content.get("text").and_then(|v| v.as_str()).expect("text string");
+    let got = content
+        .get("text")
+        .and_then(|v| v.as_str())
+        .expect("text string");
     assert!(!got.contains("DSML"), "markup leaked: {got:?}");
     let call = out[1].as_object().expect("second item map");
-    assert_eq!(call.get("type").and_then(|v| v.as_str()), Some("function_call"), "second item = {call:?}");
-    assert_eq!(call.get("name").and_then(|v| v.as_str()), Some("exec_command"), "second item = {call:?}");
-    let args_str = call.get("arguments").and_then(|v| v.as_str()).expect("arguments string");
+    assert_eq!(
+        call.get("type").and_then(|v| v.as_str()),
+        Some("function_call"),
+        "second item = {call:?}"
+    );
+    assert_eq!(
+        call.get("name").and_then(|v| v.as_str()),
+        Some("exec_command"),
+        "second item = {call:?}"
+    );
+    let args_str = call
+        .get("arguments")
+        .and_then(|v| v.as_str())
+        .expect("arguments string");
     let args: Value = serde_json::from_str(args_str).expect("arguments JSON parses");
     assert_eq!(
         args.get("yield_time_ms").and_then(|v| v.as_f64()),
@@ -242,7 +299,8 @@ fn test_dsml_streaming_events() {
     sse.push_str("data: {\"type\":\"message_stop\"}\n\n");
 
     let mut tw = TranslatingWriter::new(true, "gpt-5-codex", None);
-    tw.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    tw.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
     tw.set_status(200);
     tw.write(sse.as_bytes());
     tw.finish();
@@ -255,14 +313,28 @@ fn test_dsml_streaming_events() {
     for (i, name) in names.iter().enumerate() {
         match name.as_str() {
             "response.output_text.delta" => {
-                streamed_text.push_str(datas[i].get("delta").and_then(|v| v.as_str()).expect("delta string"));
+                streamed_text.push_str(
+                    datas[i]
+                        .get("delta")
+                        .and_then(|v| v.as_str())
+                        .expect("delta string"),
+                );
             }
             "response.output_text.done" => {
-                let t = datas[i].get("text").and_then(|v| v.as_str()).expect("done text string");
-                assert!(!t.contains("DSML"), "markup leaked in output_text.done: {t:?}");
+                let t = datas[i]
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .expect("done text string");
+                assert!(
+                    !t.contains("DSML"),
+                    "markup leaked in output_text.done: {t:?}"
+                );
             }
             "response.output_item.done" => {
-                let item = datas[i].get("item").and_then(|v| v.as_object()).expect("item object");
+                let item = datas[i]
+                    .get("item")
+                    .and_then(|v| v.as_object())
+                    .expect("item object");
                 if item.get("type").and_then(|v| v.as_str()) == Some("function_call") {
                     call_item = Some(item.clone());
                 }
@@ -271,17 +343,50 @@ fn test_dsml_streaming_events() {
         }
     }
     assert!(
-        !streamed_text.contains("DSML") && streamed_text == "我先查询广州的实时天气和今天的预报。\n\n",
+        !streamed_text.contains("DSML")
+            && streamed_text == "我先查询广州的实时天气和今天的预报。\n\n",
         "streamed text = {streamed_text:?}"
     );
     let call_item = call_item.expect("no function_call item reached the client");
-    assert_eq!(call_item.get("name").and_then(|v| v.as_str()), Some("exec_command"), "call name = {:?}", call_item.get("name"));
-    let args = call_item.get("arguments").and_then(|v| v.as_str()).unwrap_or("");
-    assert!(args.contains("\"yield_time_ms\":30000"), "arguments = {args:?}");
+    assert_eq!(
+        call_item.get("name").and_then(|v| v.as_str()),
+        Some("exec_command"),
+        "call name = {:?}",
+        call_item.get("name")
+    );
+    let args = call_item
+        .get("arguments")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert!(
+        args.contains("\"yield_time_ms\":30000"),
+        "arguments = {args:?}"
+    );
 
-    let final_obj = datas.last().expect("non-empty datas").get("response").and_then(|v| v.as_object()).expect("final response");
-    let output = final_obj.get("output").and_then(|v| v.as_array()).expect("final output array");
-    assert_eq!(output.len(), 2, "final output items = {}, want 2", output.len());
-    assert_eq!(output[0].get("type").and_then(|v| v.as_str()), Some("message"), "final output[0] type");
-    assert_eq!(output[1].get("type").and_then(|v| v.as_str()), Some("function_call"), "final output[1] type");
+    let final_obj = datas
+        .last()
+        .expect("non-empty datas")
+        .get("response")
+        .and_then(|v| v.as_object())
+        .expect("final response");
+    let output = final_obj
+        .get("output")
+        .and_then(|v| v.as_array())
+        .expect("final output array");
+    assert_eq!(
+        output.len(),
+        2,
+        "final output items = {}, want 2",
+        output.len()
+    );
+    assert_eq!(
+        output[0].get("type").and_then(|v| v.as_str()),
+        Some("message"),
+        "final output[0] type"
+    );
+    assert_eq!(
+        output[1].get("type").and_then(|v| v.as_str()),
+        Some("function_call"),
+        "final output[1] type"
+    );
 }

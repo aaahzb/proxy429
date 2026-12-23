@@ -258,7 +258,10 @@ impl Scanner {
                 }
                 _ => self.error(c, "in string escape code"),
             },
-            Step::InStringEscU | Step::InStringEscU1 | Step::InStringEscU12 | Step::InStringEscU123 => {
+            Step::InStringEscU
+            | Step::InStringEscU1
+            | Step::InStringEscU12
+            | Step::InStringEscU123 => {
                 if is_hex(c) {
                     self.step = match self.step {
                         Step::InStringEscU => Step::InStringEscU1,
@@ -501,7 +504,10 @@ pub fn read_first_value_span(data: &[u8]) -> Result<(usize, usize), String> {
                 }
             }
             SCAN_ERROR => {
-                return Err(scan.err.clone().unwrap_or_else(|| "invalid JSON".to_string()));
+                return Err(scan
+                    .err
+                    .clone()
+                    .unwrap_or_else(|| "invalid JSON".to_string()));
             }
             _ => {}
         }
@@ -560,8 +566,7 @@ fn token_end(b: &[u8], pos: usize) -> usize {
         }
         _ => {
             let mut i = pos;
-            while i < b.len()
-                && !matches!(b[i], b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+            while i < b.len() && !matches!(b[i], b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
             {
                 i += 1;
             }
@@ -729,8 +734,7 @@ fn kind_name(val: &[u8]) -> &'static str {
 
 const TYPE_LANG: &str = r#"struct { Lang string "json:\"lang\"" }"#;
 const TYPE_NAME: &str = r#"struct { Name string "json:\"name\"" }"#;
-const TYPE_OLD_NEW: &str =
-    r#"struct { Old string "json:\"old\""; New string "json:\"new\"" }"#;
+const TYPE_OLD_NEW: &str = r#"struct { Old string "json:\"old\""; New string "json:\"new\"" }"#;
 const TYPE_N: &str = r#"struct { N int "json:\"n\"" }"#;
 
 pub fn decode_lang_body(data: &[u8]) -> Result<String, String> {
@@ -827,7 +831,11 @@ fn format_go_float(f: f64) -> String {
         .map(|n| n.to_string())
         .unwrap_or_else(|| format!("{f}"));
     let negative = ryu_str.starts_with('-');
-    let unsigned = if negative { &ryu_str[1..] } else { &ryu_str[..] };
+    let unsigned = if negative {
+        &ryu_str[1..]
+    } else {
+        &ryu_str[..]
+    };
     let (mant_part, exp_part) = match unsigned.find(['e', 'E']) {
         Some(p) => (
             &unsigned[..p],
@@ -968,7 +976,10 @@ mod tests {
             #[serde(rename = "a")]
             a: &'static str,
         }
-        let b = go_json_encode(&S { b: 2, a: "<>&\u{2028}\u{2029}" });
+        let b = go_json_encode(&S {
+            b: 2,
+            a: "<>&\u{2028}\u{2029}",
+        });
         assert_eq!(
             String::from_utf8(b).unwrap(),
             "{\"b\":2,\"a\":\"\\u003c\\u003e\\u0026\\u2028\\u2029\"}\n"
@@ -979,7 +990,10 @@ mod tests {
     fn decoder_matches_go_probe() {
         assert_eq!(decode_lang_body(b"").unwrap_err(), "EOF");
         assert_eq!(decode_lang_body(b"  \n\t ").unwrap_err(), "EOF");
-        assert_eq!(decode_lang_body(br#"{"upstream":"#).unwrap_err(), "unexpected EOF");
+        assert_eq!(
+            decode_lang_body(br#"{"upstream":"#).unwrap_err(),
+            "unexpected EOF"
+        );
         assert_eq!(
             decode_lang_body(br#"{"lang":123}"#).unwrap_err(),
             "json: cannot unmarshal number into Go struct field .lang of type string"
@@ -993,17 +1007,38 @@ mod tests {
             r"invalid character '\'' looking for beginning of object key string"
         );
         assert_eq!(decode_lang_body(b"null").unwrap(), "");
-        assert_eq!(decode_lang_body(br#"{"lang":"en"} trailing"#).unwrap(), "en");
+        assert_eq!(
+            decode_lang_body(br#"{"lang":"en"} trailing"#).unwrap(),
+            "en"
+        );
         assert_eq!(decode_lang_body(br#"{"lang":"en"}x"#).unwrap(), "en");
         assert_eq!(decode_lang_body(br#"{"LANG":"en"}"#).unwrap(), "en");
-        assert_eq!(decode_lang_body(br#"{"lang":"\q"}"#).unwrap_err(), "invalid character 'q' in string escape code");
-        assert_eq!(decode_n_body(br#"{"n":1.5}"#).unwrap_err(), "json: cannot unmarshal number 1.5 into Go struct field .n of type int");
-        assert_eq!(decode_n_body(br#"{"n":1e2}"#).unwrap_err(), "json: cannot unmarshal number 1e2 into Go struct field .n of type int");
+        assert_eq!(
+            decode_lang_body(br#"{"lang":"\q"}"#).unwrap_err(),
+            "invalid character 'q' in string escape code"
+        );
+        assert_eq!(
+            decode_n_body(br#"{"n":1.5}"#).unwrap_err(),
+            "json: cannot unmarshal number 1.5 into Go struct field .n of type int"
+        );
+        assert_eq!(
+            decode_n_body(br#"{"n":1e2}"#).unwrap_err(),
+            "json: cannot unmarshal number 1e2 into Go struct field .n of type int"
+        );
         assert_eq!(decode_n_body(br#"{"n":-0}"#).unwrap(), 0);
         assert_eq!(decode_n_body(br#"{"n":null}"#).unwrap(), 0);
-        assert_eq!(decode_n_body(b"\x0b{}").unwrap_err(), r"invalid character '\v' looking for beginning of value");
-        assert_eq!(decode_n_body(&[0xe4]).unwrap_err(), "invalid character 'ä' looking for beginning of value");
-        assert_eq!(decode_n_body(&[0xa0]).unwrap_err(), r"invalid character '\u00a0' looking for beginning of value");
+        assert_eq!(
+            decode_n_body(b"\x0b{}").unwrap_err(),
+            r"invalid character '\v' looking for beginning of value"
+        );
+        assert_eq!(
+            decode_n_body(&[0xe4]).unwrap_err(),
+            "invalid character 'ä' looking for beginning of value"
+        );
+        assert_eq!(
+            decode_n_body(&[0xa0]).unwrap_err(),
+            r"invalid character '\u00a0' looking for beginning of value"
+        );
     }
 
     #[test]
@@ -1016,14 +1051,8 @@ mod tests {
             go_query_get(Some("a=1;b=2&base=http://ok"), "base"),
             "http://ok"
         );
-        assert_eq!(
-            go_query_get(Some("a=1;b=2"), "a"),
-            ""
-        );
-        assert_eq!(
-            go_query_get(Some("base=http://a%zz&ctx=5"), "base"),
-            ""
-        );
+        assert_eq!(go_query_get(Some("a=1;b=2"), "a"), "");
+        assert_eq!(go_query_get(Some("base=http://a%zz&ctx=5"), "base"), "");
         assert_eq!(go_query_get(Some("base=http://a%zz&ctx=5"), "ctx"), "5");
         assert_eq!(go_query_get(Some("base=a+b%20c"), "base"), "a b c");
         assert_eq!(go_query_get(None, "base"), "");

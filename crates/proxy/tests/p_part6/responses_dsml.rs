@@ -42,7 +42,9 @@ fn dsml_mock_sse(text: &str) -> String {
         sb.push_str("\n\n");
         i += 9;
     }
-    sb.push_str("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n");
+    sb.push_str(
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+    );
     sb.push_str("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":40}}\n\n");
     sb.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
     sb
@@ -137,7 +139,12 @@ async fn test_responses_handler_recovers_dsml_tool_call() {
         None => panic!("no function_call item reached the client"),
     };
     let name = call_item.get("name").and_then(|v| v.as_str());
-    assert_eq!(name, Some("exec_command"), "call name = {:?}", call_item.get("name"));
+    assert_eq!(
+        name,
+        Some("exec_command"),
+        "call name = {:?}",
+        call_item.get("name")
+    );
     let args = call_item
         .get("arguments")
         .and_then(|v| v.as_str())
@@ -153,8 +160,14 @@ async fn test_responses_handler_recovers_dsml_tool_call() {
         "final output items = {}, want 2",
         final_output.len()
     );
-    let t0 = final_output[0].get("type").and_then(|v| v.as_str()).unwrap_or("");
-    let t1 = final_output[1].get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let t0 = final_output[0]
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let t1 = final_output[1]
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     assert!(
         t0 == "message" && t1 == "function_call",
         "final output types = {:?}, {:?}",

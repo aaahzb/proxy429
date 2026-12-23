@@ -28,7 +28,10 @@ pub(crate) fn bytes_contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// Go `waitFinishedCount(t, want)`: bounded poll until the finished ring holds `want` rows.
-pub(crate) async fn wait_finished_count(rig: &support::ProxyRig, want: usize) -> Vec<support::FinishedFlight> {
+pub(crate) async fn wait_finished_count(
+    rig: &support::ProxyRig,
+    want: usize,
+) -> Vec<support::FinishedFlight> {
     let ok = support::wait_until(Duration::from_secs(5), || async {
         rig.app.recorder.finished.snapshot().len() >= want
     })

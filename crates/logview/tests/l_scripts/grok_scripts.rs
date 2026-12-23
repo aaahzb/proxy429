@@ -10,16 +10,45 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     sh::test_msys_sh_available();
     let probe_dir = tempfile::tempdir().unwrap();
     let probe_env = sh::sh_child_env(probe_dir.path(), &[], &[]);
-    let probe = sh::run_sh_c("printf '%s\\n' \"$BASH_VERSION\"", &probe_env, probe_dir.path(), 15).await;
-    assert!(probe.status.success(), "sh probe failed: {}", sh::combined_output(&probe));
+    let probe = sh::run_sh_c(
+        "printf '%s\\n' \"$BASH_VERSION\"",
+        &probe_env,
+        probe_dir.path(),
+        15,
+    )
+    .await;
+    assert!(
+        probe.status.success(),
+        "sh probe failed: {}",
+        sh::combined_output(&probe)
+    );
     let ptxt = String::from_utf8_lossy(&probe.stdout);
     if cfg!(windows) {
-        let probe2 = sh::run_sh_c("[ -d /c/Windows ] && echo IS_MSYS", &probe_env, probe_dir.path(), 15).await;
-        assert!(probe2.status.success(), "MSYS sh probe failed: {}", sh::combined_output(&probe2));
-        assert!(String::from_utf8_lossy(&probe2.stdout).contains("IS_MSYS"), "shell must be MSYS (sees /c/Windows)");
-        assert!(ptxt.contains("5."), "expected bash 5.x BASH_VERSION, got:\n{ptxt}");
+        let probe2 = sh::run_sh_c(
+            "[ -d /c/Windows ] && echo IS_MSYS",
+            &probe_env,
+            probe_dir.path(),
+            15,
+        )
+        .await;
+        assert!(
+            probe2.status.success(),
+            "MSYS sh probe failed: {}",
+            sh::combined_output(&probe2)
+        );
+        assert!(
+            String::from_utf8_lossy(&probe2.stdout).contains("IS_MSYS"),
+            "shell must be MSYS (sees /c/Windows)"
+        );
+        assert!(
+            ptxt.contains("5."),
+            "expected bash 5.x BASH_VERSION, got:\n{ptxt}"
+        );
     } else if !ptxt.trim().is_empty() {
-        assert!(ptxt.contains('.'), "expected a bash version string, got:\n{ptxt}");
+        assert!(
+            ptxt.contains('.'),
+            "expected a bash version string, got:\n{ptxt}"
+        );
     }
 
     let stub_holder = tempfile::tempdir().unwrap();
@@ -60,7 +89,11 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
                 .await
                 .expect("grok sh process run completed without timeout/spawn error");
             let text = sh::combined_output(&out);
-            assert!(out.status.success(), "grok sh script failed ({:?}):\n{text}", out.status.code());
+            assert!(
+                out.status.success(),
+                "grok sh script failed ({:?}):\n{text}",
+                out.status.code()
+            );
             text
         }
     };
@@ -76,11 +109,22 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
 
     let out1 = run(&home1, &gh1, q, b"").await;
     let rct1 = helpers::read_text(&rc1);
-    assert_eq!(rct1.matches(block_open).count(), 1, "install must write exactly one XAI_API_KEY block:\n{rct1}");
-    for want in ["# user line", "export FOO=1", "export XAI_API_KEY='proxy429'"] {
+    assert_eq!(
+        rct1.matches(block_open).count(),
+        1,
+        "install must write exactly one XAI_API_KEY block:\n{rct1}"
+    );
+    for want in [
+        "# user line",
+        "export FOO=1",
+        "export XAI_API_KEY='proxy429'",
+    ] {
         assert!(rct1.contains(want), "rc missing {want:?}:\n{rct1}");
     }
-    assert!(out1.contains("XAI_API_KEY placeholder written to"), "install output missing placeholder notice:\n{out1}");
+    assert!(
+        out1.contains("XAI_API_KEY placeholder written to"),
+        "install output missing placeholder notice:\n{out1}"
+    );
     let marker = gh1.join("backup-proxy429").join("xai-api-key-created");
     assert_eq!(
         helpers::read_text(&marker),
@@ -89,14 +133,27 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     );
 
     run(&home1, &gh1, q, b"").await;
-    assert_eq!(helpers::read_text(&rc1).matches(block_open).count(), 1, "rerun must keep exactly one block");
+    assert_eq!(
+        helpers::read_text(&rc1).matches(block_open).count(),
+        1,
+        "rerun must keep exactly one block"
+    );
 
     run(&home1, &gh1, "?action=restore", b"y\n").await;
     let rc1_after = helpers::read_text(&rc1);
-    assert!(!rc1_after.contains(block_open) && !rc1_after.contains("XAI_API_KEY"), "restore left proxy429 block:\n{rc1_after}");
-    assert!(rc1_after.contains("# user line") && rc1_after.contains("export FOO=1"), "restore lost user rc lines:\n{rc1_after}");
+    assert!(
+        !rc1_after.contains(block_open) && !rc1_after.contains("XAI_API_KEY"),
+        "restore left proxy429 block:\n{rc1_after}"
+    );
+    assert!(
+        rc1_after.contains("# user line") && rc1_after.contains("export FOO=1"),
+        "restore lost user rc lines:\n{rc1_after}"
+    );
     assert_eq!(rc1_after, "# user line\nexport FOO=1\n");
-    helpers::assert_not_exists(&gh1.join("backup-proxy429"), "restore must delete backup dir");
+    helpers::assert_not_exists(
+        &gh1.join("backup-proxy429"),
+        "restore must delete backup dir",
+    );
 
     // 2) pre-existing XAI_API_KEY exported by startup file is never overridden
     let dir2 = tempfile::tempdir().unwrap();
@@ -106,9 +163,19 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     let rc2 = home2.join(rc_name);
     helpers::write_text(&rc2, "export XAI_API_KEY='sk-real'\n");
     let out2 = run(&home2, &gh2, q, b"").await;
-    assert!(!helpers::read_text(&rc2).contains(block_open), "must not append proxy block when XAI_API_KEY already exported");
-    assert!(out2.contains("already exported by"), "install must report existing XAI_API_KEY:\n{out2}");
-    assert_eq!(helpers::read_text(&rc2), "export XAI_API_KEY='sk-real'\n", "user's existing key line must stay intact");
+    assert!(
+        !helpers::read_text(&rc2).contains(block_open),
+        "must not append proxy block when XAI_API_KEY already exported"
+    );
+    assert!(
+        out2.contains("already exported by"),
+        "install must report existing XAI_API_KEY:\n{out2}"
+    );
+    assert_eq!(
+        helpers::read_text(&rc2),
+        "export XAI_API_KEY='sk-real'\n",
+        "user's existing key line must stay intact"
+    );
 
     // 3) user-edited block is left in place by rerun and restore
     let dir3 = tempfile::tempdir().unwrap();
@@ -118,14 +185,27 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     let rc3_path = home3.join(rc_name);
     run(&home3, &gh3, q, b"").await;
     let before_edit = helpers::read_text(&rc3_path);
-    assert!(before_edit.contains("export XAI_API_KEY='proxy429'"), "install must have written placeholder block:\n{before_edit}");
-    let edited = before_edit.replacen("export XAI_API_KEY='proxy429'", "export XAI_API_KEY='sk-user'", 1);
+    assert!(
+        before_edit.contains("export XAI_API_KEY='proxy429'"),
+        "install must have written placeholder block:\n{before_edit}"
+    );
+    let edited = before_edit.replacen(
+        "export XAI_API_KEY='proxy429'",
+        "export XAI_API_KEY='sk-user'",
+        1,
+    );
     helpers::write_text(&rc3_path, &edited);
     let out3 = run(&home3, &gh3, q, b"").await;
-    assert!(out3.contains("edited since installation"), "rerun must report user-edited block:\n{out3}");
+    assert!(
+        out3.contains("edited since installation"),
+        "rerun must report user-edited block:\n{out3}"
+    );
     run(&home3, &gh3, "?action=restore", b"y\n").await;
     let rc3_after = helpers::read_text(&rc3_path);
-    assert!(rc3_after.contains(block_open) && rc3_after.contains("sk-user"), "restore must leave user-edited block:\n{rc3_after}");
+    assert!(
+        rc3_after.contains(block_open) && rc3_after.contains("sk-user"),
+        "restore must leave user-edited block:\n{rc3_after}"
+    );
 }
 
 #[tokio::test]
@@ -134,7 +214,11 @@ async fn test_grok_cache_merge_all_sh() {
     sh::test_msys_sh_available();
     let rig = support::new_rig();
     let cases = sh::grok_script_cases();
-    assert_eq!(cases.len(), 28, "grok_script_cases() must hold all 28 Go table cases");
+    assert_eq!(
+        cases.len(),
+        28,
+        "grok_script_cases() must hold all 28 Go table cases"
+    );
     let mut handles = Vec::new();
     for c in cases {
         let state = rig.state.clone();
@@ -154,5 +238,8 @@ async fn test_grok_cache_merge_all_sh() {
             Err(e) => failures.push(format!("sh case {name} failed: {e}")),
         }
     }
-    assert_eq!(passed, 28, "all 28 sh cache-merge cases must pass; failures: {failures:?}");
+    assert_eq!(
+        passed, 28,
+        "all 28 sh cache-merge cases must pass; failures: {failures:?}"
+    );
 }

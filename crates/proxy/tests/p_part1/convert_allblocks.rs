@@ -29,12 +29,20 @@ async fn test_collect_stream_to_json_all_blocks() {
         "model={} want 回写 claude-sonnet-5",
         m["model"]
     );
-    assert_eq!(m["stop_reason"], "end_turn", "stop_reason={} want end_turn", m["stop_reason"]);
+    assert_eq!(
+        m["stop_reason"], "end_turn",
+        "stop_reason={} want end_turn",
+        m["stop_reason"]
+    );
 
     // Usage merge: start's input/cache_read + delta's output.
     let usage = &m["usage"];
     assert_eq!(usage["input_tokens"], json!(77), "usage 合并错误: {usage}");
-    assert_eq!(usage["cache_read_input_tokens"], json!(11), "usage 合并错误: {usage}");
+    assert_eq!(
+        usage["cache_read_input_tokens"],
+        json!(11),
+        "usage 合并错误: {usage}"
+    );
     assert_eq!(usage["output_tokens"], json!(9), "usage 合并错误: {usage}");
 
     let content = m["content"]
@@ -48,7 +56,10 @@ async fn test_collect_stream_to_json_all_blocks() {
     assert_eq!(b0["signature"], "sig_abc", "thinking 块重建错误: {b0}");
 
     let b1 = &content[1];
-    assert_eq!(b1["type"], "server_tool_use", "server_tool_use 块重建错误: {b1}");
+    assert_eq!(
+        b1["type"], "server_tool_use",
+        "server_tool_use 块重建错误: {b1}"
+    );
     assert_eq!(b1["id"], "call_00_x", "server_tool_use 块重建错误: {b1}");
     assert_eq!(b1["name"], "web_search", "server_tool_use 块重建错误: {b1}");
 
@@ -63,12 +74,19 @@ async fn test_collect_stream_to_json_all_blocks() {
         r0["encrypted_content"], "ENC_BLOB_123",
         "web_search_result 重建错误: {r0}"
     );
-    assert_eq!(r0["url"], "https://example.com/a", "web_search_result 重建错误: {r0}");
+    assert_eq!(
+        r0["url"], "https://example.com/a",
+        "web_search_result 重建错误: {r0}"
+    );
     assert_eq!(r0["title"], "测试结果", "web_search_result 重建错误: {r0}");
 
     // tool_use: the string assembled from input_json_delta must be parsed into an object.
     let b3 = &content[3];
-    assert_eq!(b3["input"]["city"], "北京", "tool_use input 重建错误: {}", b3["input"]);
+    assert_eq!(
+        b3["input"]["city"], "北京",
+        "tool_use input 重建错误: {}",
+        b3["input"]
+    );
 
     let b4 = &content[4];
     assert_eq!(b4["type"], "text", "text 块重建错误: {b4}");

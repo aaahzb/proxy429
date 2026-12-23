@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::codec::trim_right_json_ws;
-use crate::scanner::{get_u4, is_space, Scanner, SCAN_END, SCAN_END_ARRAY, SCAN_END_OBJECT, SCAN_ERROR};
+use crate::scanner::{
+    get_u4, is_space, Scanner, SCAN_END, SCAN_END_ARRAY, SCAN_END_OBJECT, SCAN_ERROR,
+};
 use serde_json::Value;
 
 pub fn to_int64(v: &Value) -> i64 {
@@ -194,7 +196,9 @@ impl<'a> GoDecoder<'a> {
                     return Ok(GoToken::Delim(b'['));
                 }
                 b']' => {
-                    if self.token_state != TOKEN_ARRAY_START && self.token_state != TOKEN_ARRAY_COMMA {
+                    if self.token_state != TOKEN_ARRAY_START
+                        && self.token_state != TOKEN_ARRAY_COMMA
+                    {
                         return Err(());
                     }
                     self.pos += 1;
@@ -212,7 +216,8 @@ impl<'a> GoDecoder<'a> {
                     return Ok(GoToken::Delim(b'{'));
                 }
                 b'}' => {
-                    if self.token_state != TOKEN_OBJECT_START && self.token_state != TOKEN_OBJECT_COMMA
+                    if self.token_state != TOKEN_OBJECT_START
+                        && self.token_state != TOKEN_OBJECT_COMMA
                     {
                         return Err(());
                     }
@@ -242,7 +247,9 @@ impl<'a> GoDecoder<'a> {
                     return Err(());
                 }
                 b'"' => {
-                    if self.token_state == TOKEN_OBJECT_START || self.token_state == TOKEN_OBJECT_KEY {
+                    if self.token_state == TOKEN_OBJECT_START
+                        || self.token_state == TOKEN_OBJECT_KEY
+                    {
                         let s = self.decode_key_string()?;
                         return Ok(GoToken::Str(s));
                     }
@@ -409,9 +416,7 @@ fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.len() > haystack.len() {
         return None;
     }
-    haystack
-        .windows(needle.len())
-        .rposition(|w| w == needle)
+    haystack.windows(needle.len()).rposition(|w| w == needle)
 }
 
 fn find_key_span(body: &[u8], val_start: usize, key: &str) -> Option<(usize, usize)> {

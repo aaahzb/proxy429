@@ -1,7 +1,8 @@
 use crate::support::*;
 use p429_jsonutil::to_int64;
 
-const EFFORT_NONE_BODY: &str = r#"{"model":"gpt-5-codex","input":"hi","reasoning":{"effort":"none"}}"#;
+const EFFORT_NONE_BODY: &str =
+    r#"{"model":"gpt-5-codex","input":"hi","reasoning":{"effort":"none"}}"#;
 
 const TOOL_CONTINUATION_EFFORT_MAX: &str = r#"{"model":"gpt-5-codex","input":[
 		{"type":"message","role":"user","content":"查天气"},
@@ -11,7 +12,11 @@ const TOOL_CONTINUATION_EFFORT_MAX: &str = r#"{"model":"gpt-5-codex","input":[
 
 async fn spawn_recording_mock<F>(
     reply: F,
-) -> (RunningMockServer, Arc<Mutex<Vec<JsonMap<String, Value>>>>, Arc<AtomicUsize>)
+) -> (
+    RunningMockServer,
+    Arc<Mutex<Vec<JsonMap<String, Value>>>>,
+    Arc<AtomicUsize>,
+)
 where
     F: Fn(usize, &JsonMap<String, Value>) -> MockResp + Send + Sync + 'static,
 {
@@ -60,7 +65,10 @@ fn thinking_budget(m: &JsonMap<String, Value>) -> i64 {
 fn parse_response_json(resp: &RespOut) -> JsonMap<String, Value> {
     match serde_json::from_slice::<Value>(&resp.body) {
         Ok(Value::Object(m)) => m,
-        Ok(other) => panic!("响应不是 JSON: expected object, got {other} ({})", resp.text()),
+        Ok(other) => panic!(
+            "响应不是 JSON: expected object, got {other} ({})",
+            resp.text()
+        ),
         Err(e) => panic!("响应不是 JSON: {} ({})", e, resp.text()),
     }
 }
@@ -187,7 +195,11 @@ async fn test_none2low_fallback_retry() {
     );
 
     let calls_now = calls.load(Ordering::SeqCst);
-    assert_eq!(calls_now, 2, "上游请求数={}, want 2（兜底重试一次）", calls_now);
+    assert_eq!(
+        calls_now, 2,
+        "上游请求数={}, want 2（兜底重试一次）",
+        calls_now
+    );
     let second = &captured[1];
     assert_eq!(
         thinking_type(second),
@@ -201,7 +213,8 @@ async fn test_none2low_fallback_retry() {
         second.get("output_config")
     );
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态={}, want 200: {}",
         resp.status,
         resp.text()
@@ -213,7 +226,8 @@ async fn test_none2low_fallback_retry() {
         .map(|a| a.len())
         .unwrap_or(0);
     assert_eq!(
-        output_len, 5,
+        output_len,
+        5,
         "output 数={}, want 5（思考剥离+搜索信封随行）: {:?}",
         output_len,
         out.get("output")
@@ -261,7 +275,8 @@ async fn test_none2low_fallback_on_400() {
         second.get("thinking")
     );
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态={}, want 200: {}",
         resp.status,
         resp.text()
@@ -285,7 +300,8 @@ async fn test_none2low_try_on_no_strip() {
     .expect("request failed: timeout");
 
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态={}, want 200: {}",
         resp.status,
         resp.text()
@@ -430,7 +446,8 @@ async fn test_allow_no_think_block_default_end_to_end() {
     .expect("request failed: timeout");
 
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态={}, want 200: {}",
         resp.status,
         resp.text()

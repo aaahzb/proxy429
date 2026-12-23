@@ -37,7 +37,8 @@ pub async fn call_codex_handler(
 pub async fn bake_body(state: &LogviewState, path_and_query: &str) -> Vec<u8> {
     let r = sh::fetch_baked_script(state, path_and_query).await;
     assert_eq!(
-        r.status, 200,
+        r.status,
+        200,
         "bake {path_and_query} status {}: {}",
         r.status,
         r.text()
@@ -61,7 +62,11 @@ pub fn read_text(path: &Path) -> String {
 }
 
 pub fn assert_not_exists(path: &Path, msg: &str) {
-    assert!(!path.exists(), "{msg}: expected {} not to exist", path.display());
+    assert!(
+        !path.exists(),
+        "{msg}: expected {} not to exist",
+        path.display()
+    );
 }
 
 pub fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {

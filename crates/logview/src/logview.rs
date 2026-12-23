@@ -6,11 +6,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use parking_lot::RwLock;
 use p429_config::ConfigState;
 use p429_pipeline::{http_plain_error, ProxyRequest, ProxyResponse};
 use p429_platform::{is_local_remote, PlatformState};
 use p429_recorder::RecorderState;
+use parking_lot::RwLock;
 
 use crate::gojson::{decode_lang_body, go_json_encode};
 use crate::page::{render_log_viewer_en, render_log_viewer_zh, LOG_VIEWER_HTML};
@@ -152,7 +152,11 @@ pub fn go_filepath_base(p: &Path) -> String {
     }
     let trimmed = s.trim_end_matches(['/', '\\']);
     if trimmed.is_empty() {
-        return if cfg!(windows) { "\\".to_string() } else { "/".to_string() };
+        return if cfg!(windows) {
+            "\\".to_string()
+        } else {
+            "/".to_string()
+        };
     }
     match trimmed.rfind(['/', '\\']) {
         Some(idx) if idx + 1 < trimmed.len() => trimmed[idx + 1..].to_string(),

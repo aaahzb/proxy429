@@ -79,7 +79,10 @@ pub async fn handle_config_post(state: &LogviewState, req: ProxyRequest) -> Prox
         Err(e) => return http_plain_error(400, &format!("invalid config; not saved: {e}")),
         Ok((_, warns)) if !warns.is_empty() => {
             let msgs: Vec<String> = warns.iter().map(|k| config_key_notice_en(k)).collect();
-            return http_plain_error(400, &format!("invalid config; not saved: {}", msgs.join("; ")));
+            return http_plain_error(
+                400,
+                &format!("invalid config; not saved: {}", msgs.join("; ")),
+            );
         }
         Ok(_) => {}
     }
@@ -183,7 +186,10 @@ pub async fn handle_new_config(state: &LogviewState, req: ProxyRequest) -> Proxy
         Err(e) => return http_plain_error(400, &format!("parse failed: {e}")),
     };
     let Some(name) = valid_config_name(&raw_name) else {
-        return http_plain_error(400, "invalid config file name (plain file name only, no path)");
+        return http_plain_error(
+            400,
+            "invalid config file name (plain file name only, no path)",
+        );
     };
     let cur = state.config.current_config_path();
     let dir = config_dir_path(&cur);
@@ -197,7 +203,9 @@ pub async fn handle_new_config(state: &LogviewState, req: ProxyRequest) -> Proxy
     if let Err(e) = (state.deps().switch_config)(&full.to_string_lossy()) {
         return http_plain_error(500, &format!("created but switch failed: {e}"));
     }
-    state.recorder.log_line(&format!("[config] created {}", full.display()));
+    state
+        .recorder
+        .log_line(&format!("[config] created {}", full.display()));
     json_response(
         go_json_encode(&serde_json::json!({"ok": true, "current": name})),
         false,
@@ -237,7 +245,9 @@ pub async fn handle_rename_config(state: &LogviewState, req: ProxyRequest) -> Pr
     if state.config.rename_current_path(&old_full, &new_full) {
         state.config.write_active_config_state(&new_full);
     }
-    state.recorder.log_line(&format!("[config] renamed {old_name} -> {new_name}"));
+    state
+        .recorder
+        .log_line(&format!("[config] renamed {old_name} -> {new_name}"));
     (state.deps().tray_cfg_changed)();
     let current_base = go_filepath_base(&state.config.current_config_path());
     json_response(
@@ -264,7 +274,10 @@ pub async fn handle_del_config(state: &LogviewState, req: ProxyRequest) -> Proxy
     let dir = config_dir_path(&cur);
     let full = join_dir_name(&dir, &name);
     if full == cur {
-        return http_plain_error(400, "cannot delete the active config; switch to another config first");
+        return http_plain_error(
+            400,
+            "cannot delete the active config; switch to another config first",
+        );
     }
     if std::fs::metadata(&full).is_err() {
         return http_plain_error(400, &format!("file does not exist: {name}"));
@@ -272,7 +285,9 @@ pub async fn handle_del_config(state: &LogviewState, req: ProxyRequest) -> Proxy
     if let Err(e) = std::fs::remove_file(&full) {
         return http_plain_error(500, &format!("delete failed: {e}"));
     }
-    state.recorder.log_line(&format!("[config] deleted {}", full.display()));
+    state
+        .recorder
+        .log_line(&format!("[config] deleted {}", full.display()));
     (state.deps().tray_cfg_changed)();
     json_response(go_json_encode(&serde_json::json!({"ok": true})), false)
 }

@@ -81,7 +81,8 @@ async fn test_responses_search_guard_replaces_empty_grok_search() {
 #[tokio::test]
 async fn test_responses_search_guard_keeps_real_results() {
     let rig = ProxyRig::new();
-    let sources = r#"[{"type":"web_search_result","url":"https://example.com/a","title":"真实结果"}]"#;
+    let sources =
+        r#"[{"type":"web_search_result","url":"https://example.com/a","title":"真实结果"}]"#;
     let (out, recent) = run_responses_guard_lane(
         &rig,
         &search_guard_responses_route(),
@@ -212,7 +213,9 @@ async fn test_codex_alpha_search_guard_replaces_empty_search() {
     let output = match sr.get("output") {
         None | Some(Value::Null) => "",
         Some(Value::String(s)) => s.as_str(),
-        Some(other) => panic!("client body is not a SearchResponse: output has wrong type: {other}"),
+        Some(other) => {
+            panic!("client body is not a SearchResponse: output has wrong type: {other}")
+        }
     };
     assert_eq!(
         output, SEARCH_GUARD_FIXED_TEXT,
@@ -229,10 +232,13 @@ async fn test_codex_alpha_search_guard_replaces_empty_search() {
             }
             items.len()
         }
-        Some(other) => panic!("client body is not a SearchResponse: results has wrong type: {other}"),
+        Some(other) => {
+            panic!("client body is not a SearchResponse: results has wrong type: {other}")
+        }
     };
     assert_eq!(
-        results_len, 0,
+        results_len,
+        0,
         "an empty search must report no sources: {}",
         sr.get("results").map(|v| v.to_string()).unwrap_or_default()
     );
@@ -274,15 +280,10 @@ async fn test_codex_alpha_search_guard_keeps_real_results() {
 #[tokio::test]
 async fn test_codex_alpha_search_guard_leaves_direct_commands_alone() {
     let rig = ProxyRig::new();
-    let direct = r#"{"id":"s2","model":"gpt-5-codex","commands":{"time":[{"utc_offset":"+08:00"}]}}"#;
-    let (out, _recent) = run_alpha_guard_lane(
-        &rig,
-        &search_guard_alpha_route(),
-        direct,
-        "",
-        false,
-    )
-    .await;
+    let direct =
+        r#"{"id":"s2","model":"gpt-5-codex","commands":{"time":[{"utc_offset":"+08:00"}]}}"#;
+    let (out, _recent) =
+        run_alpha_guard_lane(&rig, &search_guard_alpha_route(), direct, "", false).await;
     assert!(
         out.contains("Current time at UTC+08:00") && !out.contains(SEARCH_GUARD_FIXED_TEXT),
         "direct commands must pass through untouched: {out}"

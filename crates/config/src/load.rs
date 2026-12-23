@@ -206,7 +206,8 @@ pub fn expand_config_vars(top: &mut BTreeMap<String, JsonNode>) -> Result<(), St
     if let Some(raw) = top.get("vars").cloned() {
         let base = var_string_map(&raw)?;
         if let Some(base) = base {
-            let expanded = expand_vars_in_json(&raw, "vars", &|name: &str| base.get(name).cloned())?;
+            let expanded =
+                expand_vars_in_json(&raw, "vars", &|name: &str| base.get(name).cloned())?;
             final_vars = var_string_map(&expanded)?.unwrap_or_default();
         }
     }
@@ -347,7 +348,11 @@ fn expand_var_refs(
         };
         let name = String::from_utf8_lossy(name_bytes).into_owned();
         let Some(val) = lookup(&name) else {
-            return Err(format!("undefined variable {} in {}", go_quote(&name), path));
+            return Err(format!(
+                "undefined variable {} in {}",
+                go_quote(&name),
+                path
+            ));
         };
         out.extend_from_slice(val.as_bytes());
         i += n;
@@ -609,9 +614,9 @@ fn validate_lazy_apply_enums(la: &LazyApplyConfig) -> Result<(), String> {
         "" | "auto" | "adaptive" | "budget" => {}
         v => {
             return Err(format!(
-                "lazyApply has invalid thinking value {}: only auto / adaptive / budget are supported",
-                go_quote(v)
-            ))
+            "lazyApply has invalid thinking value {}: only auto / adaptive / budget are supported",
+            go_quote(v)
+        ))
         }
     }
     match la.convert_off2low.as_str() {
@@ -644,8 +649,14 @@ fn validate_lazy_apply_enums(la: &LazyApplyConfig) -> Result<(), String> {
     for (name, value) in [
         ("classifier_thinking", la.classifier_thinking.as_str()),
         ("classifier_thinking_cc", la.classifier_thinking_cc.as_str()),
-        ("classifier_thinking_codex", la.classifier_thinking_codex.as_str()),
-        ("classifier_thinking_grok", la.classifier_thinking_grok.as_str()),
+        (
+            "classifier_thinking_codex",
+            la.classifier_thinking_codex.as_str(),
+        ),
+        (
+            "classifier_thinking_grok",
+            la.classifier_thinking_grok.as_str(),
+        ),
     ] {
         match value {
             "" | "off" | "low" | "inherit" => {}
@@ -659,7 +670,10 @@ fn validate_lazy_apply_enums(la: &LazyApplyConfig) -> Result<(), String> {
     }
     validate_default_summary_level("lazyApply.summary_level", &la.summary_level)?;
     if let Some(es) = la.enhance_search.as_ref() {
-        validate_default_summary_level("lazyApply.enhance_search.summary_level", &es.summary_level)?;
+        validate_default_summary_level(
+            "lazyApply.enhance_search.summary_level",
+            &es.summary_level,
+        )?;
     }
     Ok(())
 }

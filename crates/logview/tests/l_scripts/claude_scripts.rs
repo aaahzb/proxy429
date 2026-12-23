@@ -1,8 +1,8 @@
 use p429_logview as lv;
 
+use crate::helpers;
 use crate::support::script_harness as sh;
 use crate::support::{assert_pure_ascii, count_subslice, new_rig, router_call};
-use crate::helpers;
 
 #[tokio::test]
 async fn test_claude_setup_ps1_markers() {
@@ -36,9 +36,21 @@ async fn test_claude_setup_ps1_markers() {
             "claude-setup.ps1 missing marker {marker:?}"
         );
     }
-    assert_eq!(count_subslice(tpl, b"__restore__"), 0, "claude-setup.ps1 must not contain __restore__");
-    assert_eq!(count_subslice(tpl, b"__keep__"), 0, "claude-setup.ps1 must not contain __keep__");
-    assert_eq!(count_subslice(tpl, b"$BAKED_MODEL"), 0, "claude-setup.ps1 must not contain $BAKED_MODEL");
+    assert_eq!(
+        count_subslice(tpl, b"__restore__"),
+        0,
+        "claude-setup.ps1 must not contain __restore__"
+    );
+    assert_eq!(
+        count_subslice(tpl, b"__keep__"),
+        0,
+        "claude-setup.ps1 must not contain __keep__"
+    );
+    assert_eq!(
+        count_subslice(tpl, b"$BAKED_MODEL"),
+        0,
+        "claude-setup.ps1 must not contain $BAKED_MODEL"
+    );
     assert_pure_ascii("claude-setup.ps1", tpl);
     assert!(
         count_subslice(tpl, b"$DEFAULT_BASE_URL = 'http://127.0.0.1:8080'") >= 1,
@@ -58,7 +70,10 @@ async fn test_claude_setup_sh_markers() {
         );
     }
     assert_pure_ascii("claude-setup.sh", tpl);
-    assert!(tpl.starts_with(b"#!"), "claude-setup.sh must start with shebang #!");
+    assert!(
+        tpl.starts_with(b"#!"),
+        "claude-setup.sh must start with shebang #!"
+    );
     for marker in [
         "backup-proxy429",
         "rc-v1",
@@ -84,7 +99,12 @@ async fn test_claude_setup_sh_markers() {
             "claude-setup.sh missing marker {marker:?}"
         );
     }
-    for banned in ["__restore__", "__keep__", "BAKED_MODEL", "export ANTHROPIC_MODEL="] {
+    for banned in [
+        "__restore__",
+        "__keep__",
+        "BAKED_MODEL",
+        "export ANTHROPIC_MODEL=",
+    ] {
         assert_eq!(
             count_subslice(tpl, banned.as_bytes()),
             0,
@@ -115,10 +135,19 @@ async fn test_claude_script_handler_bake() {
         "$BAKED_COMPACT_PERCENT = '90'",
         "$BAKED_ACTION = 'restore'",
     ] {
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "ps1 bake missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "ps1 bake missing {want:?}"
+        );
     }
-    assert!(!helpers::contains_bytes(&r.body, b"zzlegacy"), "legacy model must not be baked");
-    assert!(!r.body.starts_with(&[0xEF, 0xBB, 0xBF]), "ps1 body must not start with BOM");
+    assert!(
+        !helpers::contains_bytes(&r.body, b"zzlegacy"),
+        "legacy model must not be baked"
+    );
+    assert!(
+        !r.body.starts_with(&[0xEF, 0xBB, 0xBF]),
+        "ps1 body must not start with BOM"
+    );
 
     let r = helpers::call_claude_handler(
         &rig.state,
@@ -136,7 +165,10 @@ async fn test_claude_script_handler_bake() {
         "BAKED_COMPACT_PERCENT='90'",
         "BAKED_ACTION='restore'",
     ] {
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "sh bake missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "sh bake missing {want:?}"
+        );
     }
     assert!(!r.body.contains(&b'\r'), "sh body must not contain CR");
 
@@ -158,7 +190,10 @@ async fn test_claude_script_handler_bake() {
         "DEFAULT_CTX='262144'",
         "DEFAULT_COMPACT='95'",
     ] {
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "sh default bake missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "sh default bake missing {want:?}"
+        );
     }
 }
 
@@ -188,10 +223,26 @@ async fn test_claude_script_handler_validation() {
     }
 
     let cases: [(bool, &str, &str); 5] = [
-        (false, "/__claudesetup.ps1?action=restore", "$BAKED_ACTION = 'restore'"),
-        (true, "/__claudesetup.sh?action=restore", "BAKED_ACTION='restore'"),
-        (false, "/__claudesetup.ps1?model=__restore__", "$BAKED_ACTION = 'restore'"),
-        (true, "/__claudesetup.sh?model=__restore__", "BAKED_ACTION='restore'"),
+        (
+            false,
+            "/__claudesetup.ps1?action=restore",
+            "$BAKED_ACTION = 'restore'",
+        ),
+        (
+            true,
+            "/__claudesetup.sh?action=restore",
+            "BAKED_ACTION='restore'",
+        ),
+        (
+            false,
+            "/__claudesetup.ps1?model=__restore__",
+            "$BAKED_ACTION = 'restore'",
+        ),
+        (
+            true,
+            "/__claudesetup.sh?model=__restore__",
+            "BAKED_ACTION='restore'",
+        ),
         (true, "/__claudesetup.sh", "BAKED_ACTION=''"),
     ];
     for (is_sh, target, want) in cases {
@@ -200,9 +251,20 @@ async fn test_claude_script_handler_validation() {
         } else {
             (lv::CLAUDE_SETUP_PS1, &lv::CLAUDE_PS1_ANCHORS)
         };
-        let r = helpers::call_claude_handler(&rig.state, tpl, anchors, is_sh, target, "127.0.0.1:43210").await;
+        let r = helpers::call_claude_handler(
+            &rig.state,
+            tpl,
+            anchors,
+            is_sh,
+            target,
+            "127.0.0.1:43210",
+        )
+        .await;
         assert_eq!(r.status, 200, "{target} status must be 200");
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "{target} missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "{target} missing {want:?}"
+        );
     }
 }
 
@@ -233,7 +295,15 @@ async fn test_claude_script_handler_local_only() {
     )
     .await;
     assert_eq!(ok.status, 200);
-    let rr = router_call(rig.state.clone(), "GET", "/__claudesetup.ps1", &[], b"", "10.0.0.5:1234").await;
+    let rr = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__claudesetup.ps1",
+        &[],
+        b"",
+        "10.0.0.5:1234",
+    )
+    .await;
     assert_eq!(rr.status, 403);
 }
 
@@ -278,16 +348,28 @@ async fn test_log_viewer_setup_client_switch() {
         html.matches("genClaudeCmds();").count()
     );
     let b = html.as_bytes();
-    let start = helpers::find_subslice(b, br#"id="setupClient""#).map(|i| i as i64).unwrap_or(-1);
-    let ctx_at = helpers::find_subslice(b, br#"id="setupCtx""#).map(|i| i as i64).unwrap_or(-1);
-    let compact_at = helpers::find_subslice(b, br#"id="setupCompact""#).map(|i| i as i64).unwrap_or(-1);
-    let codex_at = helpers::find_subslice(b, br#"id="codexBox""#).map(|i| i as i64).unwrap_or(-1);
+    let start = helpers::find_subslice(b, br#"id="setupClient""#)
+        .map(|i| i as i64)
+        .unwrap_or(-1);
+    let ctx_at = helpers::find_subslice(b, br#"id="setupCtx""#)
+        .map(|i| i as i64)
+        .unwrap_or(-1);
+    let compact_at = helpers::find_subslice(b, br#"id="setupCompact""#)
+        .map(|i| i as i64)
+        .unwrap_or(-1);
+    let codex_at = helpers::find_subslice(b, br#"id="codexBox""#)
+        .map(|i| i as i64)
+        .unwrap_or(-1);
     assert!(
         start >= 0 && start < ctx_at && ctx_at < compact_at && compact_at < codex_at,
         "row order (setupClient/setupCtx/setupCompact/codexBox) = {start}/{ctx_at}/{compact_at}/{codex_at}"
     );
     let seg = &b[start as usize..compact_at as usize];
-    assert_eq!(count_subslice(seg, b"</div>"), 0, "</div> between setupClient and setupCompact");
+    assert_eq!(
+        count_subslice(seg, b"</div>"),
+        0,
+        "</div> between setupClient and setupCompact"
+    );
 }
 
 #[tokio::test]
@@ -305,8 +387,14 @@ async fn test_claude_script_handler_byte_hygiene() {
     )
     .await;
     assert_eq!(r.status, 200);
-    assert!(!r.body.contains(&b'\r'), "CRLF sh template still has CR after serving");
-    assert!(helpers::contains_bytes(&r.body, b"#!/"), "sanity: body is the shell script");
+    assert!(
+        !r.body.contains(&b'\r'),
+        "CRLF sh template still has CR after serving"
+    );
+    assert!(
+        helpers::contains_bytes(&r.body, b"#!/"),
+        "sanity: body is the shell script"
+    );
 
     let mut bom = vec![0xEF, 0xBB, 0xBF];
     bom.extend_from_slice(lv::CLAUDE_SETUP_PS1);
@@ -320,8 +408,14 @@ async fn test_claude_script_handler_byte_hygiene() {
     )
     .await;
     assert_eq!(r.status, 200);
-    assert!(!r.body.starts_with(&[0xEF, 0xBB, 0xBF]), "BOM ps1 template still has BOM after serving");
-    assert!(helpers::contains_bytes(&r.body, b"$BAKED_ACTION"), "sanity: body is the ps1 script");
+    assert!(
+        !r.body.starts_with(&[0xEF, 0xBB, 0xBF]),
+        "BOM ps1 template still has BOM after serving"
+    );
+    assert!(
+        helpers::contains_bytes(&r.body, b"$BAKED_ACTION"),
+        "sanity: body is the ps1 script"
+    );
 }
 
 #[tokio::test]
@@ -341,7 +435,11 @@ async fn test_claude_script_ps1_lifecycle() {
 
     let rig = new_rig();
     let manifest_path = home.join("backup-proxy429").join("manifest.txt");
-    let s1 = helpers::bake_body(&rig.state, "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=131072&compact=90").await;
+    let s1 = helpers::bake_body(
+        &rig.state,
+        "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=131072&compact=90",
+    )
+    .await;
     let out1 = sh::must_run_claude_ps1(&s1, home, env, "").await;
     let want_manifest = "format=env-v2\n\
         prev_base_url=http://old:1234\n\
@@ -355,13 +453,27 @@ async fn test_claude_script_ps1_lifecycle() {
     sh::assert_user_env(env, "ANTHROPIC_AUTH_TOKEN", "proxy429");
     sh::assert_user_env(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "117964");
     sh::assert_user_env(env, "ANTHROPIC_MODEL", "claude-opus-pin");
-    assert!(out1.contains("CLAUDE_CODE_AUTO_COMPACT_WINDOW=117964"), "install output missing window:\n{out1}");
-    assert!(out1.contains("ANTHROPIC_MODEL is set"), "install must warn about user ANTHROPIC_MODEL:\n{out1}");
+    assert!(
+        out1.contains("CLAUDE_CODE_AUTO_COMPACT_WINDOW=117964"),
+        "install output missing window:\n{out1}"
+    );
+    assert!(
+        out1.contains("ANTHROPIC_MODEL is set"),
+        "install must warn about user ANTHROPIC_MODEL:\n{out1}"
+    );
 
-    let s2 = helpers::bake_body(&rig.state, "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=200000&compact=85").await;
+    let s2 = helpers::bake_body(
+        &rig.state,
+        "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=200000&compact=85",
+    )
+    .await;
     sh::must_run_claude_ps1(&s2, home, env, "").await;
     sh::assert_user_env(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "170000");
-    let want_refreshed = want_manifest.replacen("wrote_auto_compact_window=117964", "wrote_auto_compact_window=170000", 1);
+    let want_refreshed = want_manifest.replacen(
+        "wrote_auto_compact_window=117964",
+        "wrote_auto_compact_window=170000",
+        1,
+    );
     assert_eq!(helpers::read_text(&manifest_path), want_refreshed);
 
     let s3 = helpers::bake_body(&rig.state, "/__claudesetup.ps1?action=restore").await;
@@ -370,10 +482,22 @@ async fn test_claude_script_ps1_lifecycle() {
     sh::assert_user_env(env, "ANTHROPIC_AUTH_TOKEN", "real-key-TEST-ONLY");
     sh::assert_user_env(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "111");
     sh::assert_user_env(env, "ANTHROPIC_MODEL", "claude-opus-pin");
-    helpers::assert_not_exists(&home.join("backup-proxy429"), "restore must delete backup dir");
-    assert!(out3.contains("ANTHROPIC_BASE_URL restored to 'http://old:1234'"), "restore output:\n{out3}");
-    assert!(out3.contains("(hidden)"), "restore listing must hide token:\n{out3}");
-    assert!(!out3.contains("real-key-TEST-ONLY"), "restore must never echo real token:\n{out3}");
+    helpers::assert_not_exists(
+        &home.join("backup-proxy429"),
+        "restore must delete backup dir",
+    );
+    assert!(
+        out3.contains("ANTHROPIC_BASE_URL restored to 'http://old:1234'"),
+        "restore output:\n{out3}"
+    );
+    assert!(
+        out3.contains("(hidden)"),
+        "restore listing must hide token:\n{out3}"
+    );
+    assert!(
+        !out3.contains("real-key-TEST-ONLY"),
+        "restore must never echo real token:\n{out3}"
+    );
 }
 
 #[tokio::test]
@@ -388,7 +512,11 @@ async fn test_claude_script_ps1_restore_leaves_edited_value() {
     let env = env_dir.path();
     let rig = new_rig();
 
-    let s1 = helpers::bake_body(&rig.state, "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=262144&compact=95").await;
+    let s1 = helpers::bake_body(
+        &rig.state,
+        "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=262144&compact=95",
+    )
+    .await;
     sh::must_run_claude_ps1(&s1, home, env, "").await;
     sh::assert_user_env(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "249036");
 
@@ -402,7 +530,10 @@ async fn test_claude_script_ps1_restore_leaves_edited_value() {
     );
     sh::assert_user_env_unset(env, "ANTHROPIC_AUTH_TOKEN");
     sh::assert_user_env_unset(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW");
-    helpers::assert_not_exists(&home.join("backup-proxy429"), "restore must delete backup dir");
+    helpers::assert_not_exists(
+        &home.join("backup-proxy429"),
+        "restore must delete backup dir",
+    );
 }
 
 #[tokio::test]
@@ -430,7 +561,11 @@ async fn test_claude_script_ps1_legacy_v1_upgrade() {
     sh::seed_user_env(env, "ANTHROPIC_MODEL", "claude-opus-legacy");
 
     let rig = new_rig();
-    let s1 = helpers::bake_body(&rig.state, "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=131072&compact=90").await;
+    let s1 = helpers::bake_body(
+        &rig.state,
+        "/__claudesetup.ps1?base=http://127.0.0.1:8080&ctx=131072&compact=90",
+    )
+    .await;
     let out = sh::must_run_claude_ps1(&s1, home, env, "").await;
     assert!(
         out.contains("reverted ANTHROPIC_MODEL pinned by the previous setup (removed)"),
@@ -462,22 +597,58 @@ async fn test_claude_script_sh_lifecycle() {
     sh::test_msys_sh_available();
     let sh_path = sh::msys_sh();
     if cfg!(windows) {
-        let norm_sh = sh_path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-        assert!(norm_sh.ends_with(r"\usr\bin\sh.exe"), "MSYS sh.exe path: {}", sh_path.display());
+        let norm_sh = sh_path
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
+        assert!(
+            norm_sh.ends_with(r"\usr\bin\sh.exe"),
+            "MSYS sh.exe path: {}",
+            sh_path.display()
+        );
     }
     {
         let probe_dir = tempfile::tempdir().unwrap();
         let probe_env = sh::sh_child_env(probe_dir.path(), &[], &[]);
-        let probe = sh::run_sh_c("printf '%s\\n' \"$BASH_VERSION\"", &probe_env, probe_dir.path(), 15).await;
-        assert!(probe.status.success(), "sh probe failed: {}", sh::combined_output(&probe));
+        let probe = sh::run_sh_c(
+            "printf '%s\\n' \"$BASH_VERSION\"",
+            &probe_env,
+            probe_dir.path(),
+            15,
+        )
+        .await;
+        assert!(
+            probe.status.success(),
+            "sh probe failed: {}",
+            sh::combined_output(&probe)
+        );
         let ptxt = String::from_utf8_lossy(&probe.stdout);
         if cfg!(windows) {
-            let probe2 = sh::run_sh_c("[ -d /c/Windows ] && echo IS_MSYS", &probe_env, probe_dir.path(), 15).await;
-            assert!(probe2.status.success(), "MSYS sh probe failed: {}", sh::combined_output(&probe2));
-            assert!(String::from_utf8_lossy(&probe2.stdout).contains("IS_MSYS"), "shell must be MSYS (sees /c/Windows)");
-            assert!(ptxt.contains("5."), "expected bash 5.x BASH_VERSION, got:\n{ptxt}");
+            let probe2 = sh::run_sh_c(
+                "[ -d /c/Windows ] && echo IS_MSYS",
+                &probe_env,
+                probe_dir.path(),
+                15,
+            )
+            .await;
+            assert!(
+                probe2.status.success(),
+                "MSYS sh probe failed: {}",
+                sh::combined_output(&probe2)
+            );
+            assert!(
+                String::from_utf8_lossy(&probe2.stdout).contains("IS_MSYS"),
+                "shell must be MSYS (sees /c/Windows)"
+            );
+            assert!(
+                ptxt.contains("5."),
+                "expected bash 5.x BASH_VERSION, got:\n{ptxt}"
+            );
         } else if !ptxt.trim().is_empty() {
-            assert!(ptxt.contains('.'), "expected a bash version string, got:\n{ptxt}");
+            assert!(
+                ptxt.contains('.'),
+                "expected a bash version string, got:\n{ptxt}"
+            );
         }
     }
 
@@ -506,7 +677,10 @@ async fn test_claude_script_sh_lifecycle() {
             let body = helpers::bake_body(&state, &format!("/__claudesetup.sh{q}")).await;
             let script_dir = tempfile::tempdir().unwrap();
             let script_path = script_dir.path().join("claude-setup-baked.sh");
-            assert!(!body.contains(&b'\r'), "baked sh from handler must be LF-only");
+            assert!(
+                !body.contains(&b'\r'),
+                "baked sh from handler must be LF-only"
+            );
             helpers::write_bytes(&script_path, &body);
             let home_msys_ref = home_msys.as_str();
             let env = sh::sh_child_env(
@@ -525,7 +699,11 @@ async fn test_claude_script_sh_lifecycle() {
                 .await
                 .expect("claude sh process run completed without timeout/spawn error");
             let text = sh::combined_output(&out);
-            assert!(out.status.success(), "claude sh script failed ({:?}):\n{text}", out.status.code());
+            assert!(
+                out.status.success(),
+                "claude sh script failed ({:?}):\n{text}",
+                out.status.code()
+            );
             text
         }
     };
@@ -533,7 +711,11 @@ async fn test_claude_script_sh_lifecycle() {
     let block_open = "# >>> proxy429 claude code setup >>>";
     let out1 = run("?base=http://127.0.0.1:8080&ctx=131072&compact=90", b"").await;
     let rc = helpers::read_text(&rc_path);
-    assert_eq!(rc.matches(block_open).count(), 1, "install must write exactly one block:\n{rc}");
+    assert_eq!(
+        rc.matches(block_open).count(),
+        1,
+        "install must write exactly one block:\n{rc}"
+    );
     for want in [
         "export FOO=1",
         "export ANTHROPIC_BASE_URL='http://127.0.0.1:8080'",
@@ -542,24 +724,55 @@ async fn test_claude_script_sh_lifecycle() {
     ] {
         assert!(rc.contains(want), ".bashrc missing {want:?}:\n{rc}");
     }
-    assert!(!rc.contains("ANTHROPIC_MODEL"), ".bashrc must never write ANTHROPIC_MODEL:\n{rc}");
-    assert!(out1.contains("CLAUDE_CODE_AUTO_COMPACT_WINDOW=117964"), "install output missing window:\n{out1}");
-    let manifest_path = home.join(".claude").join("backup-proxy429").join("manifest.txt");
+    assert!(
+        !rc.contains("ANTHROPIC_MODEL"),
+        ".bashrc must never write ANTHROPIC_MODEL:\n{rc}"
+    );
+    assert!(
+        out1.contains("CLAUDE_CODE_AUTO_COMPACT_WINDOW=117964"),
+        "install output missing window:\n{out1}"
+    );
+    let manifest_path = home
+        .join(".claude")
+        .join("backup-proxy429")
+        .join("manifest.txt");
     let want_manifest = format!("format=rc-v1\nrc_file={home_msys}/{rc_name}\n");
     assert_eq!(helpers::read_text(&manifest_path), want_manifest);
 
     run("?base=http://127.0.0.1:8080&ctx=200000&compact=85", b"").await;
     let rc = helpers::read_text(&rc_path);
-    assert_eq!(rc.matches(block_open).count(), 1, "refresh must keep exactly one block:\n{rc}");
-    for want in ["export FOO=1", "export CLAUDE_CODE_AUTO_COMPACT_WINDOW='170000'"] {
-        assert!(rc.contains(want), "refreshed .bashrc missing {want:?}:\n{rc}");
+    assert_eq!(
+        rc.matches(block_open).count(),
+        1,
+        "refresh must keep exactly one block:\n{rc}"
+    );
+    for want in [
+        "export FOO=1",
+        "export CLAUDE_CODE_AUTO_COMPACT_WINDOW='170000'",
+    ] {
+        assert!(
+            rc.contains(want),
+            "refreshed .bashrc missing {want:?}:\n{rc}"
+        );
     }
-    assert!(!rc.contains("117964"), "old window value still present after refresh:\n{rc}");
+    assert!(
+        !rc.contains("117964"),
+        "old window value still present after refresh:\n{rc}"
+    );
 
     run("?action=restore", b"y\n").await;
     let rc = helpers::read_text(&rc_path);
-    assert!(!rc.contains(block_open) && !rc.contains("ANTHROPIC_BASE_URL"), "restore left proxy429 block:\n{rc}");
-    assert!(rc.contains("export FOO=1") && rc.contains("# user line"), "restore lost user rc lines:\n{rc}");
+    assert!(
+        !rc.contains(block_open) && !rc.contains("ANTHROPIC_BASE_URL"),
+        "restore left proxy429 block:\n{rc}"
+    );
+    assert!(
+        rc.contains("export FOO=1") && rc.contains("# user line"),
+        "restore lost user rc lines:\n{rc}"
+    );
     assert_eq!(rc, seed, "restore should restore original rc bytes");
-    helpers::assert_not_exists(&home.join(".claude").join("backup-proxy429"), "restore must delete backup dir");
+    helpers::assert_not_exists(
+        &home.join(".claude").join("backup-proxy429"),
+        "restore must delete backup dir",
+    );
 }

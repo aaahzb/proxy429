@@ -49,17 +49,11 @@ pub async fn handle_claude_script(
     claude_script_response(tpl, anchors, is_sh, &req)
 }
 
-pub async fn handle_claude_setup_ps1(
-    _state: &LogviewState,
-    req: ProxyRequest,
-) -> ProxyResponse {
+pub async fn handle_claude_setup_ps1(_state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     claude_script_response(CLAUDE_PS1_TEMPLATE, &CLAUDE_PS1_ANCHORS, false, &req)
 }
 
-pub async fn handle_claude_setup_sh(
-    _state: &LogviewState,
-    req: ProxyRequest,
-) -> ProxyResponse {
+pub async fn handle_claude_setup_sh(_state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     claude_script_response(CLAUDE_SH_TEMPLATE, &CLAUDE_SH_ANCHORS, true, &req)
 }
 

@@ -16,8 +16,9 @@ pub mod sse_stats;
 pub mod stats;
 
 pub use cacheobs::{
-    classify_cache_observation, conv_key_of, fmt_cache_age, obs_key_of, CacheObsEntry, CacheObsKind,
-    CacheObsRow, CACHE_OBS_MAX_KEY_LEN, CACHE_OBS_MIN_TOKENS, OBS_ALIVE, OBS_DEAD, OBS_NONE,
+    classify_cache_observation, conv_key_of, fmt_cache_age, obs_key_of, CacheObsEntry,
+    CacheObsKind, CacheObsRow, CACHE_OBS_MAX_KEY_LEN, CACHE_OBS_MIN_TOKENS, OBS_ALIVE, OBS_DEAD,
+    OBS_NONE,
 };
 pub use flight::{
     find_req_body, mark_client_gone, stage_color, ArchivedLineage, FinishedFlight, FinishedStore,
@@ -27,18 +28,21 @@ pub use flight::{
     STAGE_REQUEST, STAGE_ROUTE,
 };
 pub use heat::{HeatMap, HeatSlot, HEAT_SLOTS, HEAT_SLOT_SECS};
-pub use lineage::{compute_anonymous_lineage, compute_lineage, ANON_CONV_PREFIX, LINEAGE_HASH_CAP, LINEAGE_TAIL_CAP};
+pub use lineage::{
+    compute_anonymous_lineage, compute_lineage, ANON_CONV_PREFIX, LINEAGE_HASH_CAP,
+    LINEAGE_TAIL_CAP,
+};
 pub use logring::{LogBuf, LogBufAppender, LogRing, LogRingInner, Logger, MAX_LOG_BUF};
 pub use sse_stats::{
-    is_empty_args_json, is_empty_args_json_bytes, parse_non_stream_usage, parse_responses_stream_stats,
-    parse_responses_stream_stats_opt, parse_responses_tool_done, parse_responses_tool_name,
-    parse_responses_tool_start, parse_sse_stats, parse_sse_stats_opt, parse_tool_args_delta,
-    parse_tool_block_stop, parse_tool_call_name, parse_tool_call_start, rollback_usage_stats,
-    OpenToolCall, ToolCallStart, UsageAccumulator,
+    is_empty_args_json, is_empty_args_json_bytes, parse_non_stream_usage,
+    parse_responses_stream_stats, parse_responses_stream_stats_opt, parse_responses_tool_done,
+    parse_responses_tool_name, parse_responses_tool_start, parse_sse_stats, parse_sse_stats_opt,
+    parse_tool_args_delta, parse_tool_block_stop, parse_tool_call_name, parse_tool_call_start,
+    rollback_usage_stats, OpenToolCall, ToolCallStart, UsageAccumulator,
 };
 pub use stats::{
-    cache_hit_rate, compact_result, fmt_first_byte, fmt_ms, fmt_tokens, fmt_tps, human_bytes, human_num,
-    LiveStats, LiveStatsSnapshot, ModelUsage, ModelUsageEntry, SamplesInner, StatsInner,
+    cache_hit_rate, compact_result, fmt_first_byte, fmt_ms, fmt_tokens, fmt_tps, human_bytes,
+    human_num, LiveStats, LiveStatsSnapshot, ModelUsage, ModelUsageEntry, SamplesInner, StatsInner,
     ThroughputSample,
 };
 

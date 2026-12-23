@@ -23,7 +23,11 @@ fn read_jsonl(name: &str) -> Vec<Value> {
 
 fn decode_b64_field(v: &Value, field: &str) -> Vec<u8> {
     STANDARD
-        .decode(v[field].as_str().unwrap_or_else(|| panic!("missing {}", field)))
+        .decode(
+            v[field]
+                .as_str()
+                .unwrap_or_else(|| panic!("missing {}", field)),
+        )
         .expect("valid base64")
 }
 
@@ -54,7 +58,8 @@ fn golden_jsonutil_locate_top_fields() {
             None => json!([]),
         };
         assert_eq!(
-            &spans_val, &want["spans"],
+            &spans_val,
+            &want["spans"],
             "row {} spans mismatch for input {:?}",
             i,
             String::from_utf8_lossy(&input)
@@ -111,7 +116,8 @@ fn golden_jsonutil_set_top_level() {
             let got_bytes = got.unwrap();
             let want_bytes = decode_b64_field(&want, "out_b64");
             assert_eq!(
-                got_bytes, want_bytes,
+                got_bytes,
+                want_bytes,
                 "row {} set output bytes mismatch for key {:?} label {} input {:?}",
                 i,
                 key,

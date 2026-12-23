@@ -9,6 +9,9 @@ use http::HeaderValue;
 use p429_jsonutil::parse_go_value;
 use p429_pipeline::{ByteSink, SearchTriple};
 use p429_testkit::{b64_decode, b64_encode, read_golden_jsonl};
+use p429_translate::test_internals::{
+    dsml_event_json, is_go_zero_time, new_dsml_scanner, system_time_unix_secs,
+};
 use p429_translate::{
     adaptive_thinking_is_default, alpha_find_snippets, alpha_html_title, alpha_html_to_text,
     alpha_utc_offset_seconds, anthropic_to_responses_object, build_tool_registry, canonical_json,
@@ -17,12 +20,10 @@ use p429_translate::{
     hold_search_query_echo_text, low_thinking_budget, maybe_upgrade_off_to_low,
     normalize_thinking_model_name, reasoning_explicitly_disabled, responses_has_web_search,
     responses_to_anthropic_triple, responses_tools, sanitize_tool_use_input,
-    sanitize_tool_use_input_json, split_dsml_text, strip_kimi_search_preamble, strip_search_blocks_in_body,
-    strip_search_query_echo, t_reg_json, thinking_cannot_be_disabled, uses_adaptive_thinking,
-    ChatTranslatingWriter, DsmlEvent, Map, ThinkingStripper, TranslatingWriter,
-};
-use p429_translate::test_internals::{
-    dsml_event_json, is_go_zero_time, new_dsml_scanner, system_time_unix_secs,
+    sanitize_tool_use_input_json, split_dsml_text, strip_kimi_search_preamble,
+    strip_search_blocks_in_body, strip_search_query_echo, t_reg_json, thinking_cannot_be_disabled,
+    uses_adaptive_thinking, ChatTranslatingWriter, DsmlEvent, Map, ThinkingStripper,
+    TranslatingWriter,
 };
 use serde_json::{json, Value};
 
@@ -41,7 +42,10 @@ fn assert_no_panic(row: &Value) {
         "row itself recorded __panic__: {row}"
     );
     if let Some(w) = row.get("want").and_then(|w| w.as_object()) {
-        assert!(w.get("__panic__").is_none(), "want recorded __panic__: {w:?}");
+        assert!(
+            w.get("__panic__").is_none(),
+            "want recorded __panic__: {w:?}"
+        );
     }
 }
 
@@ -310,8 +314,7 @@ fn golden_translate_dsml() {
     assert_eq!(rows.len(), 149, "dsml row count");
     for (i, r) in rows.iter().enumerate() {
         assert_no_panic(r);
-        let text = String::from_utf8(b64_decode(&b64_str(r, "in_b64")))
-            .expect("dsml input utf8");
+        let text = String::from_utf8(b64_decode(&b64_str(r, "in_b64"))).expect("dsml input utf8");
         let want = &r["want"];
         let split = split_dsml_text(&text);
         let got_split = dsml_events_json(&split);
@@ -352,7 +355,11 @@ fn golden_translate_search_envelope() {
     assert_eq!(rows.len(), 160, "search_envelope row count");
     let triples = [
         SearchTriple::new("https://api.kimi.com/coding/v1", "kimi-k2", "sk-key-alpha"),
-        SearchTriple::new("https://ark.cn-beijing.volces.com/api/v3", "glm-4.7", "ark-key-2"),
+        SearchTriple::new(
+            "https://ark.cn-beijing.volces.com/api/v3",
+            "glm-4.7",
+            "ark-key-2",
+        ),
     ];
     let mut shape_a = 0usize;
     let mut shape_b = 0usize;
@@ -369,11 +376,7 @@ fn golden_translate_search_envelope() {
             "{label} strip n mismatch: got {n}, want {}",
             sw["n"]
         );
-        assert_eq!(
-            ok,
-            sw["ok"].as_bool().unwrap(),
-            "{label} strip ok mismatch"
-        );
+        assert_eq!(ok, sw["ok"].as_bool().unwrap(), "{label} strip ok mismatch");
     };
 
     for (i, r) in rows.iter().enumerate() {
@@ -412,9 +415,14 @@ fn golden_translate_search_envelope() {
                     blocks_v,
                     want["dec_blocks"]
                 );
-                assert!(!is_go_zero_time(dts), "decoded ts should be non-zero on ts>0");
+                assert!(
+                    !is_go_zero_time(dts),
+                    "decoded ts should be non-zero on ts>0"
+                );
                 assert_eq!(
-                    dts.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_else(|e| -(e.duration().as_secs() as i64)),
+                    dts.duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or_else(|e| -(e.duration().as_secs() as i64)),
                     want["dec_ts"].as_i64().unwrap(),
                     "search_envelope row {i} dec_ts mismatch"
                 );
@@ -447,7 +455,11 @@ fn golden_translate_search_envelope() {
             // Generator: 148 corpus docs without `"messages"` were skipped; actual Shape B count is 154.
             shape_b += 1;
             let sb = b64_decode(&b64_str(r, "strip_only_body_b64"));
-            check_strip(&sb, &r["strip_want"], &format!("search_envelope Shape B row {i}"));
+            check_strip(
+                &sb,
+                &r["strip_want"],
+                &format!("search_envelope Shape B row {i}"),
+            );
         }
     }
     assert_eq!(shape_a, 6, "search_envelope Shape A rows");
@@ -466,23 +478,53 @@ fn golden_translate_model_thinking() {
             "model" => {
                 n_model += 1;
                 let m = r["model"].as_str().unwrap();
-                assert_eq!(normalize_thinking_model_name(m), r["norm"].as_str().unwrap(), "model {i} norm");
-                assert_eq!(uses_adaptive_thinking(m), r["adaptive"].as_bool().unwrap(), "model {i} adaptive");
-                assert_eq!(adaptive_thinking_is_default(m), r["adaptive_default"].as_bool().unwrap(), "model {i} adaptive_default");
-                assert_eq!(thinking_cannot_be_disabled(m), r["cannot_disable"].as_bool().unwrap(), "model {i} cannot_disable");
+                assert_eq!(
+                    normalize_thinking_model_name(m),
+                    r["norm"].as_str().unwrap(),
+                    "model {i} norm"
+                );
+                assert_eq!(
+                    uses_adaptive_thinking(m),
+                    r["adaptive"].as_bool().unwrap(),
+                    "model {i} adaptive"
+                );
+                assert_eq!(
+                    adaptive_thinking_is_default(m),
+                    r["adaptive_default"].as_bool().unwrap(),
+                    "model {i} adaptive_default"
+                );
+                assert_eq!(
+                    thinking_cannot_be_disabled(m),
+                    r["cannot_disable"].as_bool().unwrap(),
+                    "model {i} cannot_disable"
+                );
             }
             "effort" => {
                 n_effort += 1;
                 let e = r["effort"].as_str().unwrap();
-                assert!(json_eq_go(&Value::from(effort_to_thinking_budget(e)), &r["budget"]), "effort {i} budget");
-                assert_eq!(codex_effort_to_anthropic(e), r["codex_to_anth"].as_str().unwrap(), "effort {i} codex_to_anth");
-                assert_eq!(reasoning_explicitly_disabled(e), r["explicitly_disabled"].as_bool().unwrap(), "effort {i} explicitly_disabled");
+                assert!(
+                    json_eq_go(&Value::from(effort_to_thinking_budget(e)), &r["budget"]),
+                    "effort {i} budget"
+                );
+                assert_eq!(
+                    codex_effort_to_anthropic(e),
+                    r["codex_to_anth"].as_str().unwrap(),
+                    "effort {i} codex_to_anth"
+                );
+                assert_eq!(
+                    reasoning_explicitly_disabled(e),
+                    r["explicitly_disabled"].as_bool().unwrap(),
+                    "effort {i} explicitly_disabled"
+                );
             }
             "low_budget" => {
                 n_low += 1;
                 let mt = r["max_tokens"].as_i64().unwrap();
                 let (b, ok) = low_thinking_budget(mt);
-                assert!(json_eq_go(&Value::from(b), &r["budget"]), "low_budget {i} budget");
+                assert!(
+                    json_eq_go(&Value::from(b), &r["budget"]),
+                    "low_budget {i} budget"
+                );
                 assert_eq!(ok, r["ok"].as_bool().unwrap(), "low_budget {i} ok");
             }
             other => panic!("unknown model_thinking kind {other}"),
@@ -507,33 +549,88 @@ fn golden_translate_misc_pure() {
             let ok = r["ok"].as_bool().unwrap();
             assert_eq!(got.is_some(), ok, "misc_pure offset {off} ok mismatch");
             if let Some(v) = got {
-                assert_eq!(v, r["sec"].as_i64().unwrap(), "misc_pure offset {off} sec mismatch");
+                assert_eq!(
+                    v,
+                    r["sec"].as_i64().unwrap(),
+                    "misc_pure offset {off} sec mismatch"
+                );
             } else {
-                assert_eq!(r["sec"].as_i64(), Some(0), "misc_pure offset {off} None sec should be 0");
+                assert_eq!(
+                    r["sec"].as_i64(),
+                    Some(0),
+                    "misc_pure offset {off} None sec should be 0"
+                );
             }
             continue;
         }
         strings += 1;
         let s = String::from_utf8(b64_decode(&b64_str(r, "in_b64"))).expect("misc utf8");
-        let m: Option<Map> =
-            parse_go_value(s.as_bytes()).and_then(|v| v.as_object().cloned());
+        let m: Option<Map> = parse_go_value(s.as_bytes()).and_then(|v| v.as_object().cloned());
         let want = &r["want"];
 
         let got_san = sanitize_tool_use_input("fn", m.as_ref())
             .map(Value::Object)
             .unwrap_or(Value::Null);
-        assert!(json_eq_go(&got_san, &want["sanitize_tool_input"]), "misc_pure row {i} sanitize_tool_input\n got: {got_san}\nwant: {}", want["sanitize_tool_input"]);
-        assert_eq!(sanitize_tool_use_input_json("fn", &s), want["sanitize_tool_input_json"].as_str().unwrap(), "misc_pure row {i} sanitize_tool_input_json");
-        assert_eq!(canonicalize_tool_arguments(&s), want["canonicalize_args"].as_str().unwrap(), "misc_pure row {i} canonicalize_args");
-        assert_eq!(custom_tool_input_from_arguments(&s), want["custom_tool_input"].as_str().unwrap(), "misc_pure row {i} custom_tool_input");
-        assert_eq!(strip_kimi_search_preamble(&s), want["strip_kimi_preamble"].as_str().unwrap(), "misc_pure row {i} strip_kimi_preamble");
-        assert_eq!(strip_search_query_echo(&s), want["strip_search_echo"].as_str().unwrap(), "misc_pure row {i} strip_search_echo");
-        assert_eq!(hold_search_query_echo_text(&s), want["hold_search_echo"].as_bool().unwrap(), "misc_pure row {i} hold_search_echo");
-        assert_eq!(alpha_html_title(&s), want["alpha_html_title"].as_str().unwrap(), "misc_pure row {i} alpha_html_title");
-        assert_eq!(alpha_html_to_text(&s), want["alpha_html_text"].as_str().unwrap(), "misc_pure row {i} alpha_html_text");
-        assert_eq!(alpha_find_snippets(&s, "rust"), want["alpha_snip"].as_str().unwrap(), "misc_pure row {i} alpha_snip");
-        assert_eq!(alpha_find_snippets(&s, "(?i)rust"), want["alpha_snip_ci"].as_str().unwrap(), "misc_pure row {i} alpha_snip_ci");
-        assert_eq!(canonical_json(m.as_ref()), want["canonical_json"].as_str().unwrap(), "misc_pure row {i} canonical_json");
+        assert!(
+            json_eq_go(&got_san, &want["sanitize_tool_input"]),
+            "misc_pure row {i} sanitize_tool_input\n got: {got_san}\nwant: {}",
+            want["sanitize_tool_input"]
+        );
+        assert_eq!(
+            sanitize_tool_use_input_json("fn", &s),
+            want["sanitize_tool_input_json"].as_str().unwrap(),
+            "misc_pure row {i} sanitize_tool_input_json"
+        );
+        assert_eq!(
+            canonicalize_tool_arguments(&s),
+            want["canonicalize_args"].as_str().unwrap(),
+            "misc_pure row {i} canonicalize_args"
+        );
+        assert_eq!(
+            custom_tool_input_from_arguments(&s),
+            want["custom_tool_input"].as_str().unwrap(),
+            "misc_pure row {i} custom_tool_input"
+        );
+        assert_eq!(
+            strip_kimi_search_preamble(&s),
+            want["strip_kimi_preamble"].as_str().unwrap(),
+            "misc_pure row {i} strip_kimi_preamble"
+        );
+        assert_eq!(
+            strip_search_query_echo(&s),
+            want["strip_search_echo"].as_str().unwrap(),
+            "misc_pure row {i} strip_search_echo"
+        );
+        assert_eq!(
+            hold_search_query_echo_text(&s),
+            want["hold_search_echo"].as_bool().unwrap(),
+            "misc_pure row {i} hold_search_echo"
+        );
+        assert_eq!(
+            alpha_html_title(&s),
+            want["alpha_html_title"].as_str().unwrap(),
+            "misc_pure row {i} alpha_html_title"
+        );
+        assert_eq!(
+            alpha_html_to_text(&s),
+            want["alpha_html_text"].as_str().unwrap(),
+            "misc_pure row {i} alpha_html_text"
+        );
+        assert_eq!(
+            alpha_find_snippets(&s, "rust"),
+            want["alpha_snip"].as_str().unwrap(),
+            "misc_pure row {i} alpha_snip"
+        );
+        assert_eq!(
+            alpha_find_snippets(&s, "(?i)rust"),
+            want["alpha_snip_ci"].as_str().unwrap(),
+            "misc_pure row {i} alpha_snip_ci"
+        );
+        assert_eq!(
+            canonical_json(m.as_ref()),
+            want["canonical_json"].as_str().unwrap(),
+            "misc_pure row {i} canonical_json"
+        );
     }
     assert_eq!(offsets, 13, "misc_pure offset rows");
     assert_eq!(strings, 205, "misc_pure string rows");
@@ -610,7 +707,8 @@ fn golden_translate_stream_traces() {
 
             match writer {
                 "responses" => {
-                    let mut tw = TranslatingWriter::new(client_stream, "gpt-5-codex", Some(reg.clone()));
+                    let mut tw =
+                        TranslatingWriter::new(client_stream, "gpt-5-codex", Some(reg.clone()));
                     tw.headers_mut()
                         .insert(CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
                     tw.set_status(code);

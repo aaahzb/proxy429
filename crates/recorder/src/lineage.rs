@@ -366,9 +366,11 @@ fn find_lineage_match<F: Fn(&str, u64) -> bool>(
     accept: F,
 ) -> (u64, String) {
     let active_handles = flights.snapshot();
-    let mut active_rows: Vec<(String, u64, Vec<u64>, Vec<u8>)> = Vec::with_capacity(active_handles.len());
+    let mut active_rows: Vec<(String, u64, Vec<u64>, Vec<u8>)> =
+        Vec::with_capacity(active_handles.len());
     for f in &active_handles {
-        let (cid, mh, mt) = f.with_inner(|i| (i.conv_id.clone(), i.msg_hashes.clone(), i.msg_tail.clone()));
+        let (cid, mh, mt) =
+            f.with_inner(|i| (i.conv_id.clone(), i.msg_hashes.clone(), i.msg_tail.clone()));
         active_rows.push((cid, f.id, mh, mt));
     }
     drop(active_handles);
@@ -400,10 +402,7 @@ fn find_lineage_match<F: Fn(&str, u64) -> bool>(
         if full > best_full
             || (full == best_full && tail > best_tail)
             || (full == best_full && tail == best_tail && contained && !best_contained)
-            || (full == best_full
-                && tail == best_tail
-                && contained == best_contained
-                && fid > best)
+            || (full == best_full && tail == best_tail && contained == best_contained && fid > best)
         {
             best = fid;
             best_conv = cid.to_string();
@@ -450,30 +449,31 @@ fn find_anonymous_parent(
     let mut best_len = 0usize;
     let mut ties: Vec<AnonCand> = Vec::new();
 
-    let mut consider = |cid: &str, fid: u64, cand: &[u64], sigs: Vec<String>, active: Option<Arc<Flight>>| {
-        if !cid.starts_with(ANON_CONV_PREFIX)
-            || fid >= id
-            || cand.is_empty()
-            || cand.len() >= hashes.len()
-        {
-            return;
-        }
-        if cand != &hashes[..cand.len()] {
-            return;
-        }
-        if cand.len() > best_len {
-            best_len = cand.len();
-            ties.clear();
-        }
-        if cand.len() == best_len {
-            ties.push(AnonCand {
-                fid,
-                cid: cid.to_string(),
-                sigs,
-                active,
-            });
-        }
-    };
+    let mut consider =
+        |cid: &str, fid: u64, cand: &[u64], sigs: Vec<String>, active: Option<Arc<Flight>>| {
+            if !cid.starts_with(ANON_CONV_PREFIX)
+                || fid >= id
+                || cand.is_empty()
+                || cand.len() >= hashes.len()
+            {
+                return;
+            }
+            if cand != &hashes[..cand.len()] {
+                return;
+            }
+            if cand.len() > best_len {
+                best_len = cand.len();
+                ties.clear();
+            }
+            if cand.len() == best_len {
+                ties.push(AnonCand {
+                    fid,
+                    cid: cid.to_string(),
+                    sigs,
+                    active,
+                });
+            }
+        };
 
     let active_handles = flights.snapshot();
     for f in &active_handles {

@@ -54,7 +54,11 @@ fn test_is_standalone_search_request() {
             false,
         ),
         ("no tools", r#"{"input":"today weather"}"#, false),
-        ("empty tools", r#"{"input":"today weather","tools":[]}"#, false),
+        (
+            "empty tools",
+            r#"{"input":"today weather","tools":[]}"#,
+            false,
+        ),
         (
             "unknown tool type",
             r#"{"input":"today weather","tools":[{"type":"session_title"}]}"#,

@@ -187,11 +187,7 @@ impl HeatMap {
                 .copied()
                 .filter(|e| {
                     e.slot != 0
-                        && (e.req != 0
-                            || e.out != 0
-                            || e.r#in != 0
-                            || e.up != 0
-                            || e.down != 0)
+                        && (e.req != 0 || e.out != 0 || e.r#in != 0 || e.up != 0 || e.down != 0)
                 })
                 .collect()
         };
@@ -296,7 +292,10 @@ impl HeatMap {
 
     /// Same 60-second loop sharing this map's inner state, callable directly on a struct field
     /// (`rec.heat.spawn_saver_loop_shared(cancel)`).
-    pub fn spawn_saver_loop_shared(&self, cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
+    pub fn spawn_saver_loop_shared(
+        &self,
+        cancel: CancellationToken,
+    ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(saver_loop_task(self.clone(), cancel))
     }
 }

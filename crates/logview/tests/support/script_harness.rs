@@ -143,7 +143,8 @@ pub fn msys_sh() -> PathBuf {
 }
 
 pub fn test_msys_sh_available() {
-    let sh = find_msys_sh().expect("MSYS sh.exe must be found on this host (no skipping .sh tests)");
+    let sh =
+        find_msys_sh().expect("MSYS sh.exe must be found on this host (no skipping .sh tests)");
     assert!(sh.is_file(), "MSYS sh.exe path is a file: {}", sh.display());
 }
 
@@ -313,10 +314,7 @@ pub fn ps_child_env(
         map.insert(k.to_uppercase(), (OsString::from(k), OsString::from(v)));
     }
     for (k, v) in overrides {
-        map.insert(
-            k.to_uppercase(),
-            (OsString::from(*k), OsString::from(*v)),
-        );
+        map.insert(k.to_uppercase(), (OsString::from(*k), OsString::from(*v)));
     }
     map.into_values().collect()
 }
@@ -346,7 +344,10 @@ pub fn sh_child_env(
     for (k, v) in overrides {
         let ks = (*k).to_string();
         let vs = (*v).to_string();
-        if let Some(existing) = merged.iter_mut().find(|(mk, _)| mk.eq_ignore_ascii_case(&ks)) {
+        if let Some(existing) = merged
+            .iter_mut()
+            .find(|(mk, _)| mk.eq_ignore_ascii_case(&ks))
+        {
             existing.1 = vs;
         } else {
             merged.push((ks, vs));
@@ -489,12 +490,15 @@ pub async fn start_script_server(
     state: Arc<LogviewState>,
 ) -> (String, tokio::task::JoinHandle<()>) {
     let std_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind 127.0.0.1:0");
-    std_listener.set_nonblocking(true).expect("nonblocking listener");
+    std_listener
+        .set_nonblocking(true)
+        .expect("nonblocking listener");
     let listener = tokio::net::TcpListener::from_std(std_listener).expect("tokio listener");
     let addr = listener.local_addr().expect("local_addr");
     let base = format!("http://{addr}");
     let handle = tokio::spawn(async move {
-        let svc = p429_logview::router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let svc = p429_logview::router(state)
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
         let _ = axum::serve(listener, svc).await;
     });
     (base, handle)
@@ -504,10 +508,7 @@ pub async fn fetch_baked_script(state: &LogviewState, path_and_query: &str) -> R
     call_local(state, "GET", path_and_query, &[]).await
 }
 
-pub async fn fetch_script_code_body(
-    state: &LogviewState,
-    path_and_query: &str,
-) -> (u16, Vec<u8>) {
+pub async fn fetch_script_code_body(state: &LogviewState, path_and_query: &str) -> (u16, Vec<u8>) {
     let r = fetch_baked_script(state, path_and_query).await;
     (r.status, r.body)
 }
@@ -520,11 +521,8 @@ pub async fn serve_custom_script(
     path_and_query: &str,
     remote_addr: &str,
 ) -> (u16, Vec<u8>) {
-    let mut req = p429_pipeline::ProxyRequest::new(
-        http::Method::GET,
-        path_and_query,
-        bytes::Bytes::new(),
-    );
+    let mut req =
+        p429_pipeline::ProxyRequest::new(http::Method::GET, path_and_query, bytes::Bytes::new());
     req.remote_addr = remote_addr.to_string();
     let resp = p429_logview::serve_script_template(kind, tpl, anchors, is_sh, &req);
     let (st, _, b) = super::collect_proxy_response(resp).await;
@@ -552,7 +550,11 @@ pub fn assert_user_env(env_dir: &Path, name: &str, want: &str) {
 /// Go `assertUserEnvUnset` (`claude_script_test.go:115`).
 pub fn assert_user_env_unset(env_dir: &Path, name: &str) {
     let p = env_dir.join("User").join(name);
-    assert!(!p.exists(), "shim user env {name} should be unset, found {:?}", read_user_env(env_dir, name));
+    assert!(
+        !p.exists(),
+        "shim user env {name} should be unset, found {:?}",
+        read_user_env(env_dir, name)
+    );
 }
 
 pub async fn run_claude_ps1(
@@ -678,14 +680,12 @@ pub async fn run_claude_sh(script: &[u8], home: &Path, stdin: &str) -> (String, 
 }
 
 pub fn read_file_lossy(path: &Path) -> String {
-    let b = std::fs::read(path)
-        .unwrap_or_else(|e| panic!("read {} failed: {e}", path.display()));
+    let b = std::fs::read(path).unwrap_or_else(|e| panic!("read {} failed: {e}", path.display()));
     String::from_utf8_lossy(&b).into_owned()
 }
 
 pub fn read_file_bytes(path: &Path) -> Vec<u8> {
-    std::fs::read(path)
-        .unwrap_or_else(|e| panic!("read {} failed: {e}", path.display()))
+    std::fs::read(path).unwrap_or_else(|e| panic!("read {} failed: {e}", path.display()))
 }
 
 pub fn manifest_has_line(path: &Path, line: &str) -> bool {
@@ -729,7 +729,9 @@ pub fn keep_rebuilt_errors(cfg: &str, ctx_win: i64, limit: i64) -> Vec<String> {
         "proxy429-models",
     ] {
         if cfg.contains(unwanted) {
-            errs.push(format!("rebuilt config.toml still has {unwanted:?}\nconfig:\n{cfg}"));
+            errs.push(format!(
+                "rebuilt config.toml still has {unwanted:?}\nconfig:\n{cfg}"
+            ));
         }
     }
     let forced_count = cfg.matches("forced_login_method").count();
@@ -743,7 +745,11 @@ pub fn keep_rebuilt_errors(cfg: &str, ctx_win: i64, limit: i64) -> Vec<String> {
 
 pub fn assert_keep_rebuilt(cfg: &str, ctx_win: i64, limit: i64) {
     let errs = keep_rebuilt_errors(cfg, ctx_win, limit);
-    assert!(errs.is_empty(), "assert_keep_rebuilt failed:\n{}", errs.join("\n"));
+    assert!(
+        errs.is_empty(),
+        "assert_keep_rebuilt failed:\n{}",
+        errs.join("\n")
+    );
 }
 
 pub fn python_toml_argv() -> Vec<OsString> {
@@ -761,7 +767,10 @@ pub async fn assert_valid_toml_file(path: &Path) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("config is not valid TOML (tomllib rejected):\n{}", combined_output(&out)))
+        Err(format!(
+            "config is not valid TOML (tomllib rejected):\n{}",
+            combined_output(&out)
+        ))
     }
 }
 
@@ -1256,15 +1265,13 @@ pub async fn run_grok_case_both_variants(state: &LogviewState, case_name: &str) 
     run_grok_named_case(state, "sh", case_name).await;
 }
 
-pub async fn run_grok_named_case(
-    state: &LogviewState,
-    variant_name: &str,
-    case_name: &str,
-) {
+pub async fn run_grok_named_case(state: &LogviewState, variant_name: &str, case_name: &str) {
     let v = GROK_SCRIPT_VARIANTS
         .iter()
         .find(|v| v.name == variant_name)
-        .unwrap_or_else(|| panic!("unknown grok variant {variant_name:?} (expected \"ps1\" or \"sh\")"));
+        .unwrap_or_else(|| {
+            panic!("unknown grok variant {variant_name:?} (expected \"ps1\" or \"sh\")")
+        });
     let c = grok_case_by_name(case_name);
     run_grok_script_case(state, &v, &c).await;
 }
@@ -1278,11 +1285,7 @@ fn count_str(haystack: &str, needle: &str) -> usize {
 
 /// Ports `runGrokScriptCase` + `execGrokScript` + `assertValidTOML` (`grok_script_test.go:542-704`).
 /// Panics with full diagnostic context on ANY failed assertion (never weakens expectations).
-pub async fn run_grok_script_case(
-    state: &LogviewState,
-    v: &GrokScriptVariant,
-    c: &GrokScriptCase,
-) {
+pub async fn run_grok_script_case(state: &LogviewState, v: &GrokScriptVariant, c: &GrokScriptCase) {
     if v.ps1 && skip_no_powershell(&format!("grok .ps1 case {}", c.name)) {
         return;
     }
@@ -1330,10 +1333,7 @@ pub async fn run_grok_script_case(
             let env = ps_child_env(
                 dir.path(),
                 &[&stub_native],
-                &[
-                    ("GROK_HOME", home_s.as_str()),
-                    ("XAI_API_KEY", "proxy429"),
-                ],
+                &[("GROK_HOME", home_s.as_str()), ("XAI_API_KEY", "proxy429")],
             );
             run_ps1_with_stdin(&script_path, &[], &env, None, b"", 120).await
         } else {
@@ -1409,7 +1409,10 @@ pub async fn run_grok_script_case(
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_else(|e| format!("<read error: {e}>"));
         if got != c.want_manifest {
-            errs.push(format!("manifest.txt = {got:?}, expected {:?}", c.want_manifest));
+            errs.push(format!(
+                "manifest.txt = {got:?}, expected {:?}",
+                c.want_manifest
+            ));
         }
     }
     assert!(

@@ -12,9 +12,10 @@ use http::{header::HeaderValue, HeaderMap};
 use p429_config::Config;
 use p429_pipeline::{ByteSink, ByteStream};
 use p429_recorder::{
-    is_empty_args_json, parse_non_stream_usage, parse_responses_stream_stats, parse_responses_tool_done,
-    parse_responses_tool_start, parse_sse_stats, parse_tool_args_delta, parse_tool_block_stop,
-    parse_tool_call_start, rollback_usage_stats, Flight, LiveStats, OpenToolCall, UsageAccumulator,
+    is_empty_args_json, parse_non_stream_usage, parse_responses_stream_stats,
+    parse_responses_tool_done, parse_responses_tool_start, parse_sse_stats, parse_tool_args_delta,
+    parse_tool_block_stop, parse_tool_call_start, rollback_usage_stats, Flight, LiveStats,
+    OpenToolCall, UsageAccumulator,
 };
 use p429_translate::ThinkingStripper;
 use serde_json::{Map, Value};
@@ -286,9 +287,18 @@ pub fn sse_error_body(msg: &str, responses_raw: bool) -> Vec<u8> {
 
 pub fn keepalive_headers() -> HeaderMap {
     let mut h = HeaderMap::new();
-    h.insert(http::header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
-    h.insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    h.insert(http::header::CONNECTION, HeaderValue::from_static("keep-alive"));
+    h.insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    h.insert(
+        http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
+    h.insert(
+        http::header::CONNECTION,
+        HeaderValue::from_static("keep-alive"),
+    );
     h
 }
 
@@ -323,7 +333,12 @@ pub fn write_sse_error_to(sink: &mut dyn ByteSink, msg: &str, f: Option<&Flight>
     }
 }
 
-pub fn write_sse_upstream_error_to(sink: &mut dyn ByteSink, msg: &str, f: Option<&Flight>, status: u16) {
+pub fn write_sse_upstream_error_to(
+    sink: &mut dyn ByteSink,
+    msg: &str,
+    f: Option<&Flight>,
+    status: u16,
+) {
     write_sse_error_body_to(sink, msg, f);
     if let Some(f) = f {
         f.set_status(status);
@@ -546,13 +561,18 @@ impl ForwardProcessor {
             .get(http::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        let stripper = if f.strip_thinking.load(Ordering::SeqCst) && !f.responses_raw() && status == 200 {
-            Some(ThinkingStripper::new(ct))
-        } else {
-            None
-        };
+        let stripper =
+            if f.strip_thinking.load(Ordering::SeqCst) && !f.responses_raw() && status == 200 {
+                Some(ThinkingStripper::new(ct))
+            } else {
+                None
+            };
         let sse_stream = ct.starts_with("text/event-stream");
-        let guard = if f.with_inner(|i| i.search_guard_armed) && f.translated().is_empty() && sse_stream && status == 200 {
+        let guard = if f.with_inner(|i| i.search_guard_armed)
+            && f.translated().is_empty()
+            && sse_stream
+            && status == 200
+        {
             let mut g = SearchGuardWriter::new(opts.headers_sent);
             g.status = status;
             if !opts.headers_sent {
@@ -571,7 +591,8 @@ impl ForwardProcessor {
                 client_headers.remove(http::header::CONTENT_LENGTH);
             }
         }
-        let (orig_model, target_model) = f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
+        let (orig_model, target_model) =
+            f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
         let tee_down = !opts.downstream_tapped
             && (guard.is_some()
                 || stripper.is_some()
@@ -608,7 +629,11 @@ impl ForwardProcessor {
         f.append_content(data);
         let mut out = data.to_vec();
         let (orig_model, target_model, upstream_model) = f.with_inner(|i| {
-            (i.orig_model.clone(), i.target_model.clone(), i.upstream_model.clone())
+            (
+                i.orig_model.clone(),
+                i.target_model.clone(),
+                i.upstream_model.clone(),
+            )
         });
         if !target_model.is_empty() && target_model != orig_model {
             let mut new_lines: Vec<Vec<u8>> = Vec::new();
@@ -771,9 +796,7 @@ impl ForwardProcessor {
                 );
             }
         }
-        let open: Vec<OpenToolCall> = std::mem::take(&mut self.open_tools)
-            .into_values()
-            .collect();
+        let open: Vec<OpenToolCall> = std::mem::take(&mut self.open_tools).into_values().collect();
         for tr in open {
             if tr.args_empty() {
                 f.note_tool_call_empty(&tr.name);
@@ -787,7 +810,8 @@ impl ForwardProcessor {
                 output: self.acc.last_output,
             };
             let discarded = g.buffered_downstream_len();
-            let (_st, _wh, payload, replaced) = g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage);
+            let (_st, _wh, payload, replaced) =
+                g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage);
             if replaced {
                 f.set_search_guard(true);
                 f.bytes.store(0, Ordering::SeqCst);
@@ -981,7 +1005,8 @@ pub async fn collect_stream_to_json_to_sink(
     stats: &LiveStats,
     sink: &mut dyn ByteSink,
 ) -> (bool, i64) {
-    let (ok, last_out, rebuilt) = collect_stream_to_json_with_status(reader, head, f, stats, status).await;
+    let (ok, last_out, rebuilt) =
+        collect_stream_to_json_with_status(reader, head, f, stats, status).await;
     if ok {
         sink.set_header("Content-Type", "application/json");
         sink.write_head(200);
@@ -1065,13 +1090,13 @@ async fn collect_stream_to_json_impl(
     let mut complete = false;
 
     let handle_chunk = |chunk: &[u8],
-                            f: &Flight,
-                            stats: &LiveStats,
-                            msg_obj: &mut Option<Map<String, Value>>,
-                            usage_obj: &mut Option<Map<String, Value>>,
-                            blocks: &mut BTreeMap<i64, Map<String, Value>>,
-                            acc: &mut UsageAccumulator,
-                            complete: &mut bool| {
+                        f: &Flight,
+                        stats: &LiveStats,
+                        msg_obj: &mut Option<Map<String, Value>>,
+                        usage_obj: &mut Option<Map<String, Value>>,
+                        blocks: &mut BTreeMap<i64, Map<String, Value>>,
+                        acc: &mut UsageAccumulator,
+                        complete: &mut bool| {
         for line in chunk.split_inclusive(|&c| c == b'\n') {
             if line.is_empty() {
                 continue;
@@ -1109,9 +1134,7 @@ async fn collect_stream_to_json_impl(
                             *usage_obj = Some(u.clone());
                         }
                         let model = m.get("model").and_then(|v| v.as_str()).unwrap_or("");
-                        if !model.is_empty()
-                            && f.with_inner(|i| i.upstream_model.is_empty())
-                        {
+                        if !model.is_empty() && f.with_inner(|i| i.upstream_model.is_empty()) {
                             f.set_upstream_model(model);
                         }
                     }
@@ -1136,15 +1159,24 @@ async fn collect_stream_to_json_impl(
                                 b.insert("text".into(), Value::String(v));
                             }
                             "thinking_delta" => {
-                                let v = format!("{}{}", map_str(b, "thinking"), map_str(d, "thinking"));
+                                let v =
+                                    format!("{}{}", map_str(b, "thinking"), map_str(d, "thinking"));
                                 b.insert("thinking".into(), Value::String(v));
                             }
                             "signature_delta" => {
-                                let v = format!("{}{}", map_str(b, "signature"), map_str(d, "signature"));
+                                let v = format!(
+                                    "{}{}",
+                                    map_str(b, "signature"),
+                                    map_str(d, "signature")
+                                );
                                 b.insert("signature".into(), Value::String(v));
                             }
                             "input_json_delta" => {
-                                let v = format!("{}{}", map_str(b, "input"), map_str(d, "partial_json"));
+                                let v = format!(
+                                    "{}{}",
+                                    map_str(b, "input"),
+                                    map_str(d, "partial_json")
+                                );
                                 b.insert("input".into(), Value::String(v));
                             }
                             _ => {}
@@ -1178,7 +1210,16 @@ async fn collect_stream_to_json_impl(
     };
 
     if !head.is_empty() {
-        handle_chunk(head, f, stats, &mut msg_obj, &mut usage_obj, &mut blocks, &mut acc, &mut complete);
+        handle_chunk(
+            head,
+            f,
+            stats,
+            &mut msg_obj,
+            &mut usage_obj,
+            &mut blocks,
+            &mut acc,
+            &mut complete,
+        );
     }
     loop {
         let next_line = match up_cancel {
@@ -1191,7 +1232,16 @@ async fn collect_stream_to_json_impl(
         match next_line {
             Some(line) => {
                 if !line.is_empty() {
-                    handle_chunk(&line, f, stats, &mut msg_obj, &mut usage_obj, &mut blocks, &mut acc, &mut complete);
+                    handle_chunk(
+                        &line,
+                        f,
+                        stats,
+                        &mut msg_obj,
+                        &mut usage_obj,
+                        &mut blocks,
+                        &mut acc,
+                        &mut complete,
+                    );
                 }
             }
             None => break,
@@ -1222,7 +1272,11 @@ async fn collect_stream_to_json_impl(
     let strip_thinking = f.strip_thinking.load(Ordering::SeqCst);
     let mut content: Vec<Value> = Vec::with_capacity(blocks.len());
     for (_, mut b) in blocks {
-        let btype = b.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let btype = b
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         if strip_thinking && (btype == "thinking" || btype == "redacted_thinking") {
             continue;
         }
@@ -1251,7 +1305,11 @@ async fn collect_stream_to_json_impl(
         msg.insert("usage".into(), Value::Object(u));
     }
     let (orig_model, target_model, upstream_model) = f.with_inner(|i| {
-        (i.orig_model.clone(), i.target_model.clone(), i.upstream_model.clone())
+        (
+            i.orig_model.clone(),
+            i.target_model.clone(),
+            i.upstream_model.clone(),
+        )
     });
     if !target_model.is_empty() && target_model != orig_model {
         msg.insert("model".into(), Value::String(orig_model.clone()));
@@ -1266,8 +1324,19 @@ async fn collect_stream_to_json_impl(
     }
     let out = p429_jsonutil::to_go_json_vec(&Value::Object(msg));
 
-    f.set_usage_totals(acc.last_input, acc.last_cache_read, acc.last_cache_creation, acc.last_output);
-    stats.add_model_usage(&f.real_model(), acc.last_input, acc.last_cache_read, acc.last_cache_creation, acc.last_output);
+    f.set_usage_totals(
+        acc.last_input,
+        acc.last_cache_read,
+        acc.last_cache_creation,
+        acc.last_output,
+    );
+    stats.add_model_usage(
+        &f.real_model(),
+        acc.last_input,
+        acc.last_cache_read,
+        acc.last_cache_creation,
+        acc.last_output,
+    );
     log::info!(
         "[done] #{} response status {} size {} cache-hit {}",
         f.id,

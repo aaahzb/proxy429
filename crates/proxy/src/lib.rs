@@ -15,24 +15,24 @@ pub extern crate anyhow;
 pub use forward::{
     canonical_mime_header_key, collect_stream_to_json, collect_stream_to_json_to_sink,
     collect_stream_to_json_with_cancel, collect_stream_to_json_with_status, compute_backoff,
-    compute_backoff_ns, compute_backoff_ra, compute_backoff_with, copy_headers,
-    deterministic_4xx, deterministic_4xx_codes, deterministic_4xx_with, deterministic4xx, first_line,
+    compute_backoff_ns, compute_backoff_ra, compute_backoff_with, copy_headers, deterministic4xx,
+    deterministic_4xx, deterministic_4xx_codes, deterministic_4xx_with, first_line,
     forward_collect, forward_to_sink, head_has_error, keepalive_headers, peek_head,
     peek_head_cancellable, peek_head_from_bytes, peek_head_from_slice, read_line_cancellable,
     should_retry, should_retry_with, sleep_with_ping, sse_error_body, sse_ping_bytes,
-    start_sse_keepalive_to, truncate, truncate_str, unix_nanos_now, unix_secs_now, write_sse_error_body_to,
-    write_sse_error_to, write_sse_ping_to, write_sse_upstream_error_to, ForwardCollectResult,
-    ForwardOpts, ForwardProcessor, StreamLineReader, COUNT_TOKENS_PATH,
+    start_sse_keepalive_to, truncate, truncate_str, unix_nanos_now, unix_secs_now,
+    write_sse_error_body_to, write_sse_error_to, write_sse_ping_to, write_sse_upstream_error_to,
+    ForwardCollectResult, ForwardOpts, ForwardProcessor, StreamLineReader, COUNT_TOKENS_PATH,
 };
 pub use handler::{
     main_next_handler, main_pipeline, main_router, proxy_entry, ClientWatchStream, FlightFinalizer,
 };
 pub use main_state::{
     clear_stats, clear_stats_window, clear_stats_with_cfg, console_addr, count_traffic_chunks,
-    fatal_startup_error, load_startup_config, notify_tray_cfg_changed, parse_cli_args, reload_config,
-    resolve_program_ui_lang, run_from_args, start_server, switch_config, wrap_counting_byte_stream,
-    AppState, AppStateOptions, CliFlags, ServerGuard, ServerHandle, UpstreamClient, UpstreamError,
-    UpstreamResponse, MAX_BODY,
+    fatal_startup_error, load_startup_config, notify_tray_cfg_changed, parse_cli_args,
+    reload_config, resolve_program_ui_lang, run_from_args, start_server, switch_config,
+    wrap_counting_byte_stream, AppState, AppStateOptions, CliFlags, ServerGuard, ServerHandle,
+    UpstreamClient, UpstreamError, UpstreamResponse, MAX_BODY,
 };
 pub use request::{
     apply_classifier_edits, classifier_system_matches, classifier_tag, classifier_tag_i32,
@@ -42,7 +42,7 @@ pub use request::{
     has_search_subagent_marker, has_web_search, inject_after_marker, is_compaction_request,
     is_deepseek_harness_ua, is_fast_request, is_fast_request_req, is_legacy_title_refresh_request,
     is_standalone_search_request, is_title_refresh_request, last_user_message_text, locate_model,
-    locate_response_model, message_text, maybe_rewrite_classifier, remove_speed_field,
+    locate_response_model, maybe_rewrite_classifier, message_text, remove_speed_field,
     replace_model_value, responses_api_path, restore_title_tools, restore_title_tools_rec,
     rewrite_response_model, rewrite_search_thinking, search_marker_query, summary_level_config,
     summary_level_config_at, wire_effort,
@@ -52,13 +52,13 @@ pub use search_guard::{
     SEARCH_GUARD_FIXED_TEXT,
 };
 pub use tray::{
-    build_tray_menu_spec, config_menu_item_id, compute_tray_poll_snapshot, kick_tray, logs_label,
-    make_status_icon, make_status_icon_format, open_log_viewer, open_url, parse_config_menu_item_id,
-    poll_tray_decision, quit_label, rgba_to_ico, rgba_to_png, refresh_list_label,
-    should_update_tray, status_circle_pixels, status_rgb_for_state, switch_cfg_label, tray_info,
-    tray_state, tray_stats_observer_for, tray_text, tray_tip, TrayColor, TrayMenuItemSpec,
-    TrayMenuSpec, TrayPollSnapshot, TrayState, MENU_ID_CONFIG_PREFIX, MENU_ID_LOGS, MENU_ID_QUIT,
-    MENU_ID_REFRESH, MENU_ID_SWITCH_CFG,
+    build_tray_menu_spec, compute_tray_poll_snapshot, config_menu_item_id, kick_tray, logs_label,
+    make_status_icon, make_status_icon_format, open_log_viewer, open_url,
+    parse_config_menu_item_id, poll_tray_decision, quit_label, refresh_list_label, rgba_to_ico,
+    rgba_to_png, should_update_tray, status_circle_pixels, status_rgb_for_state, switch_cfg_label,
+    tray_info, tray_state, tray_stats_observer_for, tray_text, tray_tip, TrayColor,
+    TrayMenuItemSpec, TrayMenuSpec, TrayPollSnapshot, TrayState, MENU_ID_CONFIG_PREFIX,
+    MENU_ID_LOGS, MENU_ID_QUIT, MENU_ID_REFRESH, MENU_ID_SWITCH_CFG,
 };
 
 #[doc(hidden)]
@@ -93,8 +93,7 @@ pub mod test_internals {
     #[allow(non_upper_case_globals)]
     pub const classifierSystemPrefix: &str = "You are a security monitor";
     #[allow(non_upper_case_globals)]
-    pub const codexGuardianSystemPrefix: &str =
-        "You are judging one planned coding-agent action.";
+    pub const codexGuardianSystemPrefix: &str = "You are judging one planned coding-agent action.";
     #[allow(non_upper_case_globals)]
     pub const codexAsyncReviewSystemPrefix: &str =
         "You are acting as a first-step asynchronous security reviewer.";
@@ -154,11 +153,7 @@ pub mod test_internals {
     }
 
     #[allow(non_snake_case)]
-    pub fn computeBackoff(
-        cfg: &Config,
-        headers: Option<&HeaderMap>,
-        attempt: i64,
-    ) -> Duration {
+    pub fn computeBackoff(cfg: &Config, headers: Option<&HeaderMap>, attempt: i64) -> Duration {
         compute_backoff(cfg, headers, attempt)
     }
 
@@ -263,7 +258,12 @@ pub mod test_internals {
     }
 
     #[allow(non_snake_case)]
-    pub fn trayTip(platform: &p429_platform::PlatformState, active: i64, waiting: i64, cfg_state: &str) -> String {
+    pub fn trayTip(
+        platform: &p429_platform::PlatformState,
+        active: i64,
+        waiting: i64,
+        cfg_state: &str,
+    ) -> String {
         tray_tip(platform, active, waiting, cfg_state)
     }
 
@@ -434,7 +434,10 @@ pub mod test_internals {
     }
 
     #[allow(non_snake_case)]
-    pub fn switchConfig(app: &std::sync::Arc<crate::AppState>, new_path: &str) -> Result<(), String> {
+    pub fn switchConfig(
+        app: &std::sync::Arc<crate::AppState>,
+        new_path: &str,
+    ) -> Result<(), String> {
         switch_config(app, new_path)
     }
 
@@ -447,7 +450,6 @@ pub mod test_internals {
     pub fn loadStartupConfig(path: impl AsRef<std::path::Path>) -> (Config, Vec<String>, String) {
         load_startup_config(path)
     }
-
 
     pub fn responses_think_mode_bytes(body: &[u8]) -> String {
         match p429_jsonutil::parse_go_value(body) {
@@ -475,7 +477,14 @@ mod unit_tests {
         assert_eq!(f.config, "x.json");
         assert!(!f.no_tray && f.help);
 
-        let f = parse_cli_args(&svec(&["-no-tray=TRUE", "-version=0", "--", "-config", "after"])).unwrap();
+        let f = parse_cli_args(&svec(&[
+            "-no-tray=TRUE",
+            "-version=0",
+            "--",
+            "-config",
+            "after",
+        ]))
+        .unwrap();
         assert!(f.no_tray && !f.version && f.config.is_empty());
 
         let f = parse_cli_args(&svec(&["positional", "-config", "ignored.json"])).unwrap();
@@ -502,7 +511,10 @@ mod unit_tests {
         assert_eq!(compute_backoff_ra(&c, None, 2, 1.0), 5_200_000_000);
         c.respect_retry_after = false;
         assert_eq!(compute_backoff_ra(&c, Some("15"), 0, 0.0), 1_000_000_000);
-        assert_eq!(crate::forward::duration_from_signed_ns(-1), std::time::Duration::ZERO);
+        assert_eq!(
+            crate::forward::duration_from_signed_ns(-1),
+            std::time::Duration::ZERO
+        );
     }
 
     #[test]
@@ -556,7 +568,16 @@ mod unit_tests {
 
     #[test]
     fn search_guard_and_headers_pure() {
-        let sse = synthesize_search_guard_sse(7, "m", SearchGuardUsage { input: 1, cache_read: 0, cache_creation: 0, output: 2 });
+        let sse = synthesize_search_guard_sse(
+            7,
+            "m",
+            SearchGuardUsage {
+                input: 1,
+                cache_read: 0,
+                cache_creation: 0,
+                output: 2,
+            },
+        );
         assert!(!only_empty_search_results(&sse));
         assert!(String::from_utf8_lossy(&sse).contains(SEARCH_GUARD_FIXED_TEXT));
 
@@ -576,4 +597,3 @@ mod unit_tests {
         assert_eq!(classifier_tag_i32(1), "");
     }
 }
-

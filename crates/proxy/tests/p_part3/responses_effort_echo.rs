@@ -63,13 +63,17 @@ async fn test_responses_effort_echo_pinned_upstream() {
         "max",
         "reasoning.effort={:?}, want pin 后的 max（实际生效级别）: {}",
         obj_str(r, "effort"),
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
     assert_eq!(
         obj_str(r, "summary"),
         "concise",
         "reasoning.summary 应原样回传: {}",
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
 }
 
@@ -91,7 +95,9 @@ async fn test_responses_effort_echo_pinned_already_at_level() {
         "max",
         "reasoning.effort={:?}, want 实际生效的 max（pin 未改写但级别已达成）: {}",
         obj_str(r, "effort"),
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
 }
 
@@ -113,12 +119,16 @@ async fn test_responses_effort_echo_no_pin() {
         "xhigh",
         "无 pin 时 reasoning.effort={:?}, want 客户端所发 xhigh: {}",
         obj_str(r, "effort"),
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
     assert!(
         !r.map(|m| m.contains_key("summary")).unwrap_or(false),
         "客户端没发 summary，echo 不应凭空补: {}",
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
 }
 
@@ -130,7 +140,9 @@ async fn test_responses_effort_echo_absent() {
     assert!(
         resp.get("reasoning").is_none(),
         "未请求 reasoning 且无 pin 时不应出现 reasoning 字段: {}",
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
 }
 
@@ -230,12 +242,16 @@ async fn test_responses_effort_echo_cleared_by_thinking_off_fallback() {
     assert!(
         !r.map(|m| m.contains_key("effort")).unwrap_or(false),
         "兜底转 thinking-off 后 reasoning.effort 不应残留: {}",
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
     assert_eq!(
         obj_str(r, "summary"),
         "concise",
         "reasoning.summary 应保留: {}",
-        resp.get("reasoning").map(|v| v.to_string()).unwrap_or_default()
+        resp.get("reasoning")
+            .map(|v| v.to_string())
+            .unwrap_or_default()
     );
 }

@@ -53,7 +53,8 @@ impl ToolRegistry {
     }
 
     pub fn is_custom_tool(&self, chat_name: &str) -> bool {
-        self.lookup(chat_name).is_some_and(|s| s.kind == ToolKind::Custom)
+        self.lookup(chat_name)
+            .is_some_and(|s| s.kind == ToolKind::Custom)
     }
 
     pub fn chat_name_for_function(&self, name: &str, namespace: &str) -> String {
@@ -82,7 +83,10 @@ impl ToolRegistry {
         let (chat_name, kind) = if namespace.is_empty() {
             (name.clone(), ToolKind::Function)
         } else {
-            (flatten_namespace_tool_name(namespace, &name), ToolKind::Namespace)
+            (
+                flatten_namespace_tool_name(namespace, &name),
+                ToolKind::Namespace,
+            )
         };
         let schema_in = tool.get("parameters").and_then(|v| v.as_object());
         let mut schema = match schema_in {
@@ -147,7 +151,10 @@ impl ToolRegistry {
             Value::String(CUSTOM_TOOL_INPUT_DESC.to_string()),
         );
         let mut props = Map::new();
-        props.insert(CUSTOM_TOOL_INPUT_FIELD.to_string(), Value::Object(input_prop));
+        props.insert(
+            CUSTOM_TOOL_INPUT_FIELD.to_string(),
+            Value::Object(input_prop),
+        );
         let mut schema = Map::new();
         schema.insert("type".to_string(), Value::String("object".to_string()));
         schema.insert("properties".to_string(), Value::Object(props));
@@ -271,7 +278,12 @@ pub fn build_tool_registry(tools: &[Value]) -> ToolRegistry {
     let mut reg = ToolRegistry::default();
     for t in tools {
         if let Some(name) = t.as_str() {
-            reg.add_custom_tool(&json!({"type": "custom", "name": name}).as_object().cloned().unwrap_or_default());
+            reg.add_custom_tool(
+                &json!({"type": "custom", "name": name})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
             continue;
         }
         let Some(tm) = t.as_object() else { continue };
@@ -367,7 +379,10 @@ pub fn repair_search_domain(s: &str) -> Option<String> {
     if let Some(i) = host.find(':') {
         host.truncate(i);
     }
-    let host = host.trim_start_matches(['*', '.']).trim_end_matches('.').to_string();
+    let host = host
+        .trim_start_matches(['*', '.'])
+        .trim_end_matches('.')
+        .to_string();
     let labels: Vec<&str> = host.split('.').collect();
     if labels.len() < 2 || host.len() > 253 {
         return None;
@@ -454,7 +469,10 @@ pub fn canonical_json(m: Option<&Map<String, Value>>) -> String {
     }
 }
 
-pub fn sanitize_tool_use_input(name: &str, input: Option<&Map<String, Value>>) -> Option<Map<String, Value>> {
+pub fn sanitize_tool_use_input(
+    name: &str,
+    input: Option<&Map<String, Value>>,
+) -> Option<Map<String, Value>> {
     let input = input?;
     if name != "Read" {
         return Some(input.clone());
@@ -597,17 +615,16 @@ pub fn tool_call_item_from_registry(
     function_call_item(item_id, status, call_id, chat_name, arguments)
 }
 
-pub fn document_block_from_input_file(part: Option<&Map<String, Value>>) -> Option<Map<String, Value>> {
+pub fn document_block_from_input_file(
+    part: Option<&Map<String, Value>>,
+) -> Option<Map<String, Value>> {
     let part = part?;
     let filename = obj_str(Some(part), "filename");
     let mut block = Map::new();
     let url = obj_str(Some(part), "file_url");
     if url.starts_with("http://") || url.starts_with("https://") {
         block.insert("type".to_string(), Value::String("document".to_string()));
-        block.insert(
-            "source".to_string(),
-            json!({"type": "url", "url": url}),
-        );
+        block.insert("source".to_string(), json!({"type": "url", "url": url}));
     } else {
         let file_data = obj_str(Some(part), "file_data");
         if !file_data.starts_with("data:") {
@@ -830,10 +847,7 @@ pub fn strip_media_from_tool_value(
                 return (v.clone(), 0);
             }
             clamp_base64ish_strings(&mut cleaned);
-            (
-                Value::String(canonical_json_value(&cleaned)),
-                n,
-            )
+            (Value::String(canonical_json_value(&cleaned)), n)
         }
         Value::Array(arr) => {
             let mut out = arr.clone();
@@ -895,9 +909,7 @@ pub fn append_sanitized_tool_result_value(
                         }
                     }
                     _ => {
-                        content.push(
-                            json!({"type": "text", "text": canonical_json_value(p)}),
-                        );
+                        content.push(json!({"type": "text", "text": canonical_json_value(p)}));
                     }
                 }
             }

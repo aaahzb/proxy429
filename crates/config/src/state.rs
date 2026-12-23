@@ -8,8 +8,10 @@ use parking_lot::RwLock;
 
 use crate::types::Config;
 
-pub const CONFIG_EXAMPLE_BYTES: &[u8] =
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/config.example.json"));
+pub const CONFIG_EXAMPLE_BYTES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../assets/config.example.json"
+));
 
 #[allow(non_upper_case_globals)]
 pub const ConfigExampleBytes: &[u8] = CONFIG_EXAMPLE_BYTES;
@@ -97,11 +99,7 @@ pub fn read_program_setting_in(path: &Path, key: &str) -> String {
 
 /// Sets (non-empty value) or deletes (empty value) a key in the program-settings file at `path`,
 /// preserving other lines byte-for-byte with LF endings and Go's exact trailing-newline rules.
-pub fn write_program_setting_in(
-    path: &Path,
-    key: &str,
-    value: &str,
-) -> Result<(), std::io::Error> {
+pub fn write_program_setting_in(path: &Path, key: &str, value: &str) -> Result<(), std::io::Error> {
     let data = std::fs::read(path).unwrap_or_default();
     let normalized = String::from_utf8_lossy(&data).replace("\r\n", "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
@@ -170,7 +168,10 @@ pub fn resolve_config_path_in(
     if !in_cwd {
         if std::fs::create_dir_all(&dir).is_ok() {
             if std::fs::write(&default_path, CONFIG_EXAMPLE_BYTES).is_ok() {
-                log::info!("[config] first run; default config created: {}", default_path.display());
+                log::info!(
+                    "[config] first run; default config created: {}",
+                    default_path.display()
+                );
             }
         }
     }

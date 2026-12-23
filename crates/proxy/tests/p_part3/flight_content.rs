@@ -101,13 +101,7 @@ fn test_set_req_body_truncation() {
     let big = vec![b'a'; cap + 100];
     f.set_req_body(&big);
     let snap = f.snapshot_req_body();
-    assert_eq!(
-        snap.len(),
-        cap,
-        "截断后长度={}, want {}",
-        snap.len(),
-        cap
-    );
+    assert_eq!(snap.len(), cap, "截断后长度={}, want {}", snap.len(), cap);
     assert!(
         snap.as_slice() == &big[..cap],
         "截断内容应为原文前 {} 字节",
@@ -193,7 +187,11 @@ async fn test_set_stage_color_duration() {
     // White→yellow (routing): color changed, timer resets.
     f.set_stage(STAGE_ROUTE);
     let ms = f.stage_ms();
-    assert!(ms <= 50, "白→黄后 stageMs={}, want ≈0（灯色变化应重置计时）", ms);
+    assert!(
+        ms <= 50,
+        "白→黄后 stageMs={}, want ≈0（灯色变化应重置计时）",
+        ms
+    );
 
     // Yellow→yellow (routing→attempt): same-color advance, timer not reset.
     tokio::time::sleep(Duration::from_millis(30)).await;
@@ -222,7 +220,11 @@ async fn test_set_stage_color_duration() {
     // Yellow→green (response received, forwarding): color changed, timer resets.
     f.set_stage(STAGE_FORWARD);
     let ms = f.stage_ms();
-    assert!(ms <= 50, "黄→绿后 stageMs={}, want ≈0（灯色变化应重置计时）", ms);
+    assert!(
+        ms <= 50,
+        "黄→绿后 stageMs={}, want ≈0（灯色变化应重置计时）",
+        ms
+    );
 }
 
 /// `TestFullStoreMidStreamToggleNotFull` (flight_content_test.go:214-276).

@@ -8,8 +8,8 @@ use p429_jsonutil::{obj_str, to_go_vec, to_int64};
 use p429_pipeline::{BufferSink, ByteSink, FlightTap, ResponseControl};
 
 use crate::responses::hold_search_query_echo_text;
-use crate::responses_tools::{canonical_json_value};
 use crate::responses::strip_search_query_echo;
+use crate::responses_tools::canonical_json_value;
 use crate::util::{go_status_text, parse_go_map_bytes};
 
 pub const CHAT_COMPLETION_ID_PREFIX: &str = "chatcmpl-";
@@ -24,10 +24,14 @@ pub enum ChatBlockKind {
 }
 
 impl PartialEq<i32> for ChatBlockKind {
-    fn eq(&self, other: &i32) -> bool { (*self as i32) == *other }
+    fn eq(&self, other: &i32) -> bool {
+        (*self as i32) == *other
+    }
 }
 impl PartialEq<ChatBlockKind> for i32 {
-    fn eq(&self, other: &ChatBlockKind) -> bool { *self == (*other as i32) }
+    fn eq(&self, other: &ChatBlockKind) -> bool {
+        *self == (*other as i32)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -161,10 +165,15 @@ impl AnthToChatStream {
             typ = event.to_string();
         }
         match typ.as_str() {
-            "message_start" => self.handle_message_start(data.get("message").and_then(|v| v.as_object())),
+            "message_start" => {
+                self.handle_message_start(data.get("message").and_then(|v| v.as_object()))
+            }
             "content_block_start" => {
                 let index = data.get("index").map(to_int64).unwrap_or(0);
-                self.handle_block_start(index, data.get("content_block").and_then(|v| v.as_object()));
+                self.handle_block_start(
+                    index,
+                    data.get("content_block").and_then(|v| v.as_object()),
+                );
             }
             "content_block_delta" => {
                 let index = data.get("index").map(to_int64).unwrap_or(0);
@@ -212,7 +221,10 @@ impl AnthToChatStream {
             return;
         }
         self.started = true;
-        let delta = json!({"role": "assistant", "content": ""}).as_object().unwrap().clone();
+        let delta = json!({"role": "assistant", "content": ""})
+            .as_object()
+            .unwrap()
+            .clone();
         let ch = self.chunk(delta, Value::Null);
         self.send(ch);
     }
@@ -495,12 +507,7 @@ impl AnthToChatStream {
 }
 
 pub fn build_chat_usage(usage: Option<&Map<String, Value>>) -> Map<String, Value> {
-    let get_i = |k: &str| -> i64 {
-        usage
-            .and_then(|u| u.get(k))
-            .map(to_int64)
-            .unwrap_or(0)
-    };
+    let get_i = |k: &str| -> i64 { usage.and_then(|u| u.get(k)).map(to_int64).unwrap_or(0) };
     let fresh = get_i("input_tokens");
     let output = get_i("output_tokens");
     let cache_read = get_i("cache_read_input_tokens");
@@ -509,7 +516,10 @@ pub fn build_chat_usage(usage: Option<&Map<String, Value>>) -> Map<String, Value
     let mut prompt_details = Map::new();
     prompt_details.insert("cached_tokens".to_string(), Value::from(cache_read));
     if cache_creation > 0 {
-        prompt_details.insert("cache_write_tokens".to_string(), Value::from(cache_creation));
+        prompt_details.insert(
+            "cache_write_tokens".to_string(),
+            Value::from(cache_creation),
+        );
     }
     let reasoning = usage
         .and_then(|u| u.get("output_tokens_details"))
@@ -531,7 +541,9 @@ pub fn build_chat_usage(usage: Option<&Map<String, Value>>) -> Map<String, Value
 pub fn feed_anthropic_message(conv: &mut AnthToChatStream, msg: &Map<String, Value>) {
     conv.handle_event(
         "message_start",
-        json!({"message": Value::Object(msg.clone())}).as_object().unwrap(),
+        json!({"message": Value::Object(msg.clone())})
+            .as_object()
+            .unwrap(),
     );
     if let Some(arr) = msg.get("content").and_then(|v| v.as_array()) {
         for (i, b) in arr.iter().enumerate() {
@@ -586,7 +598,10 @@ pub fn feed_anthropic_message(conv: &mut AnthToChatStream, msg: &Map<String, Val
         }
     }
     let mut md = Map::new();
-    md.insert("type".to_string(), Value::String("message_delta".to_string()));
+    md.insert(
+        "type".to_string(),
+        Value::String("message_delta".to_string()),
+    );
     let sr = obj_str(Some(msg), "stop_reason");
     if !sr.is_empty() {
         md.insert("delta".to_string(), json!({"stop_reason": sr}));
@@ -646,10 +661,15 @@ impl ChatTranslatingWriter {
     }
 
     pub fn sync_from_ctrl(&mut self) {
-        let Some(ctrl) = self.ctrl.clone() else { return };
+        let Some(ctrl) = self.ctrl.clone() else {
+            return;
+        };
         if ctrl.supports_down_tap() {
             if let Some(t) = ctrl.down_tap() {
-                let same = self.down_tap.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, &t));
+                let same = self
+                    .down_tap
+                    .as_ref()
+                    .is_some_and(|cur| Arc::ptr_eq(cur, &t));
                 if !same {
                     self.set_down_tap(t);
                 }
@@ -839,10 +859,7 @@ impl ChatTranslatingWriter {
                         self.write_chat_error_to_sink(502, &typ, &msg);
                         return;
                     }
-                    let b = to_go_vec(
-                        &Value::Object(self.conv.build_chat_completion()),
-                        true,
-                    );
+                    let b = to_go_vec(&Value::Object(self.conv.build_chat_completion()), true);
                     self.write_dst_header(200, "application/json");
                     self.write_client_bytes(&b);
                 }

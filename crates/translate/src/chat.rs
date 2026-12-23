@@ -10,13 +10,13 @@ use p429_config::{
 };
 use p429_jsonutil::{obj_str, to_go_json_vec, to_int64};
 use p429_pipeline::{
-    http_plain_error, write_chat_error, N2LMode, NextHandler, ProxyError, ProxyRequest, ProxyResponse,
-    ResponseControl, TranslatedKind, WriterKind,
+    http_plain_error, write_chat_error, N2LMode, NextHandler, ProxyError, ProxyRequest,
+    ProxyResponse, ResponseControl, TranslatedKind, WriterKind,
 };
 use p429_platform::is_local_remote;
 
-use crate::responses::{is_meaningful_text, responses_to_anthropic_triple};
 use crate::chat_stream::ChatTranslatingWriter;
+use crate::responses::{is_meaningful_text, responses_to_anthropic_triple};
 use crate::server::{bridge_next_response, TranslateCore};
 
 pub fn chat_completions_handler(
@@ -51,7 +51,11 @@ pub(crate) async fn serve_chat_with_core(
         return Ok(ProxyResponse::empty(200));
     }
     if req.method != Method::POST {
-        return Ok(write_chat_error(405, "invalid_request_error", "only POST is supported"));
+        return Ok(write_chat_error(
+            405,
+            "invalid_request_error",
+            "only POST is supported",
+        ));
     }
     let body = match crate::util::parse_go_map_bytes(&req.body) {
         Ok(opt) => opt.unwrap_or_default(),
@@ -76,7 +80,10 @@ pub(crate) async fn serve_chat_with_core(
         }
     };
 
-    let client_stream = body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let client_stream = body
+        .get("stream")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let include_usage = body
         .get("stream_options")
         .and_then(|v| v.as_object())
@@ -92,7 +99,8 @@ pub(crate) async fn serve_chat_with_core(
         off2_low = effective_convert_off2low(
             Some(cfg),
             &rr.convert_off2low,
-            rr.presence.written("convertOff2Low", !rr.convert_off2low.is_empty()),
+            rr.presence
+                .written("convertOff2Low", !rr.convert_off2low.is_empty()),
             rr.no_lazy_apply,
         );
     }
@@ -101,7 +109,8 @@ pub(crate) async fn serve_chat_with_core(
             off2_low = effective_convert_off2low(
                 Some(cfg),
                 &fr.convert_off2low,
-                fr.presence.written("convertOff2Low", !fr.convert_off2low.is_empty()),
+                fr.presence
+                    .written("convertOff2Low", !fr.convert_off2low.is_empty()),
                 fr.no_lazy_apply,
             );
         }
@@ -118,18 +127,30 @@ pub(crate) async fn serve_chat_with_core(
         cfg.keep_mid_conversation_developer,
     ) {
         Ok(v) => v,
-        Err(e) => return Ok(write_chat_error(400, "invalid_request_error", &e.to_string())),
+        Err(e) => {
+            return Ok(write_chat_error(
+                400,
+                "invalid_request_error",
+                &e.to_string(),
+            ))
+        }
     };
     anth.insert("stream".to_string(), Value::Bool(true));
     if orig_model == "fast_route"
-        && cfg.fast_route.as_ref().is_some_and(|fr| !fr.url.is_empty() && !fr.model.is_empty())
+        && cfg
+            .fast_route
+            .as_ref()
+            .is_some_and(|fr| !fr.url.is_empty() && !fr.model.is_empty())
     {
         anth.insert("speed".to_string(), Value::String("fast".to_string()));
     }
     let new_body = to_go_json_vec(&Value::Object(anth));
 
     let mut headers = HeaderMap::new();
-    headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     headers.insert(
         http::HeaderName::from_static("anthropic-version"),
         HeaderValue::from_static("2023-06-01"),
@@ -246,7 +267,10 @@ pub fn chat_to_responses(body: &Map<String, Value>) -> Map<String, Value> {
                 if !d.is_empty() {
                     ct.insert("description".to_string(), Value::String(d.to_string()));
                 }
-                if let Some(p) = fn_m.and_then(|f| f.get("parameters")).and_then(|v| v.as_object()) {
+                if let Some(p) = fn_m
+                    .and_then(|f| f.get("parameters"))
+                    .and_then(|v| v.as_object())
+                {
                     ct.insert("parameters".to_string(), Value::Object(p.clone()));
                 }
                 if let Some(strict) = fn_m.and_then(|f| f.get("strict")) {
@@ -335,7 +359,8 @@ pub fn chat_content_parts(content: Option<&Value>) -> Vec<Value> {
                     "image_url" => {
                         let mut url = obj_str(Some(pm), "image_url").to_string();
                         if url.is_empty() {
-                            url = obj_str(pm.get("image_url").and_then(|v| v.as_object()), "url").to_string();
+                            url = obj_str(pm.get("image_url").and_then(|v| v.as_object()), "url")
+                                .to_string();
                         }
                         if !url.is_empty() {
                             parts.push(json!({"type": "input_image", "image_url": url}));

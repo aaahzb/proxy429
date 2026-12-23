@@ -160,7 +160,10 @@ fn test_keep_mid_conversation_developer_demotes_in_place() {
 #[test]
 fn test_keep_mid_conversation_developer_keeps_prompt_prefix_stable() {
     let turn1 = translate_world_state(&codex_world_state_body(&["14121: exited"]), true);
-    let turn2 = translate_world_state(&codex_world_state_body(&["14121: exited", "70096: running"]), true);
+    let turn2 = translate_world_state(
+        &codex_world_state_body(&["14121: exited", "70096: running"]),
+        true,
+    );
     assert_eq!(
         system_of(&turn1),
         system_of(&turn2),

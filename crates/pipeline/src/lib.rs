@@ -18,7 +18,8 @@ pub type BoxFut<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub type SharedFut<T> = futures::future::BoxFuture<'static, T>;
 pub type ByteStream = Pin<Box<dyn futures::Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
 pub type BoxStream = ByteStream;
-pub type NextHandler = Arc<dyn Fn(ProxyRequest) -> SharedFut<Result<ProxyResponse, ProxyError>> + Send + Sync>;
+pub type NextHandler =
+    Arc<dyn Fn(ProxyRequest) -> SharedFut<Result<ProxyResponse, ProxyError>> + Send + Sync>;
 
 pub const DEFAULT_LOCAL_ADDR: &str = "127.0.0.1:12345";
 
@@ -246,7 +247,10 @@ impl ResponseControl {
     }
 
     pub fn supports_down_tap(&self) -> bool {
-        matches!(self.kind, WriterKind::ResponsesTranslate | WriterKind::ChatTranslate)
+        matches!(
+            self.kind,
+            WriterKind::ResponsesTranslate | WriterKind::ChatTranslate
+        )
     }
 
     pub fn supports_resp_hooks(&self) -> bool {
@@ -293,7 +297,11 @@ impl ResponseControl {
         self.inner.lock().reasoning_effort_override.clone()
     }
 
-    pub fn arm_search_guard(&self, fixed_text: &str, on_hit: impl Fn(usize) + Send + Sync + 'static) {
+    pub fn arm_search_guard(
+        &self,
+        fixed_text: &str,
+        on_hit: impl Fn(usize) + Send + Sync + 'static,
+    ) {
         if self.supports_resp_hooks() {
             self.inner.lock().guard = Some(SearchGuardCfg {
                 fixed_text: fixed_text.to_string(),
@@ -530,7 +538,11 @@ impl ProxyResponse {
         }
     }
 
-    pub fn stream(status: u16, headers: HeaderMap, s: impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static) -> Self {
+    pub fn stream(
+        status: u16,
+        headers: HeaderMap,
+        s: impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
+    ) -> Self {
         Self {
             status: StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             headers,
@@ -791,7 +803,9 @@ fn openai_error_body(status: u16, typ: &str, msg: &str) -> ProxyResponse {
     ProxyResponse::from_parts(status, headers, body.into_bytes())
 }
 
-pub fn remote_addr_from_ext(connect: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>) -> String {
+pub fn remote_addr_from_ext(
+    connect: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+) -> String {
     connect.map(|c| c.0.to_string()).unwrap_or_default()
 }
 

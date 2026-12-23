@@ -10,10 +10,16 @@ pub enum DocgenError {
 
 fn load_fragment(path: &Path) -> Result<String, DocgenError> {
     let data = std::fs::read(path).map_err(|e| {
-        DocgenError::Io(std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+        DocgenError::Io(std::io::Error::new(
+            e.kind(),
+            format!("{}: {e}", path.display()),
+        ))
     })?;
     let raw = String::from_utf8_lossy(&data).into_owned();
-    let s = raw.strip_prefix('\u{feff}').unwrap_or(&raw).replace("\r\n", "\n");
+    let s = raw
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&raw)
+        .replace("\r\n", "\n");
     if s.contains('\r') {
         return Err(DocgenError::InvalidFragment(format!(
             "{}: lone CR left after normalising CRLF",

@@ -64,11 +64,26 @@ fn test_lineage_subagent_branch_same_session() {
     let rec = &rig.app.recorder;
     reg_lineage_flight(rec, 1, "s", &anth_lineage_body(&["A"])); // main #1
     let f2 = reg_lineage_flight(rec, 2, "s", &anth_lineage_body(&["P"])); // sub-agent root: disjoint first message
-    assert_eq!(f2.last_flight(), 0, "子代理根 last={} 应=0", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        0,
+        "子代理根 last={} 应=0",
+        f2.last_flight()
+    );
     let f3 = reg_lineage_flight(rec, 3, "s", &anth_lineage_body(&["P", "sub1"])); // sub-agent round 2
-    assert_eq!(f3.last_flight(), 2, "子链 #3 last={} 应=2", f3.last_flight());
+    assert_eq!(
+        f3.last_flight(),
+        2,
+        "子链 #3 last={} 应=2",
+        f3.last_flight()
+    );
     let f4 = reg_lineage_flight(rec, 4, "s", &anth_lineage_body(&["A", "asst1", "B"])); // main chain resumes across the gap
-    assert_eq!(f4.last_flight(), 1, "主链 #4 last={} 应=1", f4.last_flight());
+    assert_eq!(
+        f4.last_flight(),
+        1,
+        "主链 #4 last={} 应=1",
+        f4.last_flight()
+    );
 }
 
 /// Go `TestLineageRetryIdenticalBody` (`lineage_test.go:124-135`).
@@ -78,9 +93,19 @@ fn test_lineage_retry_identical_body() {
     let rec = &rig.app.recorder;
     reg_lineage_flight(rec, 1, "s", &anth_lineage_body(&["A", "B"]));
     let f2 = reg_lineage_flight(rec, 2, "s", &anth_lineage_body(&["A", "B"])); // client re-sent the identical body
-    assert_eq!(f2.last_flight(), 1, "重试 #2 last={} 应=1", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        1,
+        "重试 #2 last={} 应=1",
+        f2.last_flight()
+    );
     let f3 = reg_lineage_flight(rec, 3, "s", &anth_lineage_body(&["A", "B", "C"])); // #1 and #2 both fully contained: newest wins
-    assert_eq!(f3.last_flight(), 2, "#3 last={} 应=2（并列取最新）", f3.last_flight());
+    assert_eq!(
+        f3.last_flight(),
+        2,
+        "#3 last={} 应=2（并列取最新）",
+        f3.last_flight()
+    );
 }
 
 /// Go `TestLineageNoSession` (`lineage_test.go:137-144`).
@@ -90,7 +115,12 @@ fn test_lineage_no_session() {
     let rec = &rig.app.recorder;
     reg_lineage_flight(rec, 1, "", &anth_lineage_body(&["A"]));
     let f2 = reg_lineage_flight(rec, 2, "", &anth_lineage_body(&["A", "B"]));
-    assert_eq!(f2.last_flight(), 0, "无会话标识不应定父，last={}", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        0,
+        "无会话标识不应定父，last={}",
+        f2.last_flight()
+    );
 }
 
 /// Go `TestLineageCrossSessionSameContent` (`lineage_test.go:146-153`).
@@ -100,7 +130,12 @@ fn test_lineage_cross_session_same_content() {
     let rec = &rig.app.recorder;
     reg_lineage_flight(rec, 1, "s1", &anth_lineage_body(&["A"]));
     let f2 = reg_lineage_flight(rec, 2, "s2", &anth_lineage_body(&["A", "B"])); // same content, another session
-    assert_eq!(f2.last_flight(), 0, "跨会话同内容不应定父，last={}", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        0,
+        "跨会话同内容不应定父，last={}",
+        f2.last_flight()
+    );
 }
 
 /// Go `TestLineageParentAlreadyFinished` (`lineage_test.go:155-168`).
@@ -118,7 +153,12 @@ fn test_lineage_parent_already_finished() {
         ..Default::default()
     });
     let f2 = reg_lineage_flight(rec, 2, "s", &anth_lineage_body(&["A", "B"]));
-    assert_eq!(f2.last_flight(), 1, "父流已归档 last={} 应=1", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        1,
+        "父流已归档 last={} 应=1",
+        f2.last_flight()
+    );
 }
 
 /// Go `TestLineageResponsesInputArray` (`lineage_test.go:169-177`).
@@ -128,7 +168,12 @@ fn test_lineage_responses_input_array() {
     let rec = &rig.app.recorder;
     reg_lineage_flight(rec, 1, "conv-1", &resp_lineage_body(&["a"]));
     let f2 = reg_lineage_flight(rec, 2, "conv-1", &resp_lineage_body(&["a", "b", "c"]));
-    assert_eq!(f2.last_flight(), 1, "Responses input 链 last={} 应=1", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        1,
+        "Responses input 链 last={} 应=1",
+        f2.last_flight()
+    );
 }
 
 /// Go `TestLineageDegenerateBodies` (`lineage_test.go:178-188`).
@@ -177,7 +222,12 @@ fn test_lineage_cache_control_migration() {
             r#"{"role":"assistant","content":[{"type":"text","text":"a1"}]}"#,
         ]),
     );
-    assert_eq!(f2.last_flight(), 1, "断点迁移不应断链：#2 last={} 应=1", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        1,
+        "断点迁移不应断链：#2 last={} 应=1",
+        f2.last_flight()
+    );
     // Marker in first position and carrying a ttl member — same normalization must apply.
     reg_lineage_flight(
         rec,
@@ -196,7 +246,12 @@ fn test_lineage_cache_control_migration() {
             r#"{"role":"assistant","content":[{"type":"text","text":"b1"}]}"#,
         ]),
     );
-    assert_eq!(f4.last_flight(), 3, "首键位置/ttl 标记不应断链：#4 last={} 应=3", f4.last_flight());
+    assert_eq!(
+        f4.last_flight(),
+        3,
+        "首键位置/ttl 标记不应断链：#4 last={} 应=3",
+        f4.last_flight()
+    );
 }
 
 /// Go `TestLineageDateStampRollover` (`lineage_test.go:224-266`).
@@ -223,7 +278,12 @@ fn test_lineage_date_stamp_rollover() {
             r#"{"role":"user","content":"B"}"#,
         ]),
     );
-    assert_eq!(f2.last_flight(), 1, "跨午夜日期戳不应断链：#2 last={} 应=1", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        1,
+        "跨午夜日期戳不应断链：#2 last={} 应=1",
+        f2.last_flight()
+    );
     let e3 = env("Wednesday Dec 23, 2026");
     let f3 = reg_lineage_flight(
         rec,
@@ -237,7 +297,12 @@ fn test_lineage_date_stamp_rollover() {
             r#"{"role":"user","content":"C"}"#,
         ]),
     );
-    assert_eq!(f3.last_flight(), 2, "多日续写应逐轮成链：#3 last={} 应=2", f3.last_flight());
+    assert_eq!(
+        f3.last_flight(),
+        2,
+        "多日续写应逐轮成链：#3 last={} 应=2",
+        f3.last_flight()
+    );
     // The mask only blanks the stamp value: an otherwise-different preamble element still hashes differently
     // (changing the OS line must not become equal to the env above).
     let f4 = reg_lineage_flight(
@@ -248,7 +313,12 @@ fn test_lineage_date_stamp_rollover() {
             r#"{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: linux\n\nToday's date: Tuesday Dec 22, 2026\n\nTerminals folder: C:\\\\x\n\u003c/user_info\u003e"}]}"#,
         ]),
     );
-    assert_eq!(f4.last_flight(), 0, "非日期部分的差异不应被抹平：#4 last={} 应=0", f4.last_flight());
+    assert_eq!(
+        f4.last_flight(),
+        0,
+        "非日期部分的差异不应被抹平：#4 last={} 应=0",
+        f4.last_flight()
+    );
 }
 
 /// Go `TestLineageGitStatusRollover` (`lineage_test.go:267-314`).
@@ -315,7 +385,12 @@ fn test_lineage_git_status_rollover() {
             r#"{"role":"user","content":"C"}"#,
         ]),
     );
-    assert_eq!(f4.last_flight(), 3, "裸标签形态的续轮应链向 #3：#4 last={} 应=3", f4.last_flight());
+    assert_eq!(
+        f4.last_flight(),
+        3,
+        "裸标签形态的续轮应链向 #3：#4 last={} 应=3",
+        f4.last_flight()
+    );
     let f5 = reg_lineage_flight(
         rec,
         5,
@@ -326,7 +401,12 @@ fn test_lineage_git_status_rollover() {
             r#"{"role":"user","content":"B"}"#,
         ]),
     );
-    assert_eq!(f5.last_flight(), 0, "快照块之外的差异不应被抹平：#5 last={} 应=0", f5.last_flight());
+    assert_eq!(
+        f5.last_flight(),
+        0,
+        "快照块之外的差异不应被抹平：#5 last={} 应=0",
+        f5.last_flight()
+    );
 }
 
 /// Go `TestLineageTailElementGrowth` (`lineage_test.go:315-333`).
@@ -361,7 +441,12 @@ fn test_lineage_tail_element_growth() {
             r#"{"role":"user","content":[{"type":"text","text":"X"},{"type":"text","text":"NEWBLOCK"},{"type":"text","text":"TAILBLOCK"}]}"#,
         ]),
     );
-    assert_eq!(f3.last_flight(), 2, "尾元素内部生长应链向生长父：#3 last={} 应=2", f3.last_flight());
+    assert_eq!(
+        f3.last_flight(),
+        2,
+        "尾元素内部生长应链向生长父：#3 last={} 应=2",
+        f3.last_flight()
+    );
 }
 
 /// Go `TestLineageRewindPrefersContainedAncestor` (`lineage_test.go:334-345`).
@@ -391,7 +476,12 @@ fn test_lineage_shape_prefix_not_enough() {
     let rec = &rig.app.recorder;
     reg_lineage_flight(rec, 1, "s", &anth_lineage_body(&["A"]));
     let f2 = reg_lineage_flight(rec, 2, "s", &anth_lineage_body(&["B"]));
-    assert_eq!(f2.last_flight(), 0, "仅有 JSON 外壳字节相同不应定父：#2 last={} 应=0", f2.last_flight());
+    assert_eq!(
+        f2.last_flight(),
+        0,
+        "仅有 JSON 外壳字节相同不应定父：#2 last={} 应=0",
+        f2.last_flight()
+    );
 }
 
 /// Go `TestAnonymousLineageChain` (`lineage_test.go:357-380`).
@@ -402,7 +492,12 @@ fn test_anonymous_lineage_chain() {
     let rig = ProxyRig::new();
     let rec = &rig.app.recorder;
     let f1 = reg_anon_lineage_flight(rec, 1, &anth_lineage_body(&["A"]));
-    assert_eq!(f1.last_flight(), 0, "匿名首请求 last={} 应=0", f1.last_flight());
+    assert_eq!(
+        f1.last_flight(),
+        0,
+        "匿名首请求 last={} 应=0",
+        f1.last_flight()
+    );
     assert!(
         f1.conv_id().starts_with("anon:"),
         "匿名首请求应铸出 anon: id，实际 {:?}",
@@ -423,7 +518,11 @@ fn test_anonymous_lineage_chain() {
         f2.conv_key(),
         format!("{}|", f1.conv_id())
     );
-    let f3 = reg_anon_lineage_flight(rec, 3, &anth_lineage_body(&["A", "asst1", "B", "asst2", "C"]));
+    let f3 = reg_anon_lineage_flight(
+        rec,
+        3,
+        &anth_lineage_body(&["A", "asst1", "B", "asst2", "C"]),
+    );
     assert!(
         f3.last_flight() == 2 && f3.conv_id() == f1.conv_id(),
         "匿名第 3 轮应链向第 2 轮：last={} conv={:?}，want 2/{:?}",
@@ -722,7 +821,9 @@ where
             }
         }
         if Instant::now() > deadline {
-            panic!("stream #{id} did not archive with the expected lineage/cacheAge; recent={rows:?}");
+            panic!(
+                "stream #{id} did not archive with the expected lineage/cacheAge; recent={rows:?}"
+            );
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -744,7 +845,8 @@ async fn test_anonymous_lineage_end_to_end() {
     let proxy = serve_handler(&rig.app).await;
     let console = compaction_console_server(&rig.app).await;
 
-    const DSH_UA: &str = "deepseek-harness/0.2.3 (+https://github.com/deepseek-ai/deepseek-harness)";
+    const DSH_UA: &str =
+        "deepseek-harness/0.2.3 (+https://github.com/deepseek-ai/deepseek-harness)";
     post_lineage_msg(
         &proxy,
         r#"{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"A"}]}"#,

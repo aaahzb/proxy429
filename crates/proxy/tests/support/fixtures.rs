@@ -5,15 +5,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use p429_config::{ClassifierRoute, Config, LazyApplyConfig, RouteRule, SearchRoute};
 use p429_jsonutil::locate_top_fields;
 use p429_recorder::FinishedFlight;
+use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
 use super::{
-    http_client_call, recent_flights_json, reset_stats, serve_alpha_lane, serve_handler,
-    post_json_to_server, spawn_sync_upstream, ProxyRig, RunningMockServer, RunningServer,
+    http_client_call, post_json_to_server, recent_flights_json, reset_stats, serve_alpha_lane,
+    serve_handler, spawn_sync_upstream, ProxyRig, RunningMockServer, RunningServer,
 };
 
 pub const SEARCH_SUBAGENT_REQ: &str = r#"{"model":"claude-opus-4-8","stream":true,"max_tokens":32000,"temperature":1,"thinking":{"type":"disabled"},"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":8}],"messages":[{"role":"user","content":[{"type":"text","text":"Perform a web search for the query: 广州天气 今天 预报"}]}]}"#;
@@ -222,7 +222,10 @@ pub fn non_empty_think_to_values(recent: &str) -> Vec<String> {
 
 pub fn assert_no_think_rewrite_badge(recent: &str) {
     let bad = non_empty_think_to_values(recent);
-    assert!(bad.is_empty(), "no thinking rewrite expected, got thinkTo={bad:?}: {recent}");
+    assert!(
+        bad.is_empty(),
+        "no thinking rewrite expected, got thinkTo={bad:?}: {recent}"
+    );
 }
 
 pub fn assertNoThinkRewriteBadge(recent: &str) {
@@ -273,7 +276,10 @@ pub fn missing_passthrough_parts(out: &str) -> Vec<&'static str> {
 
 pub fn check_passthrough(out: &str) {
     let missing = missing_passthrough_parts(out);
-    assert!(missing.is_empty(), "响应未逐字透传（缺 {missing:?}）: {out}");
+    assert!(
+        missing.is_empty(),
+        "响应未逐字透传（缺 {missing:?}）: {out}"
+    );
 }
 
 pub fn checkPassthrough(out: &str) {
@@ -309,12 +315,16 @@ pub fn search_guard_upstream_sse(result_content: &str, answer: &str) -> String {
         "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
     ));
     s.push_str(&search_guard_result_sse(result_content));
-    s.push_str("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n");
+    s.push_str(
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+    );
     s.push_str("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n");
     s.push_str("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":");
     s.push_str(&strconv_quote(answer));
     s.push_str("}}\n\n");
-    s.push_str("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\n");
+    s.push_str(
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\n",
+    );
     s.push_str("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":321}}\n\n");
     s.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
     s
@@ -351,8 +361,7 @@ pub async fn run_search_guard_e2e(
     let ct_owned = content_type.to_string();
     let resp_bytes = response_body.as_bytes().to_vec();
     let upstream = spawn_sync_upstream(move |_req| {
-        super::MockResp::new(status, resp_bytes.clone())
-            .with_header("Content-Type", &ct_owned)
+        super::MockResp::new(status, resp_bytes.clone()).with_header("Content-Type", &ct_owned)
     })
     .await;
     let route_upstream = spawn_sync_upstream(|_req| super::MockResp::status(500)).await;
@@ -429,7 +438,18 @@ pub async fn runSearchGuardE2E(
     response_body: &str,
     lazy: Option<LazyApplyConfig>,
 ) -> SearchGuardE2EResult {
-    run_search_guard_e2e(rig, rr, sf, route_serves, client_body, status, content_type, response_body, lazy).await
+    run_search_guard_e2e(
+        rig,
+        rr,
+        sf,
+        route_serves,
+        client_body,
+        status,
+        content_type,
+        response_body,
+        lazy,
+    )
+    .await
 }
 
 pub async fn run_search_e2e(
@@ -521,12 +541,8 @@ pub async fn run_search_e2e_full(
     let out = post_json_to_server(&proxy_srv, "/v1/messages", client_body)
         .await
         .text();
-    let recent = super::poll_recent_flights_until(
-        &rig.app,
-        |s| s.contains(r#""searchPrompt""#),
-        100,
-    )
-    .await;
+    let recent =
+        super::poll_recent_flights_until(&rig.app, |s| s.contains(r#""searchPrompt""#), 100).await;
     (out, sf_mock.bodies(), route_mock.hit_count() > 0, recent)
 }
 
@@ -550,14 +566,12 @@ where
     F: Fn(&str, &str) -> Config,
 {
     reset_stats(&rig.app);
-    let route_mock = spawn_sync_upstream(|_req| {
-        super::MockResp::sse(&p429_testkit::test_sse_all_blocks())
-    })
-    .await;
-    let fb_mock = spawn_sync_upstream(|_req| {
-        super::MockResp::sse(&p429_testkit::test_sse_all_blocks())
-    })
-    .await;
+    let route_mock =
+        spawn_sync_upstream(|_req| super::MockResp::sse(&p429_testkit::test_sse_all_blocks()))
+            .await;
+    let fb_mock =
+        spawn_sync_upstream(|_req| super::MockResp::sse(&p429_testkit::test_sse_all_blocks()))
+            .await;
 
     rig.app
         .config
@@ -580,7 +594,11 @@ where
     )
 }
 
-pub async fn runEffortE2E<F>(rig: &ProxyRig, build: F, body: &str) -> (Vec<Vec<u8>>, Vec<Vec<u8>>, bool, String)
+pub async fn runEffortE2E<F>(
+    rig: &ProxyRig,
+    build: F,
+    body: &str,
+) -> (Vec<Vec<u8>>, Vec<Vec<u8>>, bool, String)
 where
     F: Fn(&str, &str) -> Config,
 {
@@ -595,10 +613,9 @@ pub async fn run_alpha_search_lane(
     reset_stats(&rig.app);
     rig.app.recorder.finished.clear_stats_data();
 
-    let upstream = spawn_sync_upstream(|_req| {
-        super::MockResp::sse(&p429_testkit::test_sse_all_blocks())
-    })
-    .await;
+    let upstream =
+        spawn_sync_upstream(|_req| super::MockResp::sse(&p429_testkit::test_sse_all_blocks()))
+            .await;
 
     let mut c = cfg.clone();
     c.upstream = upstream.base_url.clone();
@@ -705,7 +722,6 @@ pub async fn runAlphaGuardLane(
     run_alpha_guard_lane(rig, cfg, client_body, upstream_body, want_flight).await
 }
 
-
 pub const GROK_SEARCH_REQ: &str = r#"{"input":"广州天气 今天 2026年12月3日 实时天气预报","max_output_tokens":8192,"model":"grok-search","store":false,"temperature":0.10000000149011612,"tools":[{"type":"web_search","filters":{}}],"top_p":0.949999988079071}"#;
 pub const grokSearchReq: &str = GROK_SEARCH_REQ;
 
@@ -753,10 +769,9 @@ pub async fn run_responses_lane(
     reset_stats(&rig.app);
     rig.app.recorder.finished.clear_stats_data();
 
-    let upstream = spawn_sync_upstream(|_req| {
-        super::MockResp::sse(&p429_testkit::test_sse_all_blocks())
-    })
-    .await;
+    let upstream =
+        spawn_sync_upstream(|_req| super::MockResp::sse(&p429_testkit::test_sse_all_blocks()))
+            .await;
 
     let mut c = cfg.clone();
     c.upstream = upstream.base_url.clone();

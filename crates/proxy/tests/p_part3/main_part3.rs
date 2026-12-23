@@ -28,7 +28,8 @@ async fn test_traffic_rt_counts_upstream_bytes() {
         .await
         .expect("POST through trafficRT failed");
     assert_eq!(resp.status(), 200);
-    let (_status, _headers, got_body) = resp.collect(1024).await.expect("collect upstream response");
+    let (_status, _headers, got_body) =
+        resp.collect(1024).await.expect("collect upstream response");
     assert_eq!(got_body, b"0123456789");
 
     let bytes_up = rig.app.recorder.stats.bytes_up.load(Ordering::SeqCst);
@@ -189,9 +190,33 @@ fn test_parse_sse_stats_ignores_non_data() {
     let mut last_cr = 0i64;
     let mut last_cc = 0i64;
     let mut saw = false;
-    parse_sse_stats_go(&stats, br#"event: content_block_delta"#, &mut last, &mut last_in, &mut last_cr, &mut last_cc, &mut saw);
-    parse_sse_stats_go(&stats, br#"data: [DONE]"#, &mut last, &mut last_in, &mut last_cr, &mut last_cc, &mut saw);
-    parse_sse_stats_go(&stats, b"", &mut last, &mut last_in, &mut last_cr, &mut last_cc, &mut saw);
+    parse_sse_stats_go(
+        &stats,
+        br#"event: content_block_delta"#,
+        &mut last,
+        &mut last_in,
+        &mut last_cr,
+        &mut last_cc,
+        &mut saw,
+    );
+    parse_sse_stats_go(
+        &stats,
+        br#"data: [DONE]"#,
+        &mut last,
+        &mut last_in,
+        &mut last_cr,
+        &mut last_cc,
+        &mut saw,
+    );
+    parse_sse_stats_go(
+        &stats,
+        b"",
+        &mut last,
+        &mut last_in,
+        &mut last_cr,
+        &mut last_cc,
+        &mut saw,
+    );
     parse_sse_stats_go(
         &stats,
         br#"data: {"type":"content_block_delta","delta":{"text":"x"}}"#,
@@ -241,7 +266,11 @@ fn test_parse_sse_stats_usage_no_double_count() {
     let input = stats.with_inner(|s| s.input_tokens);
     assert_eq!(input, 1270, "input={} want 1270 (取最后值，非 max)", input);
     let cache_read = stats.with_inner(|s| s.cache_read);
-    assert_eq!(cache_read, 200, "cacheRead={} want 200 (取最后值)", cache_read);
+    assert_eq!(
+        cache_read, 200,
+        "cacheRead={} want 200 (取最后值)",
+        cache_read
+    );
     let output = stats.with_inner(|s| s.output_tokens);
     assert_eq!(output, 50, "output={} want 50", output);
     // last should also be the final value
@@ -285,7 +314,11 @@ fn test_parse_sse_stats_usage_missing_field() {
     let input = stats.with_inner(|s| s.input_tokens);
     assert_eq!(input, 100, "input={} want 100 (缺失字段不应覆盖)", input);
     let cache_read = stats.with_inner(|s| s.cache_read);
-    assert_eq!(cache_read, 50, "cacheRead={} want 50 (缺失字段不应覆盖)", cache_read);
+    assert_eq!(
+        cache_read, 50,
+        "cacheRead={} want 50 (缺失字段不应覆盖)",
+        cache_read
+    );
     let output = stats.with_inner(|s| s.output_tokens);
     assert_eq!(output, 80, "output={} want 80", output);
     assert!(saw, "带 usage 的 message_delta 应置 sawDeltaUsage");
@@ -520,7 +553,11 @@ fn test_parse_tool_empty_signals() {
         assert!(is_empty_args_json(s), "isEmptyArgsJSON({:?}) 应为 true", s);
     }
     for s in [r#"{"a":1}"#, r#""{}""#, r#"["x"]"#] {
-        assert!(!is_empty_args_json(s), "isEmptyArgsJSON({:?}) 应为 false", s);
+        assert!(
+            !is_empty_args_json(s),
+            "isEmptyArgsJSON({:?}) 应为 false",
+            s
+        );
     }
 }
 
@@ -528,7 +565,12 @@ fn test_parse_tool_empty_signals() {
 #[test]
 fn test_tool_calls_tag() {
     let f = Flight::new(0, SystemTime::now());
-    assert_eq!(f.tool_calls_tag(), "", "无工具调用 want 空串, got {:?}", f.tool_calls_tag());
+    assert_eq!(
+        f.tool_calls_tag(),
+        "",
+        "无工具调用 want 空串, got {:?}",
+        f.tool_calls_tag()
+    );
     f.note_tool_call(""); // Empty names ignored
     f.note_tool_call("Bash");
     f.note_tool_call("Read");
@@ -646,8 +688,7 @@ fn test_rewrite_response_model() {
         },
     ];
     for tc in cases {
-        let (got, m, modified) =
-            p429_proxy::rewrite_response_model(tc.line.as_bytes(), tc.orig);
+        let (got, m, modified) = p429_proxy::rewrite_response_model(tc.line.as_bytes(), tc.orig);
         let got_str = String::from_utf8_lossy(&got);
         assert!(
             got_str == tc.want && m == tc.want_model && modified == tc.modified,
@@ -777,9 +818,8 @@ async fn test_reserved_route_pattern() {
         for (_, m) in mocks.iter() {
             m.clear();
         }
-        let body = format!(
-            r#"{{"model":"{model}","messages":[{{"role":"user","content":"hi"}}]}}"#
-        );
+        let body =
+            format!(r#"{{"model":"{model}","messages":[{{"role":"user","content":"hi"}}]}}"#);
         let resp = post_json_to_server(&srv, "/v1/messages", &body).await;
         assert_eq!(
             resp.status, 200,
@@ -901,11 +941,7 @@ async fn test_search_fallback_no_search() {
     )
     .await;
 
-    assert_eq!(
-        sf_mock.hit_count(),
-        0,
-        "不应命中搜索兜底（请求无搜索工具）"
-    );
+    assert_eq!(sf_mock.hit_count(), 0, "不应命中搜索兜底（请求无搜索工具）");
     let reqs = route_mock.requests_snapshot();
     assert!(!reqs.is_empty(), "应命中原 route 上游");
     let model = p429_proxy::extract_model(&reqs[0].body);
@@ -960,7 +996,10 @@ async fn test_search_fallback_not_no_search() {
         0,
         "不应命中搜索兜底（目标模型非 no_search）"
     );
-    assert!(!route_mock.requests_snapshot().is_empty(), "应命中原 route 上游");
+    assert!(
+        !route_mock.requests_snapshot().is_empty(),
+        "应命中原 route 上游"
+    );
 }
 
 /// `TestSearchFallbackWithImage` (main_test.go:3092-3165).
@@ -1289,10 +1328,7 @@ fn test_write_sse_error_gave_up() {
     f2.set_translated(TRANSLATED_RESPONSES_RAW);
     let mut out2 = Vec::new();
     writeSSEError(&mut out2, "x", Some(&f2));
-    assert!(
-        f2.with_inner(|i| i.gave_up),
-        "responses-raw 未置 gaveUp"
-    );
+    assert!(f2.with_inner(|i| i.gave_up), "responses-raw 未置 gaveUp");
     let s2 = String::from_utf8_lossy(&out2);
     assert!(
         s2.contains("response.failed"),

@@ -139,11 +139,7 @@ pub fn parse_sse_stats_opt(
     );
 }
 
-pub fn parse_responses_stream_stats(
-    stats: &LiveStats,
-    line: &[u8],
-    acc: &mut UsageAccumulator,
-) {
+pub fn parse_responses_stream_stats(stats: &LiveStats, line: &[u8], acc: &mut UsageAccumulator) {
     parse_responses_stream_stats_opt(
         stats,
         line,
@@ -198,8 +194,8 @@ pub fn parse_responses_stream_stats_opt(
                                             if unull {
                                                 resp_usage = None;
                                             } else {
-                                                let u =
-                                                    resp_usage.get_or_insert_with(ResUsage::default);
+                                                let u = resp_usage
+                                                    .get_or_insert_with(ResUsage::default);
                                                 for (uk, uv) in ums {
                                                     if key_is(&uk, "input_tokens") {
                                                         dec_i64(&mut u.input_tokens, uv, &mut err);
@@ -214,10 +210,7 @@ pub fn parse_responses_stream_stats_opt(
                                                             uv,
                                                             &mut err,
                                                         );
-                                                    } else if key_is(
-                                                        &uk,
-                                                        "input_tokens_details",
-                                                    ) {
+                                                    } else if key_is(&uk, "input_tokens_details") {
                                                         match struct_members(uv) {
                                                             None => err = true,
                                                             Some((dnull, dms)) => {
@@ -228,7 +221,8 @@ pub fn parse_responses_stream_stats_opt(
                                                                             "cached_tokens",
                                                                         ) {
                                                                             dec_i64(
-                                                                                &mut u.cached_tokens,
+                                                                                &mut u
+                                                                                    .cached_tokens,
                                                                                 dv,
                                                                                 &mut err,
                                                                             );
@@ -406,7 +400,9 @@ pub fn parse_tool_call_start(line: &[u8]) -> Option<ToolCallStart> {
 }
 
 pub fn parse_tool_call_name(line: &[u8]) -> String {
-    parse_tool_call_start(line).map(|t| t.name).unwrap_or_default()
+    parse_tool_call_start(line)
+        .map(|t| t.name)
+        .unwrap_or_default()
 }
 
 pub fn parse_tool_args_delta(line: &[u8]) -> Option<(i64, String)> {
@@ -610,8 +606,7 @@ pub fn parse_responses_tool_done(line: &[u8]) -> Option<(String, bool)> {
         "function_call" => Some((item_id, is_empty_args_json(&arguments))),
         "custom_tool_call" => {
             let raw = input_raw.unwrap_or_default();
-            let empty =
-                raw.is_empty() || is_empty_args_json_bytes(&raw) || raw == b"\"\"";
+            let empty = raw.is_empty() || is_empty_args_json_bytes(&raw) || raw == b"\"\"";
             Some((item_id, empty))
         }
         "web_search_call" => {

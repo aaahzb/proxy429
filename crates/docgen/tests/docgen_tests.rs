@@ -19,24 +19,45 @@ fn fragment_validation_and_normalization() {
     let dir = tmp.path();
     let valid = "<section class=\"docSec\" id=\"a\" data-group=\"g\">x</section>\n\n";
 
-    std::fs::write(dir.join("doc-zh.html"), format!("\u{feff}{valid}\r\n").as_bytes()).unwrap();
+    std::fs::write(
+        dir.join("doc-zh.html"),
+        format!("\u{feff}{valid}\r\n").as_bytes(),
+    )
+    .unwrap();
     std::fs::write(dir.join("doc-en.html"), valid.as_bytes()).unwrap();
     let (zh, _en) = p429_docgen::load(dir).unwrap();
-    assert_eq!(zh, "<section class=\"docSec\" id=\"a\" data-group=\"g\">x</section>");
+    assert_eq!(
+        zh,
+        "<section class=\"docSec\" id=\"a\" data-group=\"g\">x</section>"
+    );
 
-    std::fs::write(dir.join("doc-zh.html"), format!("<section class=\"docSec\">a\rb</section>").as_bytes()).unwrap();
+    std::fs::write(
+        dir.join("doc-zh.html"),
+        format!("<section class=\"docSec\">a\rb</section>").as_bytes(),
+    )
+    .unwrap();
     let err = p429_docgen::load(dir).unwrap_err().to_string();
-    assert!(err.contains("lone CR left after normalising CRLF"), "got: {err}");
+    assert!(
+        err.contains("lone CR left after normalising CRLF"),
+        "got: {err}"
+    );
     assert!(err.contains("doc-zh.html"), "error should name path: {err}");
 
-    std::fs::write(dir.join("doc-zh.html"), format!("<section class=\"docSec\">`x`</section>").as_bytes()).unwrap();
+    std::fs::write(
+        dir.join("doc-zh.html"),
+        format!("<section class=\"docSec\">`x`</section>").as_bytes(),
+    )
+    .unwrap();
     let (zh_bt, _) = p429_docgen::load(dir).unwrap();
     assert_eq!(zh_bt, "<section class=\"docSec\">`x`</section>");
     assert!(p429_docgen::render_rust(&zh_bt, &zh_bt).contains("`x`"));
 
     std::fs::write(dir.join("doc-zh.html"), b"<div>no sections</div>").unwrap();
     let err = p429_docgen::load(dir).unwrap_err().to_string();
-    assert!(err.contains("fragment contains no docSec sections"), "got: {err}");
+    assert!(
+        err.contains("fragment contains no docSec sections"),
+        "got: {err}"
+    );
 
     std::fs::remove_file(dir.join("doc-zh.html")).unwrap();
     assert!(p429_docgen::load(dir).is_err());
@@ -52,5 +73,6 @@ fn raw_string_hash_delimiter_avoids_collision() {
 }
 
 fn workspace_root_from_exists() -> std::path::PathBuf {
-    p429_docgen::workspace_root_from(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").as_path()).unwrap()
+    p429_docgen::workspace_root_from(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").as_path())
+        .unwrap()
 }

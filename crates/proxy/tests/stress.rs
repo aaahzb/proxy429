@@ -22,13 +22,34 @@ fn free_port() -> u16 {
 
 fn sse_stream_chunks() -> Vec<Vec<u8>> {
     let events = [
-        ("message_start", r#"{"type":"message_start","message":{"id":"msg_stress","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":10,"output_tokens":1}}}"#),
-        ("content_block_start", r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#),
-        ("content_block_delta", r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk-1"}}"#),
-        ("content_block_delta", r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk-2"}}"#),
-        ("content_block_delta", r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk-3"}}"#),
-        ("content_block_stop", r#"{"type":"content_block_stop","index":0}"#),
-        ("message_delta", r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}"#),
+        (
+            "message_start",
+            r#"{"type":"message_start","message":{"id":"msg_stress","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":10,"output_tokens":1}}}"#,
+        ),
+        (
+            "content_block_start",
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+        ),
+        (
+            "content_block_delta",
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk-1"}}"#,
+        ),
+        (
+            "content_block_delta",
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk-2"}}"#,
+        ),
+        (
+            "content_block_delta",
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"chunk-3"}}"#,
+        ),
+        (
+            "content_block_stop",
+            r#"{"type":"content_block_stop","index":0}"#,
+        ),
+        (
+            "message_delta",
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}"#,
+        ),
         ("message_stop", r#"{"type":"message_stop"}"#),
     ];
     events
@@ -72,13 +93,16 @@ async fn stress_concurrent_streams_with_console_polling() {
         pollers.push(tokio::spawn(async move {
             let mut polls = 0usize;
             while !done.load(Ordering::SeqCst) && polls < 300 {
-                let data = call_logview_router(&app, "GET", "/__logs/data", &[], "", "127.0.0.1:1").await;
+                let data =
+                    call_logview_router(&app, "GET", "/__logs/data", &[], "", "127.0.0.1:1").await;
                 assert_eq!(data.status, 200, "console /__logs/data under load");
                 let parsed: serde_json::Value =
                     serde_json::from_slice(&data.body).expect("/__logs/data JSON under load");
                 assert!(parsed.is_object());
 
-                let recent = call_logview_router(&app, "GET", "/__recentflights", &[], "", "127.0.0.1:1").await;
+                let recent =
+                    call_logview_router(&app, "GET", "/__recentflights", &[], "", "127.0.0.1:1")
+                        .await;
                 assert_eq!(recent.status, 200, "console /__recentflights under load");
                 let recent_json: serde_json::Value =
                     serde_json::from_slice(&recent.body).expect("/__recentflights JSON under load");
@@ -112,12 +136,18 @@ async fn stress_concurrent_streams_with_console_polling() {
     let finished = rig.app.recorder.finished.snapshot();
     assert!(ok, "finished rows = {}, want {CLIENTS}", finished.len());
     assert_eq!(finished.len(), CLIENTS);
-    assert!(upstream.hit_count() == CLIENTS, "upstream hits = {}", upstream.hit_count());
+    assert!(
+        upstream.hit_count() == CLIENTS,
+        "upstream hits = {}",
+        upstream.hit_count()
+    );
     assert!(rig.app.recorder.stats.snapshot().bytes_down > 0);
 }
 
 fn json_upstream_body(from: &'static str) -> String {
-    format!(r#"{{"id":"msg_{from}","type":"message","role":"assistant","model":"m","content":[{{"type":"text","text":"from-{from}"}}],"stop_reason":"end_turn","usage":{{"input_tokens":3,"output_tokens":2}}}}"#)
+    format!(
+        r#"{{"id":"msg_{from}","type":"message","role":"assistant","model":"m","content":[{{"type":"text","text":"from-{from}"}}],"stop_reason":"end_turn","usage":{{"input_tokens":3,"output_tokens":2}}}}"#
+    )
 }
 
 async fn port_accepts(port: u16) -> bool {
@@ -168,10 +198,19 @@ async fn stress_concurrent_reload_switch_and_listener_rebind() {
         clients.push(tokio::spawn(async move {
             for _ in 0..PER_WORKER {
                 let resp = http_post_json(&url, body).await;
-                assert_eq!(resp.status, 200, "proxy under config churn: {}", resp.text());
+                assert_eq!(
+                    resp.status,
+                    200,
+                    "proxy under config churn: {}",
+                    resp.text()
+                );
                 let v = resp.json();
                 let text = v["content"][0]["text"].as_str().unwrap_or("");
-                assert!(text == "from-a" || text == "from-b", "unexpected body: {}", resp.text());
+                assert!(
+                    text == "from-a" || text == "from-b",
+                    "unexpected body: {}",
+                    resp.text()
+                );
             }
             PER_WORKER
         }));
@@ -207,12 +246,17 @@ async fn stress_concurrent_reload_switch_and_listener_rebind() {
         pollers.push(tokio::spawn(async move {
             let mut polls = 0usize;
             while !done.load(Ordering::SeqCst) && polls < 500 {
-                let data = call_logview_router(&app, "GET", "/__logs/data", &[], "", "127.0.0.1:1").await;
+                let data =
+                    call_logview_router(&app, "GET", "/__logs/data", &[], "", "127.0.0.1:1").await;
                 assert_eq!(data.status, 200);
-                let _: serde_json::Value = serde_json::from_slice(&data.body).expect("/__logs/data JSON");
-                let recent = call_logview_router(&app, "GET", "/__recentflights", &[], "", "127.0.0.1:1").await;
+                let _: serde_json::Value =
+                    serde_json::from_slice(&data.body).expect("/__logs/data JSON");
+                let recent =
+                    call_logview_router(&app, "GET", "/__recentflights", &[], "", "127.0.0.1:1")
+                        .await;
                 assert_eq!(recent.status, 200);
-                let _: serde_json::Value = serde_json::from_slice(&recent.body).expect("/__recentflights JSON");
+                let _: serde_json::Value =
+                    serde_json::from_slice(&recent.body).expect("/__recentflights JSON");
                 polls += 1;
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
@@ -234,17 +278,22 @@ async fn stress_concurrent_reload_switch_and_listener_rebind() {
 
     // Settle on config B and verify the Responses listener followed the switches.
     p429_proxy::switch_config(&rig.app, &path_b).expect("settle switch to b.json");
-    assert!(rig
-        .app
-        .config
-        .current_config_path()
-        .ends_with("b.json"));
+    assert!(rig.app.config.current_config_path().ends_with("b.json"));
     let bound = rig.app.translate.responses_bound_addr();
     assert_eq!(bound.map(|a| a.port()), Some(port_b), "bound={bound:?}");
-    let ok = wait_until(Duration::from_secs(5), || async { port_accepts(port_b).await }).await;
+    let ok = wait_until(Duration::from_secs(5), || async {
+        port_accepts(port_b).await
+    })
+    .await;
     assert!(ok, "responses listener on port {port_b} not accepting");
-    let stale = wait_until(Duration::from_secs(5), || async { !port_accepts(port_a).await }).await;
-    assert!(stale, "old responses listener on port {port_a} still accepting");
+    let stale = wait_until(Duration::from_secs(5), || async {
+        !port_accepts(port_a).await
+    })
+    .await;
+    assert!(
+        stale,
+        "old responses listener on port {port_a} still accepting"
+    );
 
     let total = WORKERS * PER_WORKER;
     let ok = wait_until(Duration::from_secs(10), || async {
@@ -255,5 +304,8 @@ async fn stress_concurrent_reload_switch_and_listener_rebind() {
     assert!(ok, "finished rows = {}, want {total}", finished.len());
     assert_eq!(finished.len(), total);
     assert_eq!(up_a.hit_count() + up_b.hit_count(), total);
-    assert!(rig.logs().iter().any(|l| l.contains("[switch] switched to b.json")));
+    assert!(rig
+        .logs()
+        .iter()
+        .any(|l| l.contains("[switch] switched to b.json")));
 }

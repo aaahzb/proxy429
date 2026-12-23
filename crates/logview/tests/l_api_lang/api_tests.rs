@@ -2,9 +2,11 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use p429_recorder::{ArchivedLineage, FinishedFlight, Flight, HEAT_SLOTS, STAGE_ATTEMPT, STAGE_FORWARD};
-use serde_json::{json, Value};
 use crate::support::*;
+use p429_recorder::{
+    ArchivedLineage, FinishedFlight, Flight, HEAT_SLOTS, STAGE_ATTEMPT, STAGE_FORWARD,
+};
+use serde_json::{json, Value};
 
 // Ports internal/logview/api_test.go:18-49 (TestLogDataHeat).
 #[tokio::test]
@@ -15,7 +17,15 @@ async fn test_log_data_heat() {
     let now_unix = now.duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
     rig.recorder.heat.add(now_unix, 3, 30, 300, 3000, 30000);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     assert_eq!(rec.status, 200, "logData status: {}", rec.text());
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let heat_base = d["heatBase"].as_i64().expect("heatBase i64");
@@ -46,16 +56,48 @@ async fn test_log_data_heat() {
 async fn test_log_data_classifier_split() {
     let rig = new_rig();
     reset_stats(&rig);
-    rig.recorder.stats.classifier_hits.store(9, Ordering::SeqCst);
-    rig.recorder.stats.classifier_rewrites.store(6, Ordering::SeqCst);
-    rig.recorder.stats.classifier_hits_cc.store(3, Ordering::SeqCst);
-    rig.recorder.stats.classifier_rewrites_cc.store(1, Ordering::SeqCst);
-    rig.recorder.stats.classifier_hits_codex.store(2, Ordering::SeqCst);
-    rig.recorder.stats.classifier_rewrites_codex.store(2, Ordering::SeqCst);
-    rig.recorder.stats.classifier_hits_grok.store(4, Ordering::SeqCst);
-    rig.recorder.stats.classifier_rewrites_grok.store(3, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_hits
+        .store(9, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_rewrites
+        .store(6, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_hits_cc
+        .store(3, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_rewrites_cc
+        .store(1, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_hits_codex
+        .store(2, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_rewrites_codex
+        .store(2, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_hits_grok
+        .store(4, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_rewrites_grok
+        .store(3, Ordering::SeqCst);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     assert_eq!(rec.status, 200, "status={}, want 200", rec.status);
     let d: Value = serde_json::from_slice(&rec.body).expect("decode");
 
@@ -79,13 +121,23 @@ async fn test_log_data_classifier_split() {
 async fn test_recent_flights_no_stop_field() {
     let rig = new_rig();
     reset_stats(&rig);
-    rig.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 1,
-        no_stop: true,
-        ..Default::default()
-    }]);
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 1,
+            no_stop: true,
+            ..Default::default()
+        }]);
 
-    let rec = call_handle(&rig.state, "GET", "/__recentflights", &[], &[], "127.0.0.1:1").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("response JSON");
     let list = d["list"].as_array().expect("list array");
     assert!(
@@ -95,12 +147,22 @@ async fn test_recent_flights_no_stop_field() {
     );
 
     // Negative control paired with the positive case: a row without no_stop emits noStop:false.
-    rig.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 2,
-        no_stop: false,
-        ..Default::default()
-    }]);
-    let rec_plain = call_handle(&rig.state, "GET", "/__recentflights", &[], &[], "127.0.0.1:1").await;
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 2,
+            no_stop: false,
+            ..Default::default()
+        }]);
+    let rec_plain = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
     let list_plain = rec_plain.json()["list"].as_array().unwrap().clone();
     assert_eq!(list_plain.len(), 1);
     assert_eq!(list_plain[0]["id"], json!(2));
@@ -135,7 +197,15 @@ async fn test_recent_flights_compaction_fields() {
         },
     ]);
 
-    let rec = call_handle(&rig.state, "GET", "/__recentflights", &[], &[], "127.0.0.1:1").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("response JSON");
     let list = d["list"].as_array().expect("list array");
     assert_eq!(list.len(), 3, "want 3 rows, got {}", rec.text());
@@ -187,7 +257,15 @@ async fn test_recent_flights_tokens_field() {
         },
     ]);
 
-    let rec = call_handle(&rig.state, "GET", "/__recentflights", &[], &[], "127.0.0.1:1").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("response JSON");
     let list = d["list"].as_array().expect("list array");
     assert_eq!(list.len(), 3, "want 3 rows, got {}", rec.text());
@@ -213,10 +291,23 @@ async fn test_log_data_flight_tokens() {
     rig.recorder.flights.register(f);
     rig.recorder.flights.register(blank);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let flights = d["flights"].as_array().expect("flights array");
-    assert_eq!(flights.len(), 2, "want 2 in-flight rows, got {}", rec.text());
+    assert_eq!(
+        flights.len(),
+        2,
+        "want 2 in-flight rows, got {}",
+        rec.text()
+    );
     assert_eq!(flights[0]["id"], json!(7));
     assert_eq!(flights[0]["tokens"], json!("107k/4"));
     assert_eq!(flights[1]["id"], json!(8));
@@ -233,19 +324,38 @@ async fn test_log_data_flight_total() {
     rig.recorder.flights.register(running);
     rig.recorder.flights.register(blank);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let flights = d["flights"].as_array().expect("flights array");
-    assert_eq!(flights.len(), 2, "want 2 in-flight rows, got {}", rec.text());
+    assert_eq!(
+        flights.len(),
+        2,
+        "want 2 in-flight rows, got {}",
+        rec.text()
+    );
 
     assert_eq!(flights[0]["id"], json!(9));
     let total0 = flights[0]["total"].as_str().expect("total string");
-    assert!(total0.ends_with('s'), "running stream total = {total0:?}, want seconds string");
+    assert!(
+        total0.ends_with('s'),
+        "running stream total = {total0:?}, want seconds string"
+    );
     let secs: f64 = total0
         .trim_end_matches('s')
         .parse()
         .unwrap_or_else(|e| panic!("running stream total {total0:?} parse failed: {e}"));
-    assert!((1.4..=60.0).contains(&secs), "running stream total = {total0:?}, want ≈1.5s");
+    assert!(
+        (1.4..=60.0).contains(&secs),
+        "running stream total = {total0:?}, want ≈1.5s"
+    );
 
     assert_eq!(flights[1]["id"], json!(10));
     assert_eq!(flights[1]["total"], json!("-"));
@@ -257,12 +367,14 @@ async fn test_log_data_flight_cache_age_freeze() {
     let rig = new_rig();
     reset_stats(&rig);
     let t0 = SystemTime::now();
-    rig.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 1,
-        conv_key: "s1|route:a".to_string(),
-        start: t0 - Duration::from_secs(3 * 60),
-        ..Default::default()
-    }]);
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 1,
+            conv_key: "s1|route:a".to_string(),
+            start: t0 - Duration::from_secs(3 * 60),
+            ..Default::default()
+        }]);
 
     let fwd = Flight::new(2, t0 - Duration::from_secs(40));
     fwd.set_conv_id("s1");
@@ -284,7 +396,15 @@ async fn test_log_data_flight_cache_age_freeze() {
     rig.recorder.flights.register(waiting);
     rig.recorder.flights.register(no_prev);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let mut got: HashMap<u64, String> = HashMap::new();
     for f in d["flights"].as_array().expect("flights array") {
@@ -301,11 +421,22 @@ async fn test_log_data_flight_cache_age_freeze() {
     assert_eq!(got.get(&3).map(String::as_str), Some(""));
     assert_eq!(got.get(&4).map(String::as_str), Some(""));
 
-    let rf = call_handle(&rig.state, "GET", "/__recentflights", &[], &[], "127.0.0.1:1").await;
+    let rf = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
     let rd: Value = serde_json::from_slice(&rf.body).expect("recentflights JSON");
     let list = rd["list"].as_array().expect("list array");
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0]["cacheAge"].as_str(), got.get(&2).map(String::as_str));
+    assert_eq!(
+        list[0]["cacheAge"].as_str(),
+        got.get(&2).map(String::as_str)
+    );
     assert_eq!(list[0]["cacheAgeFinal"], json!(false));
 }
 
@@ -346,7 +477,15 @@ async fn test_log_data_flight_cache_age_lineage_parent() {
     rig.recorder.flights.register(fwd);
     rig.recorder.flights.register(title_live);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let mut got: HashMap<u64, String> = HashMap::new();
     for f in d["flights"].as_array().expect("flights array") {
@@ -373,7 +512,15 @@ async fn test_stream_lineage_cache_fields() {
     live.note_live_usage(10, 90, 5, 7, true);
     rig.recorder.flights.register(live);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let flights = d["flights"].as_array().expect("flights array");
     assert_eq!(flights.len(), 1, "want 1 in-flight row, got {}", rec.text());
@@ -385,18 +532,28 @@ async fn test_stream_lineage_cache_fields() {
     assert_eq!(lf["inTokens"], json!(10));
     assert_eq!(lf["outTokens"], json!(7));
 
-    rig.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 1,
-        conv_key: "s1|route:a".to_string(),
-        start: SystemTime::now(),
-        real_model: "deepseek-flash".to_string(),
-        cache_read: 900,
-        cache_creation: 100,
-        in_tokens: 20,
-        out_tokens: 30,
-        ..Default::default()
-    }]);
-    let rf = call_handle(&rig.state, "GET", "/__recentflights", &[], &[], "127.0.0.1:1").await;
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 1,
+            conv_key: "s1|route:a".to_string(),
+            start: SystemTime::now(),
+            real_model: "deepseek-flash".to_string(),
+            cache_read: 900,
+            cache_creation: 100,
+            in_tokens: 20,
+            out_tokens: 30,
+            ..Default::default()
+        }]);
+    let rf = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
     let rd: Value = serde_json::from_slice(&rf.body).expect("recentflights JSON");
     let list = rd["list"].as_array().expect("list array");
     assert_eq!(list.len(), 1, "want 1 finished row, got {}", rf.text());
@@ -427,7 +584,9 @@ async fn test_lineage_handler_sums_whole_series() {
             out_tokens: 3,
         });
     }
-    rig.recorder.finished.replace_all_for_test(Vec::new(), archive);
+    rig.recorder
+        .finished
+        .replace_all_for_test(Vec::new(), archive);
 
     let live = Flight::new(31, UNIX_EPOCH);
     live.set_models("grok-4.6", "deepseek-flash");
@@ -512,14 +671,30 @@ async fn test_log_data_config_error() {
     rig.config
         .set_config_load_error(r#"work.json: lazyApply: json: unknown field "x""#);
 
-    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
     let cfg_err = d["configError"].as_str().unwrap_or("");
     assert!(!cfg_err.is_empty(), "configError must name the problem");
     assert_eq!(cfg_err, r#"work.json: lazyApply: json: unknown field "x""#);
 
     rig.config.set_config_load_error("");
-    let rec2 = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1234").await;
+    let rec2 = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
     let body2 = rec2.text();
     assert!(
         !body2.contains("configError"),
@@ -527,7 +702,11 @@ async fn test_log_data_config_error() {
     );
 }
 
-async fn hijack_dismiss_status(state: &p429_logview::LogviewState, method: &str, addr: &str) -> (u16, String) {
+async fn hijack_dismiss_status(
+    state: &p429_logview::LogviewState,
+    method: &str,
+    addr: &str,
+) -> (u16, String) {
     let r = call_handle(state, method, "/__hijackdismiss", &[], &[], addr).await;
     (r.status, r.text())
 }

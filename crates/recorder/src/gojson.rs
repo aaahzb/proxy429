@@ -28,8 +28,16 @@ pub(crate) fn trim_json_ws(mut b: &[u8]) -> &[u8] {
 fn is_go_space_char(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' | ' ' | '\u{85}' | '\u{a0}' | '\u{1680}'
-            | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        '\t' | '\n'
+            | '\u{0b}'
+            | '\u{0c}'
+            | '\r'
+            | ' '
+            | '\u{85}'
+            | '\u{a0}'
+            | '\u{1680}'
+            | '\u{2000}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
     )
 }
 
@@ -407,8 +415,7 @@ fn scan_value_end(b: &[u8], start: usize) -> usize {
         }
         _ => {
             let mut i = start;
-            while i < b.len()
-                && !matches!(b[i], b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+            while i < b.len() && !matches!(b[i], b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
             {
                 i += 1;
             }
@@ -560,7 +567,9 @@ mod tests {
 
     #[test]
     fn validator_matches_go_grammar_edges() {
-        assert!(validate(b"{\"a\":[1,-0,1e2,1.5e-2],\"b\":\"\\uD834\\uDD1E\"}"));
+        assert!(validate(
+            b"{\"a\":[1,-0,1e2,1.5e-2],\"b\":\"\\uD834\\uDD1E\"}"
+        ));
         assert!(validate(b"{\"unknown\":1e400}"));
         for bad in [
             "",
@@ -591,7 +600,8 @@ mod tests {
         let (is_null, m) = struct_members(b"null").unwrap();
         assert!(is_null && m.is_empty());
         assert!(struct_members(b"[1]").is_none());
-        let (_, m) = struct_members(b"{\"index\":1,\"index\":2,\"input\": { \"a\" : 1 } }").unwrap();
+        let (_, m) =
+            struct_members(b"{\"index\":1,\"index\":2,\"input\": { \"a\" : 1 } }").unwrap();
         assert_eq!(m.len(), 3);
         assert_eq!(m[2].1, b"{ \"a\" : 1 }");
     }

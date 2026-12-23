@@ -15,14 +15,13 @@ use p429_platform::PlatformState;
 use crate::dsml::{dsml_recovery_enabled, split_dsml_text, DsmlEventKind};
 use crate::off2low::low_thinking_budget;
 use crate::responses_tools::{
-    build_tool_registry, canonical_json_value, chat_name_for_function, document_block_from_input_file,
-    sanitize_tool_use_input, tool_call_item_from_registry, tool_call_item_id, responses_tool_name,
-    ToolRegistry, CUSTOM_TOOL_INPUT_FIELD, TOOL_RESULT_ERROR_MARKER, TOOL_SEARCH_PROXY_NAME,
+    build_tool_registry, canonical_json_value, chat_name_for_function,
+    document_block_from_input_file, responses_tool_name, sanitize_tool_use_input,
+    tool_call_item_from_registry, tool_call_item_id, ToolRegistry, CUSTOM_TOOL_INPUT_FIELD,
+    TOOL_RESULT_ERROR_MARKER, TOOL_SEARCH_PROXY_NAME,
 };
 use crate::server::{ResponsesServerSlot, TranslateCore};
-use crate::util::{
-    go_unmarshal_any, go_zero_system_time, is_go_zero_time, parse_go_map_bytes,
-};
+use crate::util::{go_unmarshal_any, go_zero_system_time, is_go_zero_time, parse_go_map_bytes};
 
 pub const TRANSLATED_RESPONSES: &str = "responses";
 pub const TRANSLATED_RESPONSES_RAW: &str = "responses-raw";
@@ -46,10 +45,7 @@ pub struct TranslateState {
 
 impl Default for TranslateState {
     fn default() -> Self {
-        Self::new(
-            Arc::new(ConfigState::new()),
-            Arc::new(PlatformState::new()),
-        )
+        Self::new(Arc::new(ConfigState::new()), Arc::new(PlatformState::new()))
     }
 }
 
@@ -115,10 +111,7 @@ pub fn is_meaningful_text(s: &str) -> bool {
     !s.trim().is_empty()
 }
 
-pub fn match_passthrough_responses_route<'a>(
-    c: &'a Config,
-    model: &str,
-) -> Option<&'a RouteRule> {
+pub fn match_passthrough_responses_route<'a>(c: &'a Config, model: &str) -> Option<&'a RouteRule> {
     if model.is_empty() {
         return None;
     }
@@ -215,8 +208,16 @@ pub fn match_search_triple_for_request(
         }
     }
     if let Some(rr) = match_route_rule(c, model_eff) {
-        let m = if rr.model.is_empty() { model_eff } else { &rr.model };
-        let url = if rr.url.is_empty() { &c.upstream } else { &rr.url };
+        let m = if rr.model.is_empty() {
+            model_eff
+        } else {
+            &rr.model
+        };
+        let url = if rr.url.is_empty() {
+            &c.upstream
+        } else {
+            &rr.url
+        };
         if url.is_empty() {
             return None;
         }
@@ -234,7 +235,9 @@ pub fn predict_search_triple(c: &Config, authorization: &str, model: &str) -> Op
     match_search_triple_for_request(c, model, authorization, "")
 }
 
-pub fn responses_to_anthropic(body: &Map<String, Value>) -> Result<(Map<String, Value>, ToolRegistry), crate::TranslateError> {
+pub fn responses_to_anthropic(
+    body: &Map<String, Value>,
+) -> Result<(Map<String, Value>, ToolRegistry), crate::TranslateError> {
     let (out, reg, _) = responses_to_anthropic_triple(body, None, None, "", false, true, false)?;
     Ok((out, reg))
 }
@@ -393,7 +396,13 @@ pub fn responses_to_anthropic_triple_cutoff(
 
     if !history_valid && explicitly_disabled {
         if none2low
-            && upgrade_none_to_low(&mut result, adaptive_model, max_tokens, &mut budget, &mut thinking_enabled)
+            && upgrade_none_to_low(
+                &mut result,
+                adaptive_model,
+                max_tokens,
+                &mut budget,
+                &mut thinking_enabled,
+            )
         {
             n2l = p429_pipeline::N2LMode::Stealth;
         } else if adaptive_should_think {
@@ -419,7 +428,10 @@ pub fn responses_to_anthropic_triple_cutoff(
         thinking_enabled = true;
         result.insert("thinking".to_string(), json!({"type": "adaptive"}));
         if !adaptive_effort.is_empty() {
-            result.insert("output_config".to_string(), json!({"effort": adaptive_effort}));
+            result.insert(
+                "output_config".to_string(),
+                json!({"effort": adaptive_effort}),
+            );
         } else if explicitly_disabled && cannot_disable {
             result.insert("output_config".to_string(), json!({"effort": "low"}));
             if none2low {
@@ -431,7 +443,13 @@ pub fn responses_to_anthropic_triple_cutoff(
         }
     } else if explicitly_disabled {
         if none2low
-            && upgrade_none_to_low(&mut result, adaptive_model, max_tokens, &mut budget, &mut thinking_enabled)
+            && upgrade_none_to_low(
+                &mut result,
+                adaptive_model,
+                max_tokens,
+                &mut budget,
+                &mut thinking_enabled,
+            )
         {
             n2l = p429_pipeline::N2LMode::Stealth;
         } else {
@@ -540,7 +558,11 @@ fn try_requested_thinking(
     thinking_enabled: &mut bool,
 ) -> bool {
     if adaptive_model {
-        let e = if adaptive_effort.is_empty() { "low" } else { adaptive_effort };
+        let e = if adaptive_effort.is_empty() {
+            "low"
+        } else {
+            adaptive_effort
+        };
         result.insert("thinking".to_string(), json!({"type": "adaptive"}));
         result.insert("output_config".to_string(), json!({"effort": e}));
         *thinking_enabled = true;
@@ -745,11 +767,8 @@ pub fn convert_input_to_messages_with_cutoff(
                     call_id = obj_str(Some(item), "id").to_string();
                 }
                 let name = obj_str(Some(item), "name").to_string();
-                let upstream_name = chat_name_for_function(
-                    reg,
-                    &name,
-                    obj_str(Some(item), "namespace"),
-                );
+                let upstream_name =
+                    chat_name_for_function(reg, &name, obj_str(Some(item), "namespace"));
                 let args_str = obj_str(Some(item), "arguments");
                 let input = if args_str.trim().is_empty() {
                     Value::Object(Map::new())
@@ -833,7 +852,10 @@ pub fn convert_input_to_messages_with_cutoff(
                     push_block(
                         &mut msgs,
                         "user",
-                        json!({"type": "text", "text": t}).as_object().unwrap().clone(),
+                        json!({"type": "text", "text": t})
+                            .as_object()
+                            .unwrap()
+                            .clone(),
                     );
                 }
             }
@@ -905,7 +927,11 @@ pub fn convert_input_to_messages_with_cutoff(
                 if role == "system" || role == "developer" {
                     continue;
                 }
-                let anth_role = if role == "assistant" { "assistant" } else { "user" };
+                let anth_role = if role == "assistant" {
+                    "assistant"
+                } else {
+                    "user"
+                };
                 if anth_role == "user" {
                     flush_pending_msgs(&mut msgs, &mut pending_search, true);
                 } else {
@@ -918,7 +944,10 @@ pub fn convert_input_to_messages_with_cutoff(
                             push_block(
                                 &mut msgs,
                                 anth_role,
-                                json!({"type": "text", "text": t}).as_object().unwrap().clone(),
+                                json!({"type": "text", "text": t})
+                                    .as_object()
+                                    .unwrap()
+                                    .clone(),
                             );
                         }
                     }
@@ -974,7 +1003,9 @@ pub fn tool_result_content_from_responses_item(item: &Map<String, Value>) -> (Va
     match item.get("output") {
         Some(Value::String(out)) => {
             let (content, is_error, ok) =
-                crate::responses_tools::alternate_image_tool_result_content(&Value::String(out.clone()));
+                crate::responses_tools::alternate_image_tool_result_content(&Value::String(
+                    out.clone(),
+                ));
             if ok {
                 return (Value::Array(content), is_error);
             }
@@ -1009,7 +1040,8 @@ pub fn tool_result_content_from_responses_item(item: &Map<String, Value>) -> (Va
                         }
                     }
                     _ => {
-                        let (ac, ae, ok) = crate::responses_tools::alternate_image_tool_result_content(p);
+                        let (ac, ae, ok) =
+                            crate::responses_tools::alternate_image_tool_result_content(p);
                         if ok {
                             is_error = is_error || ae;
                             content.extend(ac);
@@ -1031,7 +1063,8 @@ pub fn tool_result_content_from_responses_item(item: &Map<String, Value>) -> (Va
             false,
         ),
         Some(out) => {
-            let (content, is_error, ok) = crate::responses_tools::alternate_image_tool_result_content(out);
+            let (content, is_error, ok) =
+                crate::responses_tools::alternate_image_tool_result_content(out);
             if ok {
                 return (Value::Array(content), is_error);
             }
@@ -1040,7 +1073,9 @@ pub fn tool_result_content_from_responses_item(item: &Map<String, Value>) -> (Va
     }
 }
 
-pub fn image_block_from_input_image(part: Option<&Map<String, Value>>) -> Option<Map<String, Value>> {
+pub fn image_block_from_input_image(
+    part: Option<&Map<String, Value>>,
+) -> Option<Map<String, Value>> {
     let part = part?;
     let mut url = obj_str(Some(part), "image_url").to_string();
     if url.is_empty() {
@@ -1140,7 +1175,10 @@ pub fn push_tool_result_block(msgs: &mut Vec<Map<String, Value>>, block: Map<Str
     );
 }
 
-pub fn push_assistant_thinking_block(msgs: &mut Vec<Map<String, Value>>, block: Map<String, Value>) {
+pub fn push_assistant_thinking_block(
+    msgs: &mut Vec<Map<String, Value>>,
+    block: Map<String, Value>,
+) {
     if let Some(last) = msgs.last_mut() {
         if obj_str(Some(last), "role") == "assistant" {
             if let Some(arr) = last.get("content").and_then(|v| v.as_array()).cloned() {
@@ -1324,10 +1362,7 @@ pub fn effort_to_thinking_budget(effort: &str) -> i64 {
 }
 
 pub fn normalize_thinking_model_name(model: &str) -> String {
-    model
-        .trim()
-        .to_lowercase()
-        .replace(['.', '_'], "-")
+    model.trim().to_lowercase().replace(['.', '_'], "-")
 }
 
 pub fn thinking_model_contains(model: &str, needles: &[&str]) -> bool {
@@ -1352,7 +1387,10 @@ pub fn uses_adaptive_thinking(model: &str) -> bool {
 }
 
 pub fn adaptive_thinking_is_default(model: &str) -> bool {
-    thinking_model_contains(model, &["fable-5", "mythos-5", "mythos-preview", "sonnet-5"])
+    thinking_model_contains(
+        model,
+        &["fable-5", "mythos-5", "mythos-preview", "sonnet-5"],
+    )
 }
 
 pub fn thinking_cannot_be_disabled(model: &str) -> bool {
@@ -1406,7 +1444,9 @@ pub fn responses_think_mode(body: &Map<String, Value>) -> String {
 }
 
 pub fn trailing_turn_supports_thinking(msgs: &[Map<String, Value>]) -> bool {
-    let Some(last) = msgs.last() else { return false };
+    let Some(last) = msgs.last() else {
+        return false;
+    };
     if obj_str(Some(last), "role") != "user" {
         return false;
     }
@@ -1558,7 +1598,10 @@ fn search_envelope_payload_bytes(
     ts: i64,
     include_ts: bool,
 ) -> Vec<u8> {
-    let b_arr = Value::Array(vec![Value::Object(use_blk.clone()), Value::Object(res_blk.clone())]);
+    let b_arr = Value::Array(vec![
+        Value::Object(use_blk.clone()),
+        Value::Object(res_blk.clone()),
+    ]);
     let b_bytes = to_go_json_vec(&b_arr);
     let t_bytes = format!(
         "{{\"u\":{},\"m\":{},\"k\":{}}}",
@@ -1708,7 +1751,9 @@ pub fn strip_search_blocks_in_body(body: &[u8]) -> (Vec<u8>, usize, bool) {
     let mut new_msgs: Vec<Value> = Vec::new();
     for mi in msgs {
         let msg = mi.as_object();
-        let content = msg.and_then(|m| m.get("content")).and_then(|v| v.as_array());
+        let content = msg
+            .and_then(|m| m.get("content"))
+            .and_then(|v| v.as_array());
         if msg.is_none() || content.is_none() {
             new_msgs.push(mi.clone());
             continue;
@@ -1755,7 +1800,10 @@ pub fn merge_same_role_messages(msgs: Vec<Value>) -> Vec<Value> {
             let prev = out[last_idx].as_object().cloned();
             if let Some(prev) = prev {
                 let pc = prev.get("content").and_then(|v| v.as_array()).cloned();
-                let cc = msg.and_then(|m| m.get("content")).and_then(|v| v.as_array()).cloned();
+                let cc = msg
+                    .and_then(|m| m.get("content"))
+                    .and_then(|v| v.as_array())
+                    .cloned();
                 let prole = obj_str(Some(&prev), "role");
                 let mrole = obj_str(msg, "role");
                 if let (Some(pc), Some(cc)) = (pc, cc) {
@@ -1784,13 +1832,21 @@ pub fn map_stop_reason_to_status(stop: &str) -> (&'static str, &'static str) {
 }
 
 pub fn build_responses_usage(usage: Option<&Map<String, Value>>) -> Map<String, Value> {
-    let fresh = usage.map(|u| u.get("input_tokens").map(to_int64).unwrap_or(0)).unwrap_or(0);
-    let output = usage.map(|u| u.get("output_tokens").map(to_int64).unwrap_or(0)).unwrap_or(0);
+    let fresh = usage
+        .map(|u| u.get("input_tokens").map(to_int64).unwrap_or(0))
+        .unwrap_or(0);
+    let output = usage
+        .map(|u| u.get("output_tokens").map(to_int64).unwrap_or(0))
+        .unwrap_or(0);
     let cache_read = usage
         .map(|u| u.get("cache_read_input_tokens").map(to_int64).unwrap_or(0))
         .unwrap_or(0);
     let cache_creation = usage
-        .map(|u| u.get("cache_creation_input_tokens").map(to_int64).unwrap_or(0))
+        .map(|u| {
+            u.get("cache_creation_input_tokens")
+                .map(to_int64)
+                .unwrap_or(0)
+        })
         .unwrap_or(0);
     let reasoning = usage
         .and_then(|u| u.get("output_tokens_details"))
@@ -1801,7 +1857,10 @@ pub fn build_responses_usage(usage: Option<&Map<String, Value>>) -> Map<String, 
     let mut details = Map::new();
     details.insert("cached_tokens".to_string(), Value::from(cache_read));
     if cache_creation > 0 {
-        details.insert("cache_write_tokens".to_string(), Value::from(cache_creation));
+        details.insert(
+            "cache_write_tokens".to_string(),
+            Value::from(cache_creation),
+        );
     }
     let mut result = Map::new();
     result.insert("input_tokens".to_string(), Value::from(input));
@@ -1813,7 +1872,10 @@ pub fn build_responses_usage(usage: Option<&Map<String, Value>>) -> Map<String, 
     );
     result.insert("input_tokens_details".to_string(), Value::Object(details));
     if cache_creation > 0 {
-        result.insert("cache_creation_input_tokens".to_string(), Value::from(cache_creation));
+        result.insert(
+            "cache_creation_input_tokens".to_string(),
+            Value::from(cache_creation),
+        );
     }
     result
 }
@@ -1928,7 +1990,8 @@ pub fn anthropic_to_responses_object_opt(
                         .cloned()
                         .unwrap_or_default();
                     let clean = sanitize_tool_use_input(name, Some(&input));
-                    let args = canonical_json_value(&clean.map(Value::Object).unwrap_or(Value::Null));
+                    let args =
+                        canonical_json_value(&clean.map(Value::Object).unwrap_or(Value::Null));
                     let mut item_id = tool_call_item_id(reg, call_id, name);
                     if item_id == "fc_" || item_id == "ctc_" {
                         item_id = format!("{item_id}{response_id}_{}", output.len());
@@ -1989,11 +2052,7 @@ pub fn anthropic_to_responses_object_opt(
                                 citations_from_search_result(blk),
                             );
                             if let Some(use_blk) = last_search_use.take() {
-                                let enc = encode_search_envelope(
-                                    triple,
-                                    Some(&use_blk),
-                                    Some(blk),
-                                );
+                                let enc = encode_search_envelope(triple, Some(&use_blk), Some(blk));
                                 if !enc.is_empty() {
                                     output.push(json!({
                                         "id": format!("rs_{response_id}_env{}", output.len()),
@@ -2012,8 +2071,7 @@ pub fn anthropic_to_responses_object_opt(
     }
     flush_object_text(&mut output, &mut text_parts, &response_id);
 
-    let (status, incomplete_reason) =
-        map_stop_reason_to_status(obj_str(Some(msg), "stop_reason"));
+    let (status, incomplete_reason) = map_stop_reason_to_status(obj_str(Some(msg), "stop_reason"));
     let mut result = json!({
         "id": response_id,
         "object": "response",

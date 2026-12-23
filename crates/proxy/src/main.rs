@@ -3,14 +3,19 @@
 use std::time::Duration;
 
 fn main() {
-    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("failed to start async runtime: {e}");
             std::process::exit(1);
         }
     };
-    let res = rt.block_on(p429_proxy::run_from_args(std::env::args().skip(1).collect()));
+    let res = rt.block_on(p429_proxy::run_from_args(
+        std::env::args().skip(1).collect(),
+    ));
     match res {
         Ok(()) => {
             rt.shutdown_timeout(Duration::from_millis(300));

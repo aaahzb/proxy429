@@ -70,12 +70,22 @@ fn test_doc_section_parity() {
         zh.len(),
         en.len()
     );
-    assert_eq!(zh.len(), en.len(), "section count mismatch: zh={} en={}", zh.len(), en.len());
+    assert_eq!(
+        zh.len(),
+        en.len(),
+        "section count mismatch: zh={} en={}",
+        zh.len(),
+        en.len()
+    );
 
     let mut seen: HashSet<&str> = HashSet::new();
     for i in 0..zh.len() {
         assert_eq!(zh[i].0, en[i].0, "section {i} id mismatch");
-        assert!(seen.insert(zh[i].0.as_str()), "duplicate section id {:?}", zh[i].0);
+        assert!(
+            seen.insert(zh[i].0.as_str()),
+            "duplicate section id {:?}",
+            zh[i].0
+        );
     }
 
     let zshape = group_shape(&zh);
@@ -110,10 +120,16 @@ fn test_doc_browser_chrome() {
     ];
     for (side_name, doc) in [("ZH", lv::LOG_VIEWER_DOC_ZH), ("EN", lv::LOG_VIEWER_DOC_EN)] {
         for want in doc_chrome {
-            assert!(doc.contains(want), "{side_name} doc is missing docs-browser chrome {want:?}");
+            assert!(
+                doc.contains(want),
+                "{side_name} doc is missing docs-browser chrome {want:?}"
+            );
         }
         let n = count_subslice(doc.as_bytes(), b"<pre data-copy=\"");
-        assert!(n >= 3, "{side_name} doc has {n} copyable blocks, want at least 3");
+        assert!(
+            n >= 3,
+            "{side_name} doc has {n} copyable blocks, want at least 3"
+        );
     }
 }
 
@@ -135,7 +151,11 @@ fn test_doc_covers_config_example_keys() {
         .expect("config example is valid JSON");
     let mut keys = HashSet::new();
     walk_config_example_keys(&example, &mut keys);
-    assert!(keys.len() >= 30, "walked only {} config keys, example shape changed?", keys.len());
+    assert!(
+        keys.len() >= 30,
+        "walked only {} config keys, example shape changed?",
+        keys.len()
+    );
 
     for (name, doc) in [("ZH", lv::LOG_VIEWER_DOC_ZH), ("EN", lv::LOG_VIEWER_DOC_EN)] {
         for k in &keys {
@@ -169,7 +189,10 @@ fn test_grok_setup_ps1_markers() {
         "script default base_url must be http://127.0.0.1:8081/v1"
     );
     for want in ["$DEFAULT_CTX      = 500000", "$DEFAULT_COMPACT  = 95"] {
-        assert!(bytes_contains(tpl, want.as_bytes()), "missing Grok window default {want:?}");
+        assert!(
+            bytes_contains(tpl, want.as_bytes()),
+            "missing Grok window default {want:?}"
+        );
     }
     let markers = [
         "$Out.Add('[endpoints]')",
@@ -193,7 +216,10 @@ fn test_grok_setup_ps1_markers() {
         "-ceq 'context_window'",
     ];
     for marker in markers {
-        assert!(bytes_contains(tpl, marker.as_bytes()), "grok-setup.ps1 missing marker {marker:?}");
+        assert!(
+            bytes_contains(tpl, marker.as_bytes()),
+            "grok-setup.ps1 missing marker {marker:?}"
+        );
     }
     let banned = [
         "$Out.Add(\"[models]\")",
@@ -207,7 +233,10 @@ fn test_grok_setup_ps1_markers() {
         "supports_backend_search",
     ];
     for b in banned {
-        assert!(!bytes_contains(tpl, b.as_bytes()), "grok-setup.ps1 must not contain banned marker {b:?}");
+        assert!(
+            !bytes_contains(tpl, b.as_bytes()),
+            "grok-setup.ps1 must not contain banned marker {b:?}"
+        );
     }
 }
 
@@ -223,7 +252,10 @@ fn test_grok_setup_sh_markers() {
         );
     }
     assert_pure_ascii("grok-setup.sh", tpl);
-    assert!(tpl.starts_with(b"#!"), "grok-setup.sh must start with shebang");
+    assert!(
+        tpl.starts_with(b"#!"),
+        "grok-setup.sh must start with shebang"
+    );
     let markers = [
         "backup-proxy429",
         "managed_models=",
@@ -248,7 +280,10 @@ fn test_grok_setup_sh_markers() {
         "out_add \"context_window = $CTX_WINDOW\"",
     ];
     for marker in markers {
-        assert!(bytes_contains(tpl, marker.as_bytes()), "grok-setup.sh missing marker {marker:?}");
+        assert!(
+            bytes_contains(tpl, marker.as_bytes()),
+            "grok-setup.sh missing marker {marker:?}"
+        );
     }
     let banned = [
         "out_add \"[models]\"",
@@ -262,7 +297,10 @@ fn test_grok_setup_sh_markers() {
         "supports_backend_search",
     ];
     for b in banned {
-        assert!(!bytes_contains(tpl, b.as_bytes()), "grok-setup.sh must not contain banned marker {b:?}");
+        assert!(
+            !bytes_contains(tpl, b.as_bytes()),
+            "grok-setup.sh must not contain banned marker {b:?}"
+        );
     }
 }
 
@@ -287,10 +325,19 @@ async fn test_grok_script_handler_bake() {
         "$BAKED_CACHE_FRIENDLY = '1'",
         "$BAKED_ACTION = 'restore'",
     ] {
-        assert!(bytes_contains(&body, want.as_bytes()), "ps1 baked result missing {want:?}");
+        assert!(
+            bytes_contains(&body, want.as_bytes()),
+            "ps1 baked result missing {want:?}"
+        );
     }
-    assert!(!bytes_contains(&body, b"zzlegacy"), "legacy params must not be baked into ps1");
-    assert!(!body.starts_with(&[0xEF, 0xBB, 0xBF]), "ps1 body must not carry a UTF-8 BOM");
+    assert!(
+        !bytes_contains(&body, b"zzlegacy"),
+        "legacy params must not be baked into ps1"
+    );
+    assert!(
+        !body.starts_with(&[0xEF, 0xBB, 0xBF]),
+        "ps1 body must not carry a UTF-8 BOM"
+    );
 
     let (code, body) = serve_grok_script(
         lv::GROK_SH_TEMPLATE,
@@ -308,7 +355,10 @@ async fn test_grok_script_handler_bake() {
         "BAKED_CACHE_FRIENDLY='1'",
         "BAKED_ACTION='restore'",
     ] {
-        assert!(bytes_contains(&body, want.as_bytes()), "sh baked result missing {want:?}");
+        assert!(
+            bytes_contains(&body, want.as_bytes()),
+            "sh baked result missing {want:?}"
+        );
     }
     assert!(!body.contains(&b'\r'), "sh body must not contain CR");
 
@@ -330,19 +380,46 @@ async fn test_grok_script_handler_bake() {
         "DEFAULT_CTX='500000'",
         "DEFAULT_COMPACT='95'",
     ] {
-        assert!(bytes_contains(&body, want.as_bytes()), "sh default output missing {want:?}");
+        assert!(
+            bytes_contains(&body, want.as_bytes()),
+            "sh default output missing {want:?}"
+        );
     }
-    assert!(!bytes_contains(&body, b"zzlegacy"), "legacy params must not be baked into sh");
+    assert!(
+        !bytes_contains(&body, b"zzlegacy"),
+        "legacy params must not be baked into sh"
+    );
 
     for (name, is_sh, path, want) in [
-        ("ps1 cache off", false, "/__groksetup.ps1?cache=0", "$BAKED_CACHE_FRIENDLY = '0'"),
-        ("sh cache off", true, "/__groksetup.sh?cache=0", "BAKED_CACHE_FRIENDLY='0'"),
+        (
+            "ps1 cache off",
+            false,
+            "/__groksetup.ps1?cache=0",
+            "$BAKED_CACHE_FRIENDLY = '0'",
+        ),
+        (
+            "sh cache off",
+            true,
+            "/__groksetup.sh?cache=0",
+            "BAKED_CACHE_FRIENDLY='0'",
+        ),
     ] {
-        let tpl = if is_sh { lv::GROK_SH_TEMPLATE } else { lv::GROK_PS1_TEMPLATE };
-        let anchors: &[&str] = if is_sh { &lv::GROK_SH_ANCHORS } else { &lv::GROK_PS1_ANCHORS };
+        let tpl = if is_sh {
+            lv::GROK_SH_TEMPLATE
+        } else {
+            lv::GROK_PS1_TEMPLATE
+        };
+        let anchors: &[&str] = if is_sh {
+            &lv::GROK_SH_ANCHORS
+        } else {
+            &lv::GROK_PS1_ANCHORS
+        };
         let (code, body) = serve_grok_script(tpl, anchors, is_sh, path, SERVE_LOCAL_REMOTE).await;
         assert_eq!(code, 200, "{name} status");
-        assert!(bytes_contains(&body, want.as_bytes()), "{name} baked result missing {want:?}");
+        assert!(
+            bytes_contains(&body, want.as_bytes()),
+            "{name} baked result missing {want:?}"
+        );
     }
 }
 
@@ -351,15 +428,30 @@ async fn test_grok_script_handler_bake() {
 async fn test_grok_script_handler_validation() {
     let long_base = format!("/__groksetup.ps1?base=http://{}", "a".repeat(200));
     let bad = [
-        ("base not http(s)", "/__groksetup.ps1?base=javascript:x".to_string()),
-        ("base with single quote", "/__groksetup.ps1?base=http://x%27y".to_string()),
-        ("base with space", "/__groksetup.ps1?base=http://x%20y".to_string()),
+        (
+            "base not http(s)",
+            "/__groksetup.ps1?base=javascript:x".to_string(),
+        ),
+        (
+            "base with single quote",
+            "/__groksetup.ps1?base=http://x%27y".to_string(),
+        ),
+        (
+            "base with space",
+            "/__groksetup.ps1?base=http://x%20y".to_string(),
+        ),
         ("base too long", long_base),
         ("cache not 0/1", "/__groksetup.ps1?cache=2".to_string()),
-        ("cache non-empty invalid", "/__groksetup.ps1?cache=yes".to_string()),
+        (
+            "cache non-empty invalid",
+            "/__groksetup.ps1?cache=yes".to_string(),
+        ),
         ("ctx non-numeric", "/__groksetup.ps1?ctx=abc".to_string()),
         ("ctx out of range", "/__groksetup.ps1?ctx=4095".to_string()),
-        ("compact out of range", "/__groksetup.ps1?compact=100".to_string()),
+        (
+            "compact out of range",
+            "/__groksetup.ps1?compact=100".to_string(),
+        ),
         ("action invalid", "/__groksetup.ps1?action=keep".to_string()),
     ];
     for (name, target) in &bad {
@@ -380,7 +472,10 @@ async fn test_grok_script_handler_validation() {
             SERVE_LOCAL_REMOTE,
         )
         .await;
-        assert_eq!(sh_code, 400, "{name}: sh status for {target} (expected 400)");
+        assert_eq!(
+            sh_code, 400,
+            "{name}: sh status for {target} (expected 400)"
+        );
     }
 
     // Positive boundary controls for the same whitelist ranges.
@@ -401,17 +496,48 @@ async fn test_grok_script_handler_validation() {
     }
 
     for (name, is_sh, path, want) in [
-        ("ps1 restore", false, "/__groksetup.ps1?action=restore", "$BAKED_ACTION = 'restore'"),
-        ("sh restore", true, "/__groksetup.sh?action=restore", "BAKED_ACTION='restore'"),
-        ("ps1 legacy restore", false, "/__groksetup.ps1?model=__restore__", "$BAKED_ACTION = 'restore'"),
-        ("sh legacy restore", true, "/__groksetup.sh?model=__restore__", "BAKED_ACTION='restore'"),
+        (
+            "ps1 restore",
+            false,
+            "/__groksetup.ps1?action=restore",
+            "$BAKED_ACTION = 'restore'",
+        ),
+        (
+            "sh restore",
+            true,
+            "/__groksetup.sh?action=restore",
+            "BAKED_ACTION='restore'",
+        ),
+        (
+            "ps1 legacy restore",
+            false,
+            "/__groksetup.ps1?model=__restore__",
+            "$BAKED_ACTION = 'restore'",
+        ),
+        (
+            "sh legacy restore",
+            true,
+            "/__groksetup.sh?model=__restore__",
+            "BAKED_ACTION='restore'",
+        ),
         ("sh install", true, "/__groksetup.sh", "BAKED_ACTION=''"),
     ] {
-        let tpl = if is_sh { lv::GROK_SH_TEMPLATE } else { lv::GROK_PS1_TEMPLATE };
-        let anchors: &[&str] = if is_sh { &lv::GROK_SH_ANCHORS } else { &lv::GROK_PS1_ANCHORS };
+        let tpl = if is_sh {
+            lv::GROK_SH_TEMPLATE
+        } else {
+            lv::GROK_PS1_TEMPLATE
+        };
+        let anchors: &[&str] = if is_sh {
+            &lv::GROK_SH_ANCHORS
+        } else {
+            &lv::GROK_PS1_ANCHORS
+        };
         let (code, body) = serve_grok_script(tpl, anchors, is_sh, path, SERVE_LOCAL_REMOTE).await;
         assert_eq!(code, 200, "{name} status");
-        assert!(bytes_contains(&body, want.as_bytes()), "{name} baked result missing {want:?}");
+        assert!(
+            bytes_contains(&body, want.as_bytes()),
+            "{name} baked result missing {want:?}"
+        );
     }
 }
 
@@ -424,10 +550,21 @@ async fn test_grok_script_handler_ignores_old_params() {
         ("ps1 tricky model", false, "/__groksetup.ps1?model=x%27y"),
     ];
     for (name, is_sh, target) in cases {
-        let tpl = if is_sh { lv::GROK_SH_TEMPLATE } else { lv::GROK_PS1_TEMPLATE };
-        let anchors: &[&str] = if is_sh { &lv::GROK_SH_ANCHORS } else { &lv::GROK_PS1_ANCHORS };
+        let tpl = if is_sh {
+            lv::GROK_SH_TEMPLATE
+        } else {
+            lv::GROK_PS1_TEMPLATE
+        };
+        let anchors: &[&str] = if is_sh {
+            &lv::GROK_SH_ANCHORS
+        } else {
+            &lv::GROK_PS1_ANCHORS
+        };
         let (code, body) = serve_grok_script(tpl, anchors, is_sh, target, SERVE_LOCAL_REMOTE).await;
-        assert_eq!(code, 200, "{name}: status with legacy params (expected 200)");
+        assert_eq!(
+            code, 200,
+            "{name}: status with legacy params (expected 200)"
+        );
         for banned in [
             "'fable'",
             "'fable,opus'",
@@ -488,44 +625,86 @@ fn test_log_viewer_grok_cache_toggle() {
         "qs += '&cache=' + (document.getElementById('grokCache').checked ? '1' : '0');",
         "document.getElementById('grokCache').addEventListener('change', genGrokCmds);",
     ] {
-        assert!(lv::LOG_VIEWER_HTML.contains(want), "Grok cache toggle missing {want:?}");
+        assert!(
+            lv::LOG_VIEWER_HTML.contains(want),
+            "Grok cache toggle missing {want:?}"
+        );
     }
 }
 
 // internal/logview/page_test.go:9-19
 #[test]
 fn test_flight_info_last_json() {
-    let b = lv::go_json_marshal(&lv::FlightInfo { id: 80, last: 73, ..Default::default() });
+    let b = lv::go_json_marshal(&lv::FlightInfo {
+        id: 80,
+        last: 73,
+        ..Default::default()
+    });
     let s = String::from_utf8(b).unwrap();
-    assert!(s.contains("\"last\":73"), "flightInfo should carry last field: {s}");
+    assert!(
+        s.contains("\"last\":73"),
+        "flightInfo should carry last field: {s}"
+    );
 
-    let b2 = lv::go_json_marshal(&lv::FlightInfo { id: 80, ..Default::default() });
+    let b2 = lv::go_json_marshal(&lv::FlightInfo {
+        id: 80,
+        ..Default::default()
+    });
     let s2 = String::from_utf8(b2).unwrap();
-    assert!(!s2.contains("last"), "flightInfo without parent must omit last: {s2}");
+    assert!(
+        !s2.contains("last"),
+        "flightInfo without parent must omit last: {s2}"
+    );
 }
 
 // internal/logview/page_test.go:20-30
 #[test]
 fn test_flight_info_compaction_json() {
-    let b = lv::go_json_marshal(&lv::FlightInfo { id: 80, compaction: true, ..Default::default() });
+    let b = lv::go_json_marshal(&lv::FlightInfo {
+        id: 80,
+        compaction: true,
+        ..Default::default()
+    });
     let s = String::from_utf8(b).unwrap();
-    assert!(s.contains("\"compaction\":true"), "flightInfo should carry compaction field: {s}");
+    assert!(
+        s.contains("\"compaction\":true"),
+        "flightInfo should carry compaction field: {s}"
+    );
 
-    let b2 = lv::go_json_marshal(&lv::FlightInfo { id: 80, ..Default::default() });
+    let b2 = lv::go_json_marshal(&lv::FlightInfo {
+        id: 80,
+        ..Default::default()
+    });
     let s2 = String::from_utf8(b2).unwrap();
-    assert!(!s2.contains("compaction"), "non-compaction flightInfo must omit compaction: {s2}");
+    assert!(
+        !s2.contains("compaction"),
+        "non-compaction flightInfo must omit compaction: {s2}"
+    );
 }
 
 // internal/logview/page_test.go:31-43
 #[test]
 fn test_flight_info_title_refresh_json() {
-    let b = lv::go_json_marshal(&lv::FlightInfo { id: 80, title_refresh: true, ..Default::default() });
+    let b = lv::go_json_marshal(&lv::FlightInfo {
+        id: 80,
+        title_refresh: true,
+        ..Default::default()
+    });
     let s = String::from_utf8(b).unwrap();
-    assert!(s.contains("\"titleRefresh\":true"), "flightInfo should carry titleRefresh field: {s}");
+    assert!(
+        s.contains("\"titleRefresh\":true"),
+        "flightInfo should carry titleRefresh field: {s}"
+    );
 
-    let b2 = lv::go_json_marshal(&lv::FlightInfo { id: 80, ..Default::default() });
+    let b2 = lv::go_json_marshal(&lv::FlightInfo {
+        id: 80,
+        ..Default::default()
+    });
     let s2 = String::from_utf8(b2).unwrap();
-    assert!(!s2.contains("titleRefresh"), "normal flightInfo must omit titleRefresh: {s2}");
+    assert!(
+        !s2.contains("titleRefresh"),
+        "normal flightInfo must omit titleRefresh: {s2}"
+    );
 }
 
 // internal/logview/page_test.go:44-57
@@ -551,8 +730,13 @@ fn test_status_lamp_fixed_slot() {
     ] {
         assert!(lv::LOG_VIEWER_HTML.contains(want), "status lamp is missing fixed-width wiring: {want:?}");
     }
-    let n = lv::LOG_VIEWER_HTML.matches("stEl.style.width = statusSlot;").count();
-    assert!(n >= 2, "poll and init should both apply the locked slot, found {n} assignments");
+    let n = lv::LOG_VIEWER_HTML
+        .matches("stEl.style.width = statusSlot;")
+        .count();
+    assert!(
+        n >= 2,
+        "poll and init should both apply the locked slot, found {n} assignments"
+    );
     assert!(
         lv::LOG_VIEWER_HTML.contains("stEl.style.width=''; // 断开提示更长：放弃定宽，完整显示"),
         "the disconnected branch must drop the fixed width so the warning is not clipped"
@@ -562,8 +746,14 @@ fn test_status_lamp_fixed_slot() {
 // internal/logview/page_test.go:78-90
 #[test]
 fn test_log_viewer_lineage_last_tag() {
-    assert!(lv::LOG_VIEWER_HTML.contains("&lt;-"), "page missing <- parent-flight marker rendering");
-    assert!(lv::LOG_VIEWER_HTML.contains("f.last"), "page JS does not read last field");
+    assert!(
+        lv::LOG_VIEWER_HTML.contains("&lt;-"),
+        "page missing <- parent-flight marker rendering"
+    );
+    assert!(
+        lv::LOG_VIEWER_HTML.contains("f.last"),
+        "page JS does not read last field"
+    );
 }
 
 // internal/logview/page_test.go:91-128
@@ -601,7 +791,10 @@ fn test_tokens_column() {
         1,
         "the English merged table should carry exactly one token in/out header"
     );
-    assert!(!en.contains("<th>token 入/出"), "Chinese token header leaked into the English console");
+    assert!(
+        !en.contains("<th>token 入/出"),
+        "Chinese token header leaked into the English console"
+    );
     assert!(
         en.contains("the parentheses carry that stream's byte count"),
         "English token header tooltip should explain the inline byte count"
@@ -624,13 +817,20 @@ fn test_merged_stream_table() {
         "</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄",
         r#"<th>首字</th><th>tok/s</th><th>结束<span class="thq""#,
     ] {
-        assert!(lv::LOG_VIEWER_HTML.contains(want), "merged table is missing {want:?}");
+        assert!(
+            lv::LOG_VIEWER_HTML.contains(want),
+            "merged table is missing {want:?}"
+        );
     }
     assert!(
-        lv::LOG_VIEWER_HTML.contains(r#"var slot = '<span style="display:inline-block;width:16px">'"#),
+        lv::LOG_VIEWER_HTML
+            .contains(r#"var slot = '<span style="display:inline-block;width:16px">'"#),
         "the status light should ride inside the # cell in a fixed 16px slot"
     );
-    assert!(lv::LOG_VIEWER_HTML.contains("function timeCell(f){"), "总时间 column needs a single renderer");
+    assert!(
+        lv::LOG_VIEWER_HTML.contains("function timeCell(f){"),
+        "总时间 column needs a single renderer"
+    );
     assert!(
         lv::LOG_VIEWER_HTML.contains("return '<td>' + (f.total || '-') + '</td>';"),
         "总时间 column must show only the total"
@@ -644,7 +844,10 @@ fn test_merged_stream_table() {
         "cells += '<td><span style=\"color:#d7ba7d\">[在途]</span></td>';",
         "cells += '<td><span style=\"color:#d7ba7d\">[尝试' + (f.attempt||1) + ']</span></td>';",
     ] {
-        assert!(lv::LOG_VIEWER_HTML.contains(want), "结束 column in-flight form missing: {want:?}");
+        assert!(
+            lv::LOG_VIEWER_HTML.contains(want),
+            "结束 column in-flight form missing: {want:?}"
+        );
     }
     assert!(
         lv::LOG_VIEWER_HTML.contains("function renderStreams(live, done){"),
@@ -677,15 +880,22 @@ fn test_single_scroll_region() {
         assert!(lv::LOG_VIEWER_HTML.contains(want), "single-scroll-region rule missing: {want:?}");
     }
     assert!(
-        lv::LOG_VIEWER_HTML.contains(r#"flex:0 0 auto">流 #'+f.id+lastTag(f)+' '+(f.model||'')+'</div><pre class="cellPre">"#),
+        lv::LOG_VIEWER_HTML.contains(
+            r#"flex:0 0 auto">流 #'+f.id+lastTag(f)+' '+(f.model||'')+'</div><pre class="cellPre">"#
+        ),
         "the pane's stream-number row must sit outside the scrolling .cellPre"
     );
     assert!(
         !lv::LOG_VIEWER_HTML.contains("max-height:240px;overflow:auto"),
         "preview cells must not carry a fixed max-height: it forced the outer viewer to scroll as well"
     );
-    let n = lv::LOG_VIEWER_HTML.matches("classList.remove('gridMode')").count();
-    assert!(n >= 3, "every viewer mode switch should clear gridMode, found {n}");
+    let n = lv::LOG_VIEWER_HTML
+        .matches("classList.remove('gridMode')")
+        .count();
+    assert!(
+        n >= 3,
+        "every viewer mode switch should clear gridMode, found {n}"
+    );
     assert!(
         lv::LOG_VIEWER_HTML.contains("fv.classList.add('gridMode');"),
         "the multi-stream preview should enter gridMode"
@@ -695,7 +905,10 @@ fn test_single_scroll_region() {
 // internal/logview/page_test.go:226-258
 #[test]
 fn test_compaction_console_badge() {
-    assert!(lv::LOG_VIEWER_HTML.contains("f.compaction") && lv::LOG_VIEWER_HTML.contains("f.compactSavePct"));
+    assert!(
+        lv::LOG_VIEWER_HTML.contains("f.compaction")
+            && lv::LOG_VIEWER_HTML.contains("f.compactSavePct")
+    );
     assert!(
         lv::LOG_VIEWER_HTML.contains(r#"(f.compactSave?' title="'+escAttr(f.compactSave)+'"':'')"#),
         "the compact result should live in the badge's hover title, attribute-escaped"
@@ -721,8 +934,14 @@ fn test_compaction_console_badge() {
         "the page should no longer read the removed compactEffort JSON field"
     );
     let en = lv::render_log_viewer_en(lv::LOG_VIEWER_HTML);
-    assert!(en.contains("Context-compaction badge"), "English console doc should describe the [Compact] badge");
-    assert!(!en.contains("上下文压缩标记"), "Chinese compaction doc leaked into the English console");
+    assert!(
+        en.contains("Context-compaction badge"),
+        "English console doc should describe the [Compact] badge"
+    );
+    assert!(
+        !en.contains("上下文压缩标记"),
+        "Chinese compaction doc leaked into the English console"
+    );
 }
 
 // internal/logview/page_test.go:259-277
@@ -735,7 +954,10 @@ fn test_config_error_banner() {
         "openConfigTab()",
         "去配置页修复",
     ] {
-        assert!(lv::LOG_VIEWER_HTML.contains(want), "console page missing {want:?}");
+        assert!(
+            lv::LOG_VIEWER_HTML.contains(want),
+            "console page missing {want:?}"
+        );
     }
     let en = lv::render_log_viewer_en(lv::LOG_VIEWER_HTML);
     for want in ["Config not in effect", "Fix on the Config tab"] {
@@ -755,21 +977,40 @@ fn test_search_guard_console_badge() {
         "Chinese finished-status cell should contain the red [空搜] badge driven by f.searchGuard"
     );
     let en = lv::render_log_viewer_en(lv::LOG_VIEWER_HTML);
-    assert!(en.contains("[empty-search]"), "English console should translate the badge to [empty-search]");
-    assert!(!en.contains("[空搜]"), "Chinese empty-search badge leaked into the English console");
+    assert!(
+        en.contains("[empty-search]"),
+        "English console should translate the badge to [empty-search]"
+    );
+    assert!(
+        !en.contains("[空搜]"),
+        "Chinese empty-search badge leaked into the English console"
+    );
 }
 
 // internal/logview/parse_test.go:49-148
 #[tokio::test]
 async fn test_parse_sse_html_renders_search_blocks() {
     let node = p429_testkit::node_exe().expect("node.exe must be available on this host");
-    assert!(node.is_file(), "node executable must exist at {}", node.display());
+    assert!(
+        node.is_file(),
+        "node executable must exist at {}",
+        node.display()
+    );
 
     let fn_src = js_extract(lv::LOG_VIEWER_HTML, "parseSSEHTML")
         .expect("parseSSEHTML must be found in the page source");
-    assert!(!fn_src.is_empty(), "extracted parseSSEHTML source must be non-empty");
-    assert!(fn_src.starts_with("function parseSSEHTML("), "extracted function must start with declaration");
-    assert!(fn_src.ends_with('}'), "extracted function must end with closing brace");
+    assert!(
+        !fn_src.is_empty(),
+        "extracted parseSSEHTML source must be non-empty"
+    );
+    assert!(
+        fn_src.starts_with("function parseSSEHTML("),
+        "extracted function must start with declaration"
+    );
+    assert!(
+        fn_src.ends_with('}'),
+        "extracted function must end with closing brace"
+    );
     assert_eq!(
         lv::extract_js_func(lv::LOG_VIEWER_HTML, "parseSSEHTML").as_deref(),
         Some(fn_src.as_str()),
@@ -849,12 +1090,13 @@ data: {"type":"message_stop"}"#,
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let got: Vec<HashMap<String, String>> = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
-        panic!(
-            "harness output is not JSON: {e} ({})",
-            String::from_utf8_lossy(&out.stdout)
-        )
-    });
+    let got: Vec<HashMap<String, String>> =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "harness output is not JSON: {e} ({})",
+                String::from_utf8_lossy(&out.stdout)
+            )
+        });
     assert_eq!(got.len(), 4, "harness must return 4 cases");
     let mut by_name: HashMap<String, String> = HashMap::new();
     for g in got {
@@ -878,12 +1120,18 @@ data: {"type":"message_stop"}"#,
         ("nonstream", common_search.as_slice()),
         ("stream", common_search.as_slice()),
         ("failed", &["ss-error", "max_uses_exceeded"][..]),
-        ("responses", &["ss-search", "上海 天气", "https://example.com/c"][..]),
+        (
+            "responses",
+            &["ss-search", "上海 天气", "https://example.com/c"][..],
+        ),
     ] {
         let html = by_name.get(name).map(|s| s.as_str()).unwrap_or("");
         assert!(!html.is_empty(), "{name}: no HTML produced");
         for s in subs {
-            assert!(html.contains(s), "{name}: rendered output is missing {s:?}: {html}");
+            assert!(
+                html.contains(s),
+                "{name}: rendered output is missing {s:?}: {html}"
+            );
         }
     }
 }
@@ -908,13 +1156,27 @@ async fn endpoint_get_configs_contract() {
 
     // Local-only guard via axum router (ConnectInfo present vs absent) and direct handler entry.
     for method in ["GET", "POST"] {
-        let r = router_call(rig.state.clone(), method, "/__configs", &[], &[], "10.0.0.5:1234").await;
+        let r = router_call(
+            rig.state.clone(),
+            method,
+            "/__configs",
+            &[],
+            &[],
+            "10.0.0.5:1234",
+        )
+        .await;
         assert_eq!(r.status, 403, "non-local {method} /__configs must be 403");
         assert_eq!(r.text(), "forbidden (local only)\n");
-        assert_eq!(r.header("Content-Type").as_deref(), Some("text/plain; charset=utf-8"));
+        assert_eq!(
+            r.header("Content-Type").as_deref(),
+            Some("text/plain; charset=utf-8")
+        );
 
         let r = router_call(rig.state.clone(), method, "/__configs", &[], &[], "").await;
-        assert_eq!(r.status, 403, "missing ConnectInfo {method} /__configs must be 403");
+        assert_eq!(
+            r.status, 403,
+            "missing ConnectInfo {method} /__configs must be 403"
+        );
         assert_eq!(r.text(), "forbidden (local only)\n");
 
         let r = call_handle(&rig.state, method, "/__configs", &[], &[], "10.0.0.5:1234").await;
@@ -925,9 +1187,20 @@ async fn endpoint_get_configs_contract() {
     }
 
     // Go configsHandler (config.go:98-111) has no method check; GET works and POST also works.
-    let r = router_call(rig.state.clone(), "GET", "/__configs", &[], &[], LOCAL_ROUTER_REMOTE).await;
+    let r = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__configs",
+        &[],
+        &[],
+        LOCAL_ROUTER_REMOTE,
+    )
+    .await;
     assert_eq!(r.status, 200);
-    assert_eq!(r.header("Content-Type").as_deref(), Some("application/json; charset=utf-8"));
+    assert_eq!(
+        r.header("Content-Type").as_deref(),
+        Some("application/json; charset=utf-8")
+    );
     assert_eq!(r.header("Cache-Control").as_deref(), Some("no-store"));
     let j = r.json();
     assert_eq!(j["current"], "config.json");
@@ -935,17 +1208,30 @@ async fn endpoint_get_configs_contract() {
     assert_eq!(j["files"], serde_json::json!(["config.json"]));
 
     let post_r = call_local(&rig.state, "POST", "/__configs", &[]).await;
-    assert_eq!(post_r.status, 200, "Go configsHandler accepts non-GET methods too");
+    assert_eq!(
+        post_r.status, 200,
+        "Go configsHandler accepts non-GET methods too"
+    );
     assert_eq!(post_r.json()["current"], "config.json");
 
     // List contents: sorted .json names excluding config.example.json, non-.json, and directories.
-    rig.temp.write_named("work.json", r#"{"upstream":"http://127.0.0.1:2"}"#);
-    rig.temp.write_named("alpha.json", r#"{"upstream":"http://127.0.0.1:3"}"#);
+    rig.temp
+        .write_named("work.json", r#"{"upstream":"http://127.0.0.1:2"}"#);
+    rig.temp
+        .write_named("alpha.json", r#"{"upstream":"http://127.0.0.1:3"}"#);
     rig.temp.write_named("config.example.json", "{}");
     rig.temp.write_named("notes.txt", "not a config");
     std::fs::create_dir_all(rig.temp.path().join("nested.json")).unwrap();
 
-    let r = router_call(rig.state.clone(), "GET", "/__configs", &[], &[], LOCAL_ROUTER_REMOTE).await;
+    let r = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__configs",
+        &[],
+        &[],
+        LOCAL_ROUTER_REMOTE,
+    )
+    .await;
     assert_eq!(r.status, 200);
     assert_eq!(
         r.json()["files"],
@@ -956,18 +1242,30 @@ async fn endpoint_get_configs_contract() {
     let empty_dir = rig.temp.path().join("empty-configs");
     std::fs::create_dir_all(&empty_dir).unwrap();
     rig.config.set_current_path(empty_dir.join("config.json"));
-    let r = router_call(rig.state.clone(), "GET", "/__configs", &[], &[], LOCAL_ROUTER_REMOTE).await;
+    let r = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__configs",
+        &[],
+        &[],
+        LOCAL_ROUTER_REMOTE,
+    )
+    .await;
     assert_eq!(r.status, 200);
     let j = r.json();
     assert_eq!(j["current"], "config.json");
     assert_eq!(j["dir"], empty_dir.to_string_lossy().to_string());
-    assert!(j["files"].is_null(), "Go nil slice must encode as null, got {j}");
+    assert!(
+        j["files"].is_null(),
+        "Go nil slice must encode as null, got {j}"
+    );
 }
 
 #[tokio::test]
 async fn endpoint_post_switch_contract() {
     let rig = new_rig();
-    rig.temp.write_named("work.json", r#"{"upstream":"http://127.0.0.1:2"}"#);
+    rig.temp
+        .write_named("work.json", r#"{"upstream":"http://127.0.0.1:2"}"#);
     let body = br#"{"name":"work.json"}"#;
 
     for remote in ["10.0.0.5:1234", ""] {
@@ -980,16 +1278,35 @@ async fn endpoint_post_switch_contract() {
         assert_eq!(r.text(), "forbidden (local only)\n");
     }
     // Local-only check precedes method check in Go (config.go:115-122).
-    let r = router_call(rig.state.clone(), "GET", "/__switch", &[], &[], "10.0.0.5:1234").await;
+    let r = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__switch",
+        &[],
+        &[],
+        "10.0.0.5:1234",
+    )
+    .await;
     assert_eq!(r.status, 403);
     assert!(rig.switched_paths().is_empty());
 
     // Method check: non-POST returns 405.
     for method in ["GET", "PUT", "DELETE"] {
-        let r = router_call(rig.state.clone(), method, "/__switch", &[], &[], LOCAL_ROUTER_REMOTE).await;
+        let r = router_call(
+            rig.state.clone(),
+            method,
+            "/__switch",
+            &[],
+            &[],
+            LOCAL_ROUTER_REMOTE,
+        )
+        .await;
         assert_eq!(r.status, 405, "{method} /__switch must be 405");
         assert_eq!(r.text(), "method not allowed\n");
-        assert_eq!(r.header("Content-Type").as_deref(), Some("text/plain; charset=utf-8"));
+        assert_eq!(
+            r.header("Content-Type").as_deref(),
+            Some("text/plain; charset=utf-8")
+        );
     }
     let r = call_local(&rig.state, "GET", "/__switch", &[]).await;
     assert_eq!(r.status, 405);
@@ -1007,11 +1324,21 @@ async fn endpoint_post_switch_contract() {
     .await;
     assert_eq!(r.status, 200, "switch: {}", r.text());
     assert_eq!(r.text(), "{\"current\":\"work.json\",\"ok\":true}\n");
-    assert_eq!(r.header("Content-Type").as_deref(), Some("application/json; charset=utf-8"));
+    assert_eq!(
+        r.header("Content-Type").as_deref(),
+        Some("application/json; charset=utf-8")
+    );
     assert_eq!(r.header("Cache-Control"), None);
     let switched = rig.switched_paths();
     assert_eq!(switched.len(), 1);
-    assert_eq!(switched[0], rig.temp.path().join("work.json").to_string_lossy().to_string());
+    assert_eq!(
+        switched[0],
+        rig.temp
+            .path()
+            .join("work.json")
+            .to_string_lossy()
+            .to_string()
+    );
     // handle_switch passes the requested name verbatim in "current" and delegates state switch to SwitchConfig.
     assert_eq!(rig.switch_paths.lock().len(), 1);
 
@@ -1037,7 +1364,14 @@ async fn endpoint_post_switch_contract() {
     let r = call_json(&rig.state, "POST", "/__switch", "", "127.0.0.1:1").await;
     assert_eq!(r.status, 400);
     assert_eq!(r.text(), "parse failed: EOF\n");
-    let r = call_json(&rig.state, "POST", "/__switch", r#"{"name":"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__switch",
+        r#"{"name":"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 400);
     assert_eq!(r.text(), "parse failed: unexpected EOF\n");
     assert_eq!(rig.switched_paths(), before_paths);
@@ -1074,11 +1408,24 @@ async fn endpoint_post_newconfig_contract() {
     assert!(rig.switched_paths().is_empty());
 
     for method in ["GET", "PUT"] {
-        let r = router_call(rig.state.clone(), method, "/__newconfig", &[], &[], LOCAL_ROUTER_REMOTE).await;
+        let r = router_call(
+            rig.state.clone(),
+            method,
+            "/__newconfig",
+            &[],
+            &[],
+            LOCAL_ROUTER_REMOTE,
+        )
+        .await;
         assert_eq!(r.status, 405);
         assert_eq!(r.text(), "method not allowed\n");
     }
-    assert_eq!(call_local(&rig.state, "GET", "/__newconfig", &[]).await.status, 405);
+    assert_eq!(
+        call_local(&rig.state, "GET", "/__newconfig", &[])
+            .await
+            .status,
+        405
+    );
 
     // Create from embedded config.example.json bytes + switch callback.
     let r = router_call(
@@ -1092,7 +1439,10 @@ async fn endpoint_post_newconfig_contract() {
     .await;
     assert_eq!(r.status, 200, "newconfig: {}", r.text());
     assert_eq!(r.text(), "{\"current\":\"work.json\",\"ok\":true}\n");
-    assert_eq!(r.header("Content-Type").as_deref(), Some("application/json; charset=utf-8"));
+    assert_eq!(
+        r.header("Content-Type").as_deref(),
+        Some("application/json; charset=utf-8")
+    );
     assert_eq!(r.header("Cache-Control"), None);
     let work_path = rig.temp.path().join("work.json");
     assert!(work_path.exists());
@@ -1119,10 +1469,21 @@ async fn endpoint_post_newconfig_contract() {
         assert_eq!(r.status, 409);
         assert_eq!(r.text(), "file already exists: work.json\n");
     }
-    assert_eq!(rig.switched_paths().len(), 1, "conflict must not trigger switch");
+    assert_eq!(
+        rig.switched_paths().len(),
+        1,
+        "conflict must not trigger switch"
+    );
 
     // Explicit .json suffix and TrimSpace normalization (config.go:147-156).
-    let r = call_json(&rig.state, "POST", "/__newconfig", r#"{"name":" padded.json "}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__newconfig",
+        r#"{"name":" padded.json "}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 200, "padded newconfig: {}", r.text());
     assert_eq!(r.text(), "{\"current\":\"padded.json\",\"ok\":true}\n");
     assert!(rig.temp.path().join("padded.json").exists());
@@ -1141,17 +1502,35 @@ async fn endpoint_post_newconfig_contract() {
         )
         .await;
         assert_eq!(r.status, 400, "bad name {bad_name:?}");
-        assert_eq!(r.text(), "invalid config file name (plain file name only, no path)\n");
+        assert_eq!(
+            r.text(),
+            "invalid config file name (plain file name only, no path)\n"
+        );
     }
 
     // Empty body -> 400 EOF.
-    let r = router_call(rig.state.clone(), "POST", "/__newconfig", &[], &[], LOCAL_ROUTER_REMOTE).await;
+    let r = router_call(
+        rig.state.clone(),
+        "POST",
+        "/__newconfig",
+        &[],
+        &[],
+        LOCAL_ROUTER_REMOTE,
+    )
+    .await;
     assert_eq!(r.status, 400);
     assert_eq!(r.text(), "parse failed: EOF\n");
 
     // Switch failure after creation -> 500, file still written (config.go:197-202).
     rig.set_switch_err(Some("switch-boom".to_string()));
-    let r = call_json(&rig.state, "POST", "/__newconfig", r#"{"name":"after_fail"}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__newconfig",
+        r#"{"name":"after_fail"}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 500);
     assert_eq!(r.text(), "created but switch failed: switch-boom\n");
     assert!(rig.temp.path().join("after_fail.json").exists());
@@ -1162,11 +1541,20 @@ async fn endpoint_post_newconfig_contract() {
 async fn endpoint_post_renameconfig_contract() {
     let rig = new_rig();
 
-    rig.temp.write_named("a.json", r#"{"upstream":"http://127.0.0.1:10"}"#);
+    rig.temp
+        .write_named("a.json", r#"{"upstream":"http://127.0.0.1:10"}"#);
     let body = br#"{"old":"a.json","new":"b.json"}"#;
 
     for remote in ["10.0.0.5:1234", ""] {
-        let r = router_call(rig.state.clone(), "POST", "/__renameconfig", &[], body, remote).await;
+        let r = router_call(
+            rig.state.clone(),
+            "POST",
+            "/__renameconfig",
+            &[],
+            body,
+            remote,
+        )
+        .await;
         assert_eq!(r.status, 403);
         assert_eq!(r.text(), "forbidden (local only)\n");
         let r = call_handle(&rig.state, "POST", "/__renameconfig", &[], body, remote).await;
@@ -1177,7 +1565,15 @@ async fn endpoint_post_renameconfig_contract() {
     assert_eq!(rig.tray_changed_call_count(), 0);
 
     for method in ["GET", "PUT"] {
-        let r = router_call(rig.state.clone(), method, "/__renameconfig", &[], &[], LOCAL_ROUTER_REMOTE).await;
+        let r = router_call(
+            rig.state.clone(),
+            method,
+            "/__renameconfig",
+            &[],
+            &[],
+            LOCAL_ROUTER_REMOTE,
+        )
+        .await;
         assert_eq!(r.status, 405);
         assert_eq!(r.text(), "method not allowed\n");
     }
@@ -1194,7 +1590,10 @@ async fn endpoint_post_renameconfig_contract() {
     .await;
     assert_eq!(r.status, 200, "rename: {}", r.text());
     assert_eq!(r.text(), "{\"current\":\"config.json\",\"ok\":true}\n");
-    assert_eq!(r.header("Content-Type").as_deref(), Some("application/json; charset=utf-8"));
+    assert_eq!(
+        r.header("Content-Type").as_deref(),
+        Some("application/json; charset=utf-8")
+    );
     assert_eq!(r.header("Cache-Control"), None);
     assert!(!rig.temp.path().join("a.json").exists());
     assert!(rig.temp.path().join("b.json").exists());
@@ -1235,29 +1634,66 @@ async fn endpoint_post_renameconfig_contract() {
     assert_eq!(rig.tray_changed_call_count(), before_tray + 1);
 
     // Rename a non-current file afterwards must NOT overwrite active-config.txt or current path.
-    let r = call_json(&rig.state, "POST", "/__renameconfig", r#"{"old":"b.json","new":"c.json"}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__renameconfig",
+        r#"{"old":"b.json","new":"c.json"}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 200);
     assert_eq!(r.json()["current"], "active2.json");
     assert_eq!(rig.config.current_config_path(), new_active);
-    assert_eq!(std::fs::read(&rig.temp.active_config).unwrap(), b"active2.json");
+    assert_eq!(
+        std::fs::read(&rig.temp.active_config).unwrap(),
+        b"active2.json"
+    );
 
     // Error branches: missing source, existing target, invalid names, malformed body.
     let tray_now = rig.tray_changed_call_count();
-    let r = call_json(&rig.state, "POST", "/__renameconfig", r#"{"old":"missing.json","new":"x"}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__renameconfig",
+        r#"{"old":"missing.json","new":"x"}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 400);
     assert_eq!(r.text(), "source file does not exist: missing.json\n");
 
-    let r = call_json(&rig.state, "POST", "/__renameconfig", r#"{"old":"active2.json","new":"c"}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__renameconfig",
+        r#"{"old":"active2.json","new":"c"}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 409);
     assert_eq!(r.text(), "target already exists: c.json\n");
     assert!(new_active.exists() && rig.temp.path().join("c.json").exists());
 
     for (payload, want_err) in [
-        (r#"{"old":"../a.json","new":"ok"}"#, "invalid source file name\n"),
-        (r#"{"old":"c.json","new":"a/b"}"#, "invalid target file name\n"),
+        (
+            r#"{"old":"../a.json","new":"ok"}"#,
+            "invalid source file name\n",
+        ),
+        (
+            r#"{"old":"c.json","new":"a/b"}"#,
+            "invalid target file name\n",
+        ),
         (r#"{"old":"","new":"ok"}"#, "invalid source file name\n"),
     ] {
-        let r = call_json(&rig.state, "POST", "/__renameconfig", payload, "127.0.0.1:1").await;
+        let r = call_json(
+            &rig.state,
+            "POST",
+            "/__renameconfig",
+            payload,
+            "127.0.0.1:1",
+        )
+        .await;
         assert_eq!(r.status, 400, "payload {payload}");
         assert_eq!(r.text(), want_err);
     }
@@ -1271,8 +1707,10 @@ async fn endpoint_post_renameconfig_contract() {
 #[tokio::test]
 async fn endpoint_post_delconfig_contract() {
     let rig = new_rig();
-    rig.temp.write_named("b.json", r#"{"upstream":"http://127.0.0.1:11"}"#);
-    rig.temp.write_named("c.json", r#"{"upstream":"http://127.0.0.1:12"}"#);
+    rig.temp
+        .write_named("b.json", r#"{"upstream":"http://127.0.0.1:11"}"#);
+    rig.temp
+        .write_named("c.json", r#"{"upstream":"http://127.0.0.1:12"}"#);
     let body = br#"{"name":"b.json"}"#;
 
     for remote in ["10.0.0.5:1234", ""] {
@@ -1286,7 +1724,15 @@ async fn endpoint_post_delconfig_contract() {
     assert_eq!(rig.tray_changed_call_count(), 0);
 
     for method in ["GET", "PUT", "DELETE"] {
-        let r = router_call(rig.state.clone(), method, "/__delconfig", &[], &[], LOCAL_ROUTER_REMOTE).await;
+        let r = router_call(
+            rig.state.clone(),
+            method,
+            "/__delconfig",
+            &[],
+            &[],
+            LOCAL_ROUTER_REMOTE,
+        )
+        .await;
         assert_eq!(r.status, 405);
         assert_eq!(r.text(), "method not allowed\n");
     }
@@ -1304,7 +1750,10 @@ async fn endpoint_post_delconfig_contract() {
         )
         .await;
         assert_eq!(r.status, 400, "delete active {active_name:?} must 400");
-        assert_eq!(r.text(), "cannot delete the active config; switch to another config first\n");
+        assert_eq!(
+            r.text(),
+            "cannot delete the active config; switch to another config first\n"
+        );
         assert!(rig.temp.config_path.exists());
         assert_eq!(rig.tray_changed_call_count(), 0);
     }
@@ -1321,26 +1770,51 @@ async fn endpoint_post_delconfig_contract() {
     .await;
     assert_eq!(r.status, 200, "delete b.json: {}", r.text());
     assert_eq!(r.text(), "{\"ok\":true}\n");
-    assert_eq!(r.header("Content-Type").as_deref(), Some("application/json; charset=utf-8"));
+    assert_eq!(
+        r.header("Content-Type").as_deref(),
+        Some("application/json; charset=utf-8")
+    );
     assert_eq!(r.header("Cache-Control"), None);
     assert!(!rig.temp.path().join("b.json").exists());
     assert_eq!(rig.tray_changed_call_count(), 1);
 
     // Bare name without .json suffix normalizes via validConfigName.
-    let r = call_json(&rig.state, "POST", "/__delconfig", r#"{"name":"c"}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__delconfig",
+        r#"{"name":"c"}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 200);
     assert!(!rig.temp.path().join("c.json").exists());
     assert_eq!(rig.tray_changed_call_count(), 2);
     assert!(rig.temp.config_path.exists());
 
     // Cross-surface consistency: /__configs file list no longer shows deleted entries.
-    let cfgs = router_call(rig.state.clone(), "GET", "/__configs", &[], &[], LOCAL_ROUTER_REMOTE).await;
+    let cfgs = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__configs",
+        &[],
+        &[],
+        LOCAL_ROUTER_REMOTE,
+    )
+    .await;
     assert_eq!(cfgs.status, 200);
     assert_eq!(cfgs.json()["files"], serde_json::json!(["config.json"]));
 
     // Missing file, invalid names, malformed body -> 400 and no extra tray callbacks.
     let tray_now = rig.tray_changed_call_count();
-    let r = call_json(&rig.state, "POST", "/__delconfig", r#"{"name":"missing.json"}"#, "127.0.0.1:1").await;
+    let r = call_json(
+        &rig.state,
+        "POST",
+        "/__delconfig",
+        r#"{"name":"missing.json"}"#,
+        "127.0.0.1:1",
+    )
+    .await;
     assert_eq!(r.status, 400);
     assert_eq!(r.text(), "file does not exist: missing.json\n");
 

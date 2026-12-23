@@ -1,8 +1,8 @@
 //! In-flight streams, finished stream store, caps, trimming, and archival
 //! (`internal/recorder/flight.go`).
 
-use parking_lot::{Mutex, RwLock};
 use p429_pipeline::{FlightTap, SearchReplayCtx};
+use parking_lot::{Mutex, RwLock};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -60,7 +60,11 @@ fn capped_tail_append(buf: &mut Vec<u8>, data: &[u8]) {
     }
 }
 
-pub(crate) fn real_model_from(upstream_model: &str, target_model: &str, orig_model: &str) -> String {
+pub(crate) fn real_model_from(
+    upstream_model: &str,
+    target_model: &str,
+    orig_model: &str,
+) -> String {
     if !upstream_model.is_empty() {
         upstream_model.to_string()
     } else if !target_model.is_empty() {
@@ -511,15 +515,25 @@ impl Flight {
         self.compact_effort.read().clone()
     }
 
-    pub fn note_live_usage(&self, input: i64, cache_read: i64, cache_creation: i64, out: i64, delta_seen: bool) {
+    pub fn note_live_usage(
+        &self,
+        input: i64,
+        cache_read: i64,
+        cache_creation: i64,
+        out: i64,
+        delta_seen: bool,
+    ) {
         let total = input.wrapping_add(cache_read).wrapping_add(cache_creation);
         if total > 0 {
-            self.tok_in.store(total.wrapping_shl(1) | 1, Ordering::SeqCst);
+            self.tok_in
+                .store(total.wrapping_shl(1) | 1, Ordering::SeqCst);
             self.tok_cache_read.store(cache_read, Ordering::SeqCst);
-            self.tok_cache_creation.store(cache_creation, Ordering::SeqCst);
+            self.tok_cache_creation
+                .store(cache_creation, Ordering::SeqCst);
         }
         if delta_seen {
-            self.tok_out.store(out.wrapping_shl(1) | 1, Ordering::SeqCst);
+            self.tok_out
+                .store(out.wrapping_shl(1) | 1, Ordering::SeqCst);
         }
     }
 
@@ -535,9 +549,17 @@ impl Flight {
 
     pub fn live_tokens(&self) -> (i64, bool, i64, bool) {
         let p = self.tok_in.load(Ordering::SeqCst);
-        let (input, in_seen) = if p & 1 == 1 { (p >> 1, true) } else { (0, false) };
+        let (input, in_seen) = if p & 1 == 1 {
+            (p >> 1, true)
+        } else {
+            (0, false)
+        };
         let p = self.tok_out.load(Ordering::SeqCst);
-        let (out, out_seen) = if p & 1 == 1 { (p >> 1, true) } else { (0, false) };
+        let (out, out_seen) = if p & 1 == 1 {
+            (p >> 1, true)
+        } else {
+            (0, false)
+        };
         (input, in_seen, out, out_seen)
     }
 
@@ -724,7 +746,11 @@ impl Flight {
     }
 
     pub fn snapshot_full_content_down(&self) -> Vec<u8> {
-        self.inner.lock().full_content_down.clone().unwrap_or_default()
+        self.inner
+            .lock()
+            .full_content_down
+            .clone()
+            .unwrap_or_default()
     }
 
     pub fn snapshot_full_content_down_opt(&self) -> Option<Vec<u8>> {
@@ -1023,12 +1049,7 @@ impl FlightRegistry {
 
     pub fn find_req_body(&self, id: u64) -> Option<(Vec<u8>, String)> {
         let f = self.get(id)?;
-        Some(f.with_inner(|i| {
-            (
-                i.req_body.clone().unwrap_or_default(),
-                i.translated.clone(),
-            )
-        }))
+        Some(f.with_inner(|i| (i.req_body.clone().unwrap_or_default(), i.translated.clone())))
     }
 }
 
@@ -1291,7 +1312,8 @@ impl FinishedStore {
             model.push_str(" -> ");
             model.push_str(&snap.upstream_model);
         }
-        let real_model = real_model_from(&snap.upstream_model, &snap.target_model, &snap.orig_model);
+        let real_model =
+            real_model_from(&snap.upstream_model, &snap.target_model, &snap.orig_model);
         let mut conv_key = conv_key_of(&snap.conv_id, &snap.conv_anchor);
         let mut obs_key = obs_key_of(&snap.conv_id, &snap.upstream_key);
         let full_content = snap.full_content.clone();
@@ -1372,7 +1394,14 @@ impl FinishedStore {
             last_flight: snap.last_flight,
         };
 
-        let side_effects = (ff.id, content_len, ff.stage, ff.count_tokens, ff.out_tokens, ff.in_tokens);
+        let side_effects = (
+            ff.id,
+            content_len,
+            ff.stage,
+            ff.count_tokens,
+            ff.out_tokens,
+            ff.in_tokens,
+        );
         let mut inner = self.inner.lock();
         if !ff.obs_key.is_empty() {
             for prev in inner.finished.iter().rev() {
@@ -1500,7 +1529,10 @@ impl FinishedStore {
         self.inner.lock().cache_obs.clone()
     }
 
-    pub fn replace_cache_obs_for_test(&self, map: BTreeMap<String, crate::cacheobs::CacheObsEntry>) {
+    pub fn replace_cache_obs_for_test(
+        &self,
+        map: BTreeMap<String, crate::cacheobs::CacheObsEntry>,
+    ) {
         self.inner.lock().cache_obs = map;
     }
 
@@ -1512,7 +1544,13 @@ impl FinishedStore {
         self.record_cache_obs_at(key, kind, interval_ns, SystemTime::now());
     }
 
-    pub fn record_cache_obs_at(&self, key: &str, kind: CacheObsKind, interval_ns: i64, now: SystemTime) {
+    pub fn record_cache_obs_at(
+        &self,
+        key: &str,
+        kind: CacheObsKind,
+        interval_ns: i64,
+        now: SystemTime,
+    ) {
         let mut inner = self.inner.lock();
         record_cache_obs_into(&mut inner.cache_obs, key, kind, interval_ns, now);
     }
@@ -1562,7 +1600,11 @@ pub(crate) struct LineageFinishedCandidate {
 /// Go `FindReqBody` (`flight.go:417`): in-flight first (returns that flight's body and tag even
 /// when its body is empty, never falling through to finished on a same-ID hit), else finished
 /// newest-first; returns `(vec![], "")` when the flight ID is absent from both.
-pub fn find_req_body(flights: &FlightRegistry, finished: &FinishedStore, id: u64) -> (Vec<u8>, String) {
+pub fn find_req_body(
+    flights: &FlightRegistry,
+    finished: &FinishedStore,
+    id: u64,
+) -> (Vec<u8>, String) {
     if let Some(f) = flights.get(id) {
         return f.with_inner(|i| (i.req_body.clone().unwrap_or_default(), i.translated.clone()));
     }

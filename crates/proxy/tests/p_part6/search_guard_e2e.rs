@@ -121,11 +121,14 @@ async fn test_search_guard_replaces_empty_response() {
         got.flight.cache_creation,
         got.flight.out_tokens
     );
-    let (inp, cr, cc, out) = rig
-        .app
-        .recorder
-        .stats
-        .with_inner(|s| (s.input_tokens, s.cache_read, s.cache_creation, s.output_tokens));
+    let (inp, cr, cc, out) = rig.app.recorder.stats.with_inner(|s| {
+        (
+            s.input_tokens,
+            s.cache_read,
+            s.cache_creation,
+            s.output_tokens,
+        )
+    });
     assert!(
         inp == 100 && cr == 20 && cc == 5 && out == 321,
         "global usage = in {} cr {} cc {} out {}, want exactly once 100/20/5/321",
@@ -350,7 +353,10 @@ async fn forward_guard_skip_case(status: u16, translated: &str) {
         f.set_translated(translated);
     }
     let mut headers = HeaderMap::new();
-    headers.insert("content-type", HeaderValue::from_static("text/event-stream"));
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
     let mut reader = StreamLineReader::from_bytes(upstream.into_bytes());
     let res = forward_collect(
         &mut reader,
@@ -394,7 +400,10 @@ async fn test_forward_search_guard_after_keepalive() {
     f.set_search_guard_armed(true);
     let upstream = search_guard_upstream_sse("[]", SEARCH_GUARD_FABRICATED_ANSWER);
     let mut headers = HeaderMap::new();
-    headers.insert("content-type", HeaderValue::from_static("text/event-stream"));
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
     let mut reader = StreamLineReader::from_bytes(upstream.into_bytes());
     let mut sink = BufferSink::new();
     sink.set_header("Content-Type", "text/event-stream");

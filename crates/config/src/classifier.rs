@@ -35,27 +35,42 @@ pub fn classifier_thinking_mode_for(c: Option<&Config>, kind: ClassifierSource) 
     let la = lazy_apply_for(Some(c), cr.no_lazy_apply);
 
     let mut shared = cr.classifier_thinking.clone();
-    if !cr.presence.written("classifier_thinking", !shared.is_empty()) {
+    if !cr
+        .presence
+        .written("classifier_thinking", !shared.is_empty())
+    {
         shared = String::new();
         if let Some(la) = la {
-            if la.presence.written("classifier_thinking", !la.classifier_thinking.is_empty()) {
+            if la
+                .presence
+                .written("classifier_thinking", !la.classifier_thinking.is_empty())
+            {
                 shared = la.classifier_thinking.clone();
             }
         }
     }
 
     let mut cc = cr.classifier_thinking_cc.clone();
-    if !cr.presence.written("classifier_thinking_cc", !cc.is_empty()) {
+    if !cr
+        .presence
+        .written("classifier_thinking_cc", !cc.is_empty())
+    {
         cc = String::new();
         if let Some(la) = la {
-            if la.presence.written("classifier_thinking_cc", !la.classifier_thinking_cc.is_empty()) {
+            if la.presence.written(
+                "classifier_thinking_cc",
+                !la.classifier_thinking_cc.is_empty(),
+            ) {
                 cc = la.classifier_thinking_cc.clone();
             }
         }
     }
 
     let mut codex = cr.classifier_thinking_codex.clone();
-    if !cr.presence.written("classifier_thinking_codex", !codex.is_empty()) {
+    if !cr
+        .presence
+        .written("classifier_thinking_codex", !codex.is_empty())
+    {
         codex = String::new();
         if let Some(la) = la {
             if la.presence.written(
@@ -68,11 +83,16 @@ pub fn classifier_thinking_mode_for(c: Option<&Config>, kind: ClassifierSource) 
     }
 
     let mut grok = cr.classifier_thinking_grok.clone();
-    if !cr.presence.written("classifier_thinking_grok", !grok.is_empty()) {
+    if !cr
+        .presence
+        .written("classifier_thinking_grok", !grok.is_empty())
+    {
         grok = String::new();
         if let Some(la) = la {
-            if la.presence.written("classifier_thinking_grok", !la.classifier_thinking_grok.is_empty())
-            {
+            if la.presence.written(
+                "classifier_thinking_grok",
+                !la.classifier_thinking_grok.is_empty(),
+            ) {
                 grok = la.classifier_thinking_grok.clone();
             }
         }

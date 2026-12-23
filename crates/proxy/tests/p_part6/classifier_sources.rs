@@ -150,7 +150,12 @@ async fn test_codex_guardian_real_body_rewritten() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_codex.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_codex.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 1, "codex counters hits={} rewrites={}, want 1/1", h, rw);
+    assert!(
+        h == 1 && rw == 1,
+        "codex counters hits={} rewrites={}, want 1/1",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -180,7 +185,12 @@ async fn test_codex_async_review_real_body_rewritten() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_codex.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_codex.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 1, "codex counters hits={} rewrites={}, want 1/1", h, rw);
+    assert!(
+        h == 1 && rw == 1,
+        "codex counters hits={} rewrites={}, want 1/1",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -207,7 +217,12 @@ async fn test_grok_auto_mode_classifier_rewritten() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_grok.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_grok.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 1, "grok counters hits={} rewrites={}, want 1/1", h, rw);
+    assert!(
+        h == 1 && rw == 1,
+        "grok counters hits={} rewrites={}, want 1/1",
+        h,
+        rw
+    );
     let h_cc = stats.classifier_hits_cc.load(Ordering::SeqCst);
     let h_cx = stats.classifier_hits_codex.load(Ordering::SeqCst);
     assert!(
@@ -239,7 +254,12 @@ async fn test_grok_ordinary_chat_not_classifier() {
         "ordinary chat request must not be normalized to thinking off; body={}",
         up
     );
-    let h = rig.app.recorder.stats.classifier_hits.load(Ordering::SeqCst);
+    let h = rig
+        .app
+        .recorder
+        .stats
+        .classifier_hits
+        .load(Ordering::SeqCst);
     assert_eq!(h, 0, "classifier hits={} want 0 for ordinary chat", h);
 }
 
@@ -267,7 +287,12 @@ async fn test_classifier_inherit_keeps_client_shape() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_cc.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_cc.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 0, "cc counters hits={} rewrites={}, want 1/0", h, rw);
+    assert!(
+        h == 1 && rw == 0,
+        "cc counters hits={} rewrites={}, want 1/0",
+        h,
+        rw
+    );
     assert!(
         client_out.contains(r#""type":"thinking""#),
         "no upgrade was armed, so the client must see the upstream's own shape; got {}",
@@ -305,7 +330,11 @@ async fn test_classifier_inherit_takes_convert_off2low() {
         Ok(other) => panic!("upstream body is not JSON: expected object, got {other} ({up})"),
         Err(e) => panic!("upstream body is not JSON: {e} ({up})"),
     };
-    let th = p.get("thinking").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let th = p
+        .get("thinking")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
     let got = th.get("type").and_then(|v| v.as_str()).unwrap_or("");
     assert_eq!(
         got, "enabled",
@@ -314,14 +343,16 @@ async fn test_classifier_inherit_takes_convert_off2low() {
     );
     let budget = th.get("budget_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
-        budget, 2048,
+        budget,
+        2048,
         "upstream budget={:?} want 2048 (half of 4096); body={}",
         th.get("budget_tokens"),
         up
     );
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
-        mt, 4096,
+        mt,
+        4096,
         "upstream max_tokens={:?} want 4096 untouched (never rewritten); body={}",
         p.get("max_tokens"),
         up
@@ -380,7 +411,8 @@ async fn test_classifier_inherit_tiny_ceiling_stays_off() {
     };
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
-        mt, 64,
+        mt,
+        64,
         "upstream max_tokens={:?} want 64 untouched (the upgrade must not raise it); body={}",
         p.get("max_tokens"),
         up
@@ -413,7 +445,11 @@ async fn test_classifier_local_convert_off2low_wins_local_off_beats_lazy_apply_a
         ..Default::default()
     };
     let got = classifier_convert_off2low(Some(&cfg), Some(&cfg.routes[0]));
-    assert_eq!(got, "", "ClassifierConvertOff2Low={:?} want \"\" (explicit local off)", got);
+    assert_eq!(
+        got, "",
+        "ClassifierConvertOff2Low={:?} want \"\" (explicit local off)",
+        got
+    );
 
     let rig = ProxyRig::new();
     let (up, _) = run_classifier_lane(
@@ -453,7 +489,11 @@ async fn test_classifier_local_convert_off2low_wins_local_all_beats_lazy_apply_t
         ..Default::default()
     };
     let got = classifier_convert_off2low(Some(&cfg), Some(&cfg.routes[0]));
-    assert_eq!(got, "all", "ClassifierConvertOff2Low={:?} want \"all\" (explicit local wins)", got);
+    assert_eq!(
+        got, "all",
+        "ClassifierConvertOff2Low={:?} want \"all\" (explicit local wins)",
+        got
+    );
 
     let rig = ProxyRig::new();
     let (up, _) = run_classifier_lane(
@@ -538,7 +578,12 @@ async fn test_classifier_inherit_responses_preserves_shaped_request() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_codex.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_codex.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 0, "codex counters hits={} rewrites={}, want 1/0", h, rw);
+    assert!(
+        h == 1 && rw == 0,
+        "codex counters hits={} rewrites={}, want 1/0",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -570,7 +615,12 @@ async fn test_classifier_inherit_grok_preserves_shaped_request() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_grok.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_grok.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 0, "grok counters hits={} rewrites={}, want 1/0", h, rw);
+    assert!(
+        h == 1 && rw == 0,
+        "grok counters hits={} rewrites={}, want 1/0",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -604,7 +654,12 @@ async fn test_classifier_unset_stays_out_of_convert_off2low() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_cc.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_cc.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 0, "cc counters hits={} rewrites={}, want 1/0", h, rw);
+    assert!(
+        h == 1 && rw == 0,
+        "cc counters hits={} rewrites={}, want 1/0",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -672,7 +727,12 @@ async fn test_classifier_inherit_responses_off_keeps_client_unaware() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_codex.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_codex.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 0, "codex counters hits={} rewrites={}, want 1/0", h, rw);
+    assert!(
+        h == 1 && rw == 0,
+        "codex counters hits={} rewrites={}, want 1/0",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -721,7 +781,8 @@ async fn test_classifier_inherit_declared_adaptive_shape() {
         got, up
     );
     assert!(
-        !th.as_ref().map_or(false, |t| t.contains_key("budget_tokens")),
+        !th.as_ref()
+            .map_or(false, |t| t.contains_key("budget_tokens")),
         "adaptive shape must not carry budget_tokens: {:?}",
         th
     );
@@ -737,7 +798,8 @@ async fn test_classifier_inherit_declared_adaptive_shape() {
     );
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
-        mt, 4096,
+        mt,
+        4096,
         "upstream max_tokens={:?} want 4096 untouched; body={}",
         p.get("max_tokens"),
         up
@@ -750,7 +812,12 @@ async fn test_classifier_inherit_declared_adaptive_shape() {
     let stats = &rig.app.recorder.stats;
     let h = stats.classifier_hits_cc.load(Ordering::SeqCst);
     let rw = stats.classifier_rewrites_cc.load(Ordering::SeqCst);
-    assert!(h == 1 && rw == 0, "cc counters hits={} rewrites={}, want 1/0", h, rw);
+    assert!(
+        h == 1 && rw == 0,
+        "cc counters hits={} rewrites={}, want 1/0",
+        h,
+        rw
+    );
 }
 
 #[tokio::test]
@@ -787,7 +854,11 @@ async fn test_classifier_inherit_declared_budget_shape() {
         Ok(other) => panic!("upstream body is not JSON: expected object, got {other} ({up})"),
         Err(e) => panic!("upstream body is not JSON: {e} ({up})"),
     };
-    let th = p.get("thinking").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let th = p
+        .get("thinking")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
     let got = th.get("type").and_then(|v| v.as_str()).unwrap_or("");
     assert_eq!(
         got, "enabled",
@@ -796,14 +867,16 @@ async fn test_classifier_inherit_declared_budget_shape() {
     );
     let budget = th.get("budget_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
-        budget, 2048,
+        budget,
+        2048,
         "budget={:?} want 2048; body={}",
         th.get("budget_tokens"),
         up
     );
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
-        mt, 4096,
+        mt,
+        4096,
         "upstream max_tokens={:?} want 4096 untouched; body={}",
         p.get("max_tokens"),
         up

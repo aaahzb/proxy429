@@ -81,7 +81,12 @@ impl LogRing {
         if end <= start {
             return Vec::new();
         }
-        g.lines.iter().skip(start).take(end - start).cloned().collect()
+        g.lines
+            .iter()
+            .skip(start)
+            .take(end - start)
+            .cloned()
+            .collect()
     }
 
     pub fn snapshot_all(&self) -> Vec<String> {
@@ -135,7 +140,11 @@ impl Logger {
         }
     }
 
-    pub fn with_weak(recorder: Weak<RecorderState>, level: log::LevelFilter, mirror_stderr: bool) -> Self {
+    pub fn with_weak(
+        recorder: Weak<RecorderState>,
+        level: log::LevelFilter,
+        mirror_stderr: bool,
+    ) -> Self {
         Self {
             recorder,
             level,

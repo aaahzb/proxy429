@@ -55,7 +55,11 @@ async fn smoke_rig_lifecycle_isolation_and_heat() {
     assert!(heat_b.starts_with(b.temp.path()));
     assert_ne!(heat_a, heat_b);
 
-    a.app.recorder.stats.bytes_up.fetch_add(123, Ordering::SeqCst);
+    a.app
+        .recorder
+        .stats
+        .bytes_up
+        .fetch_add(123, Ordering::SeqCst);
     assert_eq!(a.app.recorder.stats.bytes_up.load(Ordering::SeqCst), 123);
     assert_eq!(b.app.recorder.stats.bytes_up.load(Ordering::SeqCst), 0);
 
@@ -76,11 +80,21 @@ async fn smoke_rig_lifecycle_isolation_and_heat() {
 
     a.app.recorder.heat.add(1_700_000_000, 2, 3, 4, 100, 200);
     a.app.recorder.stats.add_active(2);
-    a.app.recorder.stats.bytes_up.fetch_add(999, Ordering::SeqCst);
+    a.app
+        .recorder
+        .stats
+        .bytes_up
+        .fetch_add(999, Ordering::SeqCst);
     clear_stats(&a.app);
     assert_eq!(a.app.recorder.stats.bytes_up.load(Ordering::SeqCst), 0);
     assert_eq!(a.app.recorder.stats.with_inner(|s| s.active), 2);
-    assert!(a.app.recorder.heat.at(1_700_000_000).iter().all(|&v| v == 0));
+    assert!(a
+        .app
+        .recorder
+        .heat
+        .at(1_700_000_000)
+        .iter()
+        .all(|&v| v == 0));
     assert!(heat_a.exists());
     assert!(!Path::new("heatmap.dat").exists());
 
@@ -88,7 +102,8 @@ async fn smoke_rig_lifecycle_isolation_and_heat() {
     assert_eq!(a.current_config().upstream, "http://changed.example");
     assert_eq!(a.current_config().max_retries, 7);
 
-    a.temp.write_config(r#"{"upstream":"http://reloaded.example","max_retries":2}"#);
+    a.temp
+        .write_config(r#"{"upstream":"http://reloaded.example","max_retries":2}"#);
     a.reload().unwrap();
     assert_eq!(a.current_config().upstream, "http://reloaded.example");
     assert_eq!(a.current_config().max_retries, 2);
@@ -158,20 +173,21 @@ async fn smoke_server_mounts_guards_and_port_freeing() {
     assert_eq!(r_nf.status, 404);
 
     // In-process guards (non-local remote addr).
-    let r_remote = call_handler_in_process(
-        &rig.app,
-        "POST",
-        "/v1/messages",
-        &[],
-        "{}",
-        "10.9.8.7:1234",
-    )
-    .await;
+    let r_remote =
+        call_handler_in_process(&rig.app, "POST", "/v1/messages", &[], "{}", "10.9.8.7:1234").await;
     assert_eq!(r_remote.status, 403);
     assert!(r_remote.text().contains("forbidden (local only)"));
     assert!(rig.active_flights().is_empty());
 
-    let r_lv_remote = call_logview_router(&rig.app, "GET", "/__recentflights", &[], "", "10.9.8.7:1234").await;
+    let r_lv_remote = call_logview_router(
+        &rig.app,
+        "GET",
+        "/__recentflights",
+        &[],
+        "",
+        "10.9.8.7:1234",
+    )
+    .await;
     assert_eq!(r_lv_remote.status, 403);
 
     drop(logview_only);
@@ -189,7 +205,10 @@ async fn smoke_server_mounts_guards_and_port_freeing() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(rebound.is_some(), "port {bound_addr} was not freed after RunningServer drop");
+    assert!(
+        rebound.is_some(),
+        "port {bound_addr} was not freed after RunningServer drop"
+    );
 
     let full = start_full_server(&rig.app).await;
     assert_eq!(console_addr(&rig.app), full.addr.to_string());
@@ -250,8 +269,16 @@ async fn smoke_forwarding_headers_bytes_heat_and_count_tokens() {
     // count_tokens does not add request count to heat; check bytes_up/down first.
     let bytes_up = rig.app.recorder.stats.bytes_up.load(Ordering::SeqCst);
     let bytes_down = rig.app.recorder.stats.bytes_down.load(Ordering::SeqCst);
-    assert_eq!(bytes_up as usize, ureq.body.len(), "bytes_up must equal request body bytes sent upstream");
-    assert_eq!(bytes_down as usize, resp.body.len(), "bytes_down must equal response body bytes read from upstream");
+    assert_eq!(
+        bytes_up as usize,
+        ureq.body.len(),
+        "bytes_up must equal request body bytes sent upstream"
+    );
+    assert_eq!(
+        bytes_down as usize,
+        resp.body.len(),
+        "bytes_down must equal response body bytes read from upstream"
+    );
 
     let rows = wait_finished(&rig, 1).await;
     let f0 = &rows[0];
@@ -281,7 +308,16 @@ async fn smoke_forwarding_headers_bytes_heat_and_count_tokens() {
     assert_eq!(r_ct.status, 200);
     let rows = wait_finished(&rig, 2).await;
     assert!(rows.iter().any(|r| r.count_tokens));
-    assert_eq!(rig.app.recorder.heat.at(unix_secs_now()).get(0).copied().unwrap_or(0), 0);
+    assert_eq!(
+        rig.app
+            .recorder
+            .heat
+            .at(unix_secs_now())
+            .get(0)
+            .copied()
+            .unwrap_or(0),
+        0
+    );
 
     // Direct UpstreamClient byte-count contract on fresh rig stats.
     let rig2 = ProxyRig::builder().upstream(&up.base_url).build();
@@ -305,8 +341,14 @@ async fn smoke_forwarding_headers_bytes_heat_and_count_tokens() {
     assert_eq!(ur.status(), 200);
     let (_s, _h, b) = ur.collect(1024).await.unwrap();
     assert_eq!(b, b"0123456789");
-    assert_eq!(rig2.app.recorder.stats.bytes_up.load(Ordering::SeqCst), body_len as i64);
-    assert_eq!(rig2.app.recorder.stats.bytes_down.load(Ordering::SeqCst), 10);
+    assert_eq!(
+        rig2.app.recorder.stats.bytes_up.load(Ordering::SeqCst),
+        body_len as i64
+    );
+    assert_eq!(
+        rig2.app.recorder.stats.bytes_down.load(Ordering::SeqCst),
+        10
+    );
 }
 
 #[tokio::test]
@@ -344,8 +386,11 @@ async fn smoke_retry_status_keepalive_and_exhaustion() {
     let up = spawn_sync_upstream(move |_req| {
         let n = a2.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
-            MockResp::json(429, r#"{"type":"error","error":{"type":"rate_limit_error","message":"busy"}}"#)
-                .with_header("Retry-After", "0")
+            MockResp::json(
+                429,
+                r#"{"type":"error","error":{"type":"rate_limit_error","message":"busy"}}"#,
+            )
+            .with_header("Retry-After", "0")
         } else {
             MockResp::sse(&sse_ok_fixture())
         }
@@ -375,10 +420,16 @@ async fn smoke_retry_status_keepalive_and_exhaustion() {
     .await;
 
     assert_eq!(resp.status, 200);
-    assert!(resp.text().contains("event: ping"), "keepalive ping expected in body");
+    assert!(
+        resp.text().contains("event: ping"),
+        "keepalive ping expected in body"
+    );
     assert!(resp.text().contains("message_stop"));
     assert_eq!(up.hit_count(), 2);
-    assert_eq!(rig.app.recorder.stats.status_retries.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        rig.app.recorder.stats.status_retries.load(Ordering::SeqCst),
+        1
+    );
     let rows = wait_finished(&rig, 1).await;
     assert_eq!(rows[0].status, 200);
     assert!(!rows[0].gave_up);
@@ -386,7 +437,10 @@ async fn smoke_retry_status_keepalive_and_exhaustion() {
 
     // Exhaustion after keepalive -> SSE overloaded_error with gave_up=true.
     let up_fail = spawn_sync_upstream(|_req| {
-        MockResp::json(429, r#"{"type":"error","error":{"type":"rate_limit_error","message":"still busy"}}"#)
+        MockResp::json(
+            429,
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"still busy"}}"#,
+        )
     })
     .await;
     let rig2 = ProxyRig::new_with_cfg(Config {
@@ -408,7 +462,11 @@ async fn smoke_retry_status_keepalive_and_exhaustion() {
     )
     .await;
     assert_eq!(out2.status, 200);
-    assert!(out2.text().contains("overloaded_error"), "body: {}", out2.text());
+    assert!(
+        out2.text().contains("overloaded_error"),
+        "body: {}",
+        out2.text()
+    );
     assert_eq!(up_fail.hit_count(), 2);
     let rows2 = wait_finished(&rig2, 1).await;
     assert!(rows2[0].gave_up);
@@ -506,7 +564,10 @@ async fn smoke_free_search_strip_and_n2l_thinking_retreat() {
     let s2 = n2l_bodies.lock();
     assert!(s2[0].contains("\"thinking\""));
     assert_eq!(s2[1].contains(r#""type":"disabled""#), true);
-    assert_eq!(parse_body(s2[1].as_bytes()).get("reasoning_effort"), Some(&json!("none")));
+    assert_eq!(
+        parse_body(s2[1].as_bytes()).get("reasoning_effort"),
+        Some(&json!("none"))
+    );
 }
 
 #[tokio::test]
@@ -522,7 +583,13 @@ async fn smoke_deterministic_4xx_passthrough_no_retry() {
         retry_status_codes: vec![429],
         ..Default::default()
     });
-    let out = call_handler_json(&rig.app, "POST", "/v1/messages", r#"{"model":"m","stream":true,"messages":[]}"#).await;
+    let out = call_handler_json(
+        &rig.app,
+        "POST",
+        "/v1/messages",
+        r#"{"model":"m","stream":true,"messages":[]}"#,
+    )
+    .await;
     assert_eq!(out.status, 400);
     assert!(out.text().contains("bad model parameter"));
     assert_eq!(up.hit_count(), 1);
@@ -570,7 +637,11 @@ async fn smoke_convert_all_to_stream_json_rebuild_and_retry() {
     )
     .await;
     assert_eq!(out.status, 200, "body: {}", out.text());
-    assert!(out.header("content-type").contains("application/json"), "ct: {}", out.header("content-type"));
+    assert!(
+        out.header("content-type").contains("application/json"),
+        "ct: {}",
+        out.header("content-type")
+    );
     assert!(!out.text().contains("event:"));
     let v = out.json();
     assert_eq!(v["type"], "message");
@@ -617,7 +688,10 @@ async fn smoke_model_rewrite_dualside_and_strip_thinking() {
     assert!(out.text().contains("答案在这"));
 
     let up_req = parse_body(&up.bodies()[0]);
-    assert_eq!(up_req.get("model").and_then(|v| v.as_str()), Some("deepseek-v4-flash"));
+    assert_eq!(
+        up_req.get("model").and_then(|v| v.as_str()),
+        Some("deepseek-v4-flash")
+    );
 
     let rows = wait_finished(&rig, 1).await;
     assert_eq!(rows[0].upstream_model, "deepseek-v4-flash");
@@ -649,8 +723,16 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
 
     let out = call_handler_json(&rig.app, "POST", "/v1/messages", SEARCH_SUBAGENT_REQ).await;
     assert_eq!(out.status, 200);
-    assert!(out.text().contains(SEARCH_GUARD_FIXED_TEXT), "client body: {}", out.text());
-    assert!(!out.text().contains(fabricated), "fabricated answer leaked: {}", out.text());
+    assert!(
+        out.text().contains(SEARCH_GUARD_FIXED_TEXT),
+        "client body: {}",
+        out.text()
+    );
+    assert!(
+        !out.text().contains(fabricated),
+        "fabricated answer leaked: {}",
+        out.text()
+    );
     assert!(out.text().contains("message_stop"));
     let rows = wait_finished(&rig, 1).await;
     assert!(rows[0].search_guard);
@@ -662,7 +744,10 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
     f.set_search_guard_armed(true);
     f.set_models("claude-opus-4-8", "m");
     let mut hdrs = HeaderMap::new();
-    hdrs.insert("content-type", HeaderValue::from_static("text/event-stream"));
+    hdrs.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
     let mut sink = BufferSink::new();
     let mut reader = StreamLineReader::from_bytes(empty_sse.clone());
     let raw = f.responses_raw();
@@ -674,7 +759,11 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
         &hdrs,
         &f,
         &rig.app.recorder.stats,
-        ForwardOpts { headers_sent: false, downstream_tapped: false, request_cancelled: false },
+        ForwardOpts {
+            headers_sent: false,
+            downstream_tapped: false,
+            request_cancelled: false,
+        },
         &mut sink,
     )
     .await;
@@ -706,7 +795,17 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
     let partial = "data: {\"type\":\"message_start\"}\n\n".as_bytes().to_vec();
     let mut r3 = StreamLineReader::from_bytes(partial);
     let mut s3 = BufferSink::new();
-    forward_to_sink(&mut r3, &[], 200, &hdrs, &f3, &rig.app.recorder.stats, ForwardOpts::default(), &mut s3).await;
+    forward_to_sink(
+        &mut r3,
+        &[],
+        200,
+        &hdrs,
+        &f3,
+        &rig.app.recorder.stats,
+        ForwardOpts::default(),
+        &mut s3,
+    )
+    .await;
     assert!(f3.with_inner(|i| i.no_stop));
 
     let f4 = rig.app.recorder.new_flight();
@@ -720,11 +819,18 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
         &hdrs,
         &f4,
         &rig.app.recorder.stats,
-        ForwardOpts { headers_sent: false, downstream_tapped: false, request_cancelled: true },
+        ForwardOpts {
+            headers_sent: false,
+            downstream_tapped: false,
+            request_cancelled: true,
+        },
         &mut s4,
     )
     .await;
-    assert!(!f4.with_inner(|i| i.no_stop), "request_cancelled suppresses no_stop badge");
+    assert!(
+        !f4.with_inner(|i| i.no_stop),
+        "request_cancelled suppresses no_stop badge"
+    );
 }
 
 #[tokio::test]
@@ -734,22 +840,28 @@ async fn smoke_close_early_stream_error_not_delivered_without_stop() {
         .next()
         .unwrap()
         .to_string();
-    let up = spawn_sync_upstream(move |_req| {
-        MockResp::sse(&partial_sse).with_close_early()
-    })
-    .await;
+    let up = spawn_sync_upstream(move |_req| MockResp::sse(&partial_sse).with_close_early()).await;
     let rig = ProxyRig::new_with_cfg(Config {
         upstream: up.base_url.clone(),
         max_retries: 0,
         total_budget_s: 5.0,
         ..Default::default()
     });
-    let out = call_handler_json(&rig.app, "POST", "/v1/messages", r#"{"model":"m","stream":true,"messages":[]}"#).await;
+    let out = call_handler_json(
+        &rig.app,
+        "POST",
+        "/v1/messages",
+        r#"{"model":"m","stream":true,"messages":[]}"#,
+    )
+    .await;
     assert_eq!(out.status, 200);
     assert!(out.text().contains("message_start"));
     let rows = wait_finished(&rig, 1).await;
     assert!(!rows[0].gave_up);
-    assert_eq!(rows[0].status, 499, "incomplete stream without delivered must mark 499 via MarkClientGone");
+    assert_eq!(
+        rows[0].status, 499,
+        "incomplete stream without delivered must mark 499 via MarkClientGone"
+    );
 }
 
 #[tokio::test]
@@ -781,7 +893,6 @@ async fn smoke_deliver_drain_end_to_end_both_directions() {
     })
     .await;
 
-
     let rig_a = ProxyRig::new_with_cfg(Config {
         upstream: up_full.base_url.clone(),
         max_retries: 0,
@@ -794,7 +905,10 @@ async fn smoke_deliver_drain_end_to_end_both_directions() {
     let mut resp = http_send(
         "POST",
         &srv_a.endpoint("/v1/messages"),
-        &[("Content-Type", "application/json"), ("Connection", "close")],
+        &[
+            ("Content-Type", "application/json"),
+            ("Connection", "close"),
+        ],
         b"{\"model\":\"m\",\"max_tokens\":100,\"stream\":true,\"messages\":[]}",
     )
     .await;
@@ -812,11 +926,17 @@ async fn smoke_deliver_drain_end_to_end_both_directions() {
     tokio::time::sleep(Duration::from_millis(80)).await;
     drop(resp);
 
-    let ok = support::wait_until(Duration::from_secs(3), || async { !rig_a.finished().is_empty() }).await;
+    let ok = support::wait_until(Duration::from_secs(3), || async {
+        !rig_a.finished().is_empty()
+    })
+    .await;
     assert!(ok, "flight A never archived");
     assert_eq!(rig_a.finished()[0].status, 200);
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(!saw_a.load(Ordering::SeqCst), "upstream observed cancel after delivered message_stop");
+    assert!(
+        !saw_a.load(Ordering::SeqCst),
+        "upstream observed cancel after delivered message_stop"
+    );
 
     // Case B: partial stream without message_stop; client closes mid-stream -> 499 and upstream sees cancel.
     let saw_b = Arc::new(AtomicBool::new(false));
@@ -857,7 +977,10 @@ async fn smoke_deliver_drain_end_to_end_both_directions() {
     let mut resp_b = http_send(
         "POST",
         &srv_b.endpoint("/v1/messages"),
-        &[("Content-Type", "application/json"), ("Connection", "close")],
+        &[
+            ("Content-Type", "application/json"),
+            ("Connection", "close"),
+        ],
         b"{\"model\":\"m\",\"max_tokens\":100,\"stream\":true,\"messages\":[]}",
     )
     .await;
@@ -874,14 +997,21 @@ async fn smoke_deliver_drain_end_to_end_both_directions() {
     }
     drop(resp_b);
 
-    let ok_b = support::wait_until(Duration::from_secs(3), || async { !rig_b.finished().is_empty() }).await;
+    let ok_b = support::wait_until(Duration::from_secs(3), || async {
+        !rig_b.finished().is_empty()
+    })
+    .await;
     assert!(ok_b, "flight B never archived");
     assert_eq!(rig_b.finished()[0].status, 499);
     let cancel_ok = support::wait_until(Duration::from_secs(2), || {
         let c = sb_watch.clone();
         async move { c.load(Ordering::SeqCst) }
-    }).await;
-    assert!(cancel_ok, "upstream did not observe cancel on mid-stream disconnect");
+    })
+    .await;
+    assert!(
+        cancel_ok,
+        "upstream did not observe cancel on mid-stream disconnect"
+    );
 }
 
 // === VERBATIM API_SURFACE EXAMPLES START ===
@@ -1009,7 +1139,10 @@ async fn example_custom_upstream_cancel_on_disconnect() {
         async move { sc.load(Ordering::SeqCst) }
     })
     .await;
-    assert!(ok, "mock handler did not observe req.cancel on client abort");
+    assert!(
+        ok,
+        "mock handler did not observe req.cancel on client abort"
+    );
 }
 
 #[tokio::test]
@@ -1070,7 +1203,11 @@ async fn example_responses_lane_translation() {
     )
     .await;
     assert_eq!(out.status, 200, "body: {}", out.text());
-    assert!(out.text().contains("response.completed"), "body: {}", out.text());
+    assert!(
+        out.text().contains("response.completed"),
+        "body: {}",
+        out.text()
+    );
 
     let rows = {
         for _ in 0..100 {
@@ -1105,7 +1242,11 @@ async fn example_chat_and_alpha_lanes() {
     )
     .await;
     assert_eq!(chat.status, 200);
-    assert!(chat.text().contains("chat.completion"), "chat body: {}", chat.text());
+    assert!(
+        chat.text().contains("chat.completion"),
+        "chat body: {}",
+        chat.text()
+    );
     assert!(chat.text().contains("[DONE]"));
 
     let cfg = Config {
@@ -1119,11 +1260,18 @@ async fn example_chat_and_alpha_lanes() {
         }],
         ..Default::default()
     };
-    let (up_body, alpha_out, recent) = run_alpha_search_lane(&rig, &cfg, ALPHA_SEARCH_REQ_WITH_HISTORY).await;
-    assert!(up_body.contains(r#""type":"adaptive""#), "up_body: {up_body}");
+    let (up_body, alpha_out, recent) =
+        run_alpha_search_lane(&rig, &cfg, ALPHA_SEARCH_REQ_WITH_HISTORY).await;
+    assert!(
+        up_body.contains(r#""type":"adaptive""#),
+        "up_body: {up_body}"
+    );
     assert!(up_body.contains(r#""effort":"max""#), "up_body: {up_body}");
     assert!(alpha_out.contains("output"), "alpha_out: {alpha_out}");
-    assert!(recent.contains(r#""searchMarker":true"#), "recent: {recent}");
+    assert!(
+        recent.contains(r#""searchMarker":true"#),
+        "recent: {recent}"
+    );
 }
 
 #[tokio::test]
@@ -1157,7 +1305,9 @@ async fn example_direct_main_pipeline_with_response_control() {
 
     // main_pipeline registered the flight's down_tap on ResponseControl and set search triple.
     assert!(ctrl.down_tap().is_some());
-    let triple = ctrl.peek_triple().expect("search triple set on ResponsesTranslate");
+    let triple = ctrl
+        .peek_triple()
+        .expect("search triple set on ResponsesTranslate");
     assert_eq!(triple.0, upstream.base_url);
 
     // ChatTranslate supports down_tap but NOT Responses hooks.
@@ -1213,7 +1363,10 @@ fn example_config_from_struct_and_json() {
     };
     assert!(effective_search_guard(Some(&cfg), Some(&cfg.routes[0]), None) == false);
     assert_eq!(
-        cfg.search_fallback.as_ref().unwrap().no_bullshit_on_empty_standalone_search,
+        cfg.search_fallback
+            .as_ref()
+            .unwrap()
+            .no_bullshit_on_empty_standalone_search,
         Some(true)
     );
 
@@ -1278,8 +1431,12 @@ async fn example_flight_and_stats_inspection() {
 #[tokio::test]
 async fn example_switch_reload_ui_lang_and_tray() {
     use support::*;
-    let rig = ProxyRig::new_with_config(r#"{"listen":"127.0.0.1:0","upstream":"http://a.example"}"#);
-    let b_path = rig.temp.write_named("b.json", r#"{"listen":"127.0.0.1:0","upstream":"http://b.example"}"#);
+    let rig =
+        ProxyRig::new_with_config(r#"{"listen":"127.0.0.1:0","upstream":"http://a.example"}"#);
+    let b_path = rig.temp.write_named(
+        "b.json",
+        r#"{"listen":"127.0.0.1:0","upstream":"http://b.example"}"#,
+    );
 
     rig.clear_tray_cfg_channel().await;
     switch_config(&rig.app, &b_path).unwrap();
@@ -1297,7 +1454,9 @@ async fn example_switch_reload_ui_lang_and_tray() {
     assert!(rig.app.tray.try_recv_cfg().await.is_none());
 
     // Legacy ui_lang migration + program-settings override.
-    rig.temp.write_config("{\n  \"max_retries\": 3,\n  \"upstream\": \"http://x\",\n  \"ui_lang\": \"zh\"\n}\n");
+    rig.temp.write_config(
+        "{\n  \"max_retries\": 3,\n  \"upstream\": \"http://x\",\n  \"ui_lang\": \"zh\"\n}\n",
+    );
     rig.app.config.set_current_path(&rig.temp.config_path);
     resolve_program_ui_lang(&rig.app);
     assert_eq!(rig.app.platform.current_ui_lang(), "zh");
@@ -1307,8 +1466,14 @@ async fn example_switch_reload_ui_lang_and_tray() {
         "{\n  \"max_retries\": 3,\n  \"upstream\": \"http://x\"\n}\n"
     );
 
-    assert_eq!(tray_tip(&rig.app.platform, 0, 0, "degraded"), "Proxy429\nidle");
-    assert_eq!(tray_tip(&rig.app.platform, 2, 3, "error"), "Proxy429\n⚠ 配置加载失败，未转发任何请求；打开控制台修复\nactive 2\nwaiting 3");
+    assert_eq!(
+        tray_tip(&rig.app.platform, 0, 0, "degraded"),
+        "Proxy429\nidle"
+    );
+    assert_eq!(
+        tray_tip(&rig.app.platform, 2, 3, "error"),
+        "Proxy429\n⚠ 配置加载失败，未转发任何请求；打开控制台修复\nactive 2\nwaiting 3"
+    );
 }
 
 #[tokio::test]
@@ -1318,7 +1483,10 @@ async fn example_forward_to_sink_direct() {
     let f = rig.app.recorder.new_flight();
     f.set_models("claude-a", "claude-b");
     let mut headers = HeaderMap::new();
-    headers.insert("content-type", HeaderValue::from_static("text/event-stream"));
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
 
     let sse = concat!(
         "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Read\",\"input\":{}}}\n\n",
@@ -1367,7 +1535,10 @@ fn example_recorder_parse_adapters() {
         &mut last_cc,
         &mut saw,
     );
-    assert_eq!((last_in, last_cr, last_cc, last_out, saw), (10, 5, 3, 1, false));
+    assert_eq!(
+        (last_in, last_cr, last_cc, last_out, saw),
+        (10, 5, 3, 1, false)
+    );
     assert_eq!(stats.with_inner(|s| s.cache_read), 5);
 
     let (i, cr, cc, o, ok) = ParseNonStreamUsage(br#"{"usage":{"input_tokens":143,"cache_read_input_tokens":61568,"cache_creation_input_tokens":7,"output_tokens":5}}"#);
@@ -1407,7 +1578,10 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     let mut cfg_occ = degraded_cfg.clone();
     cfg_occ.listen = format!("127.0.0.1:{occ_port}");
     let rig_deg = ProxyRig::new_with_cfg(cfg_occ);
-    rig_deg.app.config.set_config_load_error("config.json: broken");
+    rig_deg
+        .app
+        .config
+        .set_config_load_error("config.json: broken");
     let h = start_server(rig_deg.app.clone(), None)
         .await
         .expect("degraded start_server falls back");
@@ -1430,7 +1604,11 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     let rig = ProxyRig::new_with_config(
         r#"{"listen":"127.0.0.1:0","upstream":"http://initial.example","max_retries":0}"#,
     );
-    rig.app.recorder.stats.bytes_up.fetch_add(55, Ordering::SeqCst);
+    rig.app
+        .recorder
+        .stats
+        .bytes_up
+        .fetch_add(55, Ordering::SeqCst);
     rig.temp.write_config("{broken");
     assert!(reload_config(&rig.app).is_err());
     assert!(!rig.app.config.config_load_error().is_empty());
@@ -1449,10 +1627,19 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     rig.clear_tray_cfg_channel().await;
     rig.clear_tray_kick_channel().await;
 
-    let r_reload = call_logview_router(&rig.app, "POST", "/__reload", &[], "", "127.0.0.1:12345").await;
+    let r_reload =
+        call_logview_router(&rig.app, "POST", "/__reload", &[], "", "127.0.0.1:12345").await;
     assert_eq!(r_reload.status, 200, "{}", r_reload.text());
 
-    let r_reset = call_logview_router(&rig.app, "POST", "/__resetstats", &[], "", "127.0.0.1:12345").await;
+    let r_reset = call_logview_router(
+        &rig.app,
+        "POST",
+        "/__resetstats",
+        &[],
+        "",
+        "127.0.0.1:12345",
+    )
+    .await;
     assert_eq!(r_reset.status, 200);
     assert_eq!(rig.app.recorder.stats.bytes_up.load(Ordering::SeqCst), 0);
 
@@ -1464,13 +1651,35 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     rig.app.config.set_current_path(&d_path);
     rig.clear_tray_cfg_channel().await;
     let save_body = r#"{"upstream":"http://d.example","listen":"127.0.0.1:0"}"#;
-    let r_save = call_logview_router(&rig.app, "POST", "/__config", &[], save_body, "127.0.0.1:12345").await;
+    let r_save = call_logview_router(
+        &rig.app,
+        "POST",
+        "/__config",
+        &[],
+        save_body,
+        "127.0.0.1:12345",
+    )
+    .await;
     assert_eq!(r_save.status, 200, "save body: {}", r_save.text());
     assert!(d_path.exists());
-    assert!(rig.app.tray.try_recv_cfg().await.is_some(), "create save notifies tray");
-    let r_save2 = call_logview_router(&rig.app, "POST", "/__config", &[], save_body, "127.0.0.1:12345").await;
+    assert!(
+        rig.app.tray.try_recv_cfg().await.is_some(),
+        "create save notifies tray"
+    );
+    let r_save2 = call_logview_router(
+        &rig.app,
+        "POST",
+        "/__config",
+        &[],
+        save_body,
+        "127.0.0.1:12345",
+    )
+    .await;
     assert_eq!(r_save2.status, 200);
-    assert!(rig.app.tray.try_recv_cfg().await.is_none(), "ordinary save must not notify tray");
+    assert!(
+        rig.app.tray.try_recv_cfg().await.is_none(),
+        "ordinary save must not notify tray"
+    );
 
     // Removed keys rejected with migration hint and never written.
     let bad_path = rig.temp.path().join("bad.json");
@@ -1486,13 +1695,22 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     .await;
     assert_eq!(r_bad.status, 400);
     let bad_body = r_bad.text();
-    assert!(bad_body.contains(r#"config key "translateNone2Low" was removed"#), "body: {bad_body}");
+    assert!(
+        bad_body.contains(r#"config key "translateNone2Low" was removed"#),
+        "body: {bad_body}"
+    );
     assert!(bad_body.contains("convertOff2Low"), "body: {bad_body}");
     assert!(!bad_path.exists());
 
     // Switch via console.
-    rig.temp.write_named("b.json", r#"{"listen":"127.0.0.1:0","upstream":"http://b.example"}"#);
-    rig.temp.write_named("c.json", r#"{"listen":"127.0.0.1:0","upstream":"http://c.example"}"#);
+    rig.temp.write_named(
+        "b.json",
+        r#"{"listen":"127.0.0.1:0","upstream":"http://b.example"}"#,
+    );
+    rig.temp.write_named(
+        "c.json",
+        r#"{"listen":"127.0.0.1:0","upstream":"http://c.example"}"#,
+    );
     rig.clear_tray_cfg_channel().await;
     let r_sw = call_logview_router(
         &rig.app,
@@ -1543,7 +1761,10 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     )
     .await;
     assert_eq!(r_ren.status, 200, "{}", r_ren.text());
-    assert_eq!(rig.app.config.current_config_path().file_name().unwrap(), "e.json");
+    assert_eq!(
+        rig.app.config.current_config_path().file_name().unwrap(),
+        "e.json"
+    );
     assert!(rig.app.tray.try_recv_cfg().await.is_some());
 
     // 4. Tray kick coalescing + menu + PNG roundtrip.
@@ -1554,14 +1775,20 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     rig.app.recorder.stats.add_active(1);
     rig.app.recorder.stats.add_active(-1);
     assert!(rig.app.tray.try_recv_kick().await.is_some());
-    assert!(rig.app.tray.try_recv_kick().await.is_none(), "kick channel must coalesce burst");
+    assert!(
+        rig.app.tray.try_recv_kick().await.is_none(),
+        "kick channel must coalesce burst"
+    );
     rig.app.recorder.stats.add_active(-1); // balance back to 0
 
     assert_eq!(tray_state(&rig.app.recorder.stats), 0);
     let snap = compute_tray_poll_snapshot(&rig.app.recorder.stats, true, true);
     assert_eq!(snap.state, 3);
     assert_eq!(snap.cfg_key, "error");
-    assert_eq!(tray_tip(&rig.app.platform, 0, 0, "warn"), "Proxy429\n⚠ Removed config keys - see console docs\nidle");
+    assert_eq!(
+        tray_tip(&rig.app.platform, 0, 0, "warn"),
+        "Proxy429\n⚠ Removed config keys - see console docs\nidle"
+    );
     rig.app.platform.apply_ui_lang("zh");
     assert_eq!(logs_label(&rig.app.platform), "查看日志");
     assert_eq!(quit_label(&rig.app.platform), "退出代理");
@@ -1573,7 +1800,10 @@ async fn smoke_degraded_startup_reload_switch_console_tray_and_png() {
     assert_eq!(spec.items[0].id, MENU_ID_LOGS);
     assert_eq!(spec.items[1].id, MENU_ID_SWITCH_CFG);
     assert_eq!(spec.items[1].children.len(), 3);
-    assert_eq!(parse_config_menu_item_id(&spec.items[1].children[0].id).as_deref(), Some("a.json"));
+    assert_eq!(
+        parse_config_menu_item_id(&spec.items[1].children[0].id).as_deref(),
+        Some("a.json")
+    );
     assert!(!spec.items[1].children[0].checked);
     assert!(spec.items[1].children[1].checked);
     assert_eq!(spec.items[1].children[2].id, MENU_ID_REFRESH);
@@ -1621,7 +1851,11 @@ async fn smoke_reconcile_responses_server_real_listener_and_alpha_main_port() {
     let resp_url = format!("http://{bound}/v1/responses");
     let out = http_post_json(&resp_url, r#"{"model":"m","input":"hi","stream":true}"#).await;
     assert_eq!(out.status, 200, "body: {}", out.text());
-    assert!(out.text().contains("response.completed"), "body: {}", out.text());
+    assert!(
+        out.text().contains("response.completed"),
+        "body: {}",
+        out.text()
+    );
 
     let alpha_url = format!("http://{bound}/alpha/search");
     let alpha = http_post_json(
@@ -1630,7 +1864,11 @@ async fn smoke_reconcile_responses_server_real_listener_and_alpha_main_port() {
     )
     .await;
     assert_eq!(alpha.status, 200, "alpha body: {}", alpha.text());
-    assert!(alpha.text().contains("Current time at UTC+08:00"), "alpha body: {}", alpha.text());
+    assert!(
+        alpha.text().contains("Current time at UTC+08:00"),
+        "alpha body: {}",
+        alpha.text()
+    );
 
     rig.app.translate.shutdown_responses_server();
     assert_eq!(rig.app.translate.responses_bound_addr(), None);
@@ -1645,7 +1883,10 @@ async fn smoke_reconcile_responses_server_real_listener_and_alpha_main_port() {
     .await;
     assert_eq!(r_main_alpha.status, 200);
     assert!(upstream.hit_count() > up_before);
-    assert_eq!(upstream.requests_snapshot().last().unwrap().path, "/alpha/search");
+    assert_eq!(
+        upstream.requests_snapshot().last().unwrap().path,
+        "/alpha/search"
+    );
 }
 
 #[tokio::test]
@@ -1656,21 +1897,19 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
     let rig = ProxyRig::new();
     let (route_bodies, fb_bodies, route_called, recent) = runEffortE2E(
         &rig,
-        |route_url, _fb_url| {
-            Config {
-                upstream: "http://no-default.example.com".to_string(),
-                max_retries: 0,
-                total_budget_s: 10.0,
-                recent_sample_window: 5,
-                routes: vec![RouteRule {
-                    pattern: "claude-opus*".to_string(),
-                    url: route_url.to_string(),
-                    api: "sk-route".to_string(),
-                    effort: "max".to_string(),
-                    ..Default::default()
-                }],
+        |route_url, _fb_url| Config {
+            upstream: "http://no-default.example.com".to_string(),
+            max_retries: 0,
+            total_budget_s: 10.0,
+            recent_sample_window: 5,
+            routes: vec![RouteRule {
+                pattern: "claude-opus*".to_string(),
+                url: route_url.to_string(),
+                api: "sk-route".to_string(),
+                effort: "max".to_string(),
                 ..Default::default()
-            }
+            }],
+            ..Default::default()
         },
         EFFORT_ADAPTIVE_HIGH,
     )
@@ -1678,15 +1917,30 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
     assert!(route_called);
     assert!(fb_bodies.is_empty());
     assert_eq!(route_bodies.len(), 1);
-    assert!(route_bodies[0].windows(14).any(|w| w == br#""effort":"max""#), "route body: {}", String::from_utf8_lossy(&route_bodies[0]));
+    assert!(
+        route_bodies[0]
+            .windows(14)
+            .any(|w| w == br#""effort":"max""#),
+        "route body: {}",
+        String::from_utf8_lossy(&route_bodies[0])
+    );
     assert!(recent.contains(r#""thinkFrom":"high""#), "recent: {recent}");
     assert!(recent.contains(r#""thinkTo":"max""#), "recent: {recent}");
     let models = recentModels(&recent);
-    assert!(hasModel(&models, "claude-opus-4-8 [max]"), "models: {models:?}");
-    assert!(recent.contains(r#""model":"claude-opus-4-8"#), "recent: {recent}");
+    assert!(
+        hasModel(&models, "claude-opus-4-8 [max]"),
+        "models: {models:?}"
+    );
+    assert!(
+        recent.contains(r#""model":"claude-opus-4-8"#),
+        "recent: {recent}"
+    );
     assert_eq!(non_empty_think_to_values(&recent), vec!["max".to_string()]);
     assert_no_think_rewrite_badge(r#"{"thinkTo":"","thinkFrom":"high"}"#);
-    assert_eq!(topLevelKeys(br#"{"a":1,"b":2}"#), vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(
+        topLevelKeys(br#"{"a":1,"b":2}"#),
+        vec!["a".to_string(), "b".to_string()]
+    );
     assert_eq!(top_level_keys(br#"{"x":1}"#), vec!["x".to_string()]);
 
     // Search E2E (no_search route redirects standalone marker search to search_fallback).
@@ -1751,7 +2005,11 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
     .await;
     assert!(!res.route_called);
     assert_eq!(res.status, 200);
-    assert!(res.client.contains(SEARCH_GUARD_FIXED_TEXT), "client: {}", res.client);
+    assert!(
+        res.client.contains(SEARCH_GUARD_FIXED_TEXT),
+        "client: {}",
+        res.client
+    );
     assert!(!res.client.contains(SEARCH_GUARD_FABRICATED_ANSWER));
     assert!(res.flight.search_guard, "flight: {:?}", res.flight);
     assert!(res.upstream_body.contains("web_search"));
@@ -1766,9 +2024,15 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
         true,
     )
     .await;
-    assert!(a_out.contains(SEARCH_GUARD_FIXED_TEXT), "alpha out: {a_out}");
+    assert!(
+        a_out.contains(SEARCH_GUARD_FIXED_TEXT),
+        "alpha out: {a_out}"
+    );
     assert!(!a_out.contains(SEARCH_GUARD_RESPONSES_FABRICATED));
-    assert!(a_recent.contains(r#""searchGuard":true"#), "recent: {a_recent}");
+    assert!(
+        a_recent.contains(r#""searchGuard":true"#),
+        "recent: {a_recent}"
+    );
 
     let (direct_out, direct_recent) = runAlphaGuardLane(
         &rig5,
@@ -1778,7 +2042,10 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
         false,
     )
     .await;
-    assert!(direct_out.contains("Current time at UTC+08:00"), "direct out: {direct_out}");
+    assert!(
+        direct_out.contains("Current time at UTC+08:00"),
+        "direct out: {direct_out}"
+    );
     assert!(direct_recent.is_empty());
 
     // Responses lane helpers: normal structural search + empty-search guard replacement (Grok Build).
@@ -1794,11 +2061,18 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
         }],
         ..Default::default()
     };
-    let (lane_up, lane_out, lane_recent) = runResponsesLane(&rig6, &cfg_think, GROK_SEARCH_REQ).await;
-    assert!(lane_up.contains(r#""type":"adaptive""#), "lane_up: {lane_up}");
+    let (lane_up, lane_out, lane_recent) =
+        runResponsesLane(&rig6, &cfg_think, GROK_SEARCH_REQ).await;
+    assert!(
+        lane_up.contains(r#""type":"adaptive""#),
+        "lane_up: {lane_up}"
+    );
     assert!(lane_up.contains(r#""effort":"max""#), "lane_up: {lane_up}");
     assert!(lane_out.contains("output_text"), "lane_out: {lane_out}");
-    assert!(lane_recent.contains(r#""searchMarker":true"#), "lane_recent: {lane_recent}");
+    assert!(
+        lane_recent.contains(r#""searchMarker":true"#),
+        "lane_recent: {lane_recent}"
+    );
 
     let (g_out, g_recent) = runResponsesGuardLane(
         &rig6,
@@ -1819,7 +2093,10 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
         .collect::<String>();
     assert_eq!(g_text, SEARCH_GUARD_FIXED_TEXT);
     assert!(!g_out.contains(SEARCH_GUARD_RESPONSES_FABRICATED));
-    assert!(g_recent.contains(r#""searchGuard":true"#), "recent: {g_recent}");
+    assert!(
+        g_recent.contains(r#""searchGuard":true"#),
+        "recent: {g_recent}"
+    );
 
     // BodyCapture + setCfg + parseBody.
     let cap = BodyCapture::new();
@@ -1828,7 +2105,11 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
     assert_eq!(parseBody(br#"{"k":"v"}"#).get("k"), Some(&json!("v")));
     setCfg(&rig6.app, true);
     assert_eq!(
-        rig6.current_config().classifier_route.as_ref().unwrap().classifier_thinking,
+        rig6.current_config()
+            .classifier_route
+            .as_ref()
+            .unwrap()
+            .classifier_thinking,
         "off"
     );
     setCfg(&rig6.app, false);
@@ -1839,8 +2120,12 @@ async fn smoke_cross_file_helpers_search_and_alpha_guards() {
 async fn smoke_bin_version_and_run_from_args() {
     use support::*;
 
-    run_from_args(vec!["--version".to_string()]).await.expect("run_from_args --version");
-    run_from_args(vec!["-version".to_string()]).await.expect("run_from_args -version");
+    run_from_args(vec!["--version".to_string()])
+        .await
+        .expect("run_from_args --version");
+    run_from_args(vec!["-version".to_string()])
+        .await
+        .expect("run_from_args -version");
     let f = parse_cli_args(&["-config=x.json".into(), "--no-tray".into()]).unwrap();
     assert_eq!(f.config, "x.json");
     assert!(f.no_tray);
@@ -1863,7 +2148,9 @@ async fn smoke_bin_version_and_run_from_args() {
 
     let bad = tokio::time::timeout(
         Duration::from_secs(15),
-        tokio::process::Command::new(bin).arg("--definitely-unknown-flag").output(),
+        tokio::process::Command::new(bin)
+            .arg("--definitely-unknown-flag")
+            .output(),
     )
     .await
     .expect("bin bad flag timed out")
@@ -1921,7 +2208,10 @@ async fn smoke_main_pipeline_meta_propagation() {
     assert_eq!(f.search_stripped, 3);
     assert!(f.search_marker, "alpha_search/marker sets search_marker");
     assert!(f.req_down.is_some(), "meta.req_down recorded on flight");
-    assert_eq!(f.req_down.as_deref(), Some(br#"{"orig_down":true}"#.as_slice()));
+    assert_eq!(
+        f.req_down.as_deref(),
+        Some(br#"{"orig_down":true}"#.as_slice())
+    );
     assert!(ctrl.down_tap().is_some());
 }
 
@@ -1931,13 +2221,25 @@ fn smoke_test_internals_go_adapters() {
     let body = SEARCH_SUBAGENT_REQ.as_bytes();
     assert_eq!(test_internals::extractModel(body), "claude-opus-4-8");
     assert!(test_internals::hasSearchSubagentMarker(body));
-    assert_eq!(test_internals::detectClassifier(body), ClassifierSource::None);
+    assert_eq!(
+        test_internals::detectClassifier(body),
+        ClassifierSource::None
+    );
     let (nb, ok) = test_internals::disableThinkingInBody(br#"{"thinking":{"type":"enabled"}}"#);
     assert!(ok);
     assert!(String::from_utf8_lossy(&nb).contains("\"disabled\""));
-    assert_eq!(test_internals::getStringField(br#"{"model":"m"}"#, "model"), "m");
-    assert_eq!(test_internals::getBoolField(br#"{"stream":true}"#, "stream"), (true, true));
-    assert_eq!(test_internals::getBoolField(br#"{"stream":1}"#, "stream"), (false, false));
+    assert_eq!(
+        test_internals::getStringField(br#"{"model":"m"}"#, "model"),
+        "m"
+    );
+    assert_eq!(
+        test_internals::getBoolField(br#"{"stream":true}"#, "stream"),
+        (true, true)
+    );
+    assert_eq!(
+        test_internals::getBoolField(br#"{"stream":1}"#, "stream"),
+        (false, false)
+    );
     assert!(test_internals::isDeepSeekHarnessUA("deepseek-harness/0.9"));
     assert!(!test_internals::responsesAPIPath("http://x").is_empty());
     assert_eq!(test_internals::classifierTag(2), "(codex)");

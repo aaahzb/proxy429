@@ -36,7 +36,10 @@ fn test_responses_api_path() {
     ];
     for &(base, want) in cases {
         let got = p429_proxy::responses_api_path(base);
-        assert_eq!(got, want, "responsesAPIPath({base:?})={got:?}, want {want:?}");
+        assert_eq!(
+            got, want,
+            "responsesAPIPath({base:?})={got:?}, want {want:?}"
+        );
     }
 }
 
@@ -79,7 +82,8 @@ fn test_match_passthrough_responses_route() {
     );
     let got = p429_translate::match_passthrough_responses_route(&c, "k3-256k");
     assert!(
-        got.map_or(false, |r| r.url_response_api == "https://b.example.com/coding"),
+        got.map_or(false, |r| r.url_response_api
+            == "https://b.example.com/coding"),
         "k3-256k 应命中第二条路由的 url_response_api, got {:?}",
         got
     );
@@ -185,10 +189,7 @@ fn test_parse_responses_stream_stats() {
         in_tok == 0,
         "负 fresh 应归零: in={in_tok} want 0（fresh 0 覆盖 10，全局加 -10）"
     );
-    assert!(
-        cr == 80,
-        "cr 后值覆盖: {cr} want 80（全局加 80-100=-20）"
-    );
+    assert!(cr == 80, "cr 后值覆盖: {cr} want 80（全局加 80-100=-20）");
 }
 
 #[test]
@@ -223,7 +224,10 @@ fn test_parse_responses_tool_name() {
     ];
     for &(line, want) in cases {
         let got = parse_responses_tool_name(line.as_bytes());
-        assert_eq!(got, want, "parseResponsesToolName({line:?})={got:?}, want {want:?}");
+        assert_eq!(
+            got, want,
+            "parseResponsesToolName({line:?})={got:?}, want {want:?}"
+        );
     }
 }
 
@@ -286,9 +290,15 @@ fn test_write_sse_error_raw_shape() {
         "透传流 error={s:?}, want response.failed 事件含消息"
     );
     // The data part must be legal JSON (containing response.error.message).
-    let nl = s.find('\n').expect("response.failed event must have a newline");
+    let nl = s
+        .find('\n')
+        .expect("response.failed event must have a newline");
     let rest = &s[nl + 1..];
-    let data = rest.strip_prefix("data:").unwrap_or(rest).trim().to_string();
+    let data = rest
+        .strip_prefix("data:")
+        .unwrap_or(rest)
+        .trim()
+        .to_string();
     let parsed: Result<JsonMap<String, Value>, _> = serde_json::from_str(&data);
     assert!(
         parsed.is_ok(),
@@ -331,10 +341,12 @@ async fn test_responses_raw_passthrough() {
 
     let proxy = serve_responses_lane(&rig.app).await;
 
-    let req_body = r#"{"model":"k3-coding","instructions":"Be helpful.","input":"hi","stream":true}"#;
+    let req_body =
+        r#"{"model":"k3-coding","instructions":"Be helpful.","input":"hi","stream":true}"#;
     let resp = http_post_json(&proxy.endpoint("/v1/responses"), req_body).await;
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "状态码 = {}（应 200），响应: {}",
         resp.status,
         resp.text()
@@ -389,8 +401,11 @@ async fn test_responses_raw_passthrough() {
     );
 
     // Stats semantics: input 110 splits into fresh 10 + cached-hit 100, output 7.
-    let (in_tok, cr, out_tok) =
-        rig.app.recorder.stats.with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
+    let (in_tok, cr, out_tok) = rig
+        .app
+        .recorder
+        .stats
+        .with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
     assert!(
         in_tok == 10 && cr == 100 && out_tok == 7,
         "聚合统计 in={in_tok} cr={cr} out={out_tok}, want 10/100/7"
@@ -463,7 +478,8 @@ async fn test_responses_raw_passthrough_non_stream() {
     )
     .await;
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "状态码 = {}，响应: {}",
         resp.status,
         resp.text()
@@ -473,8 +489,11 @@ async fn test_responses_raw_passthrough_non_stream() {
         "客户端应拿到原样 Responses JSON: {}",
         resp.text()
     );
-    let (in_tok, cr, out_tok) =
-        rig.app.recorder.stats.with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
+    let (in_tok, cr, out_tok) = rig
+        .app
+        .recorder
+        .stats
+        .with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
     assert!(
         in_tok == 5 && cr == 50 && out_tok == 2,
         "非流式聚合 in={in_tok} cr={cr} out={out_tok}, want 5/50/2"
@@ -515,7 +534,8 @@ async fn test_responses_raw_route_lost() {
     )
     .await;
     assert_eq!(
-        resp.status, 502,
+        resp.status,
+        502,
         "状态码={}, want 502（路由丢失 url_response_api 应明说）: {}",
         resp.status,
         resp.text()

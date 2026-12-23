@@ -20,7 +20,8 @@ use p429_platform::PlatformState;
 use p429_translate::{build_tool_registry, ToolRegistry, TranslateState};
 
 pub use p429_testkit::{
-    b64_decode, b64_encode, parse_sse_events, sse_event, test_sse_all_blocks as testkit_sse_all_blocks,
+    b64_decode, b64_encode, parse_sse_events, sse_event,
+    test_sse_all_blocks as testkit_sse_all_blocks,
 };
 pub use p429_translate::t_reg_json;
 
@@ -50,7 +51,8 @@ pub fn json_eq_go(a: &Value, b: &Value) -> bool {
         }
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len()
-                && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| json_eq_go(v, w)))
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| json_eq_go(v, w)))
         }
         _ => false,
     }
@@ -95,15 +97,32 @@ impl MockNextReply {
         if !content_type.is_empty() {
             headers.push(("Content-Type".to_string(), content_type.to_string()));
         }
-        Self::Static { status, headers, body }
+        Self::Static {
+            status,
+            headers,
+            body,
+        }
     }
 
-    pub fn with_headers(status: u16, headers: Vec<(String, String)>, body: impl Into<Vec<u8>>) -> Self {
-        Self::Static { status, headers, body: body.into() }
+    pub fn with_headers(
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: impl Into<Vec<u8>>,
+    ) -> Self {
+        Self::Static {
+            status,
+            headers,
+            body: body.into(),
+        }
     }
 
     pub fn sse_chunks(chunks: Vec<String>, delay: Duration) -> Self {
-        Self::sse_chunks_with_headers(200, vec![("Content-Type".to_string(), "text/event-stream".to_string())], chunks, delay)
+        Self::sse_chunks_with_headers(
+            200,
+            vec![("Content-Type".to_string(), "text/event-stream".to_string())],
+            chunks,
+            delay,
+        )
     }
 
     pub fn sse_chunks_with_headers(
@@ -115,7 +134,10 @@ impl MockNextReply {
         Self::Chunks {
             status,
             headers,
-            chunks: chunks.into_iter().map(|s| (Bytes::from(s), delay)).collect(),
+            chunks: chunks
+                .into_iter()
+                .map(|s| (Bytes::from(s), delay))
+                .collect(),
             fail_after: false,
         }
     }
@@ -125,7 +147,10 @@ impl MockNextReply {
         Self::Chunks {
             status: 200,
             headers: vec![("Content-Type".to_string(), "text/event-stream".to_string())],
-            chunks: chunks.into_iter().map(|s| (Bytes::from(s), delay)).collect(),
+            chunks: chunks
+                .into_iter()
+                .map(|s| (Bytes::from(s), delay))
+                .collect(),
             fail_after: true,
         }
     }
@@ -136,7 +161,11 @@ impl MockNextReply {
 
     pub fn to_response(&self) -> Result<ProxyResponse, ProxyError> {
         match self {
-            Self::Static { status, headers, body } => {
+            Self::Static {
+                status,
+                headers,
+                body,
+            } => {
                 let mut hm = HeaderMap::new();
                 for (k, v) in headers {
                     if let (Ok(n), Ok(val)) = (
@@ -148,7 +177,12 @@ impl MockNextReply {
                 }
                 Ok(ProxyResponse::from_parts(*status, hm, body.clone()))
             }
-            Self::Chunks { status, headers, chunks, fail_after } => {
+            Self::Chunks {
+                status,
+                headers,
+                chunks,
+                fail_after,
+            } => {
                 let mut hm = HeaderMap::new();
                 for (k, v) in headers {
                     if let (Ok(n), Ok(val)) = (
@@ -312,14 +346,18 @@ pub async fn router_call(
     p429_testkit::oneshot_body(router, req).await
 }
 
-pub fn axum_req(method: &str, uri: &str, headers: &[(&str, &str)], body: &str) -> axum::extract::Request {
-    let mut b = axum::http::Request::builder()
-        .method(method)
-        .uri(uri);
+pub fn axum_req(
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> axum::extract::Request {
+    let mut b = axum::http::Request::builder().method(method).uri(uri);
     for (k, v) in headers {
         b = b.header(*k, *v);
     }
-    b.body(axum::body::Body::from(body.to_string())).expect("valid axum request")
+    b.body(axum::body::Body::from(body.to_string()))
+        .expect("valid axum request")
 }
 
 pub fn parse_sse(body: &str) -> Vec<(String, String)> {
@@ -350,7 +388,10 @@ pub fn assert_seq_numbers(datas: &[Map<String, Value>]) {
             i as i64,
             "sequence_number mismatch at index {i}: {d:?}"
         );
-        assert!(d.get("sequence_number").is_some(), "missing sequence_number at {i}: {d:?}");
+        assert!(
+            d.get("sequence_number").is_some(),
+            "missing sequence_number at {i}: {d:?}"
+        );
     }
 }
 
@@ -405,7 +446,8 @@ impl p429_pipeline::FlightTap for RecordingFlightTap {
     }
 
     fn refresh_archived_down(&self) {
-        self.refreshes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.refreshes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -424,7 +466,10 @@ pub fn try_parse_obj(b: &[u8]) -> Option<Map<String, Value>> {
 
 pub fn parse_obj(b: &[u8]) -> Map<String, Value> {
     try_parse_obj(b).unwrap_or_else(|| {
-        panic!("expected JSON object, got: {}", String::from_utf8_lossy(&b[..b.len().min(400)]))
+        panic!(
+            "expected JSON object, got: {}",
+            String::from_utf8_lossy(&b[..b.len().min(400)])
+        )
     })
 }
 
@@ -517,7 +562,14 @@ impl TranslateTestRig {
         let state = Arc::new(TranslateState::new(config_state.clone(), platform.clone()));
         let captured: CapturedRequests = Arc::new(Mutex::new(Vec::new()));
         let next = recording_next(next, captured.clone());
-        Self { state, config_state, platform, temp_dir, next, captured }
+        Self {
+            state,
+            config_state,
+            platform,
+            temp_dir,
+            next,
+            captured,
+        }
     }
 
     pub fn set_config(&self, config: Config) {
@@ -641,7 +693,9 @@ pub fn mk_dsml_text_stream(text: &str) -> String {
         sb.push_str("\n\n");
         i += 9;
     }
-    sb.push_str("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n");
+    sb.push_str(
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+    );
     sb.push_str("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":60}}\n\n");
     sb.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
     sb
@@ -670,8 +724,14 @@ pub fn stream_traces_fixtures() -> BTreeMap<String, String> {
         "dsml_prose_mix".to_string(),
         mk_dsml_text_stream(&format!("Let me check. {dsml} Done.")),
     );
-    m.insert("empty_search_tri".to_string(), test_sse_empty_search_triplet());
-    m.insert("streamed_search".to_string(), test_sse_streamed_query_search());
+    m.insert(
+        "empty_search_tri".to_string(),
+        test_sse_empty_search_triplet(),
+    );
+    m.insert(
+        "streamed_search".to_string(),
+        test_sse_streamed_query_search(),
+    );
     m
 }
 
@@ -795,23 +855,51 @@ pub trait WriterTestAccess {
 }
 
 impl WriterTestAccess for p429_translate::TranslatingWriter {
-    fn sink_ref(&self) -> &p429_pipeline::BufferSink { self.sink() }
-    fn header_map_ref(&self) -> &http::HeaderMap { &self.header }
-    fn header_map_mut(&mut self) -> &mut http::HeaderMap { &mut self.header }
-    fn writer_status(&self) -> u16 { self.status }
-    fn set_writer_status(&mut self, status: u16) { self.set_status(status); }
-    fn write_chunk(&mut self, b: &[u8]) { self.write(b); }
-    fn finish_writer(&mut self) { self.finish(); }
+    fn sink_ref(&self) -> &p429_pipeline::BufferSink {
+        self.sink()
+    }
+    fn header_map_ref(&self) -> &http::HeaderMap {
+        &self.header
+    }
+    fn header_map_mut(&mut self) -> &mut http::HeaderMap {
+        &mut self.header
+    }
+    fn writer_status(&self) -> u16 {
+        self.status
+    }
+    fn set_writer_status(&mut self, status: u16) {
+        self.set_status(status);
+    }
+    fn write_chunk(&mut self, b: &[u8]) {
+        self.write(b);
+    }
+    fn finish_writer(&mut self) {
+        self.finish();
+    }
 }
 
 impl WriterTestAccess for p429_translate::ChatTranslatingWriter {
-    fn sink_ref(&self) -> &p429_pipeline::BufferSink { self.sink() }
-    fn header_map_ref(&self) -> &http::HeaderMap { &self.header }
-    fn header_map_mut(&mut self) -> &mut http::HeaderMap { &mut self.header }
-    fn writer_status(&self) -> u16 { self.status }
-    fn set_writer_status(&mut self, status: u16) { self.set_status(status); }
-    fn write_chunk(&mut self, b: &[u8]) { self.write(b); }
-    fn finish_writer(&mut self) { self.finish(); }
+    fn sink_ref(&self) -> &p429_pipeline::BufferSink {
+        self.sink()
+    }
+    fn header_map_ref(&self) -> &http::HeaderMap {
+        &self.header
+    }
+    fn header_map_mut(&mut self) -> &mut http::HeaderMap {
+        &mut self.header
+    }
+    fn writer_status(&self) -> u16 {
+        self.status
+    }
+    fn set_writer_status(&mut self, status: u16) {
+        self.set_status(status);
+    }
+    fn write_chunk(&mut self, b: &[u8]) {
+        self.write(b);
+    }
+    fn finish_writer(&mut self) {
+        self.finish();
+    }
 }
 
 /// Ephemeral loopback HTTP server (`httptest.NewServer` equivalent) with automatic shutdown on `Drop`.
@@ -855,23 +943,24 @@ pub async fn spawn_local_http(
     let hits: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let hits_state = hits.clone();
 
-    let app = axum::Router::new().fallback(axum::routing::any(move |req: axum::extract::Request| {
-        let hits = hits_state.clone();
-        let body = body.clone();
-        let ct = ct.clone();
-        async move {
-            hits.lock().push(req.uri().to_string());
-            let mut hm = HeaderMap::new();
-            if !ct.is_empty() {
-                if let Ok(v) = HeaderValue::from_str(&ct) {
-                    hm.insert(http::header::CONTENT_TYPE, v);
+    let app =
+        axum::Router::new().fallback(axum::routing::any(move |req: axum::extract::Request| {
+            let hits = hits_state.clone();
+            let body = body.clone();
+            let ct = ct.clone();
+            async move {
+                hits.lock().push(req.uri().to_string());
+                let mut hm = HeaderMap::new();
+                if !ct.is_empty() {
+                    if let Ok(v) = HeaderValue::from_str(&ct) {
+                        hm.insert(http::header::CONTENT_TYPE, v);
+                    }
                 }
+                let st = axum::http::StatusCode::from_u16(status)
+                    .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+                (st, hm, body)
             }
-            let st = axum::http::StatusCode::from_u16(status)
-                .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
-            (st, hm, body)
-        }
-    }));
+        }));
 
     let std_ln = std::net::TcpListener::bind("127.0.0.1:0").expect("bind local http server");
     std_ln.set_nonblocking(true).expect("set nonblocking");
@@ -879,10 +968,9 @@ pub async fn spawn_local_http(
     let addr = ln.local_addr().expect("local addr");
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let task = tokio::spawn(async move {
-        let srv = axum::serve(ln, app.into_make_service())
-            .with_graceful_shutdown(async move {
-                let _ = stop_rx.await;
-            });
+        let srv = axum::serve(ln, app.into_make_service()).with_graceful_shutdown(async move {
+            let _ = stop_rx.await;
+        });
         let _ = srv.await;
     });
 

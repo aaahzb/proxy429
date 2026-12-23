@@ -33,9 +33,13 @@ async fn test_responses_handler_end_to_end() {
         Some(b) => parse_body(b),
         None => JsonMap::new(),
     };
-    let got_system = got_body.get("system").and_then(|v| v.as_str()).unwrap_or("");
+    let got_system = got_body
+        .get("system")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     assert_eq!(
-        got_system, "Be helpful.",
+        got_system,
+        "Be helpful.",
         "上游 system={:?}",
         got_body.get("system")
     );
@@ -48,7 +52,8 @@ async fn test_responses_handler_end_to_end() {
     );
     let got_model = got_body.get("model").and_then(|v| v.as_str()).unwrap_or("");
     assert_eq!(
-        got_model, "deepseek-v4-flash",
+        got_model,
+        "deepseek-v4-flash",
         "上游 model={:?}, want 路由改写 deepseek-v4-flash",
         got_body.get("model")
     );
@@ -57,19 +62,11 @@ async fn test_responses_handler_end_to_end() {
         .and_then(|v| v.as_array())
         .map(|a| a.len())
         .unwrap_or(0);
-    assert_eq!(
-        msgs_len, 1,
-        "上游 messages={:?}",
-        got_body.get("messages")
-    );
+    assert_eq!(msgs_len, 1, "上游 messages={:?}", got_body.get("messages"));
 
     // The client gets a Responses JSON.
-    let m: Value = serde_json::from_slice(&body).unwrap_or_else(|e| {
-        panic!(
-            "响应不是 JSON: {e} ({})",
-            String::from_utf8_lossy(&body)
-        )
-    });
+    let m: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|e| panic!("响应不是 JSON: {e} ({})", String::from_utf8_lossy(&body)));
     assert_eq!(
         m["object"],
         json!("response"),
@@ -78,17 +75,19 @@ async fn test_responses_handler_end_to_end() {
         String::from_utf8_lossy(&body)
     );
     // model written back to the client's original name (the pipeline's model write-back logic).
-    assert_eq!(m["model"], json!("gpt-5-codex"), "model={}, want gpt-5-codex", m["model"]);
+    assert_eq!(
+        m["model"],
+        json!("gpt-5-codex"),
+        "model={}, want gpt-5-codex",
+        m["model"]
+    );
     // Search envelope riding along (triple injected after routing settled): original 5 items + envelope reasoning item = 6.
     let out_len = m
         .get("output")
         .and_then(|v| v.as_array())
         .map(|a| a.len())
         .unwrap_or(0);
-    assert_eq!(
-        out_len, 6,
-        "output 数={out_len}, want 6（含搜索信封项）"
-    );
+    assert_eq!(out_len, 6, "output 数={out_len}, want 6（含搜索信封项）");
 }
 
 #[tokio::test]
@@ -124,7 +123,8 @@ async fn test_responses_fast_route_entry() {
     };
     let got_model = got_body.get("model").and_then(|v| v.as_str()).unwrap_or("");
     assert_eq!(
-        got_model, "k3-256k",
+        got_model,
+        "k3-256k",
         "fast 通道上游 model={:?}, want k3-256k（fast_route.model 改写）",
         got_body.get("model")
     );

@@ -38,7 +38,13 @@ fn jsonutil_locate_top_fields_duplicates_and_nested() {
     let plain = br#"{"aA":1}"#;
     assert_eq!(
         locate_top_fields(plain).unwrap(),
-        vec![FieldSpan { name: "aA".into(), key_start: 1, key_end: 5, val_start: 6, val_end: 7 }]
+        vec![FieldSpan {
+            name: "aA".into(),
+            key_start: 1,
+            key_end: 5,
+            val_start: 6,
+            val_end: 7
+        }]
     );
     assert!(locate_top_fields(br#"{"\u0061A":1}"#).is_none());
     assert!(locate_top_fields(br#"{"\ud83d\ude00":1}"#).is_none());
@@ -56,7 +62,12 @@ fn jsonutil_locate_top_fields_duplicates_and_nested() {
 #[test]
 fn jsonutil_locate_top_fields_stream_decoder_quirks() {
     // Port matches Go json.Decoder token loop (does not consume final '}' token).
-    for s in [br#"{"a":1"#.as_slice(), br#"{"a":1]"#, br#"{"a":1} trailing"#, br#"{"a":1}"#] {
+    for s in [
+        br#"{"a":1"#.as_slice(),
+        br#"{"a":1]"#,
+        br#"{"a":1} trailing"#,
+        br#"{"a":1}"#,
+    ] {
         let sp = locate_top_fields(s).unwrap_or_else(|| panic!("expected Some for {:?}", s));
         assert_eq!(sp.len(), 1);
         assert_eq!(&s[sp[0].val_start..sp[0].val_end], b"1");
@@ -94,7 +105,13 @@ fn jsonutil_locate_top_fields_stream_decoder_quirks() {
     assert_eq!(&b[sp[1].val_start..sp[1].val_end], b"\"hello\"");
 
     // FieldSpan serde tags match Go json.Marshal struct field names.
-    let s = FieldSpan { name: "k".into(), key_start: 1, key_end: 4, val_start: 6, val_end: 7 };
+    let s = FieldSpan {
+        name: "k".into(),
+        key_start: 1,
+        key_end: 4,
+        val_start: 6,
+        val_end: 7,
+    };
     assert_eq!(
         serde_json::to_value(&s).unwrap(),
         json!({"Name":"k","KeyStart":1,"KeyEnd":4,"ValStart":6,"ValEnd":7})
@@ -188,7 +205,14 @@ fn jsonutil_set_top_level_edge_semantics_verified_against_go() {
     );
 
     // Non-object top levels always return None.
-    for bad in [b"[1,2]".as_slice(), b"123", b"null", b"\"s\"", b"", b"{\"a\":"] {
+    for bad in [
+        b"[1,2]".as_slice(),
+        b"123",
+        b"null",
+        b"\"s\"",
+        b"",
+        b"{\"a\":",
+    ] {
         assert_eq!(set_top_level_json_value(bad, "a", Some(b"1")), None);
         assert_eq!(set_top_level_json_value(bad, "a", None), None);
     }

@@ -205,7 +205,8 @@ async fn test_compaction_badge_end_to_end() {
     let proxy = serve_handler(&rig.app).await;
     let console = serve_logview_only(&rig.app).await;
     let proxy_url = proxy.endpoint("/v1/messages");
-    let client_task = tokio::spawn(async move { http_post_json(&proxy_url, COMPACTION_REQUEST).await });
+    let client_task =
+        tokio::spawn(async move { http_post_json(&proxy_url, COMPACTION_REQUEST).await });
 
     tokio::time::timeout(Duration::from_secs(5), started.notified())
         .await
@@ -248,12 +249,15 @@ async fn test_compaction_badge_end_to_end() {
         }
         if tokio::time::Instant::now() >= deadline {
             let recent = recent_flights_json(&rig.app).await;
-            panic!("the finished stream was never archived; recent response: {}", recent);
+            panic!(
+                "the finished stream was never archived; recent response: {}",
+                recent
+            );
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let decoded: Value = serde_json::from_str(&recent)
-        .unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
+    let decoded: Value =
+        serde_json::from_str(&recent).unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
     let list = decoded["list"].as_array().expect("list array");
     assert_eq!(list.len(), 1, "finished rows = {list:?}, want 1 row");
     assert_eq!(
@@ -296,8 +300,8 @@ async fn test_compaction_badge_end_to_end() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let recent = recent_flights_json(&rig.app).await;
-    let decoded: Value = serde_json::from_str(&recent)
-        .unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
+    let decoded: Value =
+        serde_json::from_str(&recent).unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
     let list = decoded["list"].as_array().expect("list array");
     assert_eq!(list.len(), 2, "want 2 finished rows, got {list:?}");
     let mut newest = list[0].clone();
@@ -373,12 +377,15 @@ async fn test_grok_compaction_badge_responses_lane() {
         }
         if tokio::time::Instant::now() >= deadline {
             let recent = recent_flights_json(&rig.app).await;
-            panic!("the grok compact stream was never archived; recent response: {}", recent);
+            panic!(
+                "the grok compact stream was never archived; recent response: {}",
+                recent
+            );
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let decoded: Value = serde_json::from_str(&recent)
-        .unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
+    let decoded: Value =
+        serde_json::from_str(&recent).unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
     let list = decoded["list"].as_array().expect("list array");
     assert!(
         list.len() == 1
@@ -405,8 +412,8 @@ async fn test_grok_compaction_badge_responses_lane() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let recent = recent_flights_json(&rig.app).await;
-    let decoded: Value = serde_json::from_str(&recent)
-        .unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
+    let decoded: Value =
+        serde_json::from_str(&recent).unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
     let list = decoded["list"].as_array().expect("list array");
     assert_eq!(list.len(), 2, "want 2 finished rows, got {list:?}");
     let mut legacy = list[0].clone();
@@ -442,8 +449,8 @@ async fn test_grok_compaction_badge_responses_lane() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let recent = recent_flights_json(&rig.app).await;
-    let decoded: Value = serde_json::from_str(&recent)
-        .unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
+    let decoded: Value =
+        serde_json::from_str(&recent).unwrap_or_else(|e| panic!("recentFlights is not JSON: {e}"));
     let list = decoded["list"].as_array().expect("list array");
     assert_eq!(list.len(), 3, "want 3 finished rows, got {list:?}");
     let mut newest = list[0].clone();

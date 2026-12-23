@@ -29,7 +29,12 @@ fn resp_body(items: &[&str]) -> Vec<u8> {
     format!("{{\"model\":\"m\",\"input\":[{}]}}", inner.join(",")).into_bytes()
 }
 
-fn reg_lineage(rec: &RecorderState, id: u64, conv_id: &str, body: &[u8]) -> Arc<p429_recorder::Flight> {
+fn reg_lineage(
+    rec: &RecorderState,
+    id: u64,
+    conv_id: &str,
+    body: &[u8],
+) -> Arc<p429_recorder::Flight> {
     let f = p429_recorder::Flight::new(id, SystemTime::now());
     f.set_conv_id(conv_id);
     rec.flights.register(f.clone());
@@ -103,13 +108,14 @@ fn lineage_finished_parent_responses_input_degenerate_and_whitespace() {
     let f1 = reg_lineage(&rec, 1, "s", &anth_body(&["A"]));
     rec.flights.unregister(1);
     // Archive via direct finished row carrying MsgHashes + msg_tail (parent finished before child).
-    rec.finished.append_row_for_test(p429_recorder::FinishedFlight {
-        id: 1,
-        conv_id: "s".into(),
-        msg_hashes: f1.msg_hashes(),
-        msg_tail: f1.msg_tail(),
-        ..Default::default()
-    });
+    rec.finished
+        .append_row_for_test(p429_recorder::FinishedFlight {
+            id: 1,
+            conv_id: "s".into(),
+            msg_hashes: f1.msg_hashes(),
+            msg_tail: f1.msg_tail(),
+            ..Default::default()
+        });
     let f2 = reg_lineage(&rec, 2, "s", &anth_body(&["A", "B"]));
     assert_eq!(f2.last_flight(), 1);
 
@@ -139,7 +145,11 @@ fn lineage_finished_parent_responses_input_degenerate_and_whitespace() {
         br#"{"messages":[],"input":[{"role":"user","content":"x"}]}"#.to_vec(),
     ] {
         let f = reg_lineage(&rec4, 1, "s", &body);
-        assert!(f.msg_hashes().is_empty(), "expected empty hashes for {}", String::from_utf8_lossy(&body));
+        assert!(
+            f.msg_hashes().is_empty(),
+            "expected empty hashes for {}",
+            String::from_utf8_lossy(&body)
+        );
         assert_eq!(f.last_flight(), 0);
     }
 
@@ -151,7 +161,10 @@ fn lineage_finished_parent_responses_input_degenerate_and_whitespace() {
     let (e2, h2) = hash_lineage(spaced);
     assert_eq!(e1.len(), 1);
     assert_eq!(e2.len(), 1);
-    assert_ne!(h1, h2, "different internal element whitespace hashes differently");
+    assert_ne!(
+        h1, h2,
+        "different internal element whitespace hashes differently"
+    );
     // Surrounding array whitespace between elements is NOT part of RawMessage.
     let arr_spaced = b"{ \"messages\" : [  {\"role\":\"user\",\"content\":\"A\"}  ] }";
     let (e3, h3) = hash_lineage(arr_spaced);
@@ -167,7 +180,9 @@ fn lineage_cache_control_date_and_git_normalization() {
         &rec,
         1,
         "s",
-        &anth_raw_body(&[r#"{"role":"user","content":[{"type":"text","text":"A","cache_control":{"type":"ephemeral"}}]}"#]),
+        &anth_raw_body(&[
+            r#"{"role":"user","content":[{"type":"text","text":"A","cache_control":{"type":"ephemeral"}}]}"#,
+        ]),
     );
     let f2 = reg_lineage(
         &rec,
@@ -185,7 +200,9 @@ fn lineage_cache_control_date_and_git_normalization() {
         &rec,
         3,
         "s",
-        &anth_raw_body(&[r#"{"role":"user","content":[{"cache_control":{"type":"ephemeral","ttl":"1h"},"type":"text","text":"B"}]}"#]),
+        &anth_raw_body(&[
+            r#"{"role":"user","content":[{"cache_control":{"type":"ephemeral","ttl":"1h"},"type":"text","text":"B"}]}"#,
+        ]),
     );
     let f4 = reg_lineage(
         &rec,
@@ -234,9 +251,15 @@ fn lineage_cache_control_date_and_git_normalization() {
         &rec,
         4,
         "s",
-        &anth_raw_body(&[r#"{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: linux\n\nToday's date: Tuesday Dec 22, 2026\n\nTerminals folder: C:\\\\x\n\u003c/user_info\u003e"}]}"#]),
+        &anth_raw_body(&[
+            r#"{"role":"user","content":[{"type":"text","text":"\u003cuser_info\u003e\nOS Version: linux\n\nToday's date: Tuesday Dec 22, 2026\n\nTerminals folder: C:\\\\x\n\u003c/user_info\u003e"}]}"#,
+        ]),
     );
-    assert_eq!(d4.last_flight(), 0, "OS change outside date value breaks chain");
+    assert_eq!(
+        d4.last_flight(),
+        0,
+        "OS change outside date value breaks chain"
+    );
 
     // Git status rollover: escaped spelling links across snapshots; literal spelling links
     // across snapshots of its own form but does NOT link to escaped form (bytes differ).
@@ -251,7 +274,12 @@ fn lineage_cache_control_date_and_git_normalization() {
         )
     };
     let rec = RecorderState::new();
-    reg_lineage(&rec, 1, "s", &anth_raw_body(&[&esc(r"## main...origin/main\n?? tmp/")]));
+    reg_lineage(
+        &rec,
+        1,
+        "s",
+        &anth_raw_body(&[&esc(r"## main...origin/main\n?? tmp/")]),
+    );
     let g2 = reg_lineage(
         &rec,
         2,
@@ -293,7 +321,12 @@ fn lineage_cache_control_date_and_git_normalization() {
 fn lineage_tail_growth_rewind_and_shape_prefix() {
     // Tail element interior growth outranks fully contained shorter ancestor via tail byte prefix.
     let rec = RecorderState::new();
-    reg_lineage(&rec, 1, "s", &anth_raw_body(&[r#"{"role":"user","content":[{"type":"text","text":"root"}]}"#]));
+    reg_lineage(
+        &rec,
+        1,
+        "s",
+        &anth_raw_body(&[r#"{"role":"user","content":[{"type":"text","text":"root"}]}"#]),
+    );
     reg_lineage(
         &rec,
         2,
@@ -448,7 +481,9 @@ fn anonymous_identical_openings_separated_by_signatures_active_and_archived() {
     let follow = |sig: &str, next: &str| {
         anth_raw_body(&[
             r#"{"role":"user","content":"hello"}"#,
-            &format!(r#"{{"role":"assistant","content":[{{"type":"thinking","thinking":"t","signature":"{sig}"}},{{"type":"text","text":"reply"}}]}}"#),
+            &format!(
+                r#"{{"role":"assistant","content":[{{"type":"thinking","thinking":"t","signature":"{sig}"}},{{"type":"text","text":"reply"}}]}}"#
+            ),
             &format!(r#"{{"role":"user","content":"{next}"}}"#),
         ])
     };
@@ -483,7 +518,11 @@ fn anonymous_identical_openings_separated_by_signatures_active_and_archived() {
 
     // When follow-up assistant message has NO signatures (or unknown sig), tie falls back to newest id.
     let fallback = reg_anon_lineage(&rec, 5, &follow("unknown-sig", "B3"));
-    assert_eq!(fallback.last_flight(), 2, "no signature match falls back to newest id among tied roots [#1, #2]");
+    assert_eq!(
+        fallback.last_flight(),
+        2,
+        "no signature match falls back to newest id among tied roots [#1, #2]"
+    );
 }
 
 #[test]
@@ -506,7 +545,11 @@ fn lineage_hash_and_tail_caps_enforced() {
 
     // Long last element capped to 32 KiB bytes (multibyte safe byte cut, no panic).
     let long_txt = "汉".repeat(40_000); // 120,000 UTF-8 bytes
-    let body2 = format!("{{\"messages\":[{{\"role\":\"user\",\"content\":\"{}\"}}]}}", long_txt).into_bytes();
+    let body2 = format!(
+        "{{\"messages\":[{{\"role\":\"user\",\"content\":\"{}\"}}]}}",
+        long_txt
+    )
+    .into_bytes();
     let g = Flight::new(2, SystemTime::now());
     rec.compute_lineage(&g, &body2);
     assert_eq!(g.msg_tail().len(), LINEAGE_TAIL_CAP);
@@ -543,7 +586,10 @@ fn lineage_hash_and_tail_caps_enforced() {
         strip_volatile_env_blocks(b"no volatile content at all"),
         b"no volatile content at all".to_vec()
     );
-    assert_eq!(common_prefix_len("中文测试".as_bytes(), "中文测试2".as_bytes()), "中文测试".len());
+    assert_eq!(
+        common_prefix_len("中文测试".as_bytes(), "中文测试2".as_bytes()),
+        "中文测试".len()
+    );
 }
 
 #[test]
@@ -574,10 +620,16 @@ fn extract_reply_signatures_and_assistant_signatures_semantics() {
         assistant_element_signatures(br#"{"role":"assistant","content":[{"type":"thinking","signature":"a"},{"type":"thinking","signature":"a"},{"signature":""}]}"#),
         vec!["a".to_string(), "a".to_string()]
     );
-    assert!(assistant_element_signatures(br#"{"role":"user","content":[{"signature":"a"}]}"#).is_empty());
+    assert!(
+        assistant_element_signatures(br#"{"role":"user","content":[{"signature":"a"}]}"#)
+            .is_empty()
+    );
     assert!(assistant_element_signatures(br#"{"role":"assistant","content":"text"}"#).is_empty());
     assert!(assistant_element_signatures(br#"{"role":"assistant"}"#).is_empty());
-    assert!(assistant_element_signatures(br#"{"role":"assistant","content":[{"signature":"a"},1]}"#).is_empty());
+    assert!(assistant_element_signatures(
+        br#"{"role":"assistant","content":[{"signature":"a"},1]}"#
+    )
+    .is_empty());
     assert_eq!(
         assistant_element_signatures(br#"{"role":"assistant","content":[null,{"signature":"z"}]}"#),
         vec!["z".to_string()],
@@ -589,7 +641,9 @@ fn extract_reply_signatures_and_assistant_signatures_semantics() {
     // duplicate keys merging in assistant struct: content object merge vs replace
     // content is RawMessage so second occurrence REPLACES first raw slice:
     assert_eq!(
-        assistant_element_signatures(br#"{"role":"user","role":"assistant","content":[{"signature":"k"}]}"#),
+        assistant_element_signatures(
+            br#"{"role":"user","role":"assistant","content":[{"signature":"k"}]}"#
+        ),
         vec!["k".to_string()],
         "duplicate role string last wins -> assistant"
     );
@@ -602,6 +656,9 @@ fn extract_reply_signatures_and_assistant_signatures_semantics() {
     assert!(!f.msg_tail().is_empty());
     compute_lineage(&rec.finished, &rec.flights, &f, b"not json");
     assert!(f.msg_hashes().is_empty());
-    assert!(!f.msg_tail().is_empty(), "Go computeLineage only sets msgTail when len(elems)>0");
+    assert!(
+        !f.msg_tail().is_empty(),
+        "Go computeLineage only sets msgTail when len(elems)>0"
+    );
     let _ = Ordering::SeqCst;
 }

@@ -1,7 +1,12 @@
 use crate::support::*;
 
 /// Go `serveFlightSide` (`dualside_test.go:29`): `/__flight?id=N[&full=1][&side=S]` with a localhost RemoteAddr.
-async fn serve_flight_side(rig: &ProxyRig, id: u64, side: &str, full: bool) -> (u16, String, Vec<u8>) {
+async fn serve_flight_side(
+    rig: &ProxyRig,
+    id: u64,
+    side: &str,
+    full: bool,
+) -> (u16, String, Vec<u8>) {
     let mut url = format!("/__flight?id={id}");
     if full {
         url.push_str("&full=1");
@@ -330,11 +335,7 @@ async fn test_dual_side_direct_flow() {
     let ff = rows
         .iter()
         .find(|ff| finished_req_body_contains(ff, "claude-x1"));
-    assert!(
-        ff.is_some(),
-        "透传流未归档（finished={} 条）",
-        rows.len()
-    );
+    assert!(ff.is_some(), "透传流未归档（finished={} 条）", rows.len());
     let ff = ff.unwrap();
     assert!(
         ff.req_down.is_none(),
@@ -370,11 +371,7 @@ async fn test_dual_side_direct_flow() {
     let ff = rows
         .iter()
         .find(|ff| finished_req_body_contains(ff, "k3-256k"));
-    assert!(
-        ff.is_some(),
-        "改写流未归档（finished={} 条）",
-        rows.len()
-    );
+    assert!(ff.is_some(), "改写流未归档（finished={} 条）", rows.len());
     let req_down = ff
         .unwrap()
         .req_down
@@ -458,7 +455,8 @@ async fn test_dual_side_model_write_back() {
     );
     let content_down = String::from_utf8_lossy(&ff.content_down).into_owned();
     assert!(
-        content_down.contains(r#""model":"claude-y1""#) && !content_down.contains("deepseek-v4-flash"),
+        content_down.contains(r#""model":"claude-y1""#)
+            && !content_down.contains("deepseek-v4-flash"),
         "下游侧应为写回后的客户端实收: {:.200}",
         content_down
     );

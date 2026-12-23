@@ -51,17 +51,11 @@ pub async fn handle_grok_script(
     grok_script_response(tpl, anchors, is_sh, &req)
 }
 
-pub async fn handle_grok_setup_ps1(
-    _state: &LogviewState,
-    req: ProxyRequest,
-) -> ProxyResponse {
+pub async fn handle_grok_setup_ps1(_state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     grok_script_response(GROK_PS1_TEMPLATE, &GROK_PS1_ANCHORS, false, &req)
 }
 
-pub async fn handle_grok_setup_sh(
-    _state: &LogviewState,
-    req: ProxyRequest,
-) -> ProxyResponse {
+pub async fn handle_grok_setup_sh(_state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     grok_script_response(GROK_SH_TEMPLATE, &GROK_SH_ANCHORS, true, &req)
 }
 

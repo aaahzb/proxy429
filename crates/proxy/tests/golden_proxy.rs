@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use http::{HeaderMap, HeaderName, HeaderValue};
-use p429_config::{Config, ClassifierSource};
+use p429_config::{ClassifierSource, Config};
 use p429_pipeline::ProxyRequest;
 use p429_platform::PlatformState;
 use p429_proxy::test_internals as ti;
@@ -137,8 +137,10 @@ fn golden_proxy_retry_backoff() {
             );
         }
         let cfg = &cfgs[0];
-        let via_hm = ti::compute_backoff_ns(cfg, if ra.is_empty() { None } else { Some(&h) }, 2, 0.4);
-        let direct = ti::compute_backoff_ra(cfg, if ra.is_empty() { None } else { Some(ra) }, 2, 0.4);
+        let via_hm =
+            ti::compute_backoff_ns(cfg, if ra.is_empty() { None } else { Some(&h) }, 2, 0.4);
+        let direct =
+            ti::compute_backoff_ra(cfg, if ra.is_empty() { None } else { Some(ra) }, 2, 0.4);
         assert_eq!(via_hm, direct, "HeaderMap adapter parity ra={ra:?}");
     }
 }
@@ -151,7 +153,10 @@ fn golden_proxy_peek_and_headers() {
     let mut peek_count = 0usize;
     let mut copy_count = 0usize;
     for row in &rows {
-        assert!(row.get("__panic__").is_none(), "peek/copy_headers panicked in Go");
+        assert!(
+            row.get("__panic__").is_none(),
+            "peek/copy_headers panicked in Go"
+        );
         if let Some(w) = row.get("want") {
             peek_count += 1;
             let input = p429_testkit::b64_decode(row["in_b64"].as_str().unwrap());
@@ -170,8 +175,14 @@ fn golden_proxy_peek_and_headers() {
         } else if let Some(ch) = row.get("copy_headers") {
             copy_count += 1;
             let mut src = HeaderMap::new();
-            src.insert(http::header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
-            src.insert(http::header::CONNECTION, HeaderValue::from_static("keep-alive"));
+            src.insert(
+                http::header::CONTENT_TYPE,
+                HeaderValue::from_static("text/event-stream"),
+            );
+            src.insert(
+                http::header::CONNECTION,
+                HeaderValue::from_static("keep-alive"),
+            );
             src.insert(
                 HeaderName::from_static("keep-alive"),
                 HeaderValue::from_static("timeout=5"),
@@ -181,9 +192,18 @@ fn golden_proxy_peek_and_headers() {
                 HeaderValue::from_static("chunked"),
             );
             src.insert(http::header::UPGRADE, HeaderValue::from_static("websocket"));
-            src.insert(http::header::CONTENT_LENGTH, HeaderValue::from_static("123"));
-            src.append(HeaderName::from_static("x-multi"), HeaderValue::from_static("one"));
-            src.append(HeaderName::from_static("x-multi"), HeaderValue::from_static("two"));
+            src.insert(
+                http::header::CONTENT_LENGTH,
+                HeaderValue::from_static("123"),
+            );
+            src.append(
+                HeaderName::from_static("x-multi"),
+                HeaderValue::from_static("one"),
+            );
+            src.append(
+                HeaderName::from_static("x-multi"),
+                HeaderValue::from_static("two"),
+            );
             src.insert(
                 http::header::AUTHORIZATION,
                 HeaderValue::from_static("Bearer tok"),
@@ -198,10 +218,16 @@ fn golden_proxy_peek_and_headers() {
                     .iter()
                     .map(|v| Value::String(v.to_str().unwrap().to_string()))
                     .collect();
-                out.insert(ti::canonical_mime_header_key(k.as_str()), Value::Array(vals));
+                out.insert(
+                    ti::canonical_mime_header_key(k.as_str()),
+                    Value::Array(vals),
+                );
             }
             let got = Value::Object(out);
-            assert!(json_eq_go(&got, ch), "copy_headers mismatch: got {got}, want {ch}");
+            assert!(
+                json_eq_go(&got, ch),
+                "copy_headers mismatch: got {got}, want {ch}"
+            );
         } else {
             panic!("unexpected row shape in peek_and_headers: {row}");
         }
@@ -338,17 +364,28 @@ async fn golden_proxy_body_analysis() {
             json!(ti::detect_classifier(&b) as i32),
         );
         got.insert("cls_tags".into(), Value::Object(tags));
-        got.insert("cls_shape".into(), json!(ti::classifier_thinking_shape(&b, &spans)));
+        got.insert(
+            "cls_shape".into(),
+            json!(ti::classifier_thinking_shape(&b, &spans)),
+        );
         got.insert(
             "apply_cls_edits_b64".into(),
-            json!(p429_testkit::b64_encode(&ti::apply_classifier_edits(&b, &spans))),
+            json!(p429_testkit::b64_encode(&ti::apply_classifier_edits(
+                &b, &spans
+            ))),
         );
         got.insert("extract_model".into(), json!(ti::extract_model(&b)));
         got.insert("extract_conv_id".into(), json!(ti::extract_conv_id(&b)));
-        got.insert("extract_think_mode".into(), json!(ti::extract_think_mode(&b)));
+        got.insert(
+            "extract_think_mode".into(),
+            json!(ti::extract_think_mode(&b)),
+        );
         got.insert(
             "replace_model_b64".into(),
-            json!(p429_testkit::b64_encode(&ti::replace_model_value(&b, "replaced-model"))),
+            json!(p429_testkit::b64_encode(&ti::replace_model_value(
+                &b,
+                "replaced-model"
+            ))),
         );
         got.insert("has_image".into(), json!(ti::has_image(&b)));
         got.insert("has_web_search".into(), json!(ti::has_web_search(&b)));
@@ -362,13 +399,22 @@ async fn golden_proxy_body_analysis() {
             json!(ti::has_search_subagent_marker(&b)),
         );
         got.insert("is_compaction".into(), json!(ti::is_compaction_request(&b)));
-        got.insert("is_title_refresh".into(), json!(ti::is_title_refresh_request(&b)));
+        got.insert(
+            "is_title_refresh".into(),
+            json!(ti::is_title_refresh_request(&b)),
+        );
         got.insert(
             "is_legacy_title".into(),
             json!(ti::is_legacy_title_refresh_request(&b)),
         );
-        got.insert("first_sys_text".into(), json!(ti::first_system_item_text(&b)));
-        got.insert("last_user_text".into(), json!(ti::last_user_message_text(&b)));
+        got.insert(
+            "first_sys_text".into(),
+            json!(ti::first_system_item_text(&b)),
+        );
+        got.insert(
+            "last_user_text".into(),
+            json!(ti::last_user_message_text(&b)),
+        );
         got.insert("search_query".into(), json!(ti::search_marker_query(&b)));
         got.insert(
             "inject_after_marker".into(),
@@ -388,7 +434,10 @@ async fn golden_proxy_body_analysis() {
                 "ok": rm_ok,
             }),
         );
-        got.insert("only_empty_search".into(), json!(ti::only_empty_search_results(&b)));
+        got.insert(
+            "only_empty_search".into(),
+            json!(ti::only_empty_search_results(&b)),
+        );
         got.insert(
             "force_adaptive_high".into(),
             json!({ "out_b64": p429_testkit::b64_encode(&fe_out), "level": fe_lvl, "changed": fe_chg }),
@@ -407,9 +456,16 @@ async fn golden_proxy_body_analysis() {
                 row["idx"]
             );
         }
-        assert_eq!(stats.classifier_rewrites.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(
+            stats
+                .classifier_rewrites
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
 
-        let sum_w = want["summary_level_config"].as_object().expect("summary map");
+        let sum_w = want["summary_level_config"]
+            .as_object()
+            .expect("summary map");
         let sum_keys_want: BTreeSet<&String> = sum_w.keys().collect();
         let expected_lv: BTreeSet<String> = ["", "low", "mid", "high", "max", "weird"]
             .iter()
@@ -467,16 +523,20 @@ fn golden_proxy_classifier_policies() {
             w["rewritten"].as_bool().unwrap(),
             "row {ri} policy rewritten"
         );
-        assert_eq!(
-            tag,
-            w["tag"].as_str().unwrap(),
-            "row {ri} policy tag"
-        );
+        assert_eq!(tag, w["tag"].as_str().unwrap(), "row {ri} policy tag");
 
-        let total = stats.classifier_rewrites.load(std::sync::atomic::Ordering::SeqCst);
-        let cc = stats.classifier_rewrites_cc.load(std::sync::atomic::Ordering::SeqCst);
-        let cx = stats.classifier_rewrites_codex.load(std::sync::atomic::Ordering::SeqCst);
-        let gr = stats.classifier_rewrites_grok.load(std::sync::atomic::Ordering::SeqCst);
+        let total = stats
+            .classifier_rewrites
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let cc = stats
+            .classifier_rewrites_cc
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let cx = stats
+            .classifier_rewrites_codex
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let gr = stats
+            .classifier_rewrites_grok
+            .load(std::sync::atomic::Ordering::SeqCst);
         if rewritten {
             assert_eq!(total, 1);
             match kind {
@@ -515,7 +575,10 @@ fn golden_proxy_misc_pure() {
             }
             "truncate" => {
                 assert_eq!(
-                    ti::truncate_str(row["in"].as_str().unwrap(), row["n"].as_u64().unwrap() as usize),
+                    ti::truncate_str(
+                        row["in"].as_str().unwrap(),
+                        row["n"].as_u64().unwrap() as usize
+                    ),
                     row["out"].as_str().unwrap(),
                     "truncate row"
                 );
@@ -535,9 +598,17 @@ fn golden_proxy_misc_pure() {
                 let state = row["state"].as_i64().unwrap() as i32;
                 let want = &row["want"];
                 let ic = ti::make_status_icon_format(state, true);
-                assert_eq!(ic.len() as u64, want["ico_len"].as_u64().unwrap(), "ico_len state={state}");
+                assert_eq!(
+                    ic.len() as u64,
+                    want["ico_len"].as_u64().unwrap(),
+                    "ico_len state={state}"
+                );
                 let hdr_hex: String = ic.iter().take(22).map(|b| format!("{b:02X}")).collect();
-                assert_eq!(hdr_hex, want["ico_hdr_hex"].as_str().unwrap(), "ico_hdr_hex state={state}");
+                assert_eq!(
+                    hdr_hex,
+                    want["ico_hdr_hex"].as_str().unwrap(),
+                    "ico_hdr_hex state={state}"
+                );
                 #[cfg(windows)]
                 {
                     let icw = ti::make_status_icon(state);
@@ -578,9 +649,15 @@ fn golden_proxy_misc_pure() {
                 let cs = row["cs"].as_str().unwrap();
                 let p = PlatformState::new();
                 p.apply_ui_lang("zh");
-                assert_eq!(ti::tray_tip(&p, active, waiting, cs), row["zh"].as_str().unwrap());
+                assert_eq!(
+                    ti::tray_tip(&p, active, waiting, cs),
+                    row["zh"].as_str().unwrap()
+                );
                 p.apply_ui_lang("en");
-                assert_eq!(ti::tray_tip(&p, active, waiting, cs), row["en"].as_str().unwrap());
+                assert_eq!(
+                    ti::tray_tip(&p, active, waiting, cs),
+                    row["en"].as_str().unwrap()
+                );
             }
             other => panic!("unknown misc_pure kind {other}"),
         }

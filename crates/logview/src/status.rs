@@ -8,8 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use p429_pipeline::{http_plain_error, ProxyRequest, ProxyResponse};
 use p429_platform::is_local_remote;
 use p429_recorder::{
-    cache_hit_rate, compact_result, fmt_cache_age, fmt_first_byte, fmt_ms, fmt_tokens,
-    fmt_tps, FinishedFlight, Flight, FlightInner, STAGE_FORWARD,
+    cache_hit_rate, compact_result, fmt_cache_age, fmt_first_byte, fmt_ms, fmt_tokens, fmt_tps,
+    FinishedFlight, Flight, FlightInner, STAGE_FORWARD,
 };
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
@@ -55,7 +55,11 @@ pub struct FlightInfo {
     pub translated: String,
     #[serde(rename = "countTokens", default, skip_serializing_if = "is_false")]
     pub count_tokens: bool,
-    #[serde(rename = "searchPrompt", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "searchPrompt",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub search_prompt: String,
     #[serde(rename = "searchMarker", default, skip_serializing_if = "is_false")]
     pub search_marker: bool,
@@ -63,9 +67,17 @@ pub struct FlightInfo {
     pub compaction: bool,
     #[serde(rename = "titleRefresh", default, skip_serializing_if = "is_false")]
     pub title_refresh: bool,
-    #[serde(rename = "searchLevel", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "searchLevel",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub search_level: String,
-    #[serde(rename = "thinkFrom", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "thinkFrom",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub think_from: String,
     #[serde(rename = "thinkTo", default, skip_serializing_if = "String::is_empty")]
     pub think_to: String,
@@ -97,7 +109,11 @@ pub struct FlightInfo {
     pub total: String,
     #[serde(rename = "cacheAge", default, skip_serializing_if = "String::is_empty")]
     pub cache_age: String,
-    #[serde(rename = "realModel", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "realModel",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub real_model: String,
     #[serde(rename = "cacheRead", default)]
     pub cache_read: i64,
@@ -157,9 +173,17 @@ pub struct LogData {
     pub full_store: bool,
     #[serde(rename = "hijackRisk", default, skip_serializing_if = "is_false")]
     pub hijack_risk: bool,
-    #[serde(rename = "hijackDetail", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "hijackDetail",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub hijack_detail: String,
-    #[serde(rename = "configError", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "configError",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub config_error: String,
     #[serde(rename = "classifierNoThink", default)]
     pub classifier_no_think: i64,
@@ -360,10 +384,12 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
     }
     // Only (conv_key, start) of finished rows is needed for the cache-age lookup; borrow the store
     // instead of deep-cloning every finished payload on each 500 ms poll.
-    let finished_by_id: HashMap<u64, (String, SystemTime)> = state
-        .recorder
-        .finished
-        .with_rows(|rows| rows.iter().map(|ff| (ff.id, (ff.conv_key.clone(), ff.start))).collect());
+    let finished_by_id: HashMap<u64, (String, SystemTime)> =
+        state.recorder.finished.with_rows(|rows| {
+            rows.iter()
+                .map(|ff| (ff.id, (ff.conv_key.clone(), ff.start)))
+                .collect()
+        });
     let now = SystemTime::now();
     for f in &flights {
         let ls = f.light_snapshot();
@@ -390,29 +416,17 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
             || f.compaction.load(Ordering::SeqCst)
             || ls.count_tokens
             || ls.search_marker;
-        if stage == STAGE_FORWARD
-            && !time_is_zero(f.start)
-            && ls.last_flight != 0
-            && !cache_side
-        {
+        if stage == STAGE_FORWARD && !time_is_zero(f.start) && ls.last_flight != 0 && !cache_side {
             let k = &ls.conv_key;
             if !k.is_empty() {
                 let mut p_start: Option<SystemTime> = None;
                 if let Some(p) = active_by_id.get(&ls.last_flight) {
                     let pk = p.conv_key();
-                    if !pk.is_empty()
-                        && &pk == k
-                        && !time_is_zero(p.start)
-                        && p.start < f.start
-                    {
+                    if !pk.is_empty() && &pk == k && !time_is_zero(p.start) && p.start < f.start {
                         p_start = Some(p.start);
                     }
                 } else if let Some((pk, pstart)) = finished_by_id.get(&ls.last_flight) {
-                    if !pk.is_empty()
-                        && pk == k
-                        && !time_is_zero(*pstart)
-                        && *pstart < f.start
-                    {
+                    if !pk.is_empty() && pk == k && !time_is_zero(*pstart) && *pstart < f.start {
                         p_start = Some(*pstart);
                     }
                 }
@@ -499,10 +513,8 @@ fn text_side_response(bytes: Vec<u8>, served: &str) -> ProxyResponse {
         http::HeaderValue::from_static("no-store"),
     );
     if let Ok(v) = http::HeaderValue::from_str(served) {
-        r.headers.insert(
-            http::header::HeaderName::from_static("x-proxy429-side"),
-            v,
-        );
+        r.headers
+            .insert(http::header::HeaderName::from_static("x-proxy429-side"), v);
     }
     r
 }
@@ -521,7 +533,10 @@ pub async fn handle_flight(state: &LogviewState, req: ProxyRequest) -> ProxyResp
             return http_plain_error(403, "full store is off");
         }
         let (up, down) = if let Some(f) = state.recorder.flights.get(id) {
-            (f.snapshot_full_content_opt(), f.snapshot_full_content_down_opt())
+            (
+                f.snapshot_full_content_opt(),
+                f.snapshot_full_content_down_opt(),
+            )
         } else {
             state.recorder.finished.with_rows(|rows| {
                 let mut found: (Option<Vec<u8>>, Option<Vec<u8>>) = (None, None);
@@ -654,7 +669,13 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
             match successor.get(&p.id) {
                 Some(cur) if child_start >= cur.start => {}
                 _ => {
-                    successor.insert(p.id, CacheAgeChild { start: child_start, finalized });
+                    successor.insert(
+                        p.id,
+                        CacheAgeChild {
+                            start: child_start,
+                            finalized,
+                        },
+                    );
                 }
             }
         };
@@ -684,7 +705,10 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
             let mut cache_age_final = false;
             if !ff.conv_key.is_empty() && !is_cache_side_row(ff) {
                 if let Some(succ) = successor.get(&ff.id) {
-                    cache_age = format!("[{}]", fmt_cache_age(system_time_diff_ns(succ.start, ff.start)));
+                    cache_age = format!(
+                        "[{}]",
+                        fmt_cache_age(system_time_diff_ns(succ.start, ff.start))
+                    );
                     cache_age_final = succ.finalized;
                 } else {
                     cache_age = fmt_cache_age(system_time_diff_ns(now, ff.start));
@@ -704,64 +728,162 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
             let mut m = serde_json::Map::with_capacity(44);
             m.insert("id".into(), serde_json::to_value(ff.id).unwrap());
             m.insert("model".into(), serde_json::to_value(&ff.model).unwrap());
-            m.insert("routeReason".into(), serde_json::to_value(ff.route_reason).unwrap());
-            m.insert("translated".into(), serde_json::to_value(&ff.translated).unwrap());
-            m.insert("countTokens".into(), serde_json::to_value(ff.count_tokens).unwrap());
+            m.insert(
+                "routeReason".into(),
+                serde_json::to_value(ff.route_reason).unwrap(),
+            );
+            m.insert(
+                "translated".into(),
+                serde_json::to_value(&ff.translated).unwrap(),
+            );
+            m.insert(
+                "countTokens".into(),
+                serde_json::to_value(ff.count_tokens).unwrap(),
+            );
             m.insert("think".into(), serde_json::to_value(&ff.think).unwrap());
             m.insert("last".into(), serde_json::to_value(ff.last_flight).unwrap());
             m.insert("status".into(), serde_json::to_value(ff.status).unwrap());
             m.insert("gaveUp".into(), serde_json::to_value(ff.gave_up).unwrap());
             m.insert("noStop".into(), serde_json::to_value(ff.no_stop).unwrap());
-            m.insert("searchGuard".into(), serde_json::to_value(ff.search_guard).unwrap());
-            m.insert("attempts".into(), serde_json::to_value(ff.attempts).unwrap());
+            m.insert(
+                "searchGuard".into(),
+                serde_json::to_value(ff.search_guard).unwrap(),
+            );
+            m.insert(
+                "attempts".into(),
+                serde_json::to_value(ff.attempts).unwrap(),
+            );
             m.insert("bytes".into(), serde_json::to_value(ff.bytes).unwrap());
             m.insert(
                 "tokens".into(),
-                serde_json::to_value(fmt_tokens(ff.tok_in, ff.tok_in_seen, ff.tok_out, ff.tok_out_seen)).unwrap(),
+                serde_json::to_value(fmt_tokens(
+                    ff.tok_in,
+                    ff.tok_in_seen,
+                    ff.tok_out,
+                    ff.tok_out_seen,
+                ))
+                .unwrap(),
             );
-            m.insert("total".into(), serde_json::to_value(fmt_ms(ff.total_ms)).unwrap());
+            m.insert(
+                "total".into(),
+                serde_json::to_value(fmt_ms(ff.total_ms)).unwrap(),
+            );
             m.insert("stage".into(), serde_json::to_value(ff.stage).unwrap());
-            m.insert("ended".into(), serde_json::to_value(format_hms_local(ff.ended)).unwrap());
+            m.insert(
+                "ended".into(),
+                serde_json::to_value(format_hms_local(ff.ended)).unwrap(),
+            );
             m.insert(
                 "hitRate".into(),
-                serde_json::to_value(cache_hit_rate(ff.cache_read, ff.in_tokens, ff.cache_creation)).unwrap(),
+                serde_json::to_value(cache_hit_rate(
+                    ff.cache_read,
+                    ff.in_tokens,
+                    ff.cache_creation,
+                ))
+                .unwrap(),
             );
             m.insert("cacheAge".into(), serde_json::to_value(&cache_age).unwrap());
-            m.insert("cacheAgeFinal".into(), serde_json::to_value(cache_age_final).unwrap());
-            m.insert("cacheRead".into(), serde_json::to_value(ff.cache_read).unwrap());
-            m.insert("cacheCreation".into(), serde_json::to_value(ff.cache_creation).unwrap());
-            m.insert("inTokens".into(), serde_json::to_value(ff.in_tokens).unwrap());
-            m.insert("outTokens".into(), serde_json::to_value(ff.out_tokens).unwrap());
-            m.insert("realModel".into(), serde_json::to_value(&ff.real_model).unwrap());
-            m.insert("firstByte".into(), serde_json::to_value(fmt_first_byte(ff.first_byte_ms)).unwrap());
+            m.insert(
+                "cacheAgeFinal".into(),
+                serde_json::to_value(cache_age_final).unwrap(),
+            );
+            m.insert(
+                "cacheRead".into(),
+                serde_json::to_value(ff.cache_read).unwrap(),
+            );
+            m.insert(
+                "cacheCreation".into(),
+                serde_json::to_value(ff.cache_creation).unwrap(),
+            );
+            m.insert(
+                "inTokens".into(),
+                serde_json::to_value(ff.in_tokens).unwrap(),
+            );
+            m.insert(
+                "outTokens".into(),
+                serde_json::to_value(ff.out_tokens).unwrap(),
+            );
+            m.insert(
+                "realModel".into(),
+                serde_json::to_value(&ff.real_model).unwrap(),
+            );
+            m.insert(
+                "firstByte".into(),
+                serde_json::to_value(fmt_first_byte(ff.first_byte_ms)).unwrap(),
+            );
             m.insert("tps".into(), serde_json::to_value(fmt_tps(ff.tps)).unwrap());
-            m.insert("searchPrompt".into(), serde_json::to_value(&ff.search_prompt).unwrap());
-            m.insert("searchMarker".into(), serde_json::to_value(ff.search_marker).unwrap());
-            m.insert("compaction".into(), serde_json::to_value(ff.compaction).unwrap());
-            m.insert("titleRefresh".into(), serde_json::to_value(ff.title_refresh).unwrap());
-            m.insert("compactSave".into(), serde_json::to_value(&compact_save).unwrap());
-            m.insert("compactSavePct".into(), serde_json::to_value(&compact_pct).unwrap());
-            m.insert("searchLevel".into(), serde_json::to_value(&ff.search_level).unwrap());
-            m.insert("thinkFrom".into(), serde_json::to_value(&ff.think_from).unwrap());
-            m.insert("thinkTo".into(), serde_json::to_value(&ff.think_to).unwrap());
+            m.insert(
+                "searchPrompt".into(),
+                serde_json::to_value(&ff.search_prompt).unwrap(),
+            );
+            m.insert(
+                "searchMarker".into(),
+                serde_json::to_value(ff.search_marker).unwrap(),
+            );
+            m.insert(
+                "compaction".into(),
+                serde_json::to_value(ff.compaction).unwrap(),
+            );
+            m.insert(
+                "titleRefresh".into(),
+                serde_json::to_value(ff.title_refresh).unwrap(),
+            );
+            m.insert(
+                "compactSave".into(),
+                serde_json::to_value(&compact_save).unwrap(),
+            );
+            m.insert(
+                "compactSavePct".into(),
+                serde_json::to_value(&compact_pct).unwrap(),
+            );
+            m.insert(
+                "searchLevel".into(),
+                serde_json::to_value(&ff.search_level).unwrap(),
+            );
+            m.insert(
+                "thinkFrom".into(),
+                serde_json::to_value(&ff.think_from).unwrap(),
+            );
+            m.insert(
+                "thinkTo".into(),
+                serde_json::to_value(&ff.think_to).unwrap(),
+            );
             m.insert("tools".into(), serde_json::to_value(&ff.tools).unwrap());
-            m.insert("stripped".into(), serde_json::to_value(ff.search_stripped).unwrap());
-            m.insert("reqTrunc".into(), serde_json::to_value(ff.req_truncated).unwrap());
-            m.insert("hasFull".into(), serde_json::to_value(ff.full_content.is_some()).unwrap());
-            m.insert("reqDown".into(), serde_json::to_value(ff.req_down.is_some()).unwrap());
-            m.insert("respDown".into(), serde_json::to_value(!ff.content_down.is_empty()).unwrap());
-            m.insert("reqDownTrunc".into(), serde_json::to_value(ff.req_down_truncated).unwrap());
-            m.insert("hasFullDown".into(), serde_json::to_value(ff.full_content_down.is_some()).unwrap());
+            m.insert(
+                "stripped".into(),
+                serde_json::to_value(ff.search_stripped).unwrap(),
+            );
+            m.insert(
+                "reqTrunc".into(),
+                serde_json::to_value(ff.req_truncated).unwrap(),
+            );
+            m.insert(
+                "hasFull".into(),
+                serde_json::to_value(ff.full_content.is_some()).unwrap(),
+            );
+            m.insert(
+                "reqDown".into(),
+                serde_json::to_value(ff.req_down.is_some()).unwrap(),
+            );
+            m.insert(
+                "respDown".into(),
+                serde_json::to_value(!ff.content_down.is_empty()).unwrap(),
+            );
+            m.insert(
+                "reqDownTrunc".into(),
+                serde_json::to_value(ff.req_down_truncated).unwrap(),
+            );
+            m.insert(
+                "hasFullDown".into(),
+                serde_json::to_value(ff.full_content_down.is_some()).unwrap(),
+            );
             out.push(serde_json::Value::Object(m));
         }
         out
     });
     let mut root = serde_json::Map::new();
     root.insert("list".to_string(), serde_json::Value::Array(out));
-    json_response(
-        go_json_encode(&serde_json::Value::Object(root)),
-        true,
-    )
+    json_response(go_json_encode(&serde_json::Value::Object(root)), true)
 }
 
 pub async fn handle_lineage(state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
@@ -862,7 +984,11 @@ pub async fn handle_lineage(state: &LogviewState, req: ProxyRequest) -> ProxyRes
     let mut models: Vec<LineageModelTotal> = Vec::new();
     for cid in &chain {
         let row = &rows[cid];
-        let model = if row.model.is_empty() { "-" } else { &row.model };
+        let model = if row.model.is_empty() {
+            "-"
+        } else {
+            &row.model
+        };
         let idx = match by_model.get(model) {
             Some(&idx) => idx,
             None => {
@@ -906,8 +1032,13 @@ pub async fn handle_finished_cap(state: &LogviewState, req: ProxyRequest) -> Pro
     };
     let n = raw_n.clamp(0, 200) as i32;
     state.recorder.finished.set_cap(n);
-    state.recorder.log_line(&format!("[flight] keep-finished set to {n}"));
-    json_response(go_json_encode(&serde_json::json!({"ok": true, "n": n})), false)
+    state
+        .recorder
+        .log_line(&format!("[flight] keep-finished set to {n}"));
+    json_response(
+        go_json_encode(&serde_json::json!({"ok": true, "n": n})),
+        false,
+    )
 }
 
 pub async fn handle_hijack_dismiss(state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
@@ -921,7 +1052,9 @@ pub async fn handle_hijack_dismiss(state: &LogviewState, req: ProxyRequest) -> P
         return http_plain_error(409, "no system-proxy note to dismiss");
     }
     state.platform.dismiss_proxy_hijack();
-    state.recorder.log_line("[proxycheck] status-page system-proxy note dismissed for this run");
+    state
+        .recorder
+        .log_line("[proxycheck] status-page system-proxy note dismissed for this run");
     json_response(go_json_encode(&serde_json::json!({"ok": true})), false)
 }
 

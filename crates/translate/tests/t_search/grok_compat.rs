@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use parking_lot::Mutex;
 use p429_jsonutil::{obj_str, to_int64};
 use p429_translate::test_internals as ti;
 use p429_translate::{anthropic_to_responses_object_opt, build_tool_registry, ToolRegistry};
+use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 
 fn sub_obj<'a>(m: &'a Map<String, Value>, k: &str) -> Option<&'a Map<String, Value>> {
@@ -58,20 +58,44 @@ fn test_grok_result_item_carries_paired_query() {
     let msg = grok_one_shot_search_msg(true);
     let resp = anthropic_to_responses_object_opt(&msg, "k3-256k", None, None, false);
     let items = find_ws_call_items(sub_arr(&resp, "output").expect("output array"));
-    assert_eq!(items.len(), 2, "web_search_call count = {}, want 2: {items:?}", items.len());
+    assert_eq!(
+        items.len(),
+        2,
+        "web_search_call count = {}, want 2: {items:?}",
+        items.len()
+    );
     let call = &items[0];
     let result = &items[1];
-    assert_eq!(obj_str(sub_obj(call, "action"), "query"), "grok 查询", "call query");
+    assert_eq!(
+        obj_str(sub_obj(call, "action"), "query"),
+        "grok 查询",
+        "call query"
+    );
     let action = sub_obj(result, "action").expect("result action object");
-    assert_eq!(obj_str(Some(action), "type"), "search", "result action.type");
-    assert_eq!(obj_str(Some(action), "query"), "grok 查询", "result action.query");
-    assert!(action.contains_key("query"), "result action missing query key: {action:?}");
+    assert_eq!(
+        obj_str(Some(action), "type"),
+        "search",
+        "result action.type"
+    );
+    assert_eq!(
+        obj_str(Some(action), "query"),
+        "grok 查询",
+        "result action.query"
+    );
+    assert!(
+        action.contains_key("query"),
+        "result action missing query key: {action:?}"
+    );
     assert_eq!(
         sub_arr(action, "sources").map(|a| a.len()),
         Some(3),
         "result sources count want 3: {action:?}"
     );
-    assert_eq!(obj_str(Some(result), "status"), "completed", "result status: {result:?}");
+    assert_eq!(
+        obj_str(Some(result), "status"),
+        "completed",
+        "result status: {result:?}"
+    );
     assert!(
         obj_str(Some(result), "id").starts_with("ws_resp_msg_g1_"),
         "result id/status: {result:?}"
@@ -94,9 +118,17 @@ fn test_grok_result_item_query_fallback() {
     .clone();
     let resp = anthropic_to_responses_object_opt(&msg, "k3-256k", None, None, false);
     let items = find_ws_call_items(sub_arr(&resp, "output").expect("output array"));
-    assert_eq!(items.len(), 1, "web_search_call count = {}, want 1", items.len());
+    assert_eq!(
+        items.len(),
+        1,
+        "web_search_call count = {}, want 1",
+        items.len()
+    );
     let action = sub_obj(&items[0], "action").expect("action object");
-    assert!(action.contains_key("query"), "orphan action missing query key: {action:?}");
+    assert!(
+        action.contains_key("query"),
+        "orphan action missing query key: {action:?}"
+    );
     assert_eq!(
         action.get("query"),
         Some(&Value::String(String::new())),
@@ -114,9 +146,18 @@ fn test_grok_stream_result_item_carries_paired_query() {
 
     let final_resp = conv.build_final_response();
     let items = find_ws_call_items(sub_arr(&final_resp, "output").expect("output array"));
-    assert_eq!(items.len(), 2, "web_search_call count = {}, want 2: {items:?}", items.len());
+    assert_eq!(
+        items.len(),
+        2,
+        "web_search_call count = {}, want 2: {items:?}",
+        items.len()
+    );
     let action = sub_obj(&items[1], "action").expect("action object");
-    assert_eq!(obj_str(Some(action), "query"), "测试查询", "stream result query: {action:?}");
+    assert_eq!(
+        obj_str(Some(action), "query"),
+        "测试查询",
+        "stream result query: {action:?}"
+    );
     assert_eq!(
         sub_arr(action, "sources").map(|a| a.len()),
         Some(1),
@@ -135,7 +176,12 @@ fn test_grok_stream_result_item_carries_paired_query() {
 fn test_grok_web_search_filters_mapping() {
     fn tool_of(tm: &Value) -> Map<String, Value> {
         let reg = build_tool_registry(std::slice::from_ref(tm));
-        assert_eq!(reg.tools.len(), 1, "tools len = {}, want 1", reg.tools.len());
+        assert_eq!(
+            reg.tools.len(),
+            1,
+            "tools len = {}, want 1",
+            reg.tools.len()
+        );
         reg.tools[0].as_object().expect("tool object").clone()
     }
     fn base(filters: Option<Value>) -> Value {
@@ -150,26 +196,59 @@ fn test_grok_web_search_filters_mapping() {
         "a.com", " b.com ", "", "bad/path", "x y", "*.Wild.com", ".dot.com",
         "https://scheme.com:8443/x?q=1", "1.2.3.4", "münchen.de", "trail.com.", "A.com"
     ]}))));
-    assert_eq!(obj_str(Some(&allowed), "type"), "web_search_20250305", "tool type");
-    let want_allowed = ["a.com", "b.com", "wild.com", "dot.com", "scheme.com/x", "trail.com"];
+    assert_eq!(
+        obj_str(Some(&allowed), "type"),
+        "web_search_20250305",
+        "tool type"
+    );
+    let want_allowed = [
+        "a.com",
+        "b.com",
+        "wild.com",
+        "dot.com",
+        "scheme.com/x",
+        "trail.com",
+    ];
     let got = sub_arr(&allowed, "allowed_domains").expect("allowed_domains array");
-    assert_eq!(got.len(), want_allowed.len(), "allowed_domains = {got:?}, want {want_allowed:?}");
+    assert_eq!(
+        got.len(),
+        want_allowed.len(),
+        "allowed_domains = {got:?}, want {want_allowed:?}"
+    );
     for (i, w) in want_allowed.iter().enumerate() {
-        assert_eq!(got[i].as_str(), Some(*w), "allowed_domains[{i}] = {:?}, want {w:?}", got[i]);
+        assert_eq!(
+            got[i].as_str(),
+            Some(*w),
+            "allowed_domains[{i}] = {:?}, want {w:?}",
+            got[i]
+        );
     }
-    assert!(!allowed.contains_key("blocked_domains"), "blocked_domains must not appear with allowlist only: {allowed:?}");
+    assert!(
+        !allowed.contains_key("blocked_domains"),
+        "blocked_domains must not appear with allowlist only: {allowed:?}"
+    );
 
     let blocked = tool_of(&base(Some(json!({"excluded_domains": ["evil.com"]}))));
     let got_b = sub_arr(&blocked, "blocked_domains").expect("blocked_domains array");
-    assert_eq!(got_b.len(), 1, "blocked_domains = {got_b:?}, want [evil.com]");
+    assert_eq!(
+        got_b.len(),
+        1,
+        "blocked_domains = {got_b:?}, want [evil.com]"
+    );
     assert_eq!(got_b[0].as_str(), Some("evil.com"));
-    assert!(!blocked.contains_key("allowed_domains"), "allowed_domains must not appear with blocklist only: {blocked:?}");
+    assert!(
+        !blocked.contains_key("allowed_domains"),
+        "allowed_domains must not appear with blocklist only: {blocked:?}"
+    );
 
     let both = tool_of(&base(Some(json!({
         "allowed_domains": ["ok.com"],
         "excluded_domains": ["evil.com"],
     }))));
-    assert!(!both.contains_key("blocked_domains"), "allowed wins when both present, no blocked_domains: {both:?}");
+    assert!(
+        !both.contains_key("blocked_domains"),
+        "allowed wins when both present, no blocked_domains: {both:?}"
+    );
     let got_both = sub_arr(&both, "allowed_domains").expect("both allowed_domains array");
     assert_eq!(got_both.len(), 1, "both.allowed_domains = {got_both:?}");
     assert_eq!(got_both[0].as_str(), Some("ok.com"));
@@ -178,15 +257,30 @@ fn test_grok_web_search_filters_mapping() {
         "allowed_domains": ["1.2.3.4"],
         "excluded_domains": ["evil.com"],
     }))));
-    assert!(!all_bad.contains_key("allowed_domains"), "unrepairable allowlist must omit allowed_domains: {all_bad:?}");
-    assert!(!all_bad.contains_key("blocked_domains"), "must never flip raw allowlist into blocked_domains: {all_bad:?}");
+    assert!(
+        !all_bad.contains_key("allowed_domains"),
+        "unrepairable allowlist must omit allowed_domains: {all_bad:?}"
+    );
+    assert!(
+        !all_bad.contains_key("blocked_domains"),
+        "must never flip raw allowlist into blocked_domains: {all_bad:?}"
+    );
 
     let blocked_all_bad = tool_of(&base(Some(json!({"excluded_domains": ["münchen.de"]}))));
-    assert!(!blocked_all_bad.contains_key("blocked_domains"), "all-bad blocklist must omit blocked_domains: {blocked_all_bad:?}");
+    assert!(
+        !blocked_all_bad.contains_key("blocked_domains"),
+        "all-bad blocklist must omit blocked_domains: {blocked_all_bad:?}"
+    );
 
     let plain = tool_of(&base(None));
-    assert!(!plain.contains_key("allowed_domains"), "no filters -> no allowed_domains: {plain:?}");
-    assert!(!plain.contains_key("blocked_domains"), "no filters -> no blocked_domains: {plain:?}");
+    assert!(
+        !plain.contains_key("allowed_domains"),
+        "no filters -> no allowed_domains: {plain:?}"
+    );
+    assert!(
+        !plain.contains_key("blocked_domains"),
+        "no filters -> no blocked_domains: {plain:?}"
+    );
 
     let preview = tool_of(&json!({
         "type": "web_search_preview", "max_uses": 3,
@@ -218,19 +312,45 @@ fn test_grok_url_citation_annotations() {
     }
     let msg_item = msg_item.expect("missing message item");
     let parts = sub_arr(&msg_item, "content").expect("message content array");
-    assert_eq!(parts.len(), 1, "message content count = {}, want 1", parts.len());
+    assert_eq!(
+        parts.len(),
+        1,
+        "message content count = {}, want 1",
+        parts.len()
+    );
     let part = parts[0].as_object().expect("part object");
     assert_eq!(obj_str(Some(part), "text"), "答案😀", "text changed");
     let anns = sub_arr(part, "annotations").expect("annotations array");
-    assert_eq!(anns.len(), 2, "annotations count = {}, want 2: {anns:?}", anns.len());
+    assert_eq!(
+        anns.len(),
+        2,
+        "annotations count = {}, want 2: {anns:?}",
+        anns.len()
+    );
     let a0 = anns[0].as_object().expect("ann0 object");
     assert_eq!(obj_str(Some(a0), "type"), "url_citation", "a0 type: {a0:?}");
-    assert_eq!(obj_str(Some(a0), "url"), "https://example.com/a", "a0 url: {a0:?}");
+    assert_eq!(
+        obj_str(Some(a0), "url"),
+        "https://example.com/a",
+        "a0 url: {a0:?}"
+    );
     assert_eq!(obj_str(Some(a0), "title"), "结果一", "a0 title: {a0:?}");
-    assert_eq!(to_int64(a0.get("start_index").unwrap_or(&Value::Null)), 0, "a0 start_index: {a0:?}");
-    assert_eq!(to_int64(a0.get("end_index").unwrap_or(&Value::Null)), 4, "a0 end_index: {a0:?}");
+    assert_eq!(
+        to_int64(a0.get("start_index").unwrap_or(&Value::Null)),
+        0,
+        "a0 start_index: {a0:?}"
+    );
+    assert_eq!(
+        to_int64(a0.get("end_index").unwrap_or(&Value::Null)),
+        4,
+        "a0 end_index: {a0:?}"
+    );
     let a1 = anns[1].as_object().expect("ann1 object");
-    assert_eq!(obj_str(Some(a1), "url"), "https://example.com/b", "a1 url: {a1:?}");
+    assert_eq!(
+        obj_str(Some(a1), "url"),
+        "https://example.com/b",
+        "a1 url: {a1:?}"
+    );
     assert_eq!(
         obj_str(Some(a1), "title"),
         "https://example.com/b",
@@ -269,9 +389,17 @@ fn test_grok_stream_url_citation_annotations() {
     }
     let part_done = part_done.expect("missing text block content_part.done");
     let anns = sub_arr(&part_done, "annotations").expect("partDone annotations array");
-    assert_eq!(anns.len(), 1, "content_part.done annotations want 1: {anns:?}");
+    assert_eq!(
+        anns.len(),
+        1,
+        "content_part.done annotations want 1: {anns:?}"
+    );
     let a = anns[0].as_object().expect("ann object");
-    assert_eq!(obj_str(Some(a), "type"), "url_citation", "content_part.done annotation type: {a:?}");
+    assert_eq!(
+        obj_str(Some(a), "type"),
+        "url_citation",
+        "content_part.done annotation type: {a:?}"
+    );
     assert_eq!(
         obj_str(Some(a), "url"),
         "https://example.com/a",
@@ -284,8 +412,16 @@ fn test_grok_stream_url_citation_annotations() {
         .and_then(|p| p.as_object())
         .expect("message content[0]");
     let item_anns = sub_arr(first_part, "annotations").expect("item annotations array");
-    assert_eq!(item_anns.len(), 1, "message item annotations want 1: {item_anns:?}");
-    assert_eq!(obj_str(Some(first_part), "text"), "答案在这", "stream text changed");
+    assert_eq!(
+        item_anns.len(),
+        1,
+        "message item annotations want 1: {item_anns:?}"
+    );
+    assert_eq!(
+        obj_str(Some(first_part), "text"),
+        "答案在这",
+        "stream text changed"
+    );
     crate::support::assert_seq_numbers_named(&names, &datas);
 }
 
@@ -324,21 +460,36 @@ fn test_grok_citation_dedupe_across_result_blocks() {
     }
     let part = part.expect("missing message item");
     let anns = sub_arr(&part, "annotations").expect("annotations array");
-    assert_eq!(anns.len(), 2, "annotations count = {}, want 2 (cross-block URL dedupe): {anns:?}", anns.len());
+    assert_eq!(
+        anns.len(),
+        2,
+        "annotations count = {}, want 2 (cross-block URL dedupe): {anns:?}",
+        anns.len()
+    );
     let a0 = anns[0].as_object().unwrap();
-    assert_eq!(obj_str(Some(a0), "url"), "https://a.com", "ann0 url: {a0:?}");
-    assert_eq!(obj_str(Some(a0), "title"), "A", "ann0 keeps first title: {a0:?}");
+    assert_eq!(
+        obj_str(Some(a0), "url"),
+        "https://a.com",
+        "ann0 url: {a0:?}"
+    );
+    assert_eq!(
+        obj_str(Some(a0), "title"),
+        "A",
+        "ann0 keeps first title: {a0:?}"
+    );
     let a1 = anns[1].as_object().unwrap();
-    assert_eq!(obj_str(Some(a1), "url"), "https://b.com", "ann1 url: {a1:?}");
+    assert_eq!(
+        obj_str(Some(a1), "url"),
+        "https://b.com",
+        "ann1 url: {a1:?}"
+    );
 }
 
 // Go TestGrokUnknownHostedToolDropped (responses_grok_compat_test.go:331-345)
 #[test]
 fn test_grok_unknown_hosted_tool_dropped() {
-    let reg: ToolRegistry = build_tool_registry(&[
-        json!({"type": "x_search"}),
-        json!({"type": "web_search"}),
-    ]);
+    let reg: ToolRegistry =
+        build_tool_registry(&[json!({"type": "x_search"}), json!({"type": "web_search"})]);
     assert_eq!(
         reg.tools.len(),
         1,
@@ -351,5 +502,10 @@ fn test_grok_unknown_hosted_tool_dropped() {
         "web_search_20250305",
         "kept tool type"
     );
-    assert_eq!(reg.specs.len(), 0, "specs len = {}, want 0", reg.specs.len());
+    assert_eq!(
+        reg.specs.len(),
+        0,
+        "specs len = {}, want 0",
+        reg.specs.len()
+    );
 }

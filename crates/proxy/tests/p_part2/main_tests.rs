@@ -74,8 +74,9 @@ fn test_parse_non_stream_usage() {
         "anthropic: ok={ok} in={inp} cr={cr} cc={cc} out={out} want 143/61568/7/5"
     );
     // OpenAI style (prompt_tokens/completion_tokens, no cache_*)
-    let (inp, cr, cc, out, ok) =
-        parse_non_stream_usage_go(br#"{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50}}"#);
+    let (inp, cr, cc, out, ok) = parse_non_stream_usage_go(
+        br#"{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50}}"#,
+    );
     assert!(
         ok && inp == 100 && cr == 0 && cc == 0 && out == 50,
         "openai: ok={ok} in={inp} cr={cr} cc={cc} out={out} want 100/0/0/50"
@@ -141,7 +142,11 @@ fn test_heat_slot_rotation() {
     let later = t0 + (HEAT_SLOTS as i64) * 15 * 60;
     heat.add(later, 1, 7, 8, 0, 0);
     let got = heat.at(later);
-    assert_eq!(got, [1, 7, 8, 0, 0], "过期槽未清零: {got:?}, want [1 7 8 0 0]");
+    assert_eq!(
+        got,
+        [1, 7, 8, 0, 0],
+        "过期槽未清零: {got:?}, want [1 7 8 0 0]"
+    );
     let got = heat.at(t0);
     assert_eq!(got, [0, 0, 0, 0, 0], "旧槽仍可读: {got:?}, want 全零");
 }
@@ -227,7 +232,8 @@ fn test_heat_legacy_json_migration() {
         slot
     );
     std::fs::write(&legacy, body.as_bytes()).unwrap_or_else(|e| panic!("write legacy: {e}"));
-    heat.load(unix_secs_now()).unwrap_or_else(|e| panic!("heatLoad: {e}"));
+    heat.load(unix_secs_now())
+        .unwrap_or_else(|e| panic!("heatLoad: {e}"));
     let got = heat.at(slot * 900);
     assert_eq!(
         got,
@@ -239,11 +245,7 @@ fn test_heat_legacy_json_migration() {
         "迁移后旧 heatmap.json 应消失(否则仍会被配置切换枚举识别)"
     );
     let dat = heat.path().expect("heat path");
-    assert!(
-        dat.exists(),
-        "迁移后应存在 heatmap.dat: {}",
-        dat.display()
-    );
+    assert!(dat.exists(), "迁移后应存在 heatmap.dat: {}", dat.display());
 }
 
 // TestMarkClientGone499 verifies archived status codes follow upstream bookkeeping: 499 only asks "did the upstream finish sending"
@@ -259,8 +261,7 @@ fn test_mark_client_gone_499() {
         }
         mark_client_gone(&f, cancel_ctx);
         rig.app.recorder.add_finished(&f);
-        rig
-            .app
+        rig.app
             .recorder
             .finished
             .snapshot()
@@ -507,7 +508,10 @@ fn test_maybe_rewrite_classifier_low_already_off_and_already_low_pass_through() 
         bare
     );
     let rw = stats.classifier_rewrites.load(Ordering::SeqCst);
-    assert_eq!(rw, 1, "rewrites={rw} want 1 (only the bare body is rewritten)");
+    assert_eq!(
+        rw, 1,
+        "rewrites={rw} want 1 (only the bare body is rewritten)"
+    );
 }
 
 // TestHasCatchAllRoute verifies the pattern:"*" catch-all determination (with a catch-all, the top-level upstream may be empty).
@@ -802,7 +806,11 @@ async fn test_image_fallback_not_text_only() {
     .await;
     drop(resp);
 
-    assert_eq!(fb.hit_count(), 0, "不应命中多模态兜底（目标模型非 text_only）");
+    assert_eq!(
+        fb.hit_count(),
+        0,
+        "不应命中多模态兜底（目标模型非 text_only）"
+    );
     assert!(route_called.load(Ordering::SeqCst), "应命中原 route 上游");
 }
 
@@ -900,7 +908,10 @@ async fn test_no_route_fallback() {
         (g.called, g.model.clone(), g.auth.clone())
     };
     assert!(called, "应命中默认上游");
-    assert_eq!(model, "glm-5.2", "model = {model:?}, want glm-5.2（未路由不应改 model）");
+    assert_eq!(
+        model, "glm-5.2",
+        "model = {model:?}, want glm-5.2（未路由不应改 model）"
+    );
     assert_eq!(
         auth, "Bearer client-token-xxx",
         "Authorization = {auth:?}, want 透传客户端 token"
@@ -921,10 +932,7 @@ fn test_load_config_enum_validation() {
     };
     let check_err = |name: &str, body: &str, ctx: &str| {
         let p = rig.temp.write_named(name, body);
-        assert!(
-            p429_config::load_config(&p).is_err(),
-            "{ctx}: {body}"
-        );
+        assert!(p429_config::load_config(&p).is_err(), "{ctx}: {body}");
     };
 
     check_ok(
@@ -997,7 +1005,10 @@ fn test_load_config_enum_validation() {
 fn test_load_config_removed_keys() {
     let rig = ProxyRig::new();
     let cases: [(&str, &str); 3] = [
-        ("classifier_thinking_disabled", r#""classifier_thinking": "off""#),
+        (
+            "classifier_thinking_disabled",
+            r#""classifier_thinking": "off""#,
+        ),
         ("classifier_max_tokens", "no longer modified"),
         ("translateNone2Low", "convertOff2Low"),
     ];
@@ -1037,7 +1048,9 @@ fn test_load_config_search_fallback_thinking_validation() {
         let body = format!(
             "{{\"upstream\":\"http://x\",\"search_fallback\":{{\"url\":\"http://y\",\"thinking\":\"{v}\"}}}}"
         );
-        let p = rig.temp.write_named(&format!("sf-thinking-{i}.json"), &body);
+        let p = rig
+            .temp
+            .write_named(&format!("sf-thinking-{i}.json"), &body);
         if let Err(e) = p429_config::load_config(&p) {
             panic!("search_fallback thinking={v:?} should be legal: {e}");
         }
@@ -1060,7 +1073,9 @@ fn test_load_config_thinking_validation() {
         let body = format!(
             "{{\"upstream\":\"http://x\",\"routes\":[{{\"pattern\":\"m*\",\"url\":\"http://y\",\"thinking\":\"{v}\"}}]}}"
         );
-        let p = rig.temp.write_named(&format!("route-thinking-{i}.json"), &body);
+        let p = rig
+            .temp
+            .write_named(&format!("route-thinking-{i}.json"), &body);
         if let Err(e) = p429_config::load_config(&p) {
             panic!("thinking={v:?} 应合法: {e}");
         }
@@ -1087,7 +1102,8 @@ fn test_no_tray_flag_registered() {
     let enabled = parse_cli_args(&["-no-tray".to_string()])
         .expect("缺少 -no-tray 标志：无头模式（CI/冒烟）需要它关闭托盘");
     assert!(enabled.no_tray, "-no-tray must enable no_tray");
-    let disabled = parse_cli_args(&["-no-tray=false".to_string()]).expect("-no-tray=false must parse");
+    let disabled =
+        parse_cli_args(&["-no-tray=false".to_string()]).expect("-no-tray=false must parse");
     assert!(!disabled.no_tray, "-no-tray=false must keep no_tray false");
 }
 
@@ -1111,7 +1127,8 @@ fn test_parse_config_pattern_array_array_expands_in_place_preserving_order_and_f
     let want = ["pre*", "*fable*", "*opus*", "post*"];
     for (i, p) in want.iter().enumerate() {
         assert_eq!(
-            c.routes[i].pattern, *p,
+            c.routes[i].pattern,
+            *p,
             "route #{} pattern = {:?}, want {:?}",
             i + 1,
             c.routes[i].pattern,
@@ -1120,9 +1137,7 @@ fn test_parse_config_pattern_array_array_expands_in_place_preserving_order_and_f
     }
     for i in [1usize, 2] {
         assert!(
-            c.routes[i].url == "http://kimi"
-                && c.routes[i].api == "k"
-                && c.routes[i].model == "k3",
+            c.routes[i].url == "http://kimi" && c.routes[i].api == "k" && c.routes[i].model == "k3",
             "copy {i} lost fields: url={:?} api={:?} model={:?}",
             c.routes[i].url,
             c.routes[i].api,
@@ -1166,7 +1181,12 @@ fn test_parse_config_pattern_array_empty_array_rejected() {
 
 #[test]
 fn test_parse_config_pattern_array_non_string_member_rejected() {
-    for bad in [r#"["a", 5]"#, r#"["a", null]"#, r#"["a", ["b"]]"#, r#"["a", true]"#] {
+    for bad in [
+        r#"["a", 5]"#,
+        r#"["a", null]"#,
+        r#"["a", ["b"]]"#,
+        r#"["a", true]"#,
+    ] {
         let data = format!(
             "{{\"upstream\": \"http://d\", \"routes\": [{{\"pattern\": {bad}, \"url\": \"http://x\"}}]}}"
         );
@@ -1194,7 +1214,10 @@ fn test_parse_config_pattern_array_single_missing_and_null_patterns_untouched() 
             && c.routes[1].pattern == ""
             && c.routes[2].pattern == "",
         "unexpected routes: {:?}",
-        c.routes.iter().map(|r| r.pattern.clone()).collect::<Vec<_>>()
+        c.routes
+            .iter()
+            .map(|r| r.pattern.clone())
+            .collect::<Vec<_>>()
     );
 }
 
@@ -1210,8 +1233,7 @@ fn test_parse_config_pattern_array_catch_all_inside_array_counts() {
 
 #[test]
 fn test_parse_config_pattern_array_reserved_name_disables_only_that_copy() {
-    let data =
-        r#"{"upstream": "http://d", "routes": [{"pattern": ["Fallback", "*opus*"], "url": "http://kimi"}]}"#;
+    let data = r#"{"upstream": "http://d", "routes": [{"pattern": ["Fallback", "*opus*"], "url": "http://kimi"}]}"#;
     let c = parse_config_ok(data);
     assert_eq!(c.routes.len(), 2, "want 2 copies, got {}", c.routes.len());
     let rr = p429_config::match_route_rule(&c, "Fallback");
@@ -1237,11 +1259,12 @@ fn test_parse_config_pattern_array_vars_inside_pattern_array_resolved_before_exp
 		}"#;
     let c = parse_config_ok(data);
     assert!(
-        c.routes.len() == 2
-            && c.routes[0].pattern == "*fable*"
-            && c.routes[1].pattern == "*opus*",
+        c.routes.len() == 2 && c.routes[0].pattern == "*fable*" && c.routes[1].pattern == "*opus*",
         "vars not resolved in pattern array: {:?}",
-        c.routes.iter().map(|r| r.pattern.clone()).collect::<Vec<_>>()
+        c.routes
+            .iter()
+            .map(|r| r.pattern.clone())
+            .collect::<Vec<_>>()
     );
 }
 
@@ -1282,7 +1305,11 @@ fn test_parse_config_vars_shared_reference_and_nesting() {
         c.routes[1].api
     );
     let sf_api = c.search_fallback.as_ref().map(|sf| sf.api.clone());
-    assert_eq!(sf_api.as_deref(), Some("smoke"), "search_fallback.api = {sf_api:?}, want smoke");
+    assert_eq!(
+        sf_api.as_deref(),
+        Some("smoke"),
+        "search_fallback.api = {sf_api:?}, want smoke"
+    );
     assert_eq!(
         c.vars.get("A").map(String::as_str),
         Some("sk-x"),
@@ -1293,7 +1320,9 @@ fn test_parse_config_vars_shared_reference_and_nesting() {
 
 #[test]
 fn test_parse_config_vars_undefined_variable_names_the_path() {
-    let err = parse_config_err(r#"{"routes": [{"pattern": "a", "url": "http://h", "api": "$KIMI_KET"}]}"#);
+    let err = parse_config_err(
+        r#"{"routes": [{"pattern": "a", "url": "http://h", "api": "$KIMI_KET"}]}"#,
+    );
     for sub in [r#"undefined variable "KIMI_KET""#, "routes[0].api"] {
         assert!(err.contains(sub), "error {err:?} missing {sub:?}");
     }
@@ -1302,7 +1331,10 @@ fn test_parse_config_vars_undefined_variable_names_the_path() {
 #[test]
 fn test_parse_config_vars_undefined_inside_vars_names_vars_path() {
     let err = parse_config_err(r#"{"vars": {"A": "$NOPE"}, "routes": []}"#);
-    assert!(err.contains("vars.A"), "want error naming vars.A, got {err}");
+    assert!(
+        err.contains("vars.A"),
+        "want error naming vars.A, got {err}"
+    );
 }
 
 #[test]

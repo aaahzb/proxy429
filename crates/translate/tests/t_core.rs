@@ -17,8 +17,8 @@ use p429_translate::test_internals as ti;
 use p429_translate::{
     anthropic_to_responses_object_opt, build_tool_registry, chat_completions_handler,
     convert_input_to_messages, decode_thinking_envelope, effort_to_thinking_budget,
-    encode_thinking_envelope, responses_handler, responses_think_mode, responses_to_anthropic,
-    responses_to_anthropic_triple, responses_router, serve_chat_completions, serve_responses,
+    encode_thinking_envelope, responses_handler, responses_router, responses_think_mode,
+    responses_to_anthropic, responses_to_anthropic_triple, serve_chat_completions, serve_responses,
     strip_search_query_echo, ByteSink, TranslatingWriter,
 };
 use serde_json::{json, Map, Value};
@@ -109,12 +109,20 @@ fn router_req_with_peer(
 ) -> axum::extract::Request {
     let mut req = axum_req(method, path, headers, body);
     let addr: SocketAddr = peer.parse().expect("valid peer SocketAddr");
-    req.extensions_mut().insert(axum::extract::ConnectInfo(addr));
+    req.extensions_mut()
+        .insert(axum::extract::ConnectInfo(addr));
     req
 }
 
-async fn oneshot(router: &axum::Router<()>, req: axum::extract::Request) -> (u16, HeaderMap, Vec<u8>) {
-    let resp = router.clone().oneshot(req).await.expect("router oneshot succeeds");
+async fn oneshot(
+    router: &axum::Router<()>,
+    req: axum::extract::Request,
+) -> (u16, HeaderMap, Vec<u8>) {
+    let resp = router
+        .clone()
+        .oneshot(req)
+        .await
+        .expect("router oneshot succeeds");
     let status = resp.status().as_u16();
     let headers = resp.headers().clone();
     let body = axum::body::to_bytes(resp.into_body(), 64 << 20)
@@ -132,10 +140,16 @@ fn assert_inner_request(cap: &ProxyRequest, is_chat: bool, orig_body: &str) {
         TranslatedKind::Responses
     };
     assert_eq!(cap.meta.translated, want_kind, "meta.translated");
-    assert_eq!(cap.meta.translated.as_str(), if is_chat { "chat" } else { "responses" });
+    assert_eq!(
+        cap.meta.translated.as_str(),
+        if is_chat { "chat" } else { "responses" }
+    );
     assert_eq!(header_str(&cap.headers, "content-type"), "application/json");
     assert_eq!(header_str(&cap.headers, "anthropic-version"), "2023-06-01");
-    assert_eq!(header_str(&cap.headers, "authorization"), "Bearer endpoint-auth");
+    assert_eq!(
+        header_str(&cap.headers, "authorization"),
+        "Bearer endpoint-auth"
+    );
     assert_eq!(header_str(&cap.headers, "x-api-key"), "endpoint-x-key");
     for banned in [
         "openai-beta",
@@ -188,7 +202,10 @@ fn assert_stream_response(st: u16, h: &HeaderMap, body: &[u8], is_chat: bool) {
     assert_eq!(header_str(h, "connection"), "keep-alive");
     let text = String::from_utf8_lossy(body);
     if is_chat {
-        assert!(text.contains("chat.completion.chunk"), "chat SSE body: {text}");
+        assert!(
+            text.contains("chat.completion.chunk"),
+            "chat SSE body: {text}"
+        );
         assert!(text.contains("data: [DONE]"), "chat SSE [DONE]: {text}");
         assert!(text.contains("答案在这"), "chat SSE text: {text}");
     } else {
@@ -211,7 +228,12 @@ fn assert_nonstream_response(
     want_text: &str,
     expect_all_blocks: bool,
 ) {
-    assert_eq!(st, 200, "non-stream status: {}", String::from_utf8_lossy(body));
+    assert_eq!(
+        st,
+        200,
+        "non-stream status: {}",
+        String::from_utf8_lossy(body)
+    );
     assert_eq!(header_str(h, "content-type"), "application/json");
     let v: Value = serde_json::from_slice(body).expect("non-stream body is valid JSON");
     if is_chat {
@@ -250,13 +272,24 @@ fn assert_403(st: u16, h: &HeaderMap, body: &[u8]) {
 }
 
 fn assert_400_invalid_json(st: u16, h: &HeaderMap, body: &[u8]) {
-    assert_eq!(st, 400, "invalid JSON status: {}", String::from_utf8_lossy(body));
+    assert_eq!(
+        st,
+        400,
+        "invalid JSON status: {}",
+        String::from_utf8_lossy(body)
+    );
     assert_eq!(header_str(h, "content-type"), "application/json");
-    assert!(body.ends_with(b"\n"), "Go json.Encoder trailing newline: {body:?}");
+    assert!(
+        body.ends_with(b"\n"),
+        "Go json.Encoder trailing newline: {body:?}"
+    );
     let v: Value = serde_json::from_slice(body).expect("400 body is JSON");
     assert_eq!(v["error"]["type"], json!("invalid_request_error"));
     let msg = v["error"]["message"].as_str().unwrap_or("");
-    assert!(msg.starts_with("invalid JSON:"), "invalid JSON message: {msg}");
+    assert!(
+        msg.starts_with("invalid JSON:"),
+        "invalid JSON message: {msg}"
+    );
 }
 
 fn nonstream_anthropic_json() -> String {
@@ -323,7 +356,8 @@ async fn verify_endpoint_contract(path: &str) {
             router_req_with_peer("POST", path, "192.0.2.9:1234", req_headers, stream_req),
             {
                 let mut r = remote_req("POST", path, "10.1.2.3:4567", stream_req);
-                r.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                r.headers_mut()
+                    .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 r
             },
         ] {
@@ -347,7 +381,10 @@ async fn verify_endpoint_contract(path: &str) {
         let caps = rig.captured.lock();
         assert_eq!(caps.len(), 1);
         assert_inner_request(&caps[0], is_chat, nonstream_req);
-        assert_eq!(caps[0].meta.conv_id, if is_chat { "" } else { "conv-endpoint" });
+        assert_eq!(
+            caps[0].meta.conv_id,
+            if is_chat { "" } else { "conv-endpoint" }
+        );
     }
 
     // 3. Non-stream client with non-stream upstream application/json body.
@@ -407,23 +444,37 @@ async fn verify_endpoint_contract(path: &str) {
             .await
             .expect("serve_responses returns Ok")
         };
-        let (st, h, b) = direct_resp.collect(1 << 20).await.expect("collect direct 403");
+        let (st, h, b) = direct_resp
+            .collect(1 << 20)
+            .await
+            .expect("collect direct 403");
         assert_403(st.as_u16(), &h, &b);
 
         let ok_resp = if is_chat {
             let mut r = local_proxy_req("POST", path, stream_req);
-            r.headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-            r.headers.insert(http::header::AUTHORIZATION, HeaderValue::from_static("Bearer endpoint-auth"));
+            r.headers
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            r.headers.insert(
+                http::header::AUTHORIZATION,
+                HeaderValue::from_static("Bearer endpoint-auth"),
+            );
             serve_chat_completions(state, inner_next, r).await.unwrap()
         } else {
             let mut r = local_proxy_req("POST", path, stream_req);
-            r.headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-            r.headers.insert(http::header::AUTHORIZATION, HeaderValue::from_static("Bearer endpoint-auth"));
+            r.headers
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            r.headers.insert(
+                http::header::AUTHORIZATION,
+                HeaderValue::from_static("Bearer endpoint-auth"),
+            );
             serve_responses(state, inner_next, r).await.unwrap()
         };
         assert_eq!(ok_resp.status.as_u16(), 200);
         assert_eq!(
-            ok_resp.headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            ok_resp
+                .headers
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
             Some("text/event-stream")
         );
         let (_s, _h, b) = ok_resp.collect(64 << 20).await.unwrap();
@@ -460,11 +511,15 @@ async fn verify_endpoint_contract(path: &str) {
             .expect("HTTP POST stream");
         assert_eq!(resp.status().as_u16(), 200);
         assert_eq!(
-            resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            resp.headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
             Some("text/event-stream")
         );
         assert_eq!(
-            resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+            resp.headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
             Some("no-cache")
         );
         let text = resp.text().await.expect("read SSE text");
@@ -495,7 +550,9 @@ async fn verify_endpoint_contract(path: &str) {
         let resp = client.get(&url).send().await.expect("HTTP GET 405");
         assert_eq!(resp.status().as_u16(), 405);
         assert_eq!(
-            resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            resp.headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
             Some("application/json")
         );
         assert_eq!(resp.bytes().await.unwrap().as_ref(), ERR_405_BODY);
@@ -513,20 +570,36 @@ async fn verify_endpoint_contract(path: &str) {
             .expect("HTTP POST invalid JSON");
         assert_eq!(resp.status().as_u16(), 400);
         assert_eq!(
-            resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            resp.headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
             Some("application/json")
         );
         let body = resp.text().await.unwrap();
-        assert!(body.contains("\"type\":\"invalid_request_error\""), "{body}");
+        assert!(
+            body.contains("\"type\":\"invalid_request_error\""),
+            "{body}"
+        );
         assert!(body.contains("\"message\":\"invalid JSON:"), "{body}");
 
         {
             let caps = rig.captured.lock();
-            assert_eq!(caps.len(), 2, "only the two POST requests reach /v1/messages");
-            assert!(caps[0].remote_addr.starts_with("127.0.0.1:"), "ConnectInfo peer local: {}", caps[0].remote_addr);
+            assert_eq!(
+                caps.len(),
+                2,
+                "only the two POST requests reach /v1/messages"
+            );
+            assert!(
+                caps[0].remote_addr.starts_with("127.0.0.1:"),
+                "ConnectInfo peer local: {}",
+                caps[0].remote_addr
+            );
             assert_eq!(caps[0].header("authorization"), "Bearer endpoint-auth");
             assert_eq!(caps[0].header("openai-beta"), "");
-            assert_eq!(caps[0].meta.translated.as_str(), if is_chat { "chat" } else { "responses" });
+            assert_eq!(
+                caps[0].meta.translated.as_str(),
+                if is_chat { "chat" } else { "responses" }
+            );
             let anth: Value = parse_go_value(&caps[0].body).unwrap();
             assert_eq!(anth["stream"], json!(true));
             assert_eq!(caps[1].meta.translated, caps[0].meta.translated);
@@ -620,7 +693,12 @@ fn test_responses_to_anthropic_function_call_merging() {
     }));
     let (out, _reg) = responses_to_anthropic(&body).unwrap_or_else(|e| panic!("err: {e}"));
     let msgs = msgs_of(&out);
-    assert_eq!(msgs.len(), 3, "messages len={} want 3: {msgs:?}", msgs.len());
+    assert_eq!(
+        msgs.len(),
+        3,
+        "messages len={} want 3: {msgs:?}",
+        msgs.len()
+    );
     let asst = &msgs[1];
     assert_eq!(obj_str(Some(asst), "role"), "assistant");
     let blocks = m_arr(asst, "content");
@@ -630,7 +708,11 @@ fn test_responses_to_anthropic_function_call_merging() {
     assert_eq!(obj_str(Some(b0), "id"), "c1");
     let user = &msgs[2];
     let results = ti::message_block_ids(user, "tool_result", "tool_use_id");
-    assert_eq!(results, vec!["c1".to_string(), "c2".to_string()], "merged tool_result ids");
+    assert_eq!(
+        results,
+        vec!["c1".to_string(), "c2".to_string()],
+        "merged tool_result ids"
+    );
 }
 
 // Go TestResponsesToAnthropicOrphanOutputDropped (responses_test.go:95-116).
@@ -727,7 +809,11 @@ fn test_responses_to_anthropic_thinking_budget() {
     let (out, _reg) = responses_to_anthropic(&body).unwrap_or_else(|e| panic!("err: {e}"));
     let th = m_obj(&out, "thinking");
     assert_eq!(obj_str(Some(th), "type"), "enabled");
-    assert_eq!(i64_of(th, "budget_tokens"), 16000, "budget clamped to max_tokens/2");
+    assert_eq!(
+        i64_of(th, "budget_tokens"),
+        16000,
+        "budget clamped to max_tokens/2"
+    );
 }
 
 // Go TestResponsesToAnthropicThinkStyleOverride (responses_test.go:210-273).
@@ -754,7 +840,10 @@ fn test_responses_to_anthropic_think_style_override() {
     .unwrap_or_else(|e| panic!("auto err: {e}"));
     let th = m_obj(&out, "thinking");
     assert_eq!(obj_str(Some(th), "type"), "adaptive");
-    assert_eq!(obj_str(Some(m_obj(&out, "output_config")), "effort"), "high");
+    assert_eq!(
+        obj_str(Some(m_obj(&out, "output_config")), "effort"),
+        "high"
+    );
 
     // budget forced on adaptive-table alias -> enabled + 16000 capped, no output_config.
     let (out, _, _) = responses_to_anthropic_triple(
@@ -789,7 +878,10 @@ fn test_responses_to_anthropic_think_style_override() {
     .unwrap_or_else(|e| panic!("adaptive err: {e}"));
     let th = m_obj(&out, "thinking");
     assert_eq!(obj_str(Some(th), "type"), "adaptive");
-    assert_eq!(obj_str(Some(m_obj(&out, "output_config")), "effort"), "high");
+    assert_eq!(
+        obj_str(Some(m_obj(&out, "output_config")), "effort"),
+        "high"
+    );
 
     // forced adaptive + explicit off -> disabled.
     let (out, _, _) = responses_to_anthropic_triple(
@@ -898,7 +990,8 @@ fn test_responses_to_anthropic_tool_choice_and_tools() {
     let tc = m_obj(&out, "tool_choice");
     assert_eq!(obj_str(Some(tc), "type"), "any");
     assert_eq!(
-        tc.get("disable_parallel_tool_use").and_then(|v| v.as_bool()),
+        tc.get("disable_parallel_tool_use")
+            .and_then(|v| v.as_bool()),
         Some(true),
         "parallel_tool_calls=false sets disable_parallel_tool_use"
     );
@@ -913,7 +1006,10 @@ fn test_thinking_envelope_round_trip() {
         "signature": "sig_abc"
     }));
     let enc = encode_thinking_envelope(&blk);
-    assert!(enc.starts_with(ti::THINKING_ENVELOPE_PREFIX), "enc={enc:?} missing prefix");
+    assert!(
+        enc.starts_with(ti::THINKING_ENVELOPE_PREFIX),
+        "enc={enc:?} missing prefix"
+    );
     let dec = decode_thinking_envelope(&enc).expect("decode thinking envelope");
     assert_eq!(obj_str(Some(&dec), "thinking"), "先想一想");
     assert_eq!(obj_str(Some(&dec), "signature"), "sig_abc");
@@ -946,7 +1042,12 @@ fn test_anthropic_to_responses_object() {
     assert_eq!(obj_str(Some(&out), "status"), "completed");
     assert_eq!(obj_str(Some(&out), "model"), "deepseek-v4-flash");
     let output = m_arr(&out, "output");
-    assert_eq!(output.len(), 3, "output len={} want 3: {output:?}", output.len());
+    assert_eq!(
+        output.len(),
+        3,
+        "output len={} want 3: {output:?}",
+        output.len()
+    );
     let rs = map_obj(&output[0]);
     assert_eq!(obj_str(Some(rs), "type"), "reasoning");
     assert!(!obj_str(Some(rs), "encrypted_content").is_empty());
@@ -962,7 +1063,10 @@ fn test_anthropic_to_responses_object() {
     let usage = m_obj(&out, "usage");
     assert_eq!(i64_of(usage, "input_tokens"), 88, "input 77+11 cache");
     assert_eq!(i64_of(usage, "output_tokens"), 9);
-    assert_eq!(i64_of(m_obj(usage, "input_tokens_details"), "cached_tokens"), 11);
+    assert_eq!(
+        i64_of(m_obj(usage, "input_tokens_details"), "cached_tokens"),
+        11
+    );
 }
 
 // Go TestAnthToRespStreamAllBlocks (responses_test.go:440-518).
@@ -995,12 +1099,18 @@ fn test_anth_to_resp_stream_all_blocks() {
 
     let final_obj = conv.build_final_response();
     let output = m_arr(&final_obj, "output");
-    assert_eq!(output.len(), 5, "output 数={} want 5: {output:?}", output.len());
+    assert_eq!(
+        output.len(),
+        5,
+        "output 数={} want 5: {output:?}",
+        output.len()
+    );
 
     let rs = map_obj(&output[0]);
     let dec = decode_thinking_envelope(obj_str(Some(rs), "encrypted_content"));
     assert!(
-        dec.as_ref().is_some_and(|d| obj_str(Some(d), "signature") == "sig_abc"),
+        dec.as_ref()
+            .is_some_and(|d| obj_str(Some(d), "signature") == "sig_abc"),
         "reasoning envelope must restore signature sig_abc: {dec:?}"
     );
 
@@ -1013,7 +1123,10 @@ fn test_anth_to_resp_stream_all_blocks() {
     assert_eq!(ws_actions.len(), 2, "web_search_call count: {ws_actions:?}");
     assert_eq!(obj_str(Some(ws_actions[0]), "query"), "测试查询");
     assert_eq!(
-        ws_actions[1].get("sources").and_then(|v| v.as_array()).map_or(0, |a| a.len()),
+        ws_actions[1]
+            .get("sources")
+            .and_then(|v| v.as_array())
+            .map_or(0, |a| a.len()),
         1,
         "search result action sources: {ws_actions:?}"
     );
@@ -1045,8 +1158,14 @@ fn test_anth_to_resp_stream_drops_empty_search_triplet() {
     assert!(conv.completed, "流未完成");
 
     let joined = events.lock().join("");
-    assert!(!joined.contains("Search results for query"), "preamble leaked");
-    assert!(!joined.contains("web_search_call"), "empty search call leaked");
+    assert!(
+        !joined.contains("Search results for query"),
+        "preamble leaked"
+    );
+    assert!(
+        !joined.contains("web_search_call"),
+        "empty search call leaked"
+    );
     assert!(joined.contains("答案"), "body text preserved: {joined}");
 
     let final_obj = conv.build_final_response();
@@ -1087,8 +1206,19 @@ fn test_anth_to_resp_stream_strips_repeated_preamble() {
     let sse = build_preamble_fragment_sse(
         "msg_k4",
         &[
-            "Search", " results", " for", " query", ":", " Search", " results", " for", " query",
-            ":", " ", "我", "确认一下",
+            "Search",
+            " results",
+            " for",
+            " query",
+            ":",
+            " Search",
+            " results",
+            " for",
+            " query",
+            ":",
+            " ",
+            "我",
+            "确认一下",
         ],
     );
     let events: Arc<parking_lot::Mutex<Vec<String>>> =
@@ -1105,12 +1235,16 @@ fn test_anth_to_resp_stream_strips_repeated_preamble() {
                 continue;
             }
             let payload = line.strip_prefix("data: ").expect("data prefix");
-            if let Some(m) = parse_go_value(payload.as_bytes()).and_then(|v| v.as_object().cloned()) {
+            if let Some(m) = parse_go_value(payload.as_bytes()).and_then(|v| v.as_object().cloned())
+            {
                 deltas.push_str(obj_str(Some(&m), "delta"));
             }
         }
     }
-    assert_eq!(deltas, "我确认一下", "delta concat must drop repeated preambles");
+    assert_eq!(
+        deltas, "我确认一下",
+        "delta concat must drop repeated preambles"
+    );
 
     let final_obj = conv.build_final_response();
     let output = m_arr(&final_obj, "output");
@@ -1124,7 +1258,9 @@ fn test_anth_to_resp_stream_strips_repeated_preamble() {
 fn test_anth_to_resp_stream_drops_search_query_echo() {
     let sse = build_preamble_fragment_sse(
         "msg_k5",
-        &["Search", " results", " for", " query", ": ", "广州", " 天气"],
+        &[
+            "Search", " results", " for", " query", ": ", "广州", " 天气",
+        ],
     );
     let events: Arc<parking_lot::Mutex<Vec<String>>> =
         Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -1138,9 +1274,16 @@ fn test_anth_to_resp_stream_drops_search_query_echo() {
         !joined.contains("Search results for query") && !joined.contains("广州"),
         "query echo line must be fully deleted: {joined}"
     );
-    assert!(!joined.contains("output_text"), "pure echo block emits no output_text");
+    assert!(
+        !joined.contains("output_text"),
+        "pure echo block emits no output_text"
+    );
     let final_obj = conv.build_final_response();
-    assert_eq!(m_arr(&final_obj, "output").len(), 0, "pure echo block yields 0 outputs");
+    assert_eq!(
+        m_arr(&final_obj, "output").len(),
+        0,
+        "pure echo block yields 0 outputs"
+    );
 }
 
 // Go TestAnthropicToResponsesObjectDropsEmptySearch (responses_test.go:693-715).
@@ -1256,10 +1399,19 @@ fn test_convert_input_drops_search_query_echo() {
     let msgs = convert_input_to_messages(&items, &reg, None, None)
         .unwrap_or_else(|e| panic!("convertInputToMessages: {e}"));
     let b = to_go_json_string(&msgs);
-    assert!(!b.contains("Search results for query"), "echo lines deleted: {b}");
-    assert!(!b.contains("web_search"), "empty web_search structure dropped: {b}");
+    assert!(
+        !b.contains("Search results for query"),
+        "echo lines deleted: {b}"
+    );
+    assert!(
+        !b.contains("web_search"),
+        "empty web_search structure dropped: {b}"
+    );
     assert_eq!(msgs.len(), 3, "messages count: {b}");
-    assert_eq!(obj_str(Some(msg_block0(&msgs[1])), "text"), "今天广州晴，25°C");
+    assert_eq!(
+        obj_str(Some(msg_block0(&msgs[1])), "text"),
+        "今天广州晴，25°C"
+    );
 }
 
 // Go TestConvertInputKeepsNonEmptySearch (responses_test.go:839-895).
@@ -1268,11 +1420,11 @@ fn test_convert_input_keeps_non_empty_search() {
     let items = vec![
         json!({"type": "message", "role": "user", "content": "查下 pandas 版本"}),
         json!({"type": "web_search_call", "id": "ws_1", "status": "completed",
-               "action": {"type": "search", "query": "pandas 最新版本",
-                          "sources": [
-                              {"type": "url", "url": "https://pandas.pydata.org"},
-                              {"type": "url"}
-                          ]}}),
+        "action": {"type": "search", "query": "pandas 最新版本",
+                   "sources": [
+                       {"type": "url", "url": "https://pandas.pydata.org"},
+                       {"type": "url"}
+                   ]}}),
         json!({"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search",
                "input": {"query": "广州天气"}}),
         json!({"type": "server_tool_use", "id": "srvtoolu_2", "name": "web_search"}),
@@ -1285,15 +1437,29 @@ fn test_convert_input_keeps_non_empty_search() {
     let msgs = convert_input_to_messages(&items, &reg, None, None)
         .unwrap_or_else(|e| panic!("convertInputToMessages: {e}"));
     let b = to_go_json_string(&msgs);
-    assert!(!b.contains("srvtoolu_2"), "empty server search blocks deleted: {b}");
-    assert!(!b.contains("ws_1"), "web_search_call item not replayed: {b}");
+    assert!(
+        !b.contains("srvtoolu_2"),
+        "empty server search blocks deleted: {b}"
+    );
+    assert!(
+        !b.contains("ws_1"),
+        "web_search_call item not replayed: {b}"
+    );
     assert_eq!(msgs.len(), 2, "messages count: {b}");
 
     let content = m_arr(&msgs[1], "content");
     let want_types = ["server_tool_use", "web_search_tool_result", "text"];
-    assert_eq!(content.len(), want_types.len(), "assistant block count: {b}");
+    assert_eq!(
+        content.len(),
+        want_types.len(),
+        "assistant block count: {b}"
+    );
     for (i, wt) in want_types.iter().enumerate() {
-        assert_eq!(obj_str(Some(map_obj(&content[i])), "type"), *wt, "block[{i}].type");
+        assert_eq!(
+            obj_str(Some(map_obj(&content[i])), "type"),
+            *wt,
+            "block[{i}].type"
+        );
     }
     let stu = map_obj(&content[0]);
     assert_eq!(obj_str(Some(m_obj(stu, "input")), "query"), "广州天气");
@@ -1327,8 +1493,16 @@ fn test_convert_input_media_fallback() {
     ] {
         assert!(s.contains(want), "missing {want} in converted JSON: {s}");
     }
-    assert_eq!(msgs.len(), 1, "all media parts merge into one user message: {s}");
-    assert_eq!(m_arr(&msgs[0], "content").len(), 4, "image + document + 2 text fallbacks");
+    assert_eq!(
+        msgs.len(),
+        1,
+        "all media parts merge into one user message: {s}"
+    );
+    assert_eq!(
+        m_arr(&msgs[0], "content").len(),
+        4,
+        "image + document + 2 text fallbacks"
+    );
 }
 
 // Go TestTranslatingWriterNonStream (responses_test.go:935-960).
@@ -1342,7 +1516,10 @@ fn test_translating_writer_non_stream() {
     tw.finish();
 
     assert_eq!(tw.sink().status, 200, "recorder HTTP status");
-    assert_eq!(tw.sink().header("Content-Type").as_deref(), Some("application/json"));
+    assert_eq!(
+        tw.sink().header("Content-Type").as_deref(),
+        Some("application/json")
+    );
     let m: Value = serde_json::from_slice(&tw.sink().body).expect("响应不是 JSON");
     assert_eq!(m["object"], json!("response"));
     assert_eq!(m["status"], json!("completed"));
@@ -1369,7 +1546,10 @@ fn test_translating_writer_stream_split_write() {
         body.contains("event: response.created") && body.contains("event: response.completed"),
         "流式输出缺 created/completed 事件: {body}"
     );
-    assert!(body.contains("response.output_text.delta"), "流式输出缺 output_text.delta");
+    assert!(
+        body.contains("response.output_text.delta"),
+        "流式输出缺 output_text.delta"
+    );
     assert_eq!(tw.rec_header("Content-Type"), "text/event-stream");
 }
 
@@ -1445,8 +1625,14 @@ async fn test_reconcile_responses_server() {
         .expect("listener enabled");
     assert_eq!(b1.to_string(), addr);
     assert_eq!(state.responses_bound_addr(), Some(b1));
-    assert!(wait_tcp_state(b1, true, Duration::from_secs(2)).await, "监听口未起来");
-    assert!(http_get_responses(&client, b1).await, "HTTP GET on initial listener");
+    assert!(
+        wait_tcp_state(b1, true, Duration::from_secs(2)).await,
+        "监听口未起来"
+    );
+    assert!(
+        http_get_responses(&client, b1).await,
+        "HTTP GET on initial listener"
+    );
 
     // Same address reconcile is idempotent and keeps serving.
     let b1_again = state
@@ -1455,8 +1641,14 @@ async fn test_reconcile_responses_server() {
         .expect("still enabled");
     assert_eq!(b1_again, b1, "same-address reconcile keeps bound addr");
     assert_eq!(state.responses_bound_addr(), Some(b1));
-    assert!(tcp_reaches(b1).await, "same-address reconcile did not drop listener");
-    assert!(http_get_responses(&client, b1).await, "同地址 reconcile 后监听丢了");
+    assert!(
+        tcp_reaches(b1).await,
+        "same-address reconcile did not drop listener"
+    );
+    assert!(
+        http_get_responses(&client, b1).await,
+        "同地址 reconcile 后监听丢了"
+    );
 
     // Changed address closes old listener and opens new one.
     let addr2 = free_loopback_addr_string_except(&addr);
@@ -1466,10 +1658,22 @@ async fn test_reconcile_responses_server() {
         .expect("listener enabled");
     assert_eq!(b2.to_string(), addr2);
     assert_eq!(state.responses_bound_addr(), Some(b2));
-    assert!(wait_tcp_state(b1, false, Duration::from_secs(2)).await, "旧地址应已关闭");
-    assert!(!http_get_responses(&client, b1).await, "old address HTTP closed");
-    assert!(wait_tcp_state(b2, true, Duration::from_secs(2)).await, "新地址未起来");
-    assert!(http_get_responses(&client, b2).await, "new address HTTP serves");
+    assert!(
+        wait_tcp_state(b1, false, Duration::from_secs(2)).await,
+        "旧地址应已关闭"
+    );
+    assert!(
+        !http_get_responses(&client, b1).await,
+        "old address HTTP closed"
+    );
+    assert!(
+        wait_tcp_state(b2, true, Duration::from_secs(2)).await,
+        "新地址未起来"
+    );
+    assert!(
+        http_get_responses(&client, b2).await,
+        "new address HTTP serves"
+    );
 
     // Disabled closes listener and clears bound address.
     let off = state
@@ -1477,8 +1681,14 @@ async fn test_reconcile_responses_server() {
         .expect("disable listener");
     assert_eq!(off, None);
     assert_eq!(state.responses_bound_addr(), None);
-    assert!(wait_tcp_state(b2, false, Duration::from_secs(2)).await, "停用后地址应已关闭");
-    assert!(!http_get_responses(&client, b2).await, "disabled address HTTP closed");
+    assert!(
+        wait_tcp_state(b2, false, Duration::from_secs(2)).await,
+        "停用后地址应已关闭"
+    );
+    assert!(
+        !http_get_responses(&client, b2).await,
+        "disabled address HTTP closed"
+    );
 
     // Deferred cleanup equivalent: disabling again is a no-op.
     assert_eq!(state.reconcile_responses_server("", next).unwrap(), None);
@@ -1491,7 +1701,10 @@ fn assert_anthropic_search_evidence_case(content: &str, want_used: bool, want_so
     let msg = map_obj(&v);
     let (used, sources) = ti::anthropic_search_evidence(msg);
     assert_eq!(used, want_used, "evidence used flag for content {content}");
-    assert_eq!(sources, want_sources, "evidence source count for content {content}");
+    assert_eq!(
+        sources, want_sources,
+        "evidence source count for content {content}"
+    );
 }
 
 // Go TestAnthropicSearchEvidence subtests (search_guard_evidence_test.go:11-38).
@@ -1548,11 +1761,7 @@ fn test_anthropic_search_evidence_other_server_tool() {
 // Subtest: TestAnthropicSearchEvidence/plain_text (Go name "plain text").
 #[test]
 fn test_anthropic_search_evidence_plain_text() {
-    assert_anthropic_search_evidence_case(
-        r#"[{"type":"text","text":"no search here"}]"#,
-        false,
-        0,
-    );
+    assert_anthropic_search_evidence_case(r#"[{"type":"text","text":"no search here"}]"#, false, 0);
 }
 
 // Subtest: TestAnthropicSearchEvidence/null_content (Go name "null content").
@@ -1574,4 +1783,3 @@ fn test_empty_search_requires_both_halves() {
         assert_eq!(s.empty_search(), want, "{name}: emptySearch() mismatch");
     }
 }
-

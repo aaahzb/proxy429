@@ -2,9 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
-use p429_jsonutil::{compact_json, locate_top_fields, parse_go_value, set_top_level_json_value, to_go_vec};
+use p429_jsonutil::{
+    compact_json, locate_top_fields, parse_go_value, set_top_level_json_value, to_go_vec,
+};
 
-use crate::responses::{reasoning_explicitly_disabled, uses_adaptive_thinking, effort_to_thinking_budget};
+use crate::responses::{
+    effort_to_thinking_budget, reasoning_explicitly_disabled, uses_adaptive_thinking,
+};
 
 pub const LOW_BUDGET_FLOOR: i64 = 1024;
 
@@ -46,7 +50,8 @@ pub fn maybe_upgrade_off_to_low(
         }
     }
     let explicit_off = if let Some(tv) = think_val {
-        tv.windows(b"\"disabled\"".len()).any(|w| w == b"\"disabled\"")
+        tv.windows(b"\"disabled\"".len())
+            .any(|w| w == b"\"disabled\"")
     } else if let Some(ev) = effort_val {
         let s = String::from_utf8_lossy(ev);
         reasoning_explicitly_disabled(s.trim_matches('"'))
@@ -85,9 +90,14 @@ pub fn maybe_upgrade_off_to_low(
         Some(nb) => nb,
         None => return (body.to_vec(), false, false),
     };
-    nb = set_top_level_json_value(nb.as_slice(), "output_config", output_config_json.as_deref())
+    nb = set_top_level_json_value(
+        nb.as_slice(),
+        "output_config",
+        output_config_json.as_deref(),
+    )
+    .unwrap_or(nb);
+    nb = set_top_level_json_value(nb.as_slice(), "reasoning_effort", Some(br#""low""#))
         .unwrap_or(nb);
-    nb = set_top_level_json_value(nb.as_slice(), "reasoning_effort", Some(br#""low""#)).unwrap_or(nb);
     nb = set_top_level_json_value(nb.as_slice(), "reasoning", None).unwrap_or(nb);
     nb = set_top_level_json_value(nb.as_slice(), "temperature", None).unwrap_or(nb);
     nb = set_top_level_json_value(nb.as_slice(), "top_p", None).unwrap_or(nb);
@@ -180,7 +190,9 @@ impl ThinkingStripper {
 
         match typ {
             "content_block_start" => {
-                let Some(idx) = idx else { return Some(line.to_vec()) };
+                let Some(idx) = idx else {
+                    return Some(line.to_vec());
+                };
                 if cb_type == "thinking" || cb_type == "redacted_thinking" {
                     self.dropped.insert(idx);
                     self.stripped += 1;
@@ -196,7 +208,9 @@ impl ThinkingStripper {
                 }
             }
             "content_block_delta" | "content_block_stop" => {
-                let Some(idx) = idx else { return Some(line.to_vec()) };
+                let Some(idx) = idx else {
+                    return Some(line.to_vec());
+                };
                 if self.dropped.contains(&idx) {
                     return None;
                 }

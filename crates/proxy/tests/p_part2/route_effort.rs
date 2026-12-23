@@ -10,7 +10,8 @@ fn check_force_adaptive_effort(
 ) {
     let (out, level, changed) = test_internals::forceAdaptiveEffort(body.as_bytes(), effort);
     assert_eq!(
-        changed, want_changed,
+        changed,
+        want_changed,
         "changed = {changed}, want {want_changed} (out: {})",
         String::from_utf8_lossy(&out)
     );
@@ -197,8 +198,12 @@ force_adaptive_case!(
 #[tokio::test]
 async fn test_route_effort_forces_adaptive_e2e() {
     let rig = ProxyRig::new();
-    let (bodies, _fb_bodies, _route_called, recent) =
-        run_effort_e2e(&rig, |route_url, _| effort_base_config(route_url), EFFORT_ADAPTIVE_HIGH).await;
+    let (bodies, _fb_bodies, _route_called, recent) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        EFFORT_ADAPTIVE_HIGH,
+    )
+    .await;
     assert_eq!(
         bodies.len(),
         1,
@@ -258,8 +263,12 @@ async fn test_route_without_effort_leaves_body_alone_e2e() {
 #[tokio::test]
 async fn test_route_effort_leaves_budget_shape_alone_e2e() {
     let rig = ProxyRig::new();
-    let (bodies, _fb_bodies, _route_called, recent) =
-        run_effort_e2e(&rig, |route_url, _| effort_base_config(route_url), EFFORT_BUDGET_BODY).await;
+    let (bodies, _fb_bodies, _route_called, recent) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        EFFORT_BUDGET_BODY,
+    )
+    .await;
     assert_eq!(
         bodies.len(),
         1,
@@ -386,12 +395,9 @@ async fn test_route_effort_skips_stealth_upgrade_e2e() {
     .await;
     drop(resp);
 
-    let recent = poll_recent_flights_until(
-        &rig.app,
-        |s| s.contains(r#""model":"claude-opus-4-8"#),
-        100,
-    )
-    .await;
+    let recent =
+        poll_recent_flights_until(&rig.app, |s| s.contains(r#""model":"claude-opus-4-8"#), 100)
+            .await;
     let bs = bodies.lock().clone();
     assert_eq!(
         bs.len(),
@@ -442,8 +448,12 @@ async fn test_route_effort_shown_in_model_column_e2e_rewritten_model() {
 #[tokio::test]
 async fn test_route_effort_shown_in_model_column_e2e_model_kept() {
     let rig = ProxyRig::new();
-    let (_bodies, _fb_bodies, _route_called, recent) =
-        run_effort_e2e(&rig, |route_url, _| effort_base_config(route_url), EFFORT_BUDGET_BODY).await;
+    let (_bodies, _fb_bodies, _route_called, recent) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        EFFORT_BUDGET_BODY,
+    )
+    .await;
     let models = recent_models(&recent);
     assert!(
         has_model(&models, "claude-opus-4-8 [max]"),

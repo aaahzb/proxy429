@@ -130,8 +130,13 @@ fn buffer_sink_matches_go_recorder_first_write_wins_and_auto_200() {
 
 #[tokio::test]
 async fn proxy_request_helpers_and_internal_child() {
-    let mut r = ProxyRequest::new(Method::POST, "/v1/responses?a=1&b=2&a=3", Bytes::from_static(b"{}"));
-    r.headers.insert("Authorization", "Bearer tok".parse().unwrap());
+    let mut r = ProxyRequest::new(
+        Method::POST,
+        "/v1/responses?a=1&b=2&a=3",
+        Bytes::from_static(b"{}"),
+    );
+    r.headers
+        .insert("Authorization", "Bearer tok".parse().unwrap());
     assert_eq!(r.path(), "/v1/responses");
     assert_eq!(r.raw_query(), Some("a=1&b=2&a=3"));
     assert_eq!(r.header("authorization"), "Bearer tok");
@@ -143,18 +148,29 @@ async fn proxy_request_helpers_and_internal_child() {
 
     let mut hdrs = HeaderMap::new();
     hdrs.insert("content-type", "application/json".parse().unwrap());
-    let child = r.internal_child("/v1/messages", Bytes::from_static(b"{\"model\":\"m\"}"), hdrs, RequestMeta::default());
+    let child = r.internal_child(
+        "/v1/messages",
+        Bytes::from_static(b"{\"model\":\"m\"}"),
+        hdrs,
+        RequestMeta::default(),
+    );
     assert_eq!(child.method, Method::POST);
     assert_eq!(child.path(), "/v1/messages");
     assert_eq!(child.raw_query(), None);
     assert_eq!(child.remote_addr, r.remote_addr);
 
-    let mut ax_req = axum::extract::Request::builder().method("POST").uri("/test?x=1");
+    let mut ax_req = axum::extract::Request::builder()
+        .method("POST")
+        .uri("/test?x=1");
     ax_req = ax_req.header("content-type", "application/json");
     let ax_req = ax_req.body(axum::body::Body::from("{\"hi\":1}")).unwrap();
     let mut ax_req = ax_req;
-    ax_req.extensions_mut().insert(axum::extract::ConnectInfo("127.0.0.1:5555".parse::<std::net::SocketAddr>().unwrap()));
-    let pr = ProxyRequest::from_axum(ax_req, String::new(), RequestMeta::default(), 1024).await.unwrap();
+    ax_req.extensions_mut().insert(axum::extract::ConnectInfo(
+        "127.0.0.1:5555".parse::<std::net::SocketAddr>().unwrap(),
+    ));
+    let pr = ProxyRequest::from_axum(ax_req, String::new(), RequestMeta::default(), 1024)
+        .await
+        .unwrap();
     assert_eq!(pr.remote_addr, "127.0.0.1:5555");
     assert_eq!(pr.path(), "/test");
     assert_eq!(pr.body.as_ref(), b"{\"hi\":1}");
@@ -165,7 +181,10 @@ async fn proxy_response_stream_and_collect_cap() {
     let r = ProxyResponse::from_bytes(201, "application/json", b"{\"ok\":true}".to_vec());
     let ax = r.into_axum();
     assert_eq!(ax.status(), StatusCode::CREATED);
-    assert_eq!(ax.headers().get("content-type").unwrap(), "application/json");
+    assert_eq!(
+        ax.headers().get("content-type").unwrap(),
+        "application/json"
+    );
     let back = ProxyResponse::from_axum(ax);
     let (st, _h, b) = back.collect(1024).await.unwrap();
     assert_eq!(st, StatusCode::CREATED);
@@ -182,12 +201,18 @@ async fn bridge_delivers_head_and_chunks_in_order_and_handles_disconnect() {
         let mut h = HeaderMap::new();
         h.insert("content-type", "text/event-stream".parse().unwrap());
         tx.send(DownMsg::Head(200, h)).await.unwrap();
-        tx.send(DownMsg::Chunk(Bytes::from_static(b"hello "))).await.unwrap();
+        tx.send(DownMsg::Chunk(Bytes::from_static(b"hello ")))
+            .await
+            .unwrap();
         sleep(Duration::from_millis(20)).await;
-        tx.send(DownMsg::Chunk(Bytes::from_static(b"world"))).await.unwrap();
+        tx.send(DownMsg::Chunk(Bytes::from_static(b"world")))
+            .await
+            .unwrap();
         // tx dropped here closes stream
     });
-    let resp = timeout(Duration::from_secs(2), bh.into_proxy_response()).await.unwrap();
+    let resp = timeout(Duration::from_secs(2), bh.into_proxy_response())
+        .await
+        .unwrap();
     assert_eq!(resp.status, StatusCode::OK);
     let (st, _h, body) = resp.collect(1024).await.unwrap();
     assert_eq!(st, StatusCode::OK);
@@ -204,10 +229,16 @@ async fn bridge_delivers_head_and_chunks_in_order_and_handles_disconnect() {
 fn http_error_shapes_match_go() {
     let r = http_plain_error(403, "forbidden (local only)");
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert_eq!(r.headers.get("content-type").unwrap(), "text/plain; charset=utf-8");
+    assert_eq!(
+        r.headers.get("content-type").unwrap(),
+        "text/plain; charset=utf-8"
+    );
     assert_eq!(r.headers.get("x-content-type-options").unwrap(), "nosniff");
 
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     let (_s, _h, b) = rt.block_on(r.collect(1024)).unwrap();
     assert_eq!(b, b"forbidden (local only)\n");
 

@@ -1,10 +1,10 @@
 //! Golden oracle differential tests for `p429-config` against real Go-generated JSONL suites.
 
-use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use p429_config::types::SearchRoute;
 use p429_config::*;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 fn read_golden(name: &str) -> Vec<Value> {
     let path = format!("{}/../../golden/{name}.jsonl", env!("CARGO_MANIFEST_DIR"));
@@ -73,7 +73,9 @@ fn normalize_expected_cfg(mut v: Value) -> Value {
     v
 }
 
-fn result_parts(r: Result<(Config, Vec<String>), ConfigError>) -> (Option<Config>, Vec<String>, String) {
+fn result_parts(
+    r: Result<(Config, Vec<String>), ConfigError>,
+) -> (Option<Config>, Vec<String>, String) {
     match r {
         Ok((c, warns)) => (Some(c), warns, String::new()),
         Err(e) => (None, Vec::new(), e.to_string()),
@@ -128,7 +130,8 @@ fn golden_config_materialize_lazy() {
             let out = res.unwrap_or_else(|e| panic!("row {i} expected Ok, got Err: {e}"));
             let want_out = decode_b64(want["out_b64"].as_str().unwrap());
             assert_eq!(
-                out, want_out,
+                out,
+                want_out,
                 "row {i} byte-exact materialize mismatch\ninput:  {:?}\nactual: {:?}\nwant:   {:?}",
                 String::from_utf8_lossy(&input),
                 String::from_utf8_lossy(&out),
@@ -136,7 +139,11 @@ fn golden_config_materialize_lazy() {
             );
             assert_eq!(STANDARD.encode(&out), want["out_b64"].as_str().unwrap());
             let semantic: Value = serde_json::from_slice(&out).expect("materialized output JSON");
-            assert_json_eq(&semantic, &want["semantic"], &format!("row {i} semantic JSON"));
+            assert_json_eq(
+                &semantic,
+                &want["semantic"],
+                &format!("row {i} semantic JSON"),
+            );
         } else {
             err_count += 1;
             let err = res.expect_err(&format!("row {i} expected Err({want_err}), got Ok"));
@@ -212,7 +219,10 @@ fn golden_config_effective() {
     let rows = read_golden("config__effective");
     assert_eq!(rows.len(), 5, "config__effective record count");
     for (ri, row) in rows.iter().enumerate() {
-        assert!(row.get("__panic__").is_none(), "row {ri} generator panicked");
+        assert!(
+            row.get("__panic__").is_none(),
+            "row {ri} generator panicked"
+        );
         let raw = decode_b64(row["in_b64"].as_str().unwrap());
         let (c, _) = parse_config(&raw).expect("effective base config parses");
         let want = &row["want"];
@@ -228,7 +238,11 @@ fn golden_config_effective() {
             "codex": classifier_thinking_mode_for(Some(&c), ClassifierSource::Codex),
             "grok": classifier_thinking_mode_for(Some(&c), ClassifierSource::Grok),
         });
-        assert_json_eq(&cls_modes, &want["cls_modes"], &format!("row {ri} cls_modes"));
+        assert_json_eq(
+            &cls_modes,
+            &want["cls_modes"],
+            &format!("row {ri} cls_modes"),
+        );
 
         let mut cls_off2low: Vec<String> = Vec::new();
         cls_off2low.push(classifier_convert_off2low(Some(&c), None));
@@ -253,7 +267,11 @@ fn golden_config_effective() {
         );
 
         let (si, st) = resolve_search_behavior(c.search_fallback.as_ref());
-        assert_json_eq(&json!([si, st]), &want["search_resolve"], &format!("row {ri} search_resolve"));
+        assert_json_eq(
+            &json!([si, st]),
+            &want["search_resolve"],
+            &format!("row {ri} search_resolve"),
+        );
         let (si_nil, st_nil) = resolve_search_behavior(None);
         assert_json_eq(
             &json!([si_nil, st_nil]),
@@ -284,7 +302,11 @@ fn golden_config_effective() {
             }
         }
         assert_eq!(got_per_rr.len(), want["per_rr"].as_array().unwrap().len());
-        for (i, (got, exp)) in got_per_rr.iter().zip(want["per_rr"].as_array().unwrap()).enumerate() {
+        for (i, (got, exp)) in got_per_rr
+            .iter()
+            .zip(want["per_rr"].as_array().unwrap())
+            .enumerate()
+        {
             assert_json_eq(got, exp, &format!("row {ri} per_rr[{i}]"));
         }
 

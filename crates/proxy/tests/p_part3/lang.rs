@@ -7,7 +7,8 @@ use crate::support::*;
 fn test_resolve_program_ui_lang_migration() {
     let rig = ProxyRig::new();
     let path = rig.temp.config_path.clone();
-    let orig = "{\n  \"max_retries\": 3,\n  \"upstream\": \"http://x\",\n  \"ui_lang\": \"zh\"\n}\n";
+    let orig =
+        "{\n  \"max_retries\": 3,\n  \"upstream\": \"http://x\",\n  \"ui_lang\": \"zh\"\n}\n";
     rig.temp.write_config(orig);
     rig.app.config.set_current_path(&rig.temp.config_path);
 
@@ -26,11 +27,7 @@ fn test_resolve_program_ui_lang_migration() {
     );
     let want = "{\n  \"max_retries\": 3,\n  \"upstream\": \"http://x\"\n}\n";
     let data = std::fs::read_to_string(&path).expect("read migrated config");
-    assert_eq!(
-        data, want,
-        "迁移后配置应为:\n{:?}\ngot:\n{:?}",
-        want, data
-    );
+    assert_eq!(data, want, "迁移后配置应为:\n{:?}\ngot:\n{:?}", want, data);
 
     // An existing value in program-settings.txt wins: even if the config still carries ui_lang it
     // neither overrides the program setting nor gets modified.

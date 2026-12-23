@@ -10,39 +10,37 @@ use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method};
 use p429_config::{
     classifier_convert_off2low, classifier_thinking_mode_for, effective_convert_off2low,
-    effective_direct_search_settings, effective_fallback_search_settings, effective_route_no_search,
-    effective_route_text_only, effective_route_thinking, effective_search_guard,
-    is_reserved_route_pattern, match_model, match_route_rule, resolve_search_behavior, ClassifierSource,
-    Config,
+    effective_direct_search_settings, effective_fallback_search_settings,
+    effective_route_no_search, effective_route_text_only, effective_route_thinking,
+    effective_search_guard, is_reserved_route_pattern, match_model, match_route_rule,
+    resolve_search_behavior, ClassifierSource, Config,
 };
 use p429_jsonutil::set_top_level_json_value;
 use p429_pipeline::{
-    http_plain_error, DownMsg, NextHandler, N2LMode, ProxyError, ProxyRequest, ProxyResponse,
+    http_plain_error, DownMsg, N2LMode, NextHandler, ProxyError, ProxyRequest, ProxyResponse,
     RequestMeta, SharedFut,
 };
 use p429_recorder::{human_bytes, Flight, LiveStats, RecorderState, STAGE_ATTEMPT, STAGE_ROUTE};
-use p429_recorder::{
-    ROUTE_CLASSIFIER, ROUTE_FAST, ROUTE_MULTIMODAL, ROUTE_PATTERN, ROUTE_SEARCH,
-};
+use p429_recorder::{ROUTE_CLASSIFIER, ROUTE_FAST, ROUTE_MULTIMODAL, ROUTE_PATTERN, ROUTE_SEARCH};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::forward::{
     compute_backoff_ns, compute_backoff_ra, copy_headers, duration_from_signed_ns, first_line,
     head_has_error, keepalive_headers, peek_head_cancellable, read_line_cancellable,
-    should_retry_with, sse_error_body, sse_ping_bytes, sleep_with_ping, unix_nanos_now, ForwardOpts,
-    ForwardProcessor, StreamLineReader,
+    should_retry_with, sleep_with_ping, sse_error_body, sse_ping_bytes, unix_nanos_now,
+    ForwardOpts, ForwardProcessor, StreamLineReader,
 };
 use crate::main_state::{AppState, MAX_BODY};
 use crate::request::{
     contains_subslice, count_classifier_rewrite_counters, detect_classifier,
     disable_thinking_in_body, extract_conv_id, extract_model, extract_think_mode,
-    force_adaptive_effort, force_stream_true, get_bool_field, has_image, has_search_subagent_marker,
-    has_web_search, inject_after_marker, is_compaction_request, is_deepseek_harness_ua,
-    is_legacy_title_refresh_request, is_standalone_search_request, is_title_refresh_request,
-    log_request_detail, maybe_rewrite_classifier, replace_model_value, responses_api_path,
-    restore_title_tools, rewrite_search_thinking, search_marker_query, summary_level_config,
-    wire_effort,
+    force_adaptive_effort, force_stream_true, get_bool_field, has_image,
+    has_search_subagent_marker, has_web_search, inject_after_marker, is_compaction_request,
+    is_deepseek_harness_ua, is_legacy_title_refresh_request, is_standalone_search_request,
+    is_title_refresh_request, log_request_detail, maybe_rewrite_classifier, replace_model_value,
+    responses_api_path, restore_title_tools, rewrite_search_thinking, search_marker_query,
+    summary_level_config, wire_effort,
 };
 use crate::search_guard::SEARCH_GUARD_FIXED_TEXT;
 
@@ -102,7 +100,10 @@ pub struct ClientWatchStream {
 impl futures::Stream for ClientWatchStream {
     type Item = Result<Bytes, std::io::Error>;
 
-    fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Self::Item>> {
         self.inner.as_mut().poll_next(cx)
     }
 }
@@ -200,7 +201,12 @@ async fn send_plain_error(
     send_chunk(tx, format!("{msg}\n").as_bytes()).await;
 }
 
-fn write_sse_error_sync(msg: &str, f: &Flight, gave_up: bool, status_override: Option<u16>) -> Vec<u8> {
+fn write_sse_error_sync(
+    msg: &str,
+    f: &Flight,
+    gave_up: bool,
+    status_override: Option<u16>,
+) -> Vec<u8> {
     let data = sse_error_body(msg, f.responses_raw());
     f.append_content(&data);
     if gave_up {
@@ -305,10 +311,7 @@ async fn driver_main(mut p: DriverParams) {
     let mut head_sent = false;
     run_driver_loop(&mut p, &mut head_sent).await;
     if !head_sent {
-        let _ = p
-            .tx
-            .send(DownMsg::Head(200, HeaderMap::new()))
-            .await;
+        let _ = p.tx.send(DownMsg::Head(200, HeaderMap::new())).await;
     }
     // Archive BEFORE dropping `tx` so translate's `tw.finish_conv()` and refresh_archived_down find the row.
     p.finalizer.finish_now();
@@ -380,8 +383,10 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 *head_sent = true;
                 let _ = tx.send(DownMsg::Chunk(ping_bytes.clone())).await;
                 keepalive_sent = true;
-                app.recorder
-                    .log_line(&format!("[keepalive] #{} retrying ({}); SSE ping keepalive on", f.id, $reason));
+                app.recorder.log_line(&format!(
+                    "[keepalive] #{} retrying ({}); SSE ping keepalive on",
+                    f.id, $reason
+                ));
             }
         }};
     }
@@ -501,8 +506,10 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     && now_ns < deadline_ns
                     && now_ns.saturating_add(wait_ns) <= deadline_ns
                 {
-                    app.recorder
-                        .log_line(&format!("[retry] waiting {}ns before network retry", wait_ns));
+                    app.recorder.log_line(&format!(
+                        "[retry] waiting {}ns before network retry",
+                        wait_ns
+                    ));
                     stats.status_retries.fetch_add(1, Ordering::SeqCst);
                     stats.add_model_retry(&f.real_model());
                     f.attempt.store((attempt + 2) as i32, Ordering::SeqCst);
@@ -568,7 +575,8 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             ));
             if keepalive_sent {
                 drop(up_resp);
-                let data = write_sse_error_sync(&format!("upstream status {status}"), f, true, None);
+                let data =
+                    write_sse_error_sync(&format!("upstream status {status}"), f, true, None);
                 send_chunk(tx, &data).await;
             } else {
                 let reader = StreamLineReader::new(up_resp.body);
@@ -713,16 +721,13 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 attempt += 1;
                 continue;
             }
-            app.recorder
-                .log_line("[passthrough] attempts or budget exhausted; passing through the in-body error");
+            app.recorder.log_line(
+                "[passthrough] attempts or budget exhausted; passing through the in-body error",
+            );
             if keepalive_sent {
                 drop(reader);
-                let data = write_sse_error_sync(
-                    "upstream stream error after retries",
-                    f,
-                    true,
-                    None,
-                );
+                let data =
+                    write_sse_error_sync("upstream stream error after retries", f, true, None);
                 send_chunk(tx, &data).await;
             } else {
                 let _ = run_forward_streaming(
@@ -755,10 +760,16 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             ));
         }
 
-        app.recorder
-            .log_line(&format!("[response] passed through normally ({} attempts)", attempt + 1));
+        app.recorder.log_line(&format!(
+            "[response] passed through normally ({} attempts)",
+            attempt + 1
+        ));
 
-        if cfg.fast_route.as_ref().map_or(false, |fr| !fr.url.is_empty()) {
+        if cfg
+            .fast_route
+            .as_ref()
+            .map_or(false, |fr| !fr.url.is_empty())
+        {
             let now_rfc = chrono::Local::now()
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
                 .to_string();
@@ -771,14 +782,14 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 }
             }
             if let Ok(hv) = HeaderValue::from_str(&now_rfc) {
-                if let Ok(hn1) = http::header::HeaderName::from_bytes(
-                    b"anthropic-fast-output-tokens-reset",
-                ) {
+                if let Ok(hn1) =
+                    http::header::HeaderName::from_bytes(b"anthropic-fast-output-tokens-reset")
+                {
                     up_headers.insert(hn1, hv.clone());
                 }
-                if let Ok(hn2) = http::header::HeaderName::from_bytes(
-                    b"anthropic-fast-input-tokens-reset",
-                ) {
+                if let Ok(hn2) =
+                    http::header::HeaderName::from_bytes(b"anthropic-fast-input-tokens-reset")
+                {
                     up_headers.insert(hn2, hv);
                 }
             }
@@ -820,8 +831,10 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 ping_fwd.abort();
                 return;
             }
-            app.recorder
-                .log_line(&format!("[streamify] #{} upstream stream incomplete; retrying", f.id));
+            app.recorder.log_line(&format!(
+                "[streamify] #{} upstream stream incomplete; retrying",
+                f.id
+            ));
             stats.status_retries.fetch_add(1, Ordering::SeqCst);
             stats.add_model_retry(&f.real_model());
             let now_ns = unix_nanos_now();
@@ -925,7 +938,8 @@ pub async fn main_pipeline(
     if let Some(sr) = &meta.search_replay {
         f.set_search_replay(Some(sr.clone()));
         if sr.proactive_cutoff > 0 {
-            f.search_stripped.store(sr.proactive_cutoff as i32, Ordering::SeqCst);
+            f.search_stripped
+                .store(sr.proactive_cutoff as i32, Ordering::SeqCst);
             app.recorder.log_line(&format!(
                 "[strip] #{} conversation watermark stripped {} replayed search blocks",
                 f.id, sr.proactive_cutoff
@@ -1066,7 +1080,10 @@ pub async fn main_pipeline(
     let mut search_guard_enabled = false;
 
     if cls_kind != ClassifierSource::None
-        && cfg.classifier_route.as_ref().map_or(false, |cr| !cr.url.is_empty())
+        && cfg
+            .classifier_route
+            .as_ref()
+            .map_or(false, |cr| !cr.url.is_empty())
     {
         if let Some(cr) = cfg.classifier_route.as_ref() {
             upstream = cr.url.clone();
@@ -1093,7 +1110,10 @@ pub async fn main_pipeline(
                 route_think_style = effective_route_thinking(Some(&cfg), Some(rr));
             }
         }
-    } else if cfg.fast_route.as_ref().map_or(false, |fr| !fr.url.is_empty())
+    } else if cfg
+        .fast_route
+        .as_ref()
+        .map_or(false, |fr| !fr.url.is_empty())
         && crate::request::is_fast_request(&body)
     {
         if let Some(fr) = cfg.fast_route.as_ref() {
@@ -1103,7 +1123,8 @@ pub async fn main_pipeline(
             conv_flag = effective_convert_off2low(
                 Some(&cfg),
                 &fr.convert_off2low,
-                fr.presence.written("convertOff2Low", !fr.convert_off2low.is_empty()),
+                fr.presence
+                    .written("convertOff2Low", !fr.convert_off2low.is_empty()),
                 fr.no_lazy_apply,
             );
             if !fr.model.is_empty() && fr.model != orig_model {
@@ -1150,7 +1171,8 @@ pub async fn main_pipeline(
             }
 
             let need_image = effective_route_text_only(Some(&cfg), Some(rr)) && has_image(&body);
-            let need_search = effective_route_no_search(Some(&cfg), Some(rr)) && has_web_search(&body);
+            let need_search =
+                effective_route_no_search(Some(&cfg), Some(rr)) && has_web_search(&body);
             if need_image || need_search {
                 if need_search {
                     if let Some(sf) = cfg.search_fallback.as_ref().filter(|s| !s.url.is_empty()) {
@@ -1165,17 +1187,23 @@ pub async fn main_pipeline(
                             "[route] #{} search-fallback {} -> {} (model {} -> {})",
                             f.id, orig_model, sf.url, orig_model, sf.model
                         ));
-                        let eff_fb = effective_fallback_search_settings(Some(&cfg), Some(rr), Some(sf));
+                        let eff_fb =
+                            effective_fallback_search_settings(Some(&cfg), Some(rr), Some(sf));
                         conv_flag = eff_fb.convert_off2low.clone();
                         let (inj, thk) = resolve_search_behavior(Some(&eff_fb));
                         search_inject_level = inj;
                         search_think_level = thk;
-                        search_guard_enabled = effective_search_guard(Some(&cfg), Some(rr), Some(sf));
+                        search_guard_enabled =
+                            effective_search_guard(Some(&cfg), Some(rr), Some(sf));
                         break;
                     }
                 }
                 if need_image && !need_search {
-                    if let Some(mf) = cfg.multimodal_fallback.as_ref().filter(|m| !m.url.is_empty()) {
+                    if let Some(mf) = cfg
+                        .multimodal_fallback
+                        .as_ref()
+                        .filter(|m| !m.url.is_empty())
+                    {
                         upstream = mf.url.clone();
                         auth_token = mf.api.clone();
                         if !mf.model.is_empty() && mf.model != orig_model {
@@ -1190,7 +1218,8 @@ pub async fn main_pipeline(
                         conv_flag = effective_convert_off2low(
                             Some(&cfg),
                             &mf.convert_off2low,
-                            mf.presence.written("convertOff2Low", !mf.convert_off2low.is_empty()),
+                            mf.presence
+                                .written("convertOff2Low", !mf.convert_off2low.is_empty()),
                             mf.no_lazy_apply,
                         );
                         break;
@@ -1214,7 +1243,8 @@ pub async fn main_pipeline(
             conv_flag = effective_convert_off2low(
                 Some(&cfg),
                 &rr.convert_off2low,
-                rr.presence.written("convertOff2Low", !rr.convert_off2low.is_empty()),
+                rr.presence
+                    .written("convertOff2Low", !rr.convert_off2low.is_empty()),
                 rr.no_lazy_apply,
             );
             route_think_style = effective_route_thinking(Some(&cfg), Some(rr));

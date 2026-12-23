@@ -32,7 +32,11 @@ async fn test_compact_effort_beats_route_effort_e2e() {
             && !up.contains(r#""effort":"max""#),
         "compactEffort must force low over both the client's high and the route's max: {up}"
     );
-    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"low""#, r#""compaction":true"#] {
+    for sub in [
+        r#""thinkFrom":"high""#,
+        r#""thinkTo":"low""#,
+        r#""compaction":true"#,
+    ] {
         assert!(
             recent.contains(sub),
             "recent flight should carry {sub:?}: {recent}"
@@ -77,7 +81,11 @@ async fn test_compact_effort_without_route_effort_e2e() {
         up.contains(r#""effort":"max""#) && !up.contains(r#""effort":"high""#),
         "compactEffort should force max over the client's high: {up}"
     );
-    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"max""#, r#""compaction":true"#] {
+    for sub in [
+        r#""thinkFrom":"high""#,
+        r#""thinkTo":"max""#,
+        r#""compaction":true"#,
+    ] {
         assert!(
             recent.contains(sub),
             "recent flight should carry {sub:?}: {recent}"
@@ -268,7 +276,11 @@ async fn test_compact_effort_no_route_e2e() {
         up.contains(r#""effort":"low""#) && !up.contains(r#""effort":"high""#),
         "compactEffort should force low over the client's high without any route: {up}"
     );
-    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"low""#, r#""compaction":true"#] {
+    for sub in [
+        r#""thinkFrom":"high""#,
+        r#""thinkTo":"low""#,
+        r#""compaction":true"#,
+    ] {
         assert!(
             recent.contains(sub),
             "recent flight should carry {sub:?}: {recent}"

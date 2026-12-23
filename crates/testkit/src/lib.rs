@@ -16,8 +16,8 @@ use axum::response::Response;
 use axum::Router;
 use bytes::Bytes;
 use http::HeaderMap;
-use parking_lot::Mutex;
 use p429_pipeline::{ByteStream, ProxyRequest};
+use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
@@ -87,7 +87,11 @@ impl MockReply {
                 .into_iter()
                 .enumerate()
                 .map(|(i, c)| {
-                    let d = if i + 1 < n { delay_between } else { Duration::ZERO };
+                    let d = if i + 1 < n {
+                        delay_between
+                    } else {
+                        Duration::ZERO
+                    };
                     (c, d)
                 })
                 .collect(),
@@ -113,8 +117,8 @@ impl MockUpstream {
     pub async fn start(
         reply_fn: impl Fn(&RecordedRequest) -> MockReply + Send + Sync + 'static,
     ) -> Self {
-        let std_listener = std::net::TcpListener::bind("127.0.0.1:0")
-            .expect("bind ephemeral mock port");
+        let std_listener =
+            std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral mock port");
         std_listener.set_nonblocking(true).expect("set_nonblocking");
         let listener = tokio::net::TcpListener::from_std(std_listener).expect("tokio listener");
         let addr = listener.local_addr().expect("local_addr");
@@ -128,9 +132,7 @@ impl MockUpstream {
             hits: hits.clone(),
         });
 
-        let app = Router::new()
-            .fallback(mock_handler)
-            .with_state(shared);
+        let app = Router::new().fallback(mock_handler).with_state(shared);
 
         let handle = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -161,10 +163,7 @@ impl MockUpstream {
             if i < steps.len() {
                 steps[i].clone()
             } else if repeat_last {
-                steps
-                    .last()
-                    .cloned()
-                    .unwrap_or_else(|| fallback.clone())
+                steps.last().cloned().unwrap_or_else(|| fallback.clone())
             } else {
                 fallback.clone()
             }
@@ -177,7 +176,11 @@ impl MockUpstream {
     }
 
     pub fn bodies(&self) -> Vec<Vec<u8>> {
-        self.requests.lock().iter().map(|r| r.body.clone()).collect()
+        self.requests
+            .lock()
+            .iter()
+            .map(|r| r.body.clone())
+            .collect()
     }
 
     pub fn hit_count(&self) -> usize {
@@ -271,9 +274,14 @@ fn reply_to_axum(reply: MockReply) -> Response {
     }
 }
 
-fn build_plain_response(status: u16, headers: &[(String, String)], body: axum::body::Body) -> Response {
+fn build_plain_response(
+    status: u16,
+    headers: &[(String, String)],
+    body: axum::body::Body,
+) -> Response {
     let mut resp = Response::new(body);
-    *resp.status_mut() = axum::http::StatusCode::from_u16(status).unwrap_or(axum::http::StatusCode::OK);
+    *resp.status_mut() =
+        axum::http::StatusCode::from_u16(status).unwrap_or(axum::http::StatusCode::OK);
     for (k, v) in headers {
         if let (Ok(name), Ok(val)) = (
             axum::http::HeaderName::from_bytes(k.as_bytes()),
@@ -346,7 +354,11 @@ impl TempConfigDir {
     }
 }
 
-pub fn local_req(method: &str, path_and_query: &str, body: impl Into<Bytes>) -> axum::extract::Request {
+pub fn local_req(
+    method: &str,
+    path_and_query: &str,
+    body: impl Into<Bytes>,
+) -> axum::extract::Request {
     remote_req(method, path_and_query, "127.0.0.1:12345", body)
 }
 
@@ -617,7 +629,10 @@ fn msys_shell_candidates() -> Vec<PathBuf> {
     }
 
     let mut roots: Vec<PathBuf> = Vec::new();
-    if let Ok(outp) = silent_command(OsStr::new("git")).arg("--exec-path").output() {
+    if let Ok(outp) = silent_command(OsStr::new("git"))
+        .arg("--exec-path")
+        .output()
+    {
         if outp.status.success() {
             let s = String::from_utf8_lossy(&outp.stdout).trim().to_string();
             let p = PathBuf::from(&s);
@@ -637,7 +652,12 @@ fn msys_shell_candidates() -> Vec<PathBuf> {
     roots.push(PathBuf::from(r"C:\Program Files (x86)\Git"));
 
     for root in roots {
-        for rel in ["usr/bin/sh.exe", "usr/bin/bash.exe", "bin/sh.exe", "bin/bash.exe"] {
+        for rel in [
+            "usr/bin/sh.exe",
+            "usr/bin/bash.exe",
+            "bin/sh.exe",
+            "bin/bash.exe",
+        ] {
             push_unique(root.join(rel));
         }
     }
@@ -664,7 +684,11 @@ fn is_msys_shell(p: &Path) -> bool {
 pub fn find_msys_sh() -> Option<PathBuf> {
     static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
     CACHE
-        .get_or_init(|| msys_shell_candidates().into_iter().find(|p| is_msys_shell(p)))
+        .get_or_init(|| {
+            msys_shell_candidates()
+                .into_iter()
+                .find(|p| is_msys_shell(p))
+        })
         .clone()
 }
 
@@ -826,7 +850,9 @@ pub async fn read_chunk_timeout(
     dur: Duration,
 ) -> Result<Option<Bytes>, tokio::time::error::Elapsed> {
     use futures::StreamExt;
-    tokio::time::timeout(dur, s.next()).await.map(|opt| opt.transpose().ok().flatten())
+    tokio::time::timeout(dur, s.next())
+        .await
+        .map(|opt| opt.transpose().ok().flatten())
 }
 
 pub fn powershell_exe() -> Option<PathBuf> {
@@ -836,7 +862,10 @@ pub fn powershell_exe() -> Option<PathBuf> {
             if !cfg!(windows) {
                 return None;
             }
-            if let Ok(o) = silent_command(OsStr::new("where")).arg("powershell.exe").output() {
+            if let Ok(o) = silent_command(OsStr::new("where"))
+                .arg("powershell.exe")
+                .output()
+            {
                 if o.status.success() {
                     let first = String::from_utf8_lossy(&o.stdout)
                         .lines()

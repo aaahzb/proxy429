@@ -69,7 +69,10 @@ async fn endpoint_post_v1_messages_contract() {
         "\"model\":\"deepseek-v4-flash\"",
         "\"model\":\"claude-opus-4-8\"",
     );
-    assert_ne!(expected_sse, SSE_UPSTREAM, "fixture must carry the upstream model");
+    assert_ne!(
+        expected_sse, SSE_UPSTREAM,
+        "fixture must carry the upstream model"
+    );
     assert_eq!(
         resp.text(),
         expected_sse,
@@ -98,7 +101,10 @@ async fn endpoint_post_v1_messages_contract() {
     );
     let sent = parse_obj(&ureq.body);
     assert_eq!(sent["model"], "deepseek-v4-flash", "route model rewrite");
-    assert_eq!(sent["thinking"]["type"], "adaptive", "thinking object preserved");
+    assert_eq!(
+        sent["thinking"]["type"], "adaptive",
+        "thinking object preserved"
+    );
     assert_eq!(
         sent["output_config"]["effort"], "max",
         "route effort pin rewrites output_config.effort"
@@ -135,7 +141,10 @@ async fn endpoint_post_v1_messages_contract() {
         .iter()
         .map(|s| s.req)
         .sum();
-    assert_eq!(heat_req_total, 1, "finished request must add one heatmap request");
+    assert_eq!(
+        heat_req_total, 1,
+        "finished request must add one heatmap request"
+    );
 
     // -----------------------------------------------------------------------
     // A2. Plain SSE passthrough with no rewrite configured: every byte identical, client auth forwarded as-is.
@@ -201,7 +210,8 @@ async fn endpoint_post_v1_messages_contract() {
     // -----------------------------------------------------------------------
     const JSON_BODY: &str = r#"{"id":"msg_json","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"json-ok"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}"#;
     let up_json = spawn_sync_upstream(|_req| {
-        MockResp::new(200, JSON_BODY.as_bytes().to_vec()).with_header("Content-Type", "application/json")
+        MockResp::new(200, JSON_BODY.as_bytes().to_vec())
+            .with_header("Content-Type", "application/json")
     })
     .await;
     let rig_json = ProxyRig::new_with_cfg(Config {
@@ -211,16 +221,21 @@ async fn endpoint_post_v1_messages_contract() {
         ..Default::default()
     });
     let srv_json = serve_handler(&rig_json.app).await;
-    let json_req =
-        r#"{"model":"m","max_tokens":64,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#;
+    let json_req = r#"{"model":"m","max_tokens":64,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#;
     let resp_json = post_json_to_server(&srv_json, "/v1/messages", json_req).await;
     assert_eq!(resp_json.status, 200, "body: {}", resp_json.text());
     assert!(
-        resp_json.header("content-type").contains("application/json"),
+        resp_json
+            .header("content-type")
+            .contains("application/json"),
         "content-type: {}",
         resp_json.header("content-type")
     );
-    assert_eq!(resp_json.text(), JSON_BODY, "non-stream JSON must pass through byte-exact");
+    assert_eq!(
+        resp_json.text(),
+        JSON_BODY,
+        "non-stream JSON must pass through byte-exact"
+    );
     let reqs = up_json.requests_snapshot();
     assert_eq!(reqs.len(), 1);
     assert_eq!(reqs[0].method, "POST");
@@ -267,11 +282,16 @@ async fn endpoint_post_v1_messages_contract() {
     let resp_conv = post_json_to_server(&srv_conv, "/v1/messages", json_req).await;
     assert_eq!(resp_conv.status, 200, "body: {}", resp_conv.text());
     assert!(
-        resp_conv.header("content-type").contains("application/json"),
+        resp_conv
+            .header("content-type")
+            .contains("application/json"),
         "content-type: {}",
         resp_conv.header("content-type")
     );
-    assert!(!resp_conv.text().contains("event:"), "rebuilt non-stream JSON must not carry SSE events");
+    assert!(
+        !resp_conv.text().contains("event:"),
+        "rebuilt non-stream JSON must not carry SSE events"
+    );
     let cv = parse_obj(&resp_conv.body);
     assert_eq!(cv["type"], "message");
     assert_eq!(cv["content"][0]["text"], "stream-rewritten");
@@ -320,19 +340,49 @@ async fn endpoint_post_v1_messages_contract() {
 
     let r_fav = http_client_call("GET", &srv_guard.endpoint("/favicon.ico"), &[], &[]).await;
     assert_eq!(r_fav.status, 204, "GET /favicon.ico must answer 204");
-    assert!(r_fav.body.is_empty(), "/favicon.ico 204 must have an empty body");
+    assert!(
+        r_fav.body.is_empty(),
+        "/favicon.ico 204 must have an empty body"
+    );
 
-    assert!(rig_guard.active_flights().is_empty(), "guards must not create a flight");
-    assert!(rig_guard.finished().is_empty(), "guards must not archive a flight");
+    assert!(
+        rig_guard.active_flights().is_empty(),
+        "guards must not create a flight"
+    );
+    assert!(
+        rig_guard.finished().is_empty(),
+        "guards must not archive a flight"
+    );
     assert_eq!(up_guard.hit_count(), 0, "guards must not hit the upstream");
-    assert_eq!(rig_guard.app.recorder.stats.bytes_up.load(Ordering::SeqCst), 0);
-    assert_eq!(rig_guard.app.recorder.stats.bytes_down.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        rig_guard.app.recorder.stats.bytes_up.load(Ordering::SeqCst),
+        0
+    );
+    assert_eq!(
+        rig_guard
+            .app
+            .recorder
+            .stats
+            .bytes_down
+            .load(Ordering::SeqCst),
+        0
+    );
 
     // Positive control: a real local POST on the same rig forwards and archives a flight.
-    let r_ok = post_json_to_server(&srv_guard, "/v1/messages", r#"{"model":"m","messages":[]}"#).await;
-    assert_eq!(r_ok.status, 200, "local POST /v1/messages body: {}", r_ok.text());
+    let r_ok =
+        post_json_to_server(&srv_guard, "/v1/messages", r#"{"model":"m","messages":[]}"#).await;
+    assert_eq!(
+        r_ok.status,
+        200,
+        "local POST /v1/messages body: {}",
+        r_ok.text()
+    );
     assert_eq!(r_ok.text(), r#"{"ok":true}"#);
-    assert_eq!(up_guard.hit_count(), 1, "local POST must reach the upstream");
+    assert_eq!(
+        up_guard.hit_count(),
+        1,
+        "local POST must reach the upstream"
+    );
     let rows_guard = wait_finished_count(&rig_guard, 1).await;
     assert_eq!(rows_guard[0].status, 200);
 }
@@ -340,7 +390,8 @@ async fn endpoint_post_v1_messages_contract() {
 #[tokio::test]
 async fn endpoint_post_v1_messages_count_tokens_contract() {
     let up = spawn_sync_upstream(|_req| {
-        MockResp::new(200, br#"{"input_tokens":42}"#.to_vec()).with_header("Content-Type", "application/json")
+        MockResp::new(200, br#"{"input_tokens":42}"#.to_vec())
+            .with_header("Content-Type", "application/json")
     })
     .await;
 
@@ -368,7 +419,11 @@ async fn endpoint_post_v1_messages_count_tokens_contract() {
     .await;
     assert_eq!(resp.status, 200, "body: {}", resp.text());
     assert_eq!(resp.header("content-type"), "application/json");
-    assert_eq!(resp.text(), r#"{"input_tokens":42}"#, "count_tokens response must pass through verbatim");
+    assert_eq!(
+        resp.text(),
+        r#"{"input_tokens":42}"#,
+        "count_tokens response must pass through verbatim"
+    );
 
     // Telemetry only (Go handler.go:114): the probe is forwarded once to the same path with the body intact.
     assert_eq!(up.hit_count(), 1, "upstream must be called once");
@@ -389,7 +444,10 @@ async fn endpoint_post_v1_messages_count_tokens_contract() {
 
     let rows = wait_finished_count(&rig, 1).await;
     let ff = rows.last().unwrap();
-    assert!(ff.count_tokens, "finished flight row must carry count_tokens == true");
+    assert!(
+        ff.count_tokens,
+        "finished flight row must carry count_tokens == true"
+    );
     let content = String::from_utf8_lossy(&ff.content).into_owned();
     assert!(
         content.contains(r#""input_tokens":42"#),
@@ -431,5 +489,9 @@ async fn endpoint_post_v1_messages_count_tokens_contract() {
         .recorder
         .stats
         .with_inner(|s| (s.input_tokens, s.output_tokens));
-    assert_eq!((in_tok, out_tok), (0, 0), "count_tokens response must not pollute token stats");
+    assert_eq!(
+        (in_tok, out_tok),
+        (0, 0),
+        "count_tokens response must not pollute token stats"
+    );
 }

@@ -170,11 +170,7 @@ impl Scanner {
 
     pub(crate) fn error(&mut self, c: u8, context: &str) -> u8 {
         self.step = Step::Error;
-        self.err = Some(format!(
-            "invalid character {} {}",
-            quote_char(c),
-            context
-        ));
+        self.err = Some(format!("invalid character {} {}", quote_char(c), context));
         SCAN_ERROR
     }
 

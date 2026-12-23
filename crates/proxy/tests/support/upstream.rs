@@ -37,7 +37,10 @@ pub async fn start_scripted_upstream(steps: Vec<MockReply>) -> MockUpstream {
     MockUpstream::scripted(steps).await
 }
 
-pub async fn start_scripted_upstream_with(steps: Vec<MockReply>, repeat_last: bool) -> MockUpstream {
+pub async fn start_scripted_upstream_with(
+    steps: Vec<MockReply>,
+    repeat_last: bool,
+) -> MockUpstream {
     MockUpstream::start_scripted(steps, repeat_last).await
 }
 
@@ -135,8 +138,7 @@ impl MockResp {
     }
 
     pub fn json(status: u16, body: &str) -> Self {
-        Self::new(status, body.as_bytes().to_vec())
-            .with_header("Content-Type", "application/json")
+        Self::new(status, body.as_bytes().to_vec()).with_header("Content-Type", "application/json")
     }
 
     pub fn sse(body: &str) -> Self {
@@ -157,7 +159,11 @@ impl MockResp {
             .into_iter()
             .enumerate()
             .map(|(i, c)| {
-                let d = if i == 0 { Duration::ZERO } else { delay_between };
+                let d = if i == 0 {
+                    Duration::ZERO
+                } else {
+                    delay_between
+                };
                 (c, d)
             })
             .collect();
@@ -171,12 +177,12 @@ impl MockResp {
     }
 
     pub fn text(status: u16, body: &str) -> Self {
-        Self::new(status, body.as_bytes().to_vec()).with_header("Content-Type", "text/plain; charset=utf-8")
+        Self::new(status, body.as_bytes().to_vec())
+            .with_header("Content-Type", "text/plain; charset=utf-8")
     }
 
     pub fn with_header(mut self, key: &str, value: &str) -> Self {
-        self.headers
-            .retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+        self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
         self.headers.push((key.to_string(), value.to_string()));
         self
     }
@@ -278,23 +284,26 @@ fn mock_resp_to_axum_with_cancel(resp: MockResp, cancel: Option<CancellationToke
 
     let stream: std::pin::Pin<
         Box<dyn futures::Stream<Item = Result<Bytes, std::io::Error>> + Send>,
-    > = Box::pin(futures::stream::unfold(VecDeque::from(steps), |mut q| async move {
-        loop {
-            match q.pop_front()? {
-                Step::Chunk(b) => return Some((Ok(b), q)),
-                Step::Fail => {
-                    return Some((
-                        Err(std::io::Error::new(
-                            std::io::ErrorKind::ConnectionReset,
-                            "mock closed early",
-                        )),
-                        q,
-                    ));
+    > = Box::pin(futures::stream::unfold(
+        VecDeque::from(steps),
+        |mut q| async move {
+            loop {
+                match q.pop_front()? {
+                    Step::Chunk(b) => return Some((Ok(b), q)),
+                    Step::Fail => {
+                        return Some((
+                            Err(std::io::Error::new(
+                                std::io::ErrorKind::ConnectionReset,
+                                "mock closed early",
+                            )),
+                            q,
+                        ));
+                    }
+                    Step::Sleep(d) => tokio::time::sleep(d).await,
                 }
-                Step::Sleep(d) => tokio::time::sleep(d).await,
             }
-        }
-    }));
+        },
+    ));
 
     let body = match cancel {
         Some(tok) => axum::body::Body::from_stream(StreamCancelOnDrop {
@@ -394,7 +403,11 @@ impl RunningMockServer {
     }
 
     pub fn bodies(&self) -> Vec<Vec<u8>> {
-        self.requests.lock().iter().map(|r| r.body.clone()).collect()
+        self.requests
+            .lock()
+            .iter()
+            .map(|r| r.body.clone())
+            .collect()
     }
 
     pub fn bodies_str(&self) -> Vec<String> {
@@ -476,9 +489,7 @@ where
         cancel: cancel.clone(),
     });
 
-    let router = Router::new()
-        .fallback(custom_mock_entry)
-        .with_state(shared);
+    let router = Router::new().fallback(custom_mock_entry).with_state(shared);
     let join = tokio::spawn(async move {
         let _ = axum::serve(
             listener,

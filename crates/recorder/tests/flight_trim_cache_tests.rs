@@ -5,10 +5,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use p429_pipeline::FlightTap;
 use p429_recorder::test_internals::fmt_obs_dur;
 use p429_recorder::{
-    classify_cache_observation, conv_key_of, find_req_body, fmt_cache_age, fmt_tokens, mark_client_gone,
-    obs_key_of, stage_color, ArchivedLineage, CacheObsEntry, CacheObsKind, CacheObsRow, FinishedFlight,
-    Flight, FlightRegistry, RecorderState, CACHE_OBS_MAX_KEY_LEN, DEFAULT_CACHE_TTL_SECS,
-    FLIGHT_CONTENT_CAP, LINEAGE_ARCHIVE_CAP,
+    classify_cache_observation, conv_key_of, find_req_body, fmt_cache_age, fmt_tokens,
+    mark_client_gone, obs_key_of, stage_color, ArchivedLineage, CacheObsEntry, CacheObsKind,
+    CacheObsRow, FinishedFlight, Flight, FlightRegistry, RecorderState, CACHE_OBS_MAX_KEY_LEN,
+    DEFAULT_CACHE_TTL_SECS, FLIGHT_CONTENT_CAP, LINEAGE_ARCHIVE_CAP,
 };
 
 #[test]
@@ -29,9 +29,16 @@ fn flight_content_cap_and_newline_boundary_alignment() {
     let c = f.snapshot_content();
     let mut expected = b"MARKER".to_vec();
     expected.extend(std::iter::repeat(b'q').take(q));
-    assert_eq!(c, expected, "tail aligns after first \\n\\n inside cut window");
+    assert_eq!(
+        c, expected,
+        "tail aligns after first \\n\\n inside cut window"
+    );
     assert_eq!(c.len(), cap - 14);
-    assert_eq!(f.snapshot_full_content(), raw, "full copy keeps every byte uncapped");
+    assert_eq!(
+        f.snapshot_full_content(),
+        raw,
+        "full copy keeps every byte uncapped"
+    );
     assert!(f.has_full_content());
 
     // Cut window with NO "\n\n" keeps the full last CAP bytes even mid-line.
@@ -58,7 +65,9 @@ fn flight_full_store_transitions_and_req_truncation() {
     // Full store ON: no truncation, full buffers recorded.
     let f = Flight::new(1, SystemTime::now());
     assert!(f.full_store_enabled());
-    let big: Vec<u8> = (0..FLIGHT_CONTENT_CAP + 100).map(|i| (i % 251) as u8).collect();
+    let big: Vec<u8> = (0..FLIGHT_CONTENT_CAP + 100)
+        .map(|i| (i % 251) as u8)
+        .collect();
     f.set_req_body(&big);
     assert!(!f.req_trunc());
     assert_eq!(f.snapshot_req_body(), big);
@@ -75,14 +84,23 @@ fn flight_full_store_transitions_and_req_truncation() {
     assert_eq!(f.snapshot_full_content(), b"before-off");
     f.set_full_store(false);
     f.append_content(b"after-off");
-    assert!(!f.has_full_content(), "flap off-on loses complete full copy");
+    assert!(
+        !f.has_full_content(),
+        "flap off-on loses complete full copy"
+    );
     assert_eq!(f.snapshot_full_content(), Vec::<u8>::new());
     assert!(f.snapshot_full_content_opt().is_none());
     assert!(f.snapshot().full_partial);
     f.set_full_store(true);
     f.append_content(b"after-on-again");
-    assert!(!f.has_full_content(), "once full_partial, turning full_store back on does not resume full copy");
-    assert!(f.snapshot_content().ends_with(b"after-on-again"), "capped tail still records");
+    assert!(
+        !f.has_full_content(),
+        "once full_partial, turning full_store back on does not resume full copy"
+    );
+    assert!(
+        f.snapshot_content().ends_with(b"after-on-again"),
+        "capped tail still records"
+    );
 
     // Fresh flight opened with full_store OFF from the start.
     let g = Flight::new(2, SystemTime::now());
@@ -128,9 +146,17 @@ fn flight_model_real_model_display_effort_and_responses_raw() {
     assert_eq!(f.real_model(), "target");
     f.set_compact_effort("medium");
     assert_eq!(f.compact_effort_value(), "medium");
-    assert_eq!(f.model_display(), "orig -> [medium] target", "compactEffort beats route effort");
+    assert_eq!(
+        f.model_display(),
+        "orig -> [medium] target",
+        "compactEffort beats route effort"
+    );
     f.set_target_model("orig");
-    assert_eq!(f.model_display(), "orig [medium]", "same target omits arrow, appends compact effort");
+    assert_eq!(
+        f.model_display(),
+        "orig [medium]",
+        "same target omits arrow, appends compact effort"
+    );
     f.set_effort("");
     assert_eq!(f.model_display(), "orig [medium]");
     f.set_compact_effort("");
@@ -155,7 +181,10 @@ fn flight_model_real_model_display_effort_and_responses_raw() {
     g.set_models("orig", "target");
     g.set_upstream_model("third-model");
     rec.finished.add_finished(&g);
-    assert_eq!(rec.finished.snapshot()[1].model, "orig -> target -> third-model");
+    assert_eq!(
+        rec.finished.snapshot()[1].model,
+        "orig -> target -> third-model"
+    );
 }
 
 #[test]
@@ -186,7 +215,8 @@ fn flight_stage_color_timing_and_attempt_ms() {
     assert_eq!(stage_color(-1), 0);
 
     let f = Flight::new(1, SystemTime::now());
-    f.stage_start.store(1_000_000_000, std::sync::atomic::Ordering::SeqCst);
+    f.stage_start
+        .store(1_000_000_000, std::sync::atomic::Ordering::SeqCst);
     assert!(f.stage_ms() > 1_000_000, "elapsed ms from stage_start");
 
     // Same color transition stage 1 -> stage 2 must NOT reset stage_start.
@@ -203,7 +233,8 @@ fn flight_stage_color_timing_and_attempt_ms() {
 
     // AttemptMs: -1 when attempt_start == 0, non-negative elapsed ms otherwise.
     assert_eq!(f.attempt_ms(), -1);
-    f.attempt_start.store(1, std::sync::atomic::Ordering::SeqCst);
+    f.attempt_start
+        .store(1, std::sync::atomic::Ordering::SeqCst);
     assert!(f.attempt_ms() > 0);
 }
 
@@ -212,7 +243,11 @@ fn mark_client_gone_rules() {
     let f = Flight::new(1, SystemTime::now());
     f.set_status(200);
     mark_client_gone(&f, false);
-    assert_eq!(f.status(), 499, "status 200 not delivered -> 499 even without client cancel");
+    assert_eq!(
+        f.status(),
+        499,
+        "status 200 not delivered -> 499 even without client cancel"
+    );
 
     let g = Flight::new(2, SystemTime::now());
     g.set_status(200);
@@ -301,7 +336,10 @@ fn find_req_body_prefers_in_flight_then_newest_finished_and_shape_helpers() {
         Some((b"finished-newer-body".to_vec(), "chat".to_string()))
     );
     assert_eq!(rec.find_req_body(9999), None);
-    assert_eq!(find_req_body(&rec.flights, &rec.finished, 9999), (Vec::new(), String::new()));
+    assert_eq!(
+        find_req_body(&rec.flights, &rec.finished, 9999),
+        (Vec::new(), String::new())
+    );
 
     // Registry snapshot sorted by id ascending.
     rec.flights.register(Flight::new(30, SystemTime::now()));
@@ -392,7 +430,11 @@ fn trim_finished_all_go_cache_ttl_subtests() {
     ]);
     store.set_cap_only(1);
     store.trim_with_now(300, now);
-    assert_eq!(store.snapshot()[0].id, 1, "exact 300s boundary is outside strict window");
+    assert_eq!(
+        store.snapshot()[0].id,
+        1,
+        "exact 300s boundary is outside strict window"
+    );
 
     // set_cap stores cap and trims immediately.
     store.set_cap(0);
@@ -421,7 +463,11 @@ fn add_finished_499_yellow_vs_green_anchor_rules() {
     assert_eq!(rows[1].obs_key, "");
     rec.finished.set_cap_only(1);
     rec.finished.trim_finished_locked();
-    assert_eq!(rec.finished.len(), 2, "yellow 499 does not steal anchor, #1 stays protected");
+    assert_eq!(
+        rec.finished.len(),
+        2,
+        "yellow 499 does not steal anchor, #1 stays protected"
+    );
     assert_eq!(rec.finished.snapshot()[0].id, 1);
 
     // Green-light 499 (stage >= 3) keeps conv_key & obs_key and refreshes anchor.
@@ -439,10 +485,16 @@ fn add_finished_499_yellow_vs_green_anchor_rules() {
 
     assert_eq!(conv_key_of("", "a"), "");
     assert_eq!(conv_key_of("sid", ""), "sid|");
-    assert_eq!(conv_key_of("sid-1", "route:claude-*"), "sid-1|route:claude-*");
+    assert_eq!(
+        conv_key_of("sid-1", "route:claude-*"),
+        "sid-1|route:claude-*"
+    );
     assert_eq!(obs_key_of("", "u"), "");
     assert_eq!(obs_key_of("s", ""), "");
-    assert_eq!(obs_key_of("sid-1", "https://api.x.com|model-a"), "sid-1|https://api.x.com|model-a");
+    assert_eq!(
+        obs_key_of("sid-1", "https://api.x.com|model-a"),
+        "sid-1|https://api.x.com|model-a"
+    );
     let long = "x".repeat(600);
     assert_eq!(obs_key_of(&long, "u").len(), CACHE_OBS_MAX_KEY_LEN);
     // Multibyte truncation never panics and produces valid UTF-8.
@@ -491,28 +543,60 @@ fn record_cache_obs_and_snapshot_cache_obs_exact_go_cases() {
     let stale = t0 - Duration::from_secs(3600);
 
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Alive, 5 * min_ns, t0,
+        &mut map,
+        "u|m",
+        CacheObsKind::Alive,
+        5 * min_ns,
+        t0,
     );
     assert_eq!(map["u|m"].alive_at, Some(t0));
 
     map.get_mut("u|m").unwrap().alive_at = Some(stale);
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Alive, 3 * min_ns, t0 + Duration::from_secs(10),
+        &mut map,
+        "u|m",
+        CacheObsKind::Alive,
+        3 * min_ns,
+        t0 + Duration::from_secs(10),
     );
-    assert_eq!(map["u|m"].alive_at, Some(stale), "smaller alive leaves formation clock");
+    assert_eq!(
+        map["u|m"].alive_at,
+        Some(stale),
+        "smaller alive leaves formation clock"
+    );
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Alive, 9 * min_ns, t0 + Duration::from_secs(20),
+        &mut map,
+        "u|m",
+        CacheObsKind::Alive,
+        9 * min_ns,
+        t0 + Duration::from_secs(20),
     );
-    assert_eq!(map["u|m"].alive_at, Some(t0 + Duration::from_secs(20)), "larger alive resets clock");
+    assert_eq!(
+        map["u|m"].alive_at,
+        Some(t0 + Duration::from_secs(20)),
+        "larger alive resets clock"
+    );
 
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Dead, 20 * min_ns, t0 + Duration::from_secs(30),
+        &mut map,
+        "u|m",
+        CacheObsKind::Dead,
+        20 * min_ns,
+        t0 + Duration::from_secs(30),
     );
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Dead, 30 * min_ns, t0 + Duration::from_secs(40),
+        &mut map,
+        "u|m",
+        CacheObsKind::Dead,
+        30 * min_ns,
+        t0 + Duration::from_secs(40),
     );
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u2|m2", CacheObsKind::Alive, 1 * min_ns, t0,
+        &mut map,
+        "u2|m2",
+        CacheObsKind::Alive,
+        1 * min_ns,
+        t0,
     );
     {
         let e = &map["u|m"];
@@ -525,7 +609,11 @@ fn record_cache_obs_and_snapshot_cache_obs_exact_go_cases() {
 
     map.get_mut("u|m").unwrap().alive_at = Some(stale);
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Alive, 25 * min_ns, t0 + Duration::from_secs(100),
+        &mut map,
+        "u|m",
+        CacheObsKind::Alive,
+        25 * min_ns,
+        t0 + Duration::from_secs(100),
     );
     {
         let e = &map["u|m"];
@@ -538,7 +626,11 @@ fn record_cache_obs_and_snapshot_cache_obs_exact_go_cases() {
 
     map.get_mut("u|m").unwrap().alive_at = Some(stale);
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Dead, 40 * min_ns, t0 + Duration::from_secs(110),
+        &mut map,
+        "u|m",
+        CacheObsKind::Dead,
+        40 * min_ns,
+        t0 + Duration::from_secs(110),
     );
     {
         let e = &map["u|m"];
@@ -551,7 +643,11 @@ fn record_cache_obs_and_snapshot_cache_obs_exact_go_cases() {
 
     map.get_mut("u|m").unwrap().dead_at = Some(stale);
     p429_recorder::test_internals::record_cache_obs_locked(
-        &mut map, "u|m", CacheObsKind::Dead, 10 * min_ns, t0 + Duration::from_secs(120),
+        &mut map,
+        "u|m",
+        CacheObsKind::Dead,
+        10 * min_ns,
+        t0 + Duration::from_secs(120),
     );
     {
         let e = &map["u|m"];
@@ -595,9 +691,33 @@ fn record_cache_obs_and_snapshot_cache_obs_exact_go_cases() {
     store.replace_cache_obs_for_test(seed);
     let got = store.snapshot_cache_obs(t0);
     let want = vec![
-        CacheObsRow { url: "a.com".into(), model: "m".into(), alive: "1:42:00".into(), dead: "".into(), samples: 3, alive_age: "".into(), dead_age: "".into() },
-        CacheObsRow { url: "api.kimi.com/coding".into(), model: "k3-256k".into(), alive: "23:30".into(), dead: "41:05".into(), samples: 12, alive_age: "".into(), dead_age: "".into() },
-        CacheObsRow { url: "b.com".into(), model: "d".into(), alive: "".into(), dead: "07:09".into(), samples: 2, alive_age: "".into(), dead_age: "".into() },
+        CacheObsRow {
+            url: "a.com".into(),
+            model: "m".into(),
+            alive: "1:42:00".into(),
+            dead: "".into(),
+            samples: 3,
+            alive_age: "".into(),
+            dead_age: "".into(),
+        },
+        CacheObsRow {
+            url: "api.kimi.com/coding".into(),
+            model: "k3-256k".into(),
+            alive: "23:30".into(),
+            dead: "41:05".into(),
+            samples: 12,
+            alive_age: "".into(),
+            dead_age: "".into(),
+        },
+        CacheObsRow {
+            url: "b.com".into(),
+            model: "d".into(),
+            alive: "".into(),
+            dead: "07:09".into(),
+            samples: 2,
+            alive_age: "".into(),
+            dead_age: "".into(),
+        },
     ];
     assert_eq!(got, want);
 
@@ -621,11 +741,24 @@ fn record_cache_obs_and_snapshot_cache_obs_exact_go_cases() {
 
     // strings.Cut semantics: model is everything after FIRST '|', url has scheme stripped once.
     let mut m3 = BTreeMap::new();
-    m3.insert("https://http://h|mod|extra".to_string(), CacheObsEntry { alive_max_ns: 60_000_000_000, samples: 1, ..Default::default() });
+    m3.insert(
+        "https://http://h|mod|extra".to_string(),
+        CacheObsEntry {
+            alive_max_ns: 60_000_000_000,
+            samples: 1,
+            ..Default::default()
+        },
+    );
     store.replace_cache_obs_for_test(m3);
     let r3 = store.snapshot_cache_obs(t0);
-    assert_eq!(r3[0].url, "h", "sequential TrimPrefix https:// then http:// on updated url");
-    assert_eq!(r3[0].model, "mod|extra", "model is everything after first '|'");
+    assert_eq!(
+        r3[0].url, "h",
+        "sequential TrimPrefix https:// then http:// on updated url"
+    );
+    assert_eq!(
+        r3[0].model, "mod|extra",
+        "model is everything after first '|'"
+    );
     assert_eq!(r3[0].alive, "01:00");
 }
 
@@ -636,18 +769,25 @@ fn cache_obs_pairing_across_consecutive_finished_flights() {
     rec.set_cache_obs_clock_for_test(base);
 
     // Session s1 on upstream https://u1|m1.
-    let mk = |id: u64, conv: &str, up_key: &str, start_offset_s: u64, in_tok: i64, cr: i64, cc: i64| {
-        let f = Flight::new(id, base - Duration::from_secs(7200) + Duration::from_secs(start_offset_s));
-        f.set_conv_id(conv);
-        f.set_upstream_key(up_key);
-        f.set_usage_totals(in_tok, cr, cc, 10);
-        f
-    };
+    let mk =
+        |id: u64, conv: &str, up_key: &str, start_offset_s: u64, in_tok: i64, cr: i64, cc: i64| {
+            let f = Flight::new(
+                id,
+                base - Duration::from_secs(7200) + Duration::from_secs(start_offset_s),
+            );
+            f.set_conv_id(conv);
+            f.set_upstream_key(up_key);
+            f.set_usage_totals(in_tok, cr, cc, 10);
+            f
+        };
 
     // Flight 1: cache_read=2000, later flight 2 at +5min hits 100% -> alive lower bound 5min.
     let f1 = mk(1, "s1", "https://u1|m1", 0, 0, 2000, 0);
     rec.add_finished(&f1);
-    assert!(rec.snapshot_cache_obs().is_empty(), "single flight has no pair yet");
+    assert!(
+        rec.snapshot_cache_obs().is_empty(),
+        "single flight has no pair yet"
+    );
 
     let f2 = mk(2, "s1", "https://u1|m1", 300, 0, 2000, 0);
     rec.set_cache_obs_clock_for_test(base + Duration::from_secs(10));
@@ -659,7 +799,10 @@ fn cache_obs_pairing_across_consecutive_finished_flights() {
     assert_eq!(rows[0].alive, "05:00");
     assert_eq!(rows[0].dead, "");
     assert_eq!(rows[0].samples, 1);
-    assert_eq!(rows[0].alive_age, "0:00", "bound formed at clock t=base+10, now still base+10 -> age 0");
+    assert_eq!(
+        rows[0].alive_age, "0:00",
+        "bound formed at clock t=base+10, now still base+10 -> age 0"
+    );
 
     // Advance observation clock by 40s and add a supporting smaller alive (6min? larger -> resets clock;
     // use 4min smaller -> alive_max stays 5min, age clock NOT reset).
@@ -669,13 +812,19 @@ fn cache_obs_pairing_across_consecutive_finished_flights() {
     let rows = rec.snapshot_cache_obs();
     assert_eq!(rows[0].alive, "05:00");
     assert_eq!(rows[0].samples, 2);
-    assert_eq!(rows[0].alive_age, "0:40", "40s since bound formed, unchanged value keeps age clock");
+    assert_eq!(
+        rows[0].alive_age, "0:40",
+        "40s since bound formed, unchanged value keeps age clock"
+    );
 
     // Cross-session same upstream_key does NOT pair on obs_key, but accumulates into same map key when paired.
     let other_sess = mk(4, "s2-other", "https://u1|m1", 700, 200, 2000, 0);
     rec.add_finished(&other_sess);
     let rows = rec.snapshot_cache_obs();
-    assert_eq!(rows[0].samples, 2, "different conv_id has no prev with its obs_key");
+    assert_eq!(
+        rows[0].samples, 2,
+        "different conv_id has no prev with its obs_key"
+    );
 
     // Middle-band observation (60% hit) on a FOLLOW-ON in s1 breaks pairing scan immediately even if
     // an older s1 row would have formed a dead observation: flight.go:812 `break` runs regardless of kind.
@@ -704,7 +853,9 @@ fn cache_obs_pairing_across_consecutive_finished_flights() {
         start: base - Duration::from_secs(500),
         ..Default::default()
     };
-    rec_break.finished.replace_rows_for_test(vec![older, newest]);
+    rec_break
+        .finished
+        .replace_rows_for_test(vec![older, newest]);
     let cur = Flight::new(3, base - Duration::from_secs(100));
     cur.set_conv_id("s");
     cur.set_upstream_key("https://u|m");
@@ -747,11 +898,18 @@ fn cache_obs_pairing_across_consecutive_finished_flights() {
     p2.set_status(499);
     p2.stage.store(2, std::sync::atomic::Ordering::SeqCst);
     rec_499.add_finished(&p2);
-    assert!(rec_499.snapshot_cache_obs().is_empty(), "yellow 499 does not pair");
+    assert!(
+        rec_499.snapshot_cache_obs().is_empty(),
+        "yellow 499 does not pair"
+    );
     let p3 = mk(3, "s", "https://u|m", 1000, 0, 2000, 0);
     rec_499.add_finished(&p3);
     let rows_499 = rec_499.snapshot_cache_obs();
-    assert_eq!(rows_499.len(), 1, "#3 pairs with #1 (skips obs-less #2), interval 1000s");
+    assert_eq!(
+        rows_499.len(),
+        1,
+        "#3 pairs with #1 (skips obs-less #2), interval 1000s"
+    );
     assert_eq!(rows_499[0].alive, "16:40");
 
     rec.clear_cache_obs_clock_for_test();
@@ -765,13 +923,23 @@ fn store_add_finished_has_no_heat_or_log_side_effects_but_recorder_add_does() {
     rec.finished.add_finished(&f);
     assert_eq!(rec.finished.len(), 1);
     assert!(rec.heat.slots_array().iter().all(|s| s.slot == 0));
-    assert!(rec.logs.is_empty(), "FinishedStore::add_finished does not write log ring");
+    assert!(
+        rec.logs.is_empty(),
+        "FinishedStore::add_finished does not write log ring"
+    );
 
     let f2 = Flight::new(2, SystemTime::now());
     f2.set_usage_totals(120, 50, 10, 42);
     rec.add_finished(&f2);
-    let now_sec = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
-    assert_eq!(rec.heat.at(now_sec), [1, 42, 120, 0, 0], "[req,out,in,up,down]");
+    let now_sec = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert_eq!(
+        rec.heat.at(now_sec),
+        [1, 42, 120, 0, 0],
+        "[req,out,in,up,down]"
+    );
     assert_eq!(rec.logs.len(), 1);
     assert!(rec.logs.window(0, 1)[0].contains("[flight] #2 archived 0 bytes stage=0"));
 
@@ -780,14 +948,22 @@ fn store_add_finished_has_no_heat_or_log_side_effects_but_recorder_add_does() {
     ct.set_count_tokens(true);
     ct.set_usage_totals(99, 0, 0, 0);
     rec.add_finished(&ct);
-    assert_eq!(rec.heat.at(now_sec), [1, 42, 120, 0, 0], "count_tokens adds no heat req");
+    assert_eq!(
+        rec.heat.at(now_sec),
+        [1, 42, 120, 0, 0],
+        "count_tokens adds no heat req"
+    );
     assert_eq!(rec.finished.len(), 3);
 
     // 499 interrupted streams DO count toward heat (`flight.go:835`).
     let gone = Flight::new(4, SystemTime::now());
     gone.set_status(499);
     rec.add_finished(&gone);
-    assert_eq!(rec.heat.at(now_sec)[0], 2, "499 stream increments req count");
+    assert_eq!(
+        rec.heat.at(now_sec)[0],
+        2,
+        "499 stream increments req count"
+    );
 }
 
 #[test]
@@ -802,11 +978,21 @@ fn clear_stats_and_reset_all_for_test_semantics() {
     rec.stats.add_active(2);
     rec.stats.add_waiting(3);
     rec.stats.add_token_totals(100, 20, 5, 50);
-    rec.stats.bytes_up.store(11, std::sync::atomic::Ordering::SeqCst);
-    rec.stats.bytes_down.store(22, std::sync::atomic::Ordering::SeqCst);
-    rec.stats.status_retries.store(4, std::sync::atomic::Ordering::SeqCst);
-    rec.stats.classifier_hits.store(6, std::sync::atomic::Ordering::SeqCst);
-    rec.stats.classifier_rewrites_grok.store(7, std::sync::atomic::Ordering::SeqCst);
+    rec.stats
+        .bytes_up
+        .store(11, std::sync::atomic::Ordering::SeqCst);
+    rec.stats
+        .bytes_down
+        .store(22, std::sync::atomic::Ordering::SeqCst);
+    rec.stats
+        .status_retries
+        .store(4, std::sync::atomic::Ordering::SeqCst);
+    rec.stats
+        .classifier_hits
+        .store(6, std::sync::atomic::Ordering::SeqCst);
+    rec.stats
+        .classifier_rewrites_grok
+        .store(7, std::sync::atomic::Ordering::SeqCst);
     rec.stats.reset_sample_cap(5);
     rec.stats.push_first_byte(123);
     rec.stats.add_model_usage("m", 1, 2, 3, 4);
@@ -816,7 +1002,10 @@ fn clear_stats_and_reset_all_for_test_semantics() {
     rec.add_finished(&live_f);
     rec.logs.append("keep-log\n");
     let logs_before_clear = rec.logs.len();
-    let now_sec = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+    let now_sec = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     assert_ne!(rec.heat.at(now_sec), [0; 5]);
 
     rec.clear_stats(10);
@@ -842,18 +1031,30 @@ fn clear_stats_and_reset_all_for_test_semantics() {
     assert_eq!(rec.finished.archive_snapshot().len(), 0);
     assert!(rec.snapshot_cache_obs().is_empty());
     assert_eq!(rec.heat.at(now_sec), [0; 5]);
-    assert!(rec.flights.get(99).is_some(), "in-flight map untouched by clear_stats");
-    assert_eq!(rec.logs.len(), logs_before_clear, "log ring untouched by clear_stats");
+    assert!(
+        rec.flights.get(99).is_some(),
+        "in-flight map untouched by clear_stats"
+    );
+    assert_eq!(
+        rec.logs.len(),
+        logs_before_clear,
+        "log ring untouched by clear_stats"
+    );
     let heat_file = std::fs::read(dir.path().join("heatmap.dat")).unwrap();
     assert_eq!(heat_file, b"{\"v\":2,\"slots\":null}");
 
     // zero_all_for_test zeroes everything including active/waiting/classifier_rewrites_grok.
     rec.stats.zero_all_for_test();
     let s2 = rec.stats.snapshot();
-    assert_eq!((s2.active, s2.waiting, s2.classifier_rewrites_grok), (0, 0, 0));
+    assert_eq!(
+        (s2.active, s2.waiting, s2.classifier_rewrites_grok),
+        (0, 0, 0)
+    );
 
     // reset_all_for_test gives pristine recorder state while preserving disk path bindings.
-    rec.flights.next_id.store(500, std::sync::atomic::Ordering::SeqCst);
+    rec.flights
+        .next_id
+        .store(500, std::sync::atomic::Ordering::SeqCst);
     rec.logs.append("x");
     rec.reset_all_for_test();
     assert_eq!(rec.flights.len(), 0);
@@ -884,16 +1085,30 @@ fn recorder_custom_default_cache_ttl_secs_used_by_add_finished_and_trim() {
         start: base,
         ..Default::default()
     };
-    rec.finished.replace_all_for_test(vec![r0, r1], Vec::<ArchivedLineage>::new());
+    rec.finished
+        .replace_all_for_test(vec![r0, r1], Vec::<ArchivedLineage>::new());
     rec.finished.set_cap_only(1);
     rec.trim_finished();
-    assert_eq!(rec.finished.snapshot()[0].id, 2, "40s > custom 30s TTL so old anchor evicted");
+    assert_eq!(
+        rec.finished.snapshot()[0].id,
+        2,
+        "40s > custom 30s TTL so old anchor evicted"
+    );
 
     // Inside 30s window it IS protected (leaving 2 rows non-compensatingly).
     rec.finished.replace_all_for_test(
         vec![
-            FinishedFlight { id: 1, conv_key: "k".into(), start: base - Duration::from_secs(20), ..Default::default() },
-            FinishedFlight { id: 2, start: base, ..Default::default() },
+            FinishedFlight {
+                id: 1,
+                conv_key: "k".into(),
+                start: base - Duration::from_secs(20),
+                ..Default::default()
+            },
+            FinishedFlight {
+                id: 2,
+                start: base,
+                ..Default::default()
+            },
         ],
         Vec::new(),
     );
@@ -929,11 +1144,18 @@ fn flight_snapshot_fields_and_default_struct_update_compatibility() {
     let s = f.snapshot();
     assert_eq!(s.id, 7);
     assert_eq!((s.orig_model.as_str(), s.target_model.as_str()), ("a", "b"));
-    assert_eq!((s.in_tokens, s.cache_read, s.cache_creation, s.out_tokens), (1, 2, 3, 4));
+    assert_eq!(
+        (s.in_tokens, s.cache_read, s.cache_creation, s.out_tokens),
+        (1, 2, 3, 4)
+    );
     assert_eq!(s.bytes, 99);
     assert_eq!(s.phase, 1);
 
-    let row = FinishedFlight { id: 1, no_stop: true, ..Default::default() };
+    let row = FinishedFlight {
+        id: 1,
+        no_stop: true,
+        ..Default::default()
+    };
     assert!(row.no_stop);
     assert_eq!(row.status, 0);
     let tag = fmt_tokens(row.tok_in, row.tok_in_seen, row.tok_out, row.tok_out_seen);
@@ -1009,6 +1231,8 @@ fn flight_light_snapshot_matches_snapshot_and_finished_with_rows_borrows() {
         real_model: "rm".into(),
         ..Default::default()
     });
-    let arch = rec.finished.with_archive(|rows| rows.iter().map(|r| r.id).collect::<Vec<_>>());
+    let arch = rec
+        .finished
+        .with_archive(|rows| rows.iter().map(|r| r.id).collect::<Vec<_>>());
     assert_eq!(arch, vec![7]);
 }

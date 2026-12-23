@@ -76,9 +76,14 @@ fn go_val(v: Option<&serde_json::Value>) -> String {
     }
 }
 
-fn sse_response(stream: impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static) -> Response {
+fn sse_response(
+    stream: impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
+) -> Response {
     let mut h = HeaderMap::new();
-    h.insert("content-type", HeaderValue::from_static("text/event-stream"));
+    h.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
     let mut resp = Response::new(Body::from_stream(stream));
     *resp.status_mut() = StatusCode::OK;
     *resp.headers_mut() = h;
@@ -129,7 +134,8 @@ async fn handler(req: axum::extract::Request) -> Response {
         };
     }
 
-    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
     if parsed.is_object() {
         let m = parsed.get("thinking");
         let e = parsed.get("reasoning_effort");
@@ -145,10 +151,20 @@ async fn handler(req: axum::extract::Request) -> Response {
             top_keys(&body)
         );
     } else {
-        eprintln!("[MOCK] 收到 {} {} mode={} (body={}字节)", method, path, mode, body.len());
+        eprintln!(
+            "[MOCK] 收到 {} {} mode={} (body={}字节)",
+            method,
+            path,
+            mode,
+            body.len()
+        );
     }
 
-    let req_model = parsed.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let req_model = parsed
+        .get("model")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
     match mode.as_str() {
         "bodyerr" => {
@@ -186,7 +202,10 @@ async fn handler(req: axum::extract::Request) -> Response {
                     if tx
                         .send(Ok(ev(
                             "message_delta",
-                            &format!("{{\"type\":\"message_delta\",\"usage\":{{\"output_tokens\":{}}}}}", i * 10),
+                            &format!(
+                                "{{\"type\":\"message_delta\",\"usage\":{{\"output_tokens\":{}}}}}",
+                                i * 10
+                            ),
                         )))
                         .await
                         .is_err()
@@ -260,7 +279,10 @@ async fn handler(req: axum::extract::Request) -> Response {
                     if tx
                         .send(Ok(ev(
                             "message_delta",
-                            &format!("{{\"type\":\"message_delta\",\"usage\":{{\"output_tokens\":{}}}}}", i * 10),
+                            &format!(
+                                "{{\"type\":\"message_delta\",\"usage\":{{\"output_tokens\":{}}}}}",
+                                i * 10
+                            ),
                         )))
                         .await
                         .is_err()
@@ -270,7 +292,10 @@ async fn handler(req: axum::extract::Request) -> Response {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
                 let _ = tx
-                    .send(Ok(ev("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":1}")))
+                    .send(Ok(ev(
+                        "content_block_stop",
+                        "{\"type\":\"content_block_stop\",\"index\":1}",
+                    )))
                     .await;
                 let _ = tx
                     .send(Ok(ev("message_stop", "{\"type\":\"message_stop\"}")))

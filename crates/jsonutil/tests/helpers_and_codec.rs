@@ -102,7 +102,10 @@ fn jsonutil_from_slice_unbounded_depth_and_full_input() {
 #[test]
 fn jsonutil_parse_go_value_float64_semantics() {
     let v = parse_go_value(b"{\"a\":1,\"b\":1.0,\"c\":-0,\"d\":100,\"e\":1e21}").unwrap();
-    assert_eq!(to_go_json_vec(&v), b"{\"a\":1,\"b\":1,\"c\":-0,\"d\":100,\"e\":1e+21}");
+    assert_eq!(
+        to_go_json_vec(&v),
+        b"{\"a\":1,\"b\":1,\"c\":-0,\"d\":100,\"e\":1e+21}"
+    );
     let v2 = parse_go_value(b"[1, 1.0, 1e20, 1e-6, 1e-7, -0.0]").unwrap();
     assert_eq!(
         to_go_json_vec(&v2),
@@ -111,7 +114,10 @@ fn jsonutil_parse_go_value_float64_semantics() {
 
     // Big integers round to float64 like Go json.Unmarshal into interface{}.
     let big = parse_go_value(b"[18446744073709551615, 9007199254740993]").unwrap();
-    assert_eq!(to_go_json_vec(&big), b"[18446744073709552000,9007199254740992]");
+    assert_eq!(
+        to_go_json_vec(&big),
+        b"[18446744073709552000,9007199254740992]"
+    );
 
     // Exactly rounded float parsing (serde_json default parser is 1 ULP off on 93e284).
     let r = parse_go_value(b"93e284").unwrap();
@@ -247,8 +253,10 @@ fn jsonutil_go_json_quote_cases() {
 fn jsonutil_compact_json_behavior() {
     // Preserves key order, number lexemes, escapes, and spaces inside strings verbatim.
     assert_eq!(
-        compact_json(b"  {\n  \"z\" : 1e2 , \"a\" : \"x  y\\/\\u0041<>&\\u2028\" , \"n\" : 1.00 }\r\n")
-            .unwrap(),
+        compact_json(
+            b"  {\n  \"z\" : 1e2 , \"a\" : \"x  y\\/\\u0041<>&\\u2028\" , \"n\" : 1.00 }\r\n"
+        )
+        .unwrap(),
         b"{\"z\":1e2,\"a\":\"x  y\\/\\u0041<>&\\u2028\",\"n\":1.00}".to_vec()
     );
     assert_eq!(compact_json(b" \t\r\n123 \r\n ").unwrap(), b"123".to_vec());
@@ -263,7 +271,10 @@ fn jsonutil_compact_json_behavior() {
 
     // Like Go json.Compact, syntax-valid values that overflow float64 or have lone
     // surrogate escapes are preserved byte-for-byte without parse-and-remarshal.
-    assert_eq!(compact_json(b"{\"a\": 1e1000}").unwrap(), b"{\"a\":1e1000}".to_vec());
+    assert_eq!(
+        compact_json(b"{\"a\": 1e1000}").unwrap(),
+        b"{\"a\":1e1000}".to_vec()
+    );
     assert_eq!(
         compact_json(b"{\"a\": \"\\ud800\"}").unwrap(),
         b"{\"a\":\"\\ud800\"}".to_vec()

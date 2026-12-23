@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use futures::StreamExt;
 
 use p429_jsonutil::{compact_json, obj_str, parse_go_value, to_go_json_vec, to_go_line};
 use p429_pipeline::{http_plain_error, NextHandler, ProxyError, ProxyRequest, ProxyResponse};
@@ -192,10 +192,7 @@ pub fn parse_alpha_search_request(raw: &[u8]) -> Result<AlphaSearchRequest, Stri
     }
 }
 
-pub fn alpha_search_handler(
-    state: Arc<crate::TranslateState>,
-    next: NextHandler,
-) -> NextHandler {
+pub fn alpha_search_handler(state: Arc<crate::TranslateState>, next: NextHandler) -> NextHandler {
     let core = state.core();
     Arc::new(move |req: ProxyRequest| {
         let core = core.clone();
@@ -267,7 +264,10 @@ pub(crate) async fn serve_alpha_with_core(
                 add_results(&model_urls);
             }
             Err(e) => {
-                return Ok(http_plain_error(502, &format!("search upstream failed: {e}")));
+                return Ok(http_plain_error(
+                    502,
+                    &format!("search upstream failed: {e}"),
+                ));
             }
         }
     }
@@ -281,7 +281,10 @@ pub(crate) async fn serve_alpha_with_core(
             }
             output = s;
         } else {
-            return Ok(http_plain_error(400, "no supported search command in the request"));
+            return Ok(http_plain_error(
+                400,
+                "no supported search command in the request",
+            ));
         }
     }
 
@@ -293,7 +296,12 @@ pub(crate) async fn serve_alpha_with_core(
     let results_val = if results.is_empty() {
         Value::Null
     } else {
-        Value::Array(results.iter().map(|r| serde_json::to_value(r).unwrap()).collect())
+        Value::Array(
+            results
+                .iter()
+                .map(|r| serde_json::to_value(r).unwrap())
+                .collect(),
+        )
     };
     let body = to_go_line(&json!({
         "output": output,
@@ -310,7 +318,9 @@ pub fn alpha_has_result_url(urls: &[String], u: &str) -> bool {
     urls.iter().any(|x| x == u)
 }
 
-pub async fn run_alpha_direct_commands(cmds: Option<&AlphaSearchCommands>) -> (String, Vec<String>) {
+pub async fn run_alpha_direct_commands(
+    cmds: Option<&AlphaSearchCommands>,
+) -> (String, Vec<String>) {
     let Some(cmds) = cmds else {
         return (String::new(), Vec::new());
     };
@@ -325,7 +335,10 @@ pub async fn run_alpha_direct_commands(cmds: Option<&AlphaSearchCommands>) -> (S
                 if !title.is_empty() {
                     header.push_str(&format!(" ({title})"));
                 }
-                parts.push(format!("{header}:\n{}", alpha_clip(&text, ALPHA_SEARCH_TEXT_MAX)));
+                parts.push(format!(
+                    "{header}:\n{}",
+                    alpha_clip(&text, ALPHA_SEARCH_TEXT_MAX)
+                ));
             }
             Err(e) => parts.push(format!(
                 "Could not open {}: {}",
@@ -342,7 +355,10 @@ pub async fn run_alpha_direct_commands(cmds: Option<&AlphaSearchCommands>) -> (S
                 if !title.is_empty() {
                     header.push_str(&format!(" ({title})"));
                 }
-                parts.push(format!("{header}:\n{}", alpha_clip(&text, ALPHA_SEARCH_TEXT_MAX)));
+                parts.push(format!(
+                    "{header}:\n{}",
+                    alpha_clip(&text, ALPHA_SEARCH_TEXT_MAX)
+                ));
             }
             Err(e) => parts.push(format!(
                 "Could not open link {} from {}: {}",
@@ -360,7 +376,10 @@ pub async fn run_alpha_direct_commands(cmds: Option<&AlphaSearchCommands>) -> (S
                 if !title.is_empty() {
                     header.push_str(&format!(" ({title})"));
                 }
-                parts.push(format!("{header}:\n{}", alpha_find_snippets(&text, &op.pattern)));
+                parts.push(format!(
+                    "{header}:\n{}",
+                    alpha_find_snippets(&text, &op.pattern)
+                ));
             }
             Err(e) => parts.push(format!(
                 "Could not search in {}: {}",
@@ -464,7 +483,10 @@ pub async fn alpha_fetch_page(u: &str) -> Result<(String, String), String> {
         .map_err(|e| e.to_string())?;
     let resp = client
         .get(u)
-        .header("User-Agent", "Mozilla/5.0 (compatible; proxy429-search/1.0)")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (compatible; proxy429-search/1.0)",
+        )
         .header(
             "Accept",
             "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.1",
@@ -489,7 +511,10 @@ pub async fn alpha_fetch_page(u: &str) -> Result<(String, String), String> {
         && !ct.contains("text/plain")
         && !ct.contains("application/json")
     {
-        return Err(format!("unsupported content type {}", go_quote_str(&ct_raw)));
+        return Err(format!(
+            "unsupported content type {}",
+            go_quote_str(&ct_raw)
+        ));
     }
     let mut stream = resp.bytes_stream();
     let mut buf: Vec<u8> = Vec::new();
@@ -497,7 +522,10 @@ pub async fn alpha_fetch_page(u: &str) -> Result<(String, String), String> {
         let chunk = item.map_err(|e| e.to_string())?;
         buf.extend_from_slice(&chunk);
         if buf.len() > ALPHA_SEARCH_PAGE_MAX {
-            return Err(format!("page is larger than {} bytes", ALPHA_SEARCH_PAGE_MAX));
+            return Err(format!(
+                "page is larger than {} bytes",
+                ALPHA_SEARCH_PAGE_MAX
+            ));
         }
     }
     let mut body = String::from_utf8_lossy(&buf).into_owned();
@@ -842,7 +870,10 @@ pub async fn run_alpha_model_search_with_core(
             let item = item.as_object();
             match obj_str(item, "type") {
                 "message" => {
-                    if let Some(content) = item.and_then(|m| m.get("content")).and_then(|v| v.as_array()) {
+                    if let Some(content) = item
+                        .and_then(|m| m.get("content"))
+                        .and_then(|v| v.as_array())
+                    {
                         for c in content {
                             let cm = c.as_object();
                             match obj_str(cm, "type") {

@@ -24,11 +24,27 @@ fn test_sse_stream() -> String {
 #[test]
 fn test_force_stream_true() {
     let cases: [(&str, &str, &str); 6] = [
-        ("false改true", r#"{"stream":false,"model":"x"}"#, r#"{"stream":true,"model":"x"}"#),
-        ("已是true不变", r#"{"stream":true,"model":"x"}"#, r#"{"stream":true,"model":"x"}"#),
-        ("缺失则追加", r#"{"model":"x"}"#, r#"{"model":"x","stream":true}"#),
+        (
+            "false改true",
+            r#"{"stream":false,"model":"x"}"#,
+            r#"{"stream":true,"model":"x"}"#,
+        ),
+        (
+            "已是true不变",
+            r#"{"stream":true,"model":"x"}"#,
+            r#"{"stream":true,"model":"x"}"#,
+        ),
+        (
+            "缺失则追加",
+            r#"{"model":"x"}"#,
+            r#"{"model":"x","stream":true}"#,
+        ),
         ("空对象追加", r#"{}"#, r#"{"stream":true}"#),
-        ("中间字段缺失", r#"{"a":1,"model":"x"}"#, r#"{"a":1,"model":"x","stream":true}"#),
+        (
+            "中间字段缺失",
+            r#"{"a":1,"model":"x"}"#,
+            r#"{"a":1,"model":"x","stream":true}"#,
+        ),
         ("非JSON原样", "not json", "not json"),
     ];
     for (name, input, want) in cases {
@@ -65,10 +81,13 @@ async fn test_collect_stream_to_json() {
     assert!(ok, "ok=false, want true");
     assert_eq!(out, 42, "out={out}, want 42");
     let ct = sink.header("Content-Type").unwrap_or_default();
-    assert_eq!(ct, "application/json", "Content-Type={ct:?}, want application/json");
+    assert_eq!(
+        ct, "application/json",
+        "Content-Type={ct:?}, want application/json"
+    );
 
-    let m: Value = serde_json::from_slice(&sink.body)
-        .unwrap_or_else(|e| panic!("响应不是合法 JSON: {e}"));
+    let m: Value =
+        serde_json::from_slice(&sink.body).unwrap_or_else(|e| panic!("响应不是合法 JSON: {e}"));
     assert!(
         m.get("type") == Some(&json!("message")) && m.get("role") == Some(&json!("assistant")),
         "type/role 错误: {:?} / {:?}",
@@ -211,14 +230,17 @@ async fn test_handler_convert_all_to_stream() {
 
     // The client should receive non-streaming JSON (no SSE traces), with model written back to the original value.
     let ct = resp.header("Content-Type");
-    assert_eq!(ct, "application/json", "Content-Type={ct:?}, want application/json");
+    assert_eq!(
+        ct, "application/json",
+        "Content-Type={ct:?}, want application/json"
+    );
     let body_text = resp.text();
     assert!(
         !body_text.contains("event:") && !body_text.contains("data:"),
         "响应含 SSE 痕迹，应为非流式 JSON: {body_text:?}"
     );
-    let m: Value = serde_json::from_str(&body_text)
-        .unwrap_or_else(|e| panic!("响应不是合法 JSON: {e}"));
+    let m: Value =
+        serde_json::from_str(&body_text).unwrap_or_else(|e| panic!("响应不是合法 JSON: {e}"));
     assert_eq!(
         m.get("model"),
         Some(&json!("claude-opus-4-1")),

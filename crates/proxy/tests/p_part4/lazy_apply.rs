@@ -59,7 +59,11 @@ async fn test_lazy_apply_direct_search_e2e() {
             "lazyApply search fields should reach the upstream (missing {sub:?}): {up}"
         );
     }
-    for sub in [r#""searchMarker":true"#, r#""searchLevel":"high""#, r#""thinkTo":"max""#] {
+    for sub in [
+        r#""searchMarker":true"#,
+        r#""searchLevel":"high""#,
+        r#""thinkTo":"max""#,
+    ] {
         assert!(
             recent.contains(sub),
             "recent flight badges should reflect lazyApply (missing {sub:?}): {recent}"
@@ -462,8 +466,8 @@ async fn run_classifier_case(
 ) {
     let rig = ProxyRig::new();
     reset_stats(&rig.app);
-    let (c, _warns) = parse_config(config_json.as_bytes())
-        .unwrap_or_else(|e| panic!("parse config: {e}"));
+    let (c, _warns) =
+        parse_config(config_json.as_bytes()).unwrap_or_else(|e| panic!("parse config: {e}"));
     rig.app.config.store(c.clone());
     let got_mode = classifier_thinking_mode_for(Some(&c), kind);
     assert_eq!(
@@ -471,11 +475,8 @@ async fn run_classifier_case(
         "classifierThinkingModeFor = {got_mode:?}, want {want_mode:?}"
     );
     let body = r#"{"model":"x","system":"You are a security monitor. Check this.","thinking":{"type":"enabled"},"max_tokens":1024}"#;
-    let (out, rewritten) = test_internals::maybeRewriteClassifier(
-        Some(&c),
-        &rig.app.recorder.stats,
-        body.as_bytes(),
-    );
+    let (out, rewritten) =
+        test_internals::maybeRewriteClassifier(Some(&c), &rig.app.recorder.stats, body.as_bytes());
     assert_eq!(
         rewritten,
         want_rewritten,
@@ -486,7 +487,8 @@ async fn run_classifier_case(
         let parsed = parse_body(&out);
         let th_type = json_obj_str(parsed.get("thinking"), "type");
         assert_eq!(
-            th_type, "disabled",
+            th_type,
+            "disabled",
             "thinking={:?}, want disabled",
             parsed.get("thinking")
         );
@@ -519,7 +521,8 @@ async fn test_lazy_apply_classifier_e2e_no_lazy_apply_disables_inheritance() {
 
 /// Go `TestLazyApplyClassifierE2E/explicit_empty_cc_blocks_lazy_cc_and_falls_back_to_shared` (`lazy_apply_e2e_test.go:237-298`).
 #[tokio::test]
-async fn test_lazy_apply_classifier_e2e_explicit_empty_cc_blocks_lazy_cc_and_falls_back_to_shared() {
+async fn test_lazy_apply_classifier_e2e_explicit_empty_cc_blocks_lazy_cc_and_falls_back_to_shared()
+{
     run_classifier_case(
         r#"{"upstream":"http://u","classifier_route":{"url":"http://c","api":"sk","model":"m","classifier_thinking_cc":""},"lazyApply":{"classifier_thinking":"off","classifier_thinking_cc":"low"}}"#,
         ClassifierSource::Cc,
@@ -685,7 +688,11 @@ async fn run_responses_convert_off2low_case(
         ..Default::default()
     });
     let proxy = serve_responses_lane(&rig.app).await;
-    let model = if fast_present { "fast_route" } else { "claude-opus-4-8" };
+    let model = if fast_present {
+        "fast_route"
+    } else {
+        "claude-opus-4-8"
+    };
     let body = format!(r#"{{"model":"{model}","input":"hi","reasoning":{{"effort":"none"}}}}"#);
     let _resp = http_client_call(
         "POST",
@@ -700,8 +707,8 @@ async fn run_responses_convert_off2low_case(
     if want_translate {
         // Adaptive route models upgrade a disabled request to adaptive thinking; budget models (fast_route)
         // get the low floor. Either shape proves convertOff2Low reached the translation layer.
-        let budget_ok = got_type == "enabled"
-            && json_to_int64(th.and_then(|t| t.get("budget_tokens"))) == 2048;
+        let budget_ok =
+            got_type == "enabled" && json_to_int64(th.and_then(|t| t.get("budget_tokens"))) == 2048;
         assert!(
             got_type == "adaptive" || budget_ok,
             "thinking={th:?}, want adaptive or enabled/2048"
@@ -937,7 +944,8 @@ async fn test_lazy_apply_responses_fallback_thinking_e2e_no_diversion_keeps_the_
 
 /// Go `TestLazyApplyResponsesFallbackThinkingE2E/search-capable_route_keeps_the_route_shape` (`lazy_apply_e2e_test.go:449-553`).
 #[tokio::test]
-async fn test_lazy_apply_responses_fallback_thinking_e2e_search_capable_route_keeps_the_route_shape() {
+async fn test_lazy_apply_responses_fallback_thinking_e2e_search_capable_route_keeps_the_route_shape(
+) {
     run_fallback_thinking_case(
         RouteRule {
             thinking: "budget".to_string(),
@@ -1122,7 +1130,11 @@ async fn test_lazy_apply_connection_e2e() {
             body.as_bytes(),
         )
         .await;
-        assert_eq!(resp.status, 200, "status = {}, want 200 (body: {body})", resp.status);
+        assert_eq!(
+            resp.status, 200,
+            "status = {}, want 200 (body: {body})",
+            resp.status
+        );
     }
 
     let auths = auths.lock().clone();

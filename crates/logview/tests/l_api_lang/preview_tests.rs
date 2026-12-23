@@ -7,14 +7,21 @@ async fn preview_call(
     remote: &str,
     body: &str,
 ) -> RespOut {
-    call_handle(state, method, lv::LAZY_PREVIEW_PATH, &[], body.as_bytes(), remote).await
+    call_handle(
+        state,
+        method,
+        lv::LAZY_PREVIEW_PATH,
+        &[],
+        body.as_bytes(),
+        remote,
+    )
+    .await
 }
 
 // Ports internal/logview/preview_test.go:14-61 (TestLazyApplyPreviewHandler).
 #[tokio::test]
 async fn test_lazy_apply_preview_handler() {
-    const VALID: &str =
-        r#"{"upstream":"http://u","lazyApply":{"text_only":true},"routes":[{"pattern":"a","url":"http://a"}]}"#;
+    const VALID: &str = r#"{"upstream":"http://u","lazyApply":{"text_only":true},"routes":[{"pattern":"a","url":"http://a"}]}"#;
     let rig = new_rig();
     let cfg_path = rig.config.current_config_path();
     let cfg_before = std::fs::read(&cfg_path).unwrap();
@@ -23,7 +30,8 @@ async fn test_lazy_apply_preview_handler() {
 
     let rec = preview_call(state, "POST", "127.0.0.1:1", VALID).await;
     assert_eq!(
-        rec.status, 200,
+        rec.status,
+        200,
         "valid preview status = {}, body {}",
         rec.status,
         rec.text()
@@ -54,7 +62,11 @@ async fn test_lazy_apply_preview_handler() {
     );
 
     let rec_get = preview_call(state, "GET", "127.0.0.1:1", "").await;
-    assert_eq!(rec_get.status, 405, "GET status = {}, want 405", rec_get.status);
+    assert_eq!(
+        rec_get.status, 405,
+        "GET status = {}, want 405",
+        rec_get.status
+    );
     assert_eq!(rec_get.header("Allow").as_deref(), Some("POST"));
     assert_eq!(rec_get.text(), "POST only\n");
 
@@ -84,7 +96,8 @@ async fn test_lazy_apply_preview_handler() {
     let no_lazy = r#"{"upstream":"http://u"}"#;
     let rec_nolazy = preview_call(state, "POST", "127.0.0.1:1", no_lazy).await;
     assert_eq!(
-        rec_nolazy.status, 200,
+        rec_nolazy.status,
+        200,
         "no-lazy preview status = {}, body {}",
         rec_nolazy.status,
         rec_nolazy.text()

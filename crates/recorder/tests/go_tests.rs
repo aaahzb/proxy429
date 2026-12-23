@@ -17,15 +17,87 @@ struct CompactCase {
 }
 
 const COMPACT_CASES: &[CompactCase] = &[
-    CompactCase { name: "170k example", input: 1000, cr: 169000, cc: 0, out: 20000, pct: "88%", detail: "170k->20k, 88%" },
-    CompactCase { name: "sub-thousand plain numbers", input: 500, cr: 0, cc: 0, out: 100, pct: "80%", detail: "500->100, 80%" },
-    CompactCase { name: "thousands with one decimal", input: 2000, cr: 0, cc: 0, out: 500, pct: "75%", detail: "2.0k->500, 75%" },
-    CompactCase { name: "ten thousands without decimals", input: 10000, cr: 0, cc: 0, out: 1000, pct: "90%", detail: "10k->1.0k, 90%" },
-    CompactCase { name: "millions", input: 2000000, cr: 0, cc: 0, out: 200000, pct: "90%", detail: "2.0M->200k, 90%" },
-    CompactCase { name: "cache creation counts as context", input: 0, cr: 1000, cc: 9000, out: 1000, pct: "90%", detail: "10k->1.0k, 90%" },
-    CompactCase { name: "summary larger than context floors at 0", input: 2000, cr: 0, cc: 0, out: 3000, pct: "0%", detail: "2.0k->3.0k, 0%" },
-    CompactCase { name: "no total", input: 0, cr: 0, cc: 0, out: 0, pct: "", detail: "" },
-    CompactCase { name: "no output", input: 1000, cr: 0, cc: 0, out: 0, pct: "", detail: "" },
+    CompactCase {
+        name: "170k example",
+        input: 1000,
+        cr: 169000,
+        cc: 0,
+        out: 20000,
+        pct: "88%",
+        detail: "170k->20k, 88%",
+    },
+    CompactCase {
+        name: "sub-thousand plain numbers",
+        input: 500,
+        cr: 0,
+        cc: 0,
+        out: 100,
+        pct: "80%",
+        detail: "500->100, 80%",
+    },
+    CompactCase {
+        name: "thousands with one decimal",
+        input: 2000,
+        cr: 0,
+        cc: 0,
+        out: 500,
+        pct: "75%",
+        detail: "2.0k->500, 75%",
+    },
+    CompactCase {
+        name: "ten thousands without decimals",
+        input: 10000,
+        cr: 0,
+        cc: 0,
+        out: 1000,
+        pct: "90%",
+        detail: "10k->1.0k, 90%",
+    },
+    CompactCase {
+        name: "millions",
+        input: 2000000,
+        cr: 0,
+        cc: 0,
+        out: 200000,
+        pct: "90%",
+        detail: "2.0M->200k, 90%",
+    },
+    CompactCase {
+        name: "cache creation counts as context",
+        input: 0,
+        cr: 1000,
+        cc: 9000,
+        out: 1000,
+        pct: "90%",
+        detail: "10k->1.0k, 90%",
+    },
+    CompactCase {
+        name: "summary larger than context floors at 0",
+        input: 2000,
+        cr: 0,
+        cc: 0,
+        out: 3000,
+        pct: "0%",
+        detail: "2.0k->3.0k, 0%",
+    },
+    CompactCase {
+        name: "no total",
+        input: 0,
+        cr: 0,
+        cc: 0,
+        out: 0,
+        pct: "",
+        detail: "",
+    },
+    CompactCase {
+        name: "no output",
+        input: 1000,
+        cr: 0,
+        cc: 0,
+        out: 0,
+        pct: "",
+        detail: "",
+    },
 ];
 
 fn assert_compact_case(idx: usize) {
@@ -53,17 +125,94 @@ struct FmtTokensCase {
 }
 
 const FMT_TOKENS_CASES: &[FmtTokensCase] = &[
-    FmtTokensCase { name: "cancelled before usage delta", input: 107000, in_seen: true, out: 0, out_seen: false, want: "107k/-" },
-    FmtTokensCase { name: "completed", input: 107000, in_seen: true, out: 4, out_seen: true, want: "107k/4" },
-    FmtTokensCase { name: "neither known", input: 0, in_seen: false, out: 0, out_seen: false, want: "-" },
-    FmtTokensCase { name: "output only", input: 0, in_seen: false, out: 7, out_seen: true, want: "-/7" },
-    FmtTokensCase { name: "real zero output", input: 18, in_seen: true, out: 0, out_seen: true, want: "18/0" },
-    FmtTokensCase { name: "input cache total", input: 1000, in_seen: true, out: 1200000, out_seen: true, want: "1.0k/1.2M" },
-    FmtTokensCase { name: "ten thousands drop decimals", input: 107000, in_seen: true, out: 10000, out_seen: true, want: "107k/10k" },
-    FmtTokensCase { name: "million boundary rounds up", input: 999500, in_seen: true, out: 0, out_seen: false, want: "1.0M/-" },
-    FmtTokensCase { name: "just below the million boundary", input: 999499, in_seen: true, out: 0, out_seen: false, want: "999k/-" },
-    FmtTokensCase { name: "ten-thousand boundary drops decimals", input: 9950, in_seen: true, out: 0, out_seen: false, want: "10k/-" },
-    FmtTokensCase { name: "just below ten thousand keeps one decimal", input: 9949, in_seen: true, out: 0, out_seen: false, want: "9.9k/-" },
+    FmtTokensCase {
+        name: "cancelled before usage delta",
+        input: 107000,
+        in_seen: true,
+        out: 0,
+        out_seen: false,
+        want: "107k/-",
+    },
+    FmtTokensCase {
+        name: "completed",
+        input: 107000,
+        in_seen: true,
+        out: 4,
+        out_seen: true,
+        want: "107k/4",
+    },
+    FmtTokensCase {
+        name: "neither known",
+        input: 0,
+        in_seen: false,
+        out: 0,
+        out_seen: false,
+        want: "-",
+    },
+    FmtTokensCase {
+        name: "output only",
+        input: 0,
+        in_seen: false,
+        out: 7,
+        out_seen: true,
+        want: "-/7",
+    },
+    FmtTokensCase {
+        name: "real zero output",
+        input: 18,
+        in_seen: true,
+        out: 0,
+        out_seen: true,
+        want: "18/0",
+    },
+    FmtTokensCase {
+        name: "input cache total",
+        input: 1000,
+        in_seen: true,
+        out: 1200000,
+        out_seen: true,
+        want: "1.0k/1.2M",
+    },
+    FmtTokensCase {
+        name: "ten thousands drop decimals",
+        input: 107000,
+        in_seen: true,
+        out: 10000,
+        out_seen: true,
+        want: "107k/10k",
+    },
+    FmtTokensCase {
+        name: "million boundary rounds up",
+        input: 999500,
+        in_seen: true,
+        out: 0,
+        out_seen: false,
+        want: "1.0M/-",
+    },
+    FmtTokensCase {
+        name: "just below the million boundary",
+        input: 999499,
+        in_seen: true,
+        out: 0,
+        out_seen: false,
+        want: "999k/-",
+    },
+    FmtTokensCase {
+        name: "ten-thousand boundary drops decimals",
+        input: 9950,
+        in_seen: true,
+        out: 0,
+        out_seen: false,
+        want: "10k/-",
+    },
+    FmtTokensCase {
+        name: "just below ten thousand keeps one decimal",
+        input: 9949,
+        in_seen: true,
+        out: 0,
+        out_seen: false,
+        want: "9.9k/-",
+    },
 ];
 
 fn assert_fmt_tokens_case(idx: usize) {
@@ -104,7 +253,10 @@ fn go_test_append_lineage_archive_locked_caps() {
     );
     assert_eq!(archive.len(), LINEAGE_ARCHIVE_CAP);
     assert_eq!(archive[0].id, 2);
-    assert_eq!(archive[LINEAGE_ARCHIVE_CAP - 1].id as usize, LINEAGE_ARCHIVE_CAP + 1);
+    assert_eq!(
+        archive[LINEAGE_ARCHIVE_CAP - 1].id as usize,
+        LINEAGE_ARCHIVE_CAP + 1
+    );
 
     // Also verify the store-level archive append path enforces the same FIFO cap.
     let store = p429_recorder::FinishedStore::new();
@@ -116,7 +268,10 @@ fn go_test_append_lineage_archive_locked_caps() {
     let got = store.archive_snapshot();
     assert_eq!(got.len(), LINEAGE_ARCHIVE_CAP);
     assert_eq!(got[0].id, 3);
-    assert_eq!(got[LINEAGE_ARCHIVE_CAP - 1].id as usize, LINEAGE_ARCHIVE_CAP + 2);
+    assert_eq!(
+        got[LINEAGE_ARCHIVE_CAP - 1].id as usize,
+        LINEAGE_ARCHIVE_CAP + 2
+    );
 }
 
 #[test]
@@ -167,9 +322,17 @@ fn finished_cap_part1(rec: &RecorderState) {
     rec.finished.replace_rows_for_test(rows);
     rec.finished.trim_finished_locked();
 
-    assert_eq!(rec.finished.len(), 15, "finished keeps 15 rows despite 3 in-flight");
+    assert_eq!(
+        rec.finished.len(),
+        15,
+        "finished keeps 15 rows despite 3 in-flight"
+    );
     assert_eq!(rec.flights.snapshot().len(), 3, "in-flight still has 3");
-    assert_eq!(rec.finished.snapshot()[0].id, 15, "oldest 5 ids 10..14 evicted");
+    assert_eq!(
+        rec.finished.snapshot()[0].id,
+        15,
+        "oldest 5 ids 10..14 evicted"
+    );
 }
 
 fn finished_cap_part2(rec: &RecorderState) {
@@ -178,7 +341,11 @@ fn finished_cap_part2(rec: &RecorderState) {
     for i in 100u64..110u64 {
         rec.flights.register(Flight::new(i, now));
     }
-    assert_eq!(rec.finished.len(), before, "registering in-flight must not trim finished");
+    assert_eq!(
+        rec.finished.len(),
+        before,
+        "registering in-flight must not trim finished"
+    );
     assert_eq!(rec.flights.snapshot().len(), 13, "in-flight has 13");
 }
 
@@ -191,8 +358,18 @@ fn finished_cap_part3(rec: &RecorderState) {
     });
     rec.finished.trim_finished_locked();
     let fin = rec.finished.snapshot();
-    assert_eq!(fin.len(), 15, "archive one and evict one keeps 15, got {:?}", ids_of(&fin));
-    assert_eq!(fin.last().unwrap().id, 1, "newest archived at tail, seq {}", ids_of(&fin));
+    assert_eq!(
+        fin.len(),
+        15,
+        "archive one and evict one keeps 15, got {:?}",
+        ids_of(&fin)
+    );
+    assert_eq!(
+        fin.last().unwrap().id,
+        1,
+        "newest archived at tail, seq {}",
+        ids_of(&fin)
+    );
     assert_eq!(rec.flights.snapshot().len(), 12, "in-flight now 12");
 }
 

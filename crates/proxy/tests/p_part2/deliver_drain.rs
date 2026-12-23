@@ -93,7 +93,10 @@ async fn test_post_delivery_disconnect_drains_upstream() {
     let mut resp = http_send(
         "POST",
         &srv.endpoint("/v1/messages"),
-        &[("Content-Type", "application/json"), ("Connection", "close")],
+        &[
+            ("Content-Type", "application/json"),
+            ("Connection", "close"),
+        ],
         br#"{"model":"m","max_tokens":100,"stream":true,"messages":[]}"#,
     )
     .await;
@@ -156,7 +159,10 @@ async fn test_mid_stream_disconnect_propagates_499() {
     let mut resp = http_send(
         "POST",
         &srv.endpoint("/v1/messages"),
-        &[("Content-Type", "application/json"), ("Connection", "close")],
+        &[
+            ("Content-Type", "application/json"),
+            ("Connection", "close"),
+        ],
         br#"{"model":"m","max_tokens":100,"stream":true,"messages":[]}"#,
     )
     .await;

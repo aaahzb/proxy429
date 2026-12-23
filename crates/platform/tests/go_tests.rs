@@ -44,18 +44,32 @@ fn test_apply_ui_lang_fallback() {
     let state = PlatformState::new();
     state.apply_ui_lang("");
     let got = state.current_ui_lang();
-    assert!(got == "zh" || got == "en", "currentUILang={got:?}, want zh 或 en");
+    assert!(
+        got == "zh" || got == "en",
+        "currentUILang={got:?}, want zh 或 en"
+    );
     assert_eq!(state.current_ui_lang(), got);
 
     state.apply_ui_lang("en");
-    assert_eq!(state.current_ui_lang(), "en", "ApplyUILang(en) 后 currentUILang");
+    assert_eq!(
+        state.current_ui_lang(),
+        "en",
+        "ApplyUILang(en) 后 currentUILang"
+    );
 
     state.apply_ui_lang("zh");
-    assert_eq!(state.current_ui_lang(), "zh", "ApplyUILang(zh) 后 currentUILang");
+    assert_eq!(
+        state.current_ui_lang(),
+        "zh",
+        "ApplyUILang(zh) 后 currentUILang"
+    );
 
     state.apply_ui_lang("");
     let got2 = state.current_ui_lang();
-    assert!(got2 == "zh" || got2 == "en", "fallback after zh must be zh or en, got {got2:?}");
+    assert!(
+        got2 == "zh" || got2 == "en",
+        "fallback after zh must be zh or en, got {got2:?}"
+    );
 }
 
 #[test]
@@ -143,7 +157,10 @@ fn test_scutil_proxy_enabled() {
   HTTPSProxy : 127.0.0.1
 }"#;
     let (en, desc) = scutil_proxy_enabled(on);
-    assert!(en && desc == "127.0.0.1:8118", "proxy on should be true+address, got {en} {desc:?}");
+    assert!(
+        en && desc == "127.0.0.1:8118",
+        "proxy on should be true+address, got {en} {desc:?}"
+    );
 
     let off = r#"<dictionary> {
   FTPPassive : 1
@@ -159,16 +176,31 @@ fn test_scutil_proxy_enabled() {
   SOCKSProxy : 127.0.0.1
 }"#;
     let (en_socks, _desc_socks) = scutil_proxy_enabled(socks_only);
-    assert!(!en_socks, "SOCKS-only must not count (the one-line script only watches HTTP/HTTPS)");
+    assert!(
+        !en_socks,
+        "SOCKS-only must not count (the one-line script only watches HTTP/HTTPS)"
+    );
 }
 
 #[test]
 fn test_reg_query_value_data() {
     // proxycheck_test.go:64-79 (all four assertions verbatim).
     let out = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\r\n    ProxyEnable    REG_DWORD    0x1\r\n    ProxyServer    REG_SZ    127.0.0.1:8118\r\n";
-    assert_eq!(reg_query_value_data(out, "ProxyEnable"), "0x1", "ProxyEnable");
-    assert_eq!(reg_query_value_data(out, "ProxyServer"), "127.0.0.1:8118", "ProxyServer");
-    assert_eq!(reg_query_value_data(out, "NoSuch"), "", "missing value should be empty");
+    assert_eq!(
+        reg_query_value_data(out, "ProxyEnable"),
+        "0x1",
+        "ProxyEnable"
+    );
+    assert_eq!(
+        reg_query_value_data(out, "ProxyServer"),
+        "127.0.0.1:8118",
+        "ProxyServer"
+    );
+    assert_eq!(
+        reg_query_value_data(out, "NoSuch"),
+        "",
+        "missing value should be empty"
+    );
     assert_eq!(
         reg_query_value_data(
             "ERROR: The system was unable to find the specified registry key or value.",
@@ -205,12 +237,18 @@ fn test_detect_hijack_risk_gated_without_responses_listen() {
     let (risk, detail) = state.detect_hijack_risk_with("", &PanicProbe);
     assert!(!risk, "no alarm expected when responses_listen is empty");
     assert_eq!(detail, "");
-    assert!(!state.proxy_hijack_risk(), "pure detect must not arm watchdog flag");
+    assert!(
+        !state.proxy_hijack_risk(),
+        "pure detect must not arm watchdog flag"
+    );
 
     // Whitespace-only listen is also blank under Go strings.TrimSpace gate.
     for ws in ["   ", "\t", "\r\n  \t"] {
         let (r, d) = state.detect_hijack_risk_with(ws, &PanicProbe);
-        assert!(!r && d.is_empty(), "whitespace listen {ws:?} must stay gated");
+        assert!(
+            !r && d.is_empty(),
+            "whitespace listen {ws:?} must stay gated"
+        );
     }
 }
 
@@ -245,6 +283,10 @@ fn test_proxy_hijack_dismissal_is_run_scoped() {
 fn test_proxy_hijack_detail_empty_by_default() {
     // proxycheck_test.go:120-124.
     let state = PlatformState::new();
-    assert_eq!(state.proxy_hijack_detail(), "", "detail want empty before any verdict");
+    assert_eq!(
+        state.proxy_hijack_detail(),
+        "",
+        "detail want empty before any verdict"
+    );
     assert!(!state.proxy_hijack_risk(), "risk false before any verdict");
 }

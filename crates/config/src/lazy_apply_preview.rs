@@ -81,8 +81,14 @@ fn winner_member(members: &[JsonMember], key: &str) -> Option<usize> {
 pub fn materialize_lazy_apply(data: &[u8]) -> Result<Vec<u8>, ConfigError> {
     parse_config(data)?;
 
-    let root_members =
-        object_members(data, JsonSpan { start: 0, end: data.len() }).map_err(ConfigError::Parse)?;
+    let root_members = object_members(
+        data,
+        JsonSpan {
+            start: 0,
+            end: data.len(),
+        },
+    )
+    .map_err(ConfigError::Parse)?;
     let Some(lazy_idx) = winner_member(&root_members, "lazyApply") else {
         return Ok(data.to_vec());
     };
@@ -104,10 +110,7 @@ pub fn materialize_lazy_apply(data: &[u8]) -> Result<Vec<u8>, ConfigError> {
 
     let mut targets: BTreeMap<usize, &'static [&'static str]> = BTreeMap::new();
     for (key, keys) in [
-        (
-            "search_fallback",
-            &LAZY_APPLY_SEARCH_FALLBACK_KEYS[..],
-        ),
+        ("search_fallback", &LAZY_APPLY_SEARCH_FALLBACK_KEYS[..]),
         ("fast_route", &LAZY_APPLY_FAST_IMAGE_KEYS[..]),
         ("multimodal_fallback", &LAZY_APPLY_FAST_IMAGE_KEYS[..]),
         ("classifier_route", &LAZY_APPLY_CLASSIFIER_KEYS[..]),
@@ -121,8 +124,8 @@ pub fn materialize_lazy_apply(data: &[u8]) -> Result<Vec<u8>, ConfigError> {
     let mut edits: Vec<JsonEdit> = Vec::new();
     for (i, m) in root_members.iter().enumerate() {
         if let Some(keys) = targets.get(&i) {
-            if let Some(edit) =
-                build_lazy_insertion(data, m.value, keys, &lazy_values).map_err(ConfigError::Parse)?
+            if let Some(edit) = build_lazy_insertion(data, m.value, keys, &lazy_values)
+                .map_err(ConfigError::Parse)?
             {
                 edits.push(edit);
             }
@@ -464,9 +467,17 @@ pub fn array_elements(data: &[u8], span: JsonSpan) -> Result<Vec<JsonSpan>, Stri
 }
 
 fn is_json_null(raw: &[u8]) -> bool {
-    raw.iter().copied().filter(|b| !is_space_byte(*b)).collect::<Vec<u8>>() == b"null"
+    raw.iter()
+        .copied()
+        .filter(|b| !is_space_byte(*b))
+        .collect::<Vec<u8>>()
+        == b"null"
 }
 
 fn json_bool_true(raw: &[u8]) -> bool {
-    raw.iter().copied().filter(|b| !is_space_byte(*b)).collect::<Vec<u8>>() == b"true"
+    raw.iter()
+        .copied()
+        .filter(|b| !is_space_byte(*b))
+        .collect::<Vec<u8>>()
+        == b"true"
 }

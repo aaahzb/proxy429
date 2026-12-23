@@ -59,7 +59,10 @@ fn test_cache_hit_rate() {
     ];
     for &(cr, input, cc, want) in cases {
         let got = cache_hit_rate(cr, input, cc);
-        assert_eq!(got, want, "cacheHitRate({cr},{input},{cc})={got:?} want {want:?}");
+        assert_eq!(
+            got, want,
+            "cacheHitRate({cr},{input},{cc})={got:?} want {want:?}"
+        );
     }
 }
 
@@ -123,7 +126,8 @@ async fn test_handler_latency_sampling() {
 async fn test_count_tokens_flight_tag() {
     // Mock upstream: the real count_tokens response shape — a single top-level input_tokens field.
     let up = spawn_sync_upstream(|_req| {
-        MockResp::new(200, br#"{"input_tokens":42}"#.to_vec()).with_header("Content-Type", "application/json")
+        MockResp::new(200, br#"{"input_tokens":42}"#.to_vec())
+            .with_header("Content-Type", "application/json")
     })
     .await;
 
@@ -142,7 +146,13 @@ async fn test_count_tokens_flight_tag() {
         br#"{"model":"x","messages":[{"role":"user","content":"hi"}]}"#,
     )
     .await;
-    assert_eq!(resp.status, 200, "状态码 = {}（应为 200），响应: {}", resp.status, resp.text());
+    assert_eq!(
+        resp.status,
+        200,
+        "状态码 = {}（应为 200），响应: {}",
+        resp.status,
+        resp.text()
+    );
     assert_eq!(
         resp.text(),
         r#"{"input_tokens":42}"#,
@@ -158,7 +168,10 @@ async fn test_count_tokens_flight_tag() {
     assert!(ok, "完成流列表为空（handler defer 应已归档本流）");
     let rows = rig.app.recorder.finished.snapshot();
     let ff = rows.last().unwrap();
-    assert!(ff.count_tokens, "完成流缺 countTokens 标记（网页将无法区分探针与空响应）");
+    assert!(
+        ff.count_tokens,
+        "完成流缺 countTokens 标记（网页将无法区分探针与空响应）"
+    );
     let content = String::from_utf8_lossy(&ff.content).into_owned();
     assert!(
         content.contains(r#""input_tokens":42"#),
@@ -192,7 +205,11 @@ fn test_add_finished_total_ms() {
     let rows = rig.app.recorder.finished.snapshot();
     let ff = rows.last().expect("finished row");
     assert_eq!(ff.id, f.id, "归档末位 id={}, want {}", ff.id, f.id);
-    assert!(ff.total_ms >= 123, "totalMs={}, want ≥123（应为 flight 建立到归档的耗时）", ff.total_ms);
+    assert!(
+        ff.total_ms >= 123,
+        "totalMs={}, want ≥123（应为 flight 建立到归档的耗时）",
+        ff.total_ms
+    );
     assert!(
         ff.ended >= f.start,
         "ended={:?} 不应早于 start={:?}",
@@ -214,7 +231,11 @@ fn test_add_finished_attempts() {
     rig.app.recorder.add_finished(&f);
     let rows = rig.app.recorder.finished.snapshot();
     let ff = rows.last().expect("finished row");
-    assert_eq!(ff.attempts, 3, "attempts={}, want 3（重试 2 次）", ff.attempts);
+    assert_eq!(
+        ff.attempts, 3,
+        "attempts={}, want 3（重试 2 次）",
+        ff.attempts
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +254,10 @@ fn test_flight_attempt_ms() {
     let t = unix_nanos_now() - 1500 * 1_000_000;
     f.attempt_start.store(t, Ordering::SeqCst);
     let got = f.attempt_ms();
-    assert!((1400..=5000).contains(&got), "attemptMs 应约 1500ms，got {got}");
+    assert!(
+        (1400..=5000).contains(&got),
+        "attemptMs 应约 1500ms，got {got}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -243,10 +267,13 @@ fn test_flight_attempt_ms() {
 #[test]
 fn test_clear_stats_finished() {
     let rig = ProxyRig::new();
-    rig.app.recorder.finished.append_row_for_test(FinishedFlight {
-        id: 999999,
-        ..Default::default()
-    });
+    rig.app
+        .recorder
+        .finished
+        .append_row_for_test(FinishedFlight {
+            id: 999999,
+            ..Default::default()
+        });
     clear_stats_with_cfg(
         &rig.app,
         &Config {
@@ -266,7 +293,11 @@ fn test_clear_stats_finished() {
 fn test_clear_stats_upstream_bytes() {
     let rig = ProxyRig::new();
     rig.app.recorder.stats.bytes_up.store(123, Ordering::SeqCst);
-    rig.app.recorder.stats.bytes_down.store(456, Ordering::SeqCst);
+    rig.app
+        .recorder
+        .stats
+        .bytes_down
+        .store(456, Ordering::SeqCst);
     clear_stats_with_cfg(
         &rig.app,
         &Config {
@@ -329,7 +360,10 @@ async fn test_forward_delivered_on_message_stop() {
         &mut sink,
     )
     .await;
-    assert!(f.delivered.load(Ordering::SeqCst), "含 message_stop 的完整流应标记 delivered");
+    assert!(
+        f.delivered.load(Ordering::SeqCst),
+        "含 message_stop 的完整流应标记 delivered"
+    );
 
     // Stream breaks midway (non-EOF error read): not marked (the wrap-up defer re-marks such streams as 499).
     let f2 = rig.app.recorder.new_flight();
@@ -355,7 +389,10 @@ async fn test_forward_delivered_on_message_stop() {
         &mut sink2,
     )
     .await;
-    assert!(!f2.delivered.load(Ordering::SeqCst), "上游流中途出错不应标记 delivered");
+    assert!(
+        !f2.delivered.load(Ordering::SeqCst),
+        "上游流中途出错不应标记 delivered"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -490,7 +527,12 @@ fn classifier_counters(stats: &LiveStats) -> [i64; 8] {
 }
 
 async fn post_all_classifier_bodies(srv: &RunningServer) {
-    for body in [CC_CLS_BODY, CODEX_CLS_BODY, CODEX_ASYNC_CLS_BODY, GROK_CLS_BODY] {
+    for body in [
+        CC_CLS_BODY,
+        CODEX_CLS_BODY,
+        CODEX_ASYNC_CLS_BODY,
+        GROK_CLS_BODY,
+    ] {
         let _ = post_json_to_server(srv, "/v1/messages", body).await;
     }
 }
@@ -590,18 +632,34 @@ async fn test_classifier_hit_counting() {
 fn test_extract_model() {
     let cases: &[(&str, &str, &str)] = &[
         ("正常", r#"{"model":"glm-5.2","messages":[]}"#, "glm-5.2"),
-        ("带空格", r#"{ "model" : "claude-sonnet-5", "max_tokens": 100 }"#, "claude-sonnet-5"),
-        ("model在后", r#"{"max_tokens":100,"model":"deepseek-v3"}"#, "deepseek-v3"),
+        (
+            "带空格",
+            r#"{ "model" : "claude-sonnet-5", "max_tokens": 100 }"#,
+            "claude-sonnet-5",
+        ),
+        (
+            "model在后",
+            r#"{"max_tokens":100,"model":"deepseek-v3"}"#,
+            "deepseek-v3",
+        ),
         ("无model字段", r#"{"messages":[]}"#, ""),
         ("model非字符串", r#"{"model":123}"#, ""),
-        ("转义引号不提前终止", r#"{"model":"a\"b","messages":[]}"#, r#"a\"b"#),
+        (
+            "转义引号不提前终止",
+            r#"{"model":"a\"b","messages":[]}"#,
+            r#"a\"b"#,
+        ),
         // A nested model (an agent config echoed inside tool_use input) ahead of the top-level model must not hijack routing, the log, or the rewrite.
         (
             "历史中的model不劫持",
             r#"{"max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"description":"x","model":"gpt-Sol"}}]}],"model":"grok","stream":true}"#,
             "grok",
         ),
-        ("仅嵌套model", r#"{"messages":[{"input":{"model":"gpt-Sol"}}]}"#, ""),
+        (
+            "仅嵌套model",
+            r#"{"messages":[{"input":{"model":"gpt-Sol"}}]}"#,
+            "",
+        ),
     ];
     for &(name, body, want) in cases {
         let got = extract_model(body.as_bytes());
@@ -616,28 +674,47 @@ fn test_extract_model() {
 #[test]
 fn test_extract_think_mode() {
     let cases: &[(&str, &str, &str)] = &[
-        ("关思考", r#"{"model":"m","thinking":{"type":"disabled"}}"#, "off"),
+        (
+            "关思考",
+            r#"{"model":"m","thinking":{"type":"disabled"}}"#,
+            "off",
+        ),
         (
             "开带预算",
             r#"{"model":"m","thinking":{"type":"enabled","budget_tokens":2048}}"#,
             "on 2048",
         ),
         ("开无预算", r#"{"thinking":{"type":"enabled"}}"#, "on"),
-        ("adaptive 无 effort", r#"{"thinking":{"type":"adaptive"}}"#, "adaptive"),
+        (
+            "adaptive 无 effort",
+            r#"{"thinking":{"type":"adaptive"}}"#,
+            "adaptive",
+        ),
         (
             "adaptive 带 effort 只显档位",
             r#"{"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}}"#,
             "high",
         ),
-        ("仅 output_config 只显档位", r#"{"output_config":{"effort":"low"}}"#, "low"),
-        ("未知 type 原样", r#"{"thinking":{"type":"future_mode"}}"#, "future_mode"),
+        (
+            "仅 output_config 只显档位",
+            r#"{"output_config":{"effort":"low"}}"#,
+            "low",
+        ),
+        (
+            "未知 type 原样",
+            r#"{"thinking":{"type":"future_mode"}}"#,
+            "future_mode",
+        ),
         ("无思考字段", r#"{"model":"m","messages":[]}"#, ""),
         ("thinking 非对象", r#"{"thinking":true}"#, ""),
         ("非 JSON", "not json", ""),
     ];
     for &(name, body, want) in cases {
         let got = extract_think_mode(body.as_bytes());
-        assert_eq!(got, want, "{name}: extractThinkMode got {got:?}, want {want:?}");
+        assert_eq!(
+            got, want,
+            "{name}: extractThinkMode got {got:?}, want {want:?}"
+        );
     }
 }
 
@@ -654,7 +731,10 @@ async fn forward_direct(
     let f = rig.app.recorder.new_flight();
     let mut headers = HeaderMap::new();
     if let Some(ct) = content_type {
-        headers.insert("content-type", HeaderValue::from_str(ct).expect("content-type"));
+        headers.insert(
+            "content-type",
+            HeaderValue::from_str(ct).expect("content-type"),
+        );
     }
     let mut reader = StreamLineReader::from_bytes(body.as_bytes().to_vec());
     let mut sink = BufferSink::new();
@@ -687,10 +767,22 @@ async fn test_forward_no_stop_badge() {
     let sse_stop = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
     let f = forward_direct(&rig, sse_head, Some("text/event-stream"), false).await;
-    assert!(f.with_inner(|i| i.no_stop), "200 SSE 流结束但没收到 message_stop 应置 noStop");
+    assert!(
+        f.with_inner(|i| i.no_stop),
+        "200 SSE 流结束但没收到 message_stop 应置 noStop"
+    );
 
-    let f = forward_direct(&rig, &format!("{sse_head}{sse_stop}"), Some("text/event-stream"), false).await;
-    assert!(!f.with_inner(|i| i.no_stop), "含 message_stop 的完整流不应置 noStop");
+    let f = forward_direct(
+        &rig,
+        &format!("{sse_head}{sse_stop}"),
+        Some("text/event-stream"),
+        false,
+    )
+    .await;
+    assert!(
+        !f.with_inner(|i| i.no_stop),
+        "含 message_stop 的完整流不应置 noStop"
+    );
 
     let f = forward_direct(
         &rig,
@@ -758,7 +850,11 @@ async fn test_classifier_route_hit() {
     let _ = resp.body;
 
     assert_eq!(default_up.hit_count(), 0, "不应命中默认上游");
-    assert_eq!(model_up.hit_count(), 0, "不应命中 model 路由目标（分类器路由应优先）");
+    assert_eq!(
+        model_up.hit_count(),
+        0,
+        "不应命中 model 路由目标（分类器路由应优先）"
+    );
     assert_eq!(clf_up.hit_count(), 1, "应命中分类器路由目标");
     let reqs = clf_up.requests_snapshot();
     let req = &reqs[0];
@@ -816,10 +912,17 @@ async fn test_classifier_route_fallback() {
         0,
         "不应命中默认上游（未配 classifier_route 应按 model 路由）"
     );
-    assert_eq!(model_up.hit_count(), 1, "应命中 model 路由目标（未配 classifier_route 时回退）");
+    assert_eq!(
+        model_up.hit_count(),
+        1,
+        "应命中 model 路由目标（未配 classifier_route 时回退）"
+    );
     let reqs = model_up.requests_snapshot();
     let got_model = extract_model(&reqs[0].body);
-    assert_eq!(got_model, "glm-5.2", "model 路由目标 model = {got_model:?}, want glm-5.2");
+    assert_eq!(
+        got_model, "glm-5.2",
+        "model 路由目标 model = {got_model:?}, want glm-5.2"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -865,12 +968,23 @@ async fn test_classifier_route_not_classifier() {
     .await;
     let _ = resp.body;
 
-    assert_eq!(clf_up.hit_count(), 0, "不应命中分类器路由目标（非分类器请求）");
-    assert_eq!(default_up.hit_count(), 0, "不应命中默认上游（应按 model 路由）");
+    assert_eq!(
+        clf_up.hit_count(),
+        0,
+        "不应命中分类器路由目标（非分类器请求）"
+    );
+    assert_eq!(
+        default_up.hit_count(),
+        0,
+        "不应命中默认上游（应按 model 路由）"
+    );
     assert_eq!(model_up.hit_count(), 1, "应命中 model 路由目标");
     let reqs = model_up.requests_snapshot();
     let got_model = extract_model(&reqs[0].body);
-    assert_eq!(got_model, "glm-5.2", "model 路由目标 model = {got_model:?}, want glm-5.2");
+    assert_eq!(
+        got_model, "glm-5.2",
+        "model 路由目标 model = {got_model:?}, want glm-5.2"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -911,12 +1025,19 @@ async fn test_fast_route_hit() {
     let resp = post_json_to_server(&srv, "/v1/messages", req_body).await;
 
     assert_eq!(default_up.hit_count(), 0, "不应命中默认上游");
-    assert_eq!(model_up.hit_count(), 0, "不应命中 model 路由目标（fast 路由应优先）");
+    assert_eq!(
+        model_up.hit_count(),
+        0,
+        "不应命中 model 路由目标（fast 路由应优先）"
+    );
     assert_eq!(fast_up.hit_count(), 1, "应命中 fast 路由目标");
     let reqs = fast_up.requests_snapshot();
     let req = &reqs[0];
     let got_model = extract_model(&req.body);
-    assert_eq!(got_model, "deepseek-v4-pro", "fast 目标收到的 model = {got_model:?}, want deepseek-v4-pro");
+    assert_eq!(
+        got_model, "deepseek-v4-pro",
+        "fast 目标收到的 model = {got_model:?}, want deepseek-v4-pro"
+    );
     assert_eq!(
         req.header("authorization"),
         "Bearer sk-fast-xxx",
@@ -982,11 +1103,18 @@ async fn test_fast_route_not_configured() {
     .await;
     let _ = resp.body;
 
-    assert_eq!(model_up.hit_count(), 1, "应走 model 路由（未配 fast_route 时回退）");
+    assert_eq!(
+        model_up.hit_count(),
+        1,
+        "应走 model 路由（未配 fast_route 时回退）"
+    );
     let reqs = model_up.requests_snapshot();
     let req = &reqs[0];
     let got_model = extract_model(&req.body);
-    assert_eq!(got_model, "glm-5.2", "model 路由目标 model = {got_model:?}, want glm-5.2");
+    assert_eq!(
+        got_model, "glm-5.2",
+        "model 路由目标 model = {got_model:?}, want glm-5.2"
+    );
     assert!(
         bytes_contains(&req.body, br#""speed":"fast""#),
         "未配 fast_route 时 speed 字段应原样透传，got: {}",
@@ -1034,7 +1162,11 @@ async fn test_fast_route_classifier_priority() {
     .await;
     let _ = resp.body;
 
-    assert_eq!(clf_up.hit_count(), 1, "应命中分类器路由（分类器优先于 fast）");
+    assert_eq!(
+        clf_up.hit_count(),
+        1,
+        "应命中分类器路由（分类器优先于 fast）"
+    );
     assert_eq!(fast_up.hit_count(), 0, "不应命中 fast 路由（分类器应优先）");
 }
 
@@ -1045,10 +1177,7 @@ async fn test_fast_route_classifier_priority() {
 #[tokio::test]
 async fn test_fast_route_header_only() {
     let fast_up = spawn_sync_upstream(|_req| MockResp::sse(ROUTE_MOCK_SSE)).await;
-    let model_up = spawn_sync_upstream(|_req| {
-        MockResp::sse("data: [DONE]\n\n")
-    })
-    .await;
+    let model_up = spawn_sync_upstream(|_req| MockResp::sse("data: [DONE]\n\n")).await;
 
     let cfg = Config {
         upstream: "http://no-default-should-not-hit.example.com".into(),
@@ -1087,7 +1216,11 @@ async fn test_fast_route_header_only() {
     .await;
     let _ = resp.body;
 
-    assert_eq!(fast_up.hit_count(), 0, "不应命中 fast 路由（仅靠 header 不应触发）");
+    assert_eq!(
+        fast_up.hit_count(),
+        0,
+        "不应命中 fast 路由（仅靠 header 不应触发）"
+    );
     assert_eq!(model_up.hit_count(), 1, "应按 model 路由回退");
 }
 
@@ -1129,7 +1262,10 @@ async fn test_fast_route_body_whitespace() {
     let reqs = fast_up.requests_snapshot();
     let req = &reqs[0];
     let got_model = extract_model(&req.body);
-    assert_eq!(got_model, "deepseek-v4-pro", "fast 目标收到的 model = {got_model:?}, want deepseek-v4-pro");
+    assert_eq!(
+        got_model, "deepseek-v4-pro",
+        "fast 目标收到的 model = {got_model:?}, want deepseek-v4-pro"
+    );
     assert!(
         !bytes_contains(&req.body, b"speed"),
         "上游 body 不应含 speed 字段，got: {}",
@@ -1186,7 +1322,12 @@ async fn test_enhance_search_route() {
     .await;
 
     let bodies = route_up.bodies();
-    assert_eq!(bodies.len(), 1, "单请求模式应只打 1 次上游，实际 {} 次", bodies.len());
+    assert_eq!(
+        bodies.len(),
+        1,
+        "单请求模式应只打 1 次上游，实际 {} 次",
+        bodies.len()
+    );
     let sb = String::from_utf8_lossy(&bodies[0]).into_owned();
     assert!(
         sb.contains(r#"Perform a web search for the query: 广州天气\n\nCurrent date and time is"#),
@@ -1197,8 +1338,14 @@ async fn test_enhance_search_route() {
         "enhance_search 的 mid 档指令未注入"
     );
     let s = resp.text();
-    assert!(s.contains("server_tool_use"), "响应缺 server_tool_use 块（上游 SSE 应原样透传）");
-    assert!(s.contains("Result 1: summary"), "响应缺上游摘要文本（上游 SSE 应原样透传）");
+    assert!(
+        s.contains("server_tool_use"),
+        "响应缺 server_tool_use 块（上游 SSE 应原样透传）"
+    );
+    assert!(
+        s.contains("Result 1: summary"),
+        "响应缺上游摘要文本（上游 SSE 应原样透传）"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1236,8 +1383,16 @@ fn test_classifier_thinking_per_source() {
             "codex falls back to shared low: thinking={} want disabled (off phase)",
             p["thinking"]
         );
-        assert_eq!(stats.classifier_rewrites_cc.load(Ordering::SeqCst), 1, "rewrites CC");
-        assert_eq!(stats.classifier_rewrites_codex.load(Ordering::SeqCst), 1, "rewrites Codex");
+        assert_eq!(
+            stats.classifier_rewrites_cc.load(Ordering::SeqCst),
+            1,
+            "rewrites CC"
+        );
+        assert_eq!(
+            stats.classifier_rewrites_codex.load(Ordering::SeqCst),
+            1,
+            "rewrites Codex"
+        );
     }
 
     // "codex-only policy leaves cc untouched"
@@ -1342,10 +1497,19 @@ async fn run_classifier_low_case(body: &str) -> (Value, Vec<u8>, i64) {
     reset_stats(&rig.app);
     let srv = serve_handler(&rig.app).await;
     let out = post_json_to_server(&srv, "/v1/messages", body).await;
-    let up_body = up.bodies().into_iter().next().expect("upstream body recorded");
-    let up_json: Value =
-        serde_json::from_slice(&up_body).unwrap_or_else(|e| panic!("upstream body is not JSON: {e}"));
-    let rewrites = rig.app.recorder.stats.classifier_rewrites.load(Ordering::SeqCst);
+    let up_body = up
+        .bodies()
+        .into_iter()
+        .next()
+        .expect("upstream body recorded");
+    let up_json: Value = serde_json::from_slice(&up_body)
+        .unwrap_or_else(|e| panic!("upstream body is not JSON: {e}"));
+    let rewrites = rig
+        .app
+        .recorder
+        .stats
+        .classifier_rewrites
+        .load(Ordering::SeqCst);
     (up_json, out.body, rewrites)
 }
 
@@ -1528,28 +1692,36 @@ fn test_classifier_already_target_pass_through() {
         (
             "off policy, already disabled",
             "off",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"max_tokens":64,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "off policy, disabled + effort none (aux field irrelevant)",
             "off",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"reasoning_effort":"none","max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"reasoning_effort":"none","max_tokens":64,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "off policy, disabled + reasoning present (aux field irrelevant)",
             "off",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"reasoning":{{"effort":"none"}},"max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"reasoning":{{"effort":"none"}},"max_tokens":64,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "off policy, off word but thinking absent (not enforceably off)",
             "off",
-            format!(r#"{{"model":"x",{sys},"reasoning_effort":"off","max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"reasoning_effort":"off","max_tokens":64,"messages":[]}}"#
+            ),
             false,
             1,
         ),
@@ -1563,77 +1735,99 @@ fn test_classifier_already_target_pass_through() {
         (
             "low policy, already disabled (off phase skips; the upgrade owns the rewrite)",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"max_tokens":64,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "low policy, disabled + effort high (aux contradiction ignored; the upgrade fixes it)",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"reasoning_effort":"high","max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"disabled"}},"reasoning_effort":"high","max_tokens":64,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "low policy, effort low word alone (thinking absent: not enforceably low)",
             "low",
-            format!(r#"{{"model":"x",{sys},"reasoning_effort":"low","max_tokens":64,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"reasoning_effort":"low","max_tokens":64,"messages":[]}}"#
+            ),
             false,
             1,
         ),
         (
             "low policy, adaptive + output_config low",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"adaptive"}},"output_config":{{"effort":"low"}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"adaptive"}},"output_config":{{"effort":"low"}},"max_tokens":4096,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "low policy, enabled budget 1024",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":1024}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":1024}},"max_tokens":4096,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "low policy, enabled budget 2048",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":2048}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":2048}},"max_tokens":4096,"messages":[]}}"#
+            ),
             true,
             0,
         ),
         (
             "low policy, enabled budget 1024 + native effort high (contradicting native knobs)",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":1024}},"output_config":{{"effort":"high"}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":1024}},"output_config":{{"effort":"high"}},"max_tokens":4096,"messages":[]}}"#
+            ),
             false,
             1,
         ),
         (
             "low policy, enabled budget 8192",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":8192}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":8192}},"max_tokens":4096,"messages":[]}}"#
+            ),
             false,
             1,
         ),
         (
             "low policy, adaptive + effort high",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"adaptive"}},"output_config":{{"effort":"high"}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"adaptive"}},"output_config":{{"effort":"high"}},"max_tokens":4096,"messages":[]}}"#
+            ),
             false,
             1,
         ),
         (
             "low policy, bare adaptive (default effort is not low)",
             "low",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"adaptive"}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"adaptive"}},"max_tokens":4096,"messages":[]}}"#
+            ),
             false,
             1,
         ),
         (
             "off policy, enabled 1024 (low is not off)",
             "off",
-            format!(r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":1024}},"max_tokens":4096,"messages":[]}}"#),
+            format!(
+                r#"{{"model":"x",{sys},"thinking":{{"type":"enabled","budget_tokens":1024}},"max_tokens":4096,"messages":[]}}"#
+            ),
             false,
             1,
         ),
@@ -1663,7 +1857,10 @@ fn test_classifier_already_target_pass_through() {
             );
         }
         let got = stats.classifier_rewrites.load(Ordering::SeqCst);
-        assert_eq!(got, want_count, "{name}: classifierRewrites={got} want {want_count}");
+        assert_eq!(
+            got, want_count,
+            "{name}: classifierRewrites={got} want {want_count}"
+        );
     }
 }
 
@@ -1682,7 +1879,10 @@ fn test_delete_field_span_whitespace() {
     ];
     for &(input, want) in cases {
         let got = String::from_utf8(remove_speed_field(input.as_bytes())).expect("utf8 output");
-        assert_eq!(got, want, "removeSpeedField({input}) = {got:?}（应为 {want:?}）");
+        assert_eq!(
+            got, want,
+            "removeSpeedField({input}) = {got:?}（应为 {want:?}）"
+        );
         assert!(
             serde_json::from_str::<Value>(&got).is_ok(),
             "removeSpeedField({input}) 产出非法 JSON: {got}"

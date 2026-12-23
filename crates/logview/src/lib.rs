@@ -30,40 +30,38 @@ use p429_pipeline::{http_plain_error, ProxyRequest, ProxyResponse, RequestMeta};
 
 pub use doc_generated::{LOG_VIEWER_DOC_EN, LOG_VIEWER_DOC_ZH};
 pub use logview::{
-    Deps, LogviewState, ReloadFn, SwitchFn, ALL_ROUTE_PATHS, CLEAR_LOGS_PATH, CLAUDE_SETUP_PS1_PATH,
-    CLAUDE_SETUP_SH_PATH, CODEX_SETUP_PS1_PATH, CODEX_SETUP_SH_PATH, CONFIGS_PATH, CONFIG_PATH,
-    DEL_CONFIG_PATH, FINISHED_CAP_PATH, FLIGHT_PATH, FLIGHT_REQ_PATH, GROK_SETUP_PS1_PATH,
-    GROK_SETUP_SH_PATH, HIJACK_DISMISS_PATH, LAZY_PREVIEW_PATH, LINEAGE_PATH, LOG_DATA_PATH,
-    NEW_CONFIG_PATH, RECENT_FLIGHTS_PATH, RELOAD_PATH, RENAME_CONFIG_PATH, RESET_STATS_PATH,
-    SWITCH_PATH, UI_LANG_PATH, VIEWER_PATH,
+    Deps, LogviewState, ReloadFn, SwitchFn, ALL_ROUTE_PATHS, CLAUDE_SETUP_PS1_PATH,
+    CLAUDE_SETUP_SH_PATH, CLEAR_LOGS_PATH, CODEX_SETUP_PS1_PATH, CODEX_SETUP_SH_PATH, CONFIGS_PATH,
+    CONFIG_PATH, DEL_CONFIG_PATH, FINISHED_CAP_PATH, FLIGHT_PATH, FLIGHT_REQ_PATH,
+    GROK_SETUP_PS1_PATH, GROK_SETUP_SH_PATH, HIJACK_DISMISS_PATH, LAZY_PREVIEW_PATH, LINEAGE_PATH,
+    LOG_DATA_PATH, NEW_CONFIG_PATH, RECENT_FLIGHTS_PATH, RELOAD_PATH, RENAME_CONFIG_PATH,
+    RESET_STATS_PATH, SWITCH_PATH, UI_LANG_PATH, VIEWER_PATH,
 };
 
 pub use claude::{
-    claude_script_response, claude_setup_ps1_handler, claude_setup_sh_handler, handle_claude_script,
-    handle_claude_setup_ps1, handle_claude_setup_sh, CLAUDE_PS1_ANCHORS, CLAUDE_PS1_TEMPLATE,
-    CLAUDE_SH_ANCHORS, CLAUDE_SH_TEMPLATE, CLAUDE_SETUP_PS1, CLAUDE_SETUP_SH,
+    claude_script_response, claude_setup_ps1_handler, claude_setup_sh_handler,
+    handle_claude_script, handle_claude_setup_ps1, handle_claude_setup_sh, CLAUDE_PS1_ANCHORS,
+    CLAUDE_PS1_TEMPLATE, CLAUDE_SETUP_PS1, CLAUDE_SETUP_SH, CLAUDE_SH_ANCHORS, CLAUDE_SH_TEMPLATE,
 };
 pub use codex::{
     codex_script_response, codex_setup_ps1_handler, codex_setup_sh_handler, handle_codex_script,
     handle_codex_setup_ps1, handle_codex_setup_sh, CODEX_PS1_ANCHORS, CODEX_PS1_TEMPLATE,
-    CODEX_SH_ANCHORS, CODEX_SH_TEMPLATE, CODEX_SETUP_PS1, CODEX_SETUP_SH,
+    CODEX_SETUP_PS1, CODEX_SETUP_SH, CODEX_SH_ANCHORS, CODEX_SH_TEMPLATE,
 };
 pub use config::{
-    handle_config, handle_config_get, handle_config_post, handle_configs, handle_del_config,
-    handle_new_config, handle_reload, handle_rename_config, handle_switch, valid_config_name,
-    valid_config_name_bool, config_get_handler, config_handler, config_post, config_post_handler,
-    configs_handler, del_config_handler, new_config_handler, reload_handler, rename_config_handler,
-    switch_handler,
+    config_get_handler, config_handler, config_post, config_post_handler, configs_handler,
+    del_config_handler, handle_config, handle_config_get, handle_config_post, handle_configs,
+    handle_del_config, handle_new_config, handle_reload, handle_rename_config, handle_switch,
+    new_config_handler, reload_handler, rename_config_handler, switch_handler, valid_config_name,
+    valid_config_name_bool,
 };
 pub use gojson::{go_json_encode, go_json_marshal, go_query_get};
 pub use grok::{
     grok_script_response, grok_setup_ps1_handler, grok_setup_sh_handler, handle_grok_script,
     handle_grok_setup_ps1, handle_grok_setup_sh, GROK_PS1_ANCHORS, GROK_PS1_TEMPLATE,
-    GROK_SH_ANCHORS, GROK_SH_TEMPLATE, GROK_SETUP_PS1, GROK_SETUP_SH,
+    GROK_SETUP_PS1, GROK_SETUP_SH, GROK_SH_ANCHORS, GROK_SH_TEMPLATE,
 };
-pub use logview::{
-    handle_log_viewer, handle_ui_lang, log_viewer_handler, ui_lang_handler,
-};
+pub use logview::{handle_log_viewer, handle_ui_lang, log_viewer_handler, ui_lang_handler};
 pub use page::{
     en_html_repl, en_think_repl, render_log_viewer_en, render_log_viewer_zh, EN_THINK_REPL,
     LOG_VIEWER_HTML,
@@ -73,13 +71,13 @@ pub use scripts::{
     bake_script_anchors, legacy_setup_action, serve_script_template, setup_window_query, ScriptKind,
 };
 pub use status::{
-    is_cache_side_flight, is_cache_side_row, pick_flight_side, pick_flight_side_opt,
-    system_time_diff_ns, CacheAgeChild, FlightInfo, LineageModelTotal, LineageResponse,
-    LineageUsageRow, LogData, clear_logs_handler, finished_cap_handler, flight_handler,
-    flight_req_handler, handle_clear_logs, handle_finished_cap, handle_flight, handle_flight_req,
+    clear_logs_handler, finished_cap_handler, flight_handler, flight_req_handler,
+    handle_clear_logs, handle_finished_cap, handle_flight, handle_flight_req,
     handle_hijack_dismiss, handle_lineage, handle_log_data, handle_recent_flights,
-    handle_reset_stats, hijack_dismiss_handler, lineage_handler, log_data_handler,
-    recent_flights_handler, reset_stats_handler,
+    handle_reset_stats, hijack_dismiss_handler, is_cache_side_flight, is_cache_side_row,
+    lineage_handler, log_data_handler, pick_flight_side, pick_flight_side_opt,
+    recent_flights_handler, reset_stats_handler, system_time_diff_ns, CacheAgeChild, FlightInfo,
+    LineageModelTotal, LineageResponse, LineageUsageRow, LogData,
 };
 
 pub const AXUM_MAX_BODY: usize = 64 * 1024 * 1024;
@@ -169,9 +167,7 @@ pub fn router(state: Arc<LogviewState>) -> axum::Router<()> {
 pub fn extract_js_func(src: &str, name: &str) -> Option<String> {
     let pat = format!("function {name}(");
     let b = src.as_bytes();
-    let start = b
-        .windows(pat.len())
-        .position(|w| w == pat.as_bytes())?;
+    let start = b.windows(pat.len()).position(|w| w == pat.as_bytes())?;
     let mut depth: i64 = 0;
     let mut i = start;
     while i < b.len() {
@@ -236,11 +232,12 @@ pub fn go_test_source_text(go_name: &str) -> Option<String> {
 #[doc(hidden)]
 pub mod test_internals {
     pub use crate::config::{read_config_template, valid_config_name_bool};
+    pub use crate::doc_generated::{LOG_VIEWER_DOC_EN, LOG_VIEWER_DOC_ZH};
     pub use crate::extract_js_func;
     pub use crate::go_test_source_text;
     pub use crate::gojson::{
-        decode_go_flat_struct, decode_lang_body, decode_name_body, decode_n_body, decode_old_new_body,
-        parse_u64_base10, read_first_value_span, DecodedField, FieldKind,
+        decode_go_flat_struct, decode_lang_body, decode_n_body, decode_name_body,
+        decode_old_new_body, parse_u64_base10, read_first_value_span, DecodedField, FieldKind,
     };
     pub use crate::gojson::{go_json_encode, go_json_marshal, go_query_get};
     pub use crate::logview::{go_filepath_base, go_filepath_dir, json_response, ALL_ROUTE_PATHS};
@@ -248,10 +245,10 @@ pub mod test_internals {
         en_html_repl, en_replacer_ordered_pairs, en_think_repl, render_log_viewer_en,
         render_log_viewer_zh, EN_THINK_REPL, LOG_VIEWER_HTML,
     };
-    pub use crate::doc_generated::{LOG_VIEWER_DOC_EN, LOG_VIEWER_DOC_ZH};
     pub use crate::scripts::{
-        bake_script_anchors, legacy_setup_action, serve_script_template, setup_window_query, ScriptKind,
-        BASE_URL_ERR, CACHE_PARAM_ERR, SETUP_ACTION_ERR, SETUP_WINDOW_COMPACT_ERR, SETUP_WINDOW_CTX_ERR,
+        bake_script_anchors, legacy_setup_action, serve_script_template, setup_window_query,
+        ScriptKind, BASE_URL_ERR, CACHE_PARAM_ERR, SETUP_ACTION_ERR, SETUP_WINDOW_COMPACT_ERR,
+        SETUP_WINDOW_CTX_ERR,
     };
     pub use crate::status::{
         is_cache_side_flight, is_cache_side_row, pick_flight_side, pick_flight_side_opt,

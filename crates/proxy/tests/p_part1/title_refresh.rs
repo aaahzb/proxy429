@@ -92,7 +92,10 @@ async fn recent_title_rows(rig: &ProxyRig) -> BTreeMap<i64, bool> {
     if let Some(list) = decoded.get("list").and_then(|l| l.as_array()) {
         for r in list {
             let id = r.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
-            let flagged = r.get("titleRefresh").and_then(|v| v.as_bool()).unwrap_or(false);
+            let flagged = r
+                .get("titleRefresh")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             out.insert(id, flagged);
         }
     }
@@ -318,10 +321,10 @@ fn test_restore_title_tools() {
     );
     let got: Value = serde_json::from_slice(&out)
         .unwrap_or_else(|e| panic!("restored body is not valid JSON: {e}"));
-    let parent: Value =
-        serde_json::from_str(TITLE_PARENT_BODY).unwrap_or_else(|e| panic!("parent fixture is not valid JSON: {e}"));
-    let orig: Value =
-        serde_json::from_str(&refresh).unwrap_or_else(|e| panic!("refresh fixture is not valid JSON: {e}"));
+    let parent: Value = serde_json::from_str(TITLE_PARENT_BODY)
+        .unwrap_or_else(|e| panic!("parent fixture is not valid JSON: {e}"));
+    let orig: Value = serde_json::from_str(&refresh)
+        .unwrap_or_else(|e| panic!("refresh fixture is not valid JSON: {e}"));
     assert_eq!(
         got["tools"], parent["tools"],
         "restored tools = {}, want the parent's tools verbatim",
@@ -331,7 +334,11 @@ fn test_restore_title_tools() {
         got["messages"], orig["messages"],
         "the splice must leave the messages untouched"
     );
-    assert_eq!(got["model"], "m", "model = {} want m (other fields untouched)", got["model"]);
+    assert_eq!(
+        got["model"], "m",
+        "model = {} want m (other fields untouched)",
+        got["model"]
+    );
 
     // Anything short of a clean restore returns the body untouched, with a skip reason for the log.
     let keep = |name: &str, body: &str, parent_id: u64| {
@@ -391,7 +398,12 @@ async fn test_title_refresh_tools_restore_end_to_end() {
     let started = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
 
-    let (uc, cap, st, rel) = (up_count.clone(), captured.clone(), started.clone(), release.clone());
+    let (uc, cap, st, rel) = (
+        up_count.clone(),
+        captured.clone(),
+        started.clone(),
+        release.clone(),
+    );
     let up = spawn_custom_upstream(move |req| {
         let uc = uc.clone();
         let cap = cap.clone();
@@ -425,8 +437,8 @@ async fn test_title_refresh_tools_restore_end_to_end() {
     wait_finished_count(&rig, 1).await;
 
     let parent_up = captured.lock()[0].clone();
-    let parent_doc: Value =
-        serde_json::from_slice(&parent_up).unwrap_or_else(|e| panic!("parent upstream body is not JSON: {e}"));
+    let parent_doc: Value = serde_json::from_slice(&parent_up)
+        .unwrap_or_else(|e| panic!("parent upstream body is not JSON: {e}"));
     let parent_tools = parent_doc.get("tools").cloned().unwrap_or_else(|| {
         panic!(
             "parent upstream body carries no tools (fixture or translation broken): {}",
@@ -467,8 +479,8 @@ async fn test_title_refresh_tools_restore_end_to_end() {
 
     // The upstream refresh body: the parent's tools restored verbatim, the history untouched.
     let refresh_up = captured.lock()[1].clone();
-    let refresh_doc: Value =
-        serde_json::from_slice(&refresh_up).unwrap_or_else(|e| panic!("refresh upstream body is not JSON: {e}"));
+    let refresh_doc: Value = serde_json::from_slice(&refresh_up)
+        .unwrap_or_else(|e| panic!("refresh upstream body is not JSON: {e}"));
     let refresh_tools = refresh_doc.get("tools").cloned().unwrap_or_else(|| {
         panic!(
             "the refresh reached the upstream without the restored tools: {}",
@@ -503,11 +515,22 @@ async fn test_title_refresh_tools_restore_end_to_end() {
     }
     // Strict form of Go's bytes.Equal on []json.RawMessage: the raw serialized message elements match byte-for-byte.
     let parent_msgs_raw = raw_top_field(&parent_up, "messages").expect("parent messages raw bytes");
-    let refresh_msgs_raw = raw_top_field(&refresh_up, "messages").expect("refresh messages raw bytes");
+    let refresh_msgs_raw =
+        raw_top_field(&refresh_up, "messages").expect("refresh messages raw bytes");
     let parent_elems = split_json_array_elements(&parent_msgs_raw);
     let refresh_elems = split_json_array_elements(&refresh_msgs_raw);
-    assert_eq!(parent_elems.len(), 3, "raw parent message count = {}, want 3", parent_elems.len());
-    assert_eq!(refresh_elems.len(), 5, "raw refresh message count = {}, want 5", refresh_elems.len());
+    assert_eq!(
+        parent_elems.len(),
+        3,
+        "raw parent message count = {}, want 3",
+        parent_elems.len()
+    );
+    assert_eq!(
+        refresh_elems.len(),
+        5,
+        "raw refresh message count = {}, want 5",
+        refresh_elems.len()
+    );
     for i in 0..parent_elems.len() {
         assert_eq!(
             parent_elems[i], refresh_elems[i],
@@ -555,10 +578,15 @@ async fn test_title_refresh_restore_disabled() {
     wait_finished_count(&rig, 2).await;
 
     let bodies = up.bodies();
-    assert_eq!(bodies.len(), 2, "upstream should receive parent + refresh, got {}", bodies.len());
+    assert_eq!(
+        bodies.len(),
+        2,
+        "upstream should receive parent + refresh, got {}",
+        bodies.len()
+    );
     let refresh_up = String::from_utf8_lossy(bodies.last().unwrap()).into_owned();
-    let refresh_doc: Value =
-        serde_json::from_str(&refresh_up).unwrap_or_else(|e| panic!("refresh upstream body is not JSON: {e}"));
+    let refresh_doc: Value = serde_json::from_str(&refresh_up)
+        .unwrap_or_else(|e| panic!("refresh upstream body is not JSON: {e}"));
     assert!(
         refresh_doc.get("tools").is_none(),
         "fixGrokTitleToolsMiss=false must not inject tools: {refresh_up}"
@@ -598,8 +626,8 @@ async fn test_grok20_title_side_calls() {
     let _ = post_json_to_server(&proxy, "/v1/responses", TITLE_FIRST_PROMPT_BODY).await;
     wait_finished_count(&rig, 2).await;
     let first_up = String::from_utf8_lossy(&up.bodies()[1]).into_owned();
-    let first_doc: Value =
-        serde_json::from_str(&first_up).unwrap_or_else(|e| panic!("first-prompt upstream body is not JSON: {e}"));
+    let first_doc: Value = serde_json::from_str(&first_up)
+        .unwrap_or_else(|e| panic!("first-prompt upstream body is not JSON: {e}"));
     let tools = first_doc
         .get("tools")
         .and_then(|t| t.as_array())
@@ -607,7 +635,12 @@ async fn test_grok20_title_side_calls() {
         .unwrap_or_default();
     let names: Vec<String> = tools
         .iter()
-        .map(|t| t.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string())
+        .map(|t| {
+            t.get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("")
+                .to_string()
+        })
         .collect();
     assert!(
         tools.len() == 1 && names == vec!["session_title".to_string()],
@@ -618,8 +651,8 @@ async fn test_grok20_title_side_calls() {
     let _ = post_json_to_server(&proxy, "/v1/responses", TITLE_CONVERSATION_BODY).await;
     wait_finished_count(&rig, 3).await;
     let refresh_up = String::from_utf8_lossy(&up.bodies()[2]).into_owned();
-    let refresh_doc: Value =
-        serde_json::from_str(&refresh_up).unwrap_or_else(|e| panic!("title-refresh upstream body is not JSON: {e}"));
+    let refresh_doc: Value = serde_json::from_str(&refresh_up)
+        .unwrap_or_else(|e| panic!("title-refresh upstream body is not JSON: {e}"));
     assert!(
         refresh_doc.get("tools").is_none(),
         "2.0 title refresh must stay tool-free: {refresh_up}"

@@ -5,16 +5,18 @@ use http::HeaderMap;
 use serde_json::{json, Map, Value};
 
 use p429_jsonutil::{obj_str, parse_go_value, to_go_vec, to_int64};
-use p429_pipeline::{
-    BufferSink, ByteSink, FlightTap, ResponseControl, SearchTriple,
-};
+use p429_pipeline::{BufferSink, ByteSink, FlightTap, ResponseControl, SearchTriple};
 
-use crate::dsml::{dsml_recovery_enabled, DsmlCall, DsmlEvent, DsmlEventKind, DsmlScanner, build_dsml_tool_call_item};
+use crate::dsml::{
+    build_dsml_tool_call_item, dsml_recovery_enabled, DsmlCall, DsmlEvent, DsmlEventKind,
+    DsmlScanner,
+};
 use crate::responses::{
     anthropic_search_evidence, anthropic_to_responses_object_opt, build_responses_usage,
     citation_annotations, citations_from_search_result, count_search_source_urls,
-    encode_search_envelope, encode_thinking_envelope, hold_search_query_echo_text, map_stop_reason_to_status,
-    merge_citations, strip_search_query_echo, web_search_call_item, WebCitation,
+    encode_search_envelope, encode_thinking_envelope, hold_search_query_echo_text,
+    map_stop_reason_to_status, merge_citations, strip_search_query_echo, web_search_call_item,
+    WebCitation,
 };
 use crate::responses_tools::{
     canonical_json_value, canonicalize_tool_arguments, sanitize_tool_use_input_json,
@@ -35,10 +37,14 @@ pub const MODE_SSE: i32 = 1;
 pub const MODE_BUFFERED: i32 = 2;
 
 impl PartialEq<i32> for Mode {
-    fn eq(&self, other: &i32) -> bool { (*self as i32) == *other }
+    fn eq(&self, other: &i32) -> bool {
+        (*self as i32) == *other
+    }
 }
 impl PartialEq<Mode> for i32 {
-    fn eq(&self, other: &Mode) -> bool { *self == (*other as i32) }
+    fn eq(&self, other: &Mode) -> bool {
+        *self == (*other as i32)
+    }
 }
 
 pub fn resp_sse_event(event: &str, data: &Map<String, Value>) -> String {
@@ -90,7 +96,10 @@ pub fn resp_reasoning_item(item_id: &str, text: &str, encrypted: &str) -> Map<St
     .unwrap()
     .clone();
     if !encrypted.is_empty() {
-        item.insert("encrypted_content".to_string(), Value::String(encrypted.to_string()));
+        item.insert(
+            "encrypted_content".to_string(),
+            Value::String(encrypted.to_string()),
+        );
     }
     item
 }
@@ -108,10 +117,14 @@ pub enum BlockKind {
 }
 
 impl PartialEq<i32> for BlockKind {
-    fn eq(&self, other: &i32) -> bool { (*self as i32) == *other }
+    fn eq(&self, other: &i32) -> bool {
+        (*self as i32) == *other
+    }
 }
 impl PartialEq<BlockKind> for i32 {
-    fn eq(&self, other: &BlockKind) -> bool { *self == (*other as i32) }
+    fn eq(&self, other: &BlockKind) -> bool {
+        *self == (*other as i32)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -277,10 +290,15 @@ impl AnthToRespStream {
             typ = event.to_string();
         }
         match typ.as_str() {
-            "message_start" => self.handle_message_start(data.get("message").and_then(|v| v.as_object())),
+            "message_start" => {
+                self.handle_message_start(data.get("message").and_then(|v| v.as_object()))
+            }
             "content_block_start" => {
                 let index = data.get("index").map(to_int64).unwrap_or(0);
-                self.handle_block_start(index, data.get("content_block").and_then(|v| v.as_object()));
+                self.handle_block_start(
+                    index,
+                    data.get("content_block").and_then(|v| v.as_object()),
+                );
             }
             "content_block_delta" => {
                 let index = data.get("index").map(to_int64).unwrap_or(0);
@@ -334,12 +352,18 @@ impl AnthToRespStream {
         self.response_started = true;
         let sk = self.response_skeleton("in_progress");
         let mut d1 = Map::new();
-        d1.insert("type".to_string(), Value::String("response.created".to_string()));
+        d1.insert(
+            "type".to_string(),
+            Value::String("response.created".to_string()),
+        );
         d1.insert("response".to_string(), Value::Object(sk.clone()));
         let s1 = self.event("response.created", &d1);
         self.send(s1);
         let mut d2 = Map::new();
-        d2.insert("type".to_string(), Value::String("response.in_progress".to_string()));
+        d2.insert(
+            "type".to_string(),
+            Value::String("response.in_progress".to_string()),
+        );
         d2.insert("response".to_string(), Value::Object(sk));
         let s2 = self.event("response.in_progress", &d2);
         self.send(s2);
@@ -477,7 +501,12 @@ impl AnthToRespStream {
             return;
         }
         self.dsml_call_seq += 1;
-        let tc = build_dsml_tool_call_item(self.reg.as_ref(), &self.response_id, self.dsml_call_seq, call);
+        let tc = build_dsml_tool_call_item(
+            self.reg.as_ref(),
+            &self.response_id,
+            self.dsml_call_seq,
+            call,
+        );
         let added = tool_call_item_from_registry(
             self.reg.as_ref(),
             &tc.item_id,
@@ -488,7 +517,11 @@ impl AnthToRespStream {
         );
         let s1 = self.output_item_added(idx, &added);
         self.send(s1);
-        if self.reg.as_ref().is_some_and(|r| r.is_custom_tool(&call.name)) {
+        if self
+            .reg
+            .as_ref()
+            .is_some_and(|r| r.is_custom_tool(&call.name))
+        {
             let input_str = obj_str(Some(&tc.item), "input").to_string();
             let s2 = self.event(
                 "response.custom_tool_call_input.done",
@@ -655,7 +688,8 @@ impl AnthToRespStream {
                 self.pending_citations =
                     merge_citations(std::mem::take(&mut self.pending_citations), new_cits);
                 if let Some(use_blk) = self.last_search_use.take() {
-                    let enc = encode_search_envelope(self.triple.as_ref(), Some(&use_blk), Some(cb));
+                    let enc =
+                        encode_search_envelope(self.triple.as_ref(), Some(&use_blk), Some(cb));
                     if !enc.is_empty() {
                         let env_item = json!({
                             "id": format!("rs_{}_env{}", self.response_id, item_num),
@@ -707,7 +741,11 @@ impl AnthToRespStream {
                     bs.raw_text.clear();
                     bs.held_text = false;
                     if bs.dsml.is_some() {
-                        let evs = bs.dsml.as_mut().map(|sc| sc.feed(&rest)).unwrap_or_default();
+                        let evs = bs
+                            .dsml
+                            .as_mut()
+                            .map(|sc| sc.feed(&rest))
+                            .unwrap_or_default();
                         self.consume_dsml(bs, evs);
                     } else {
                         self.emit_text_chunk(bs, &rest);
@@ -748,8 +786,12 @@ impl AnthToRespStream {
             "input_json_delta" => {
                 let t = obj_str(Some(delta), "partial_json");
                 bs.accum.push_str(t);
-                let is_custom = self.reg.as_ref().is_some_and(|r| r.is_custom_tool(&bs.name));
-                if !t.is_empty() && bs.kind == BlockKind::ToolUse && bs.name != "Read" && !is_custom {
+                let is_custom = self
+                    .reg
+                    .as_ref()
+                    .is_some_and(|r| r.is_custom_tool(&bs.name));
+                if !t.is_empty() && bs.kind == BlockKind::ToolUse && bs.name != "Read" && !is_custom
+                {
                     let s = self.event(
                         "response.function_call_arguments.delta",
                         json!({
@@ -786,7 +828,11 @@ impl AnthToRespStream {
                     bs.raw_text.clear();
                     bs.held_text = false;
                     if bs.dsml.is_some() {
-                        let evs = bs.dsml.as_mut().map(|sc| sc.feed(&rest)).unwrap_or_default();
+                        let evs = bs
+                            .dsml
+                            .as_mut()
+                            .map(|sc| sc.feed(&rest))
+                            .unwrap_or_default();
                         self.consume_dsml(bs, evs);
                     } else {
                         self.emit_text_chunk(bs, &rest);
@@ -853,10 +899,9 @@ impl AnthToRespStream {
                         }
                     }
                 }
-                let item_opt = bs
-                    .search_blk
-                    .as_ref()
-                    .and_then(|blk| web_search_call_item(blk, &self.response_id, bs.output_index, ""));
+                let item_opt = bs.search_blk.as_ref().and_then(|blk| {
+                    web_search_call_item(blk, &self.response_id, bs.output_index, "")
+                });
                 if let Some(item) = item_opt {
                     let s1 = self.output_item_added(bs.output_index, &item);
                     self.send(s1);
@@ -886,7 +931,11 @@ impl AnthToRespStream {
                     &bs.name,
                     &args,
                 );
-                if self.reg.as_ref().is_some_and(|r| r.is_custom_tool(&bs.name)) {
+                if self
+                    .reg
+                    .as_ref()
+                    .is_some_and(|r| r.is_custom_tool(&bs.name))
+                {
                     let input_str = obj_str(Some(&item), "input").to_string();
                     let s = self.event(
                         "response.custom_tool_call_input.done",
@@ -1091,16 +1140,25 @@ impl TranslatingWriter {
         self.arm_search_guard_arc(fixed_text, Arc::new(on_hit));
     }
 
-    pub fn arm_search_guard_arc(&mut self, fixed_text: &str, on_hit: Arc<dyn Fn(usize) + Send + Sync>) {
+    pub fn arm_search_guard_arc(
+        &mut self,
+        fixed_text: &str,
+        on_hit: Arc<dyn Fn(usize) + Send + Sync>,
+    ) {
         self.guard_text = fixed_text.to_string();
         self.guard_on_hit = Some(on_hit);
     }
 
     pub fn sync_from_ctrl(&mut self) {
-        let Some(ctrl) = self.ctrl.clone() else { return };
+        let Some(ctrl) = self.ctrl.clone() else {
+            return;
+        };
         if ctrl.supports_down_tap() {
             if let Some(t) = ctrl.down_tap() {
-                let same = self.down_tap.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, &t));
+                let same = self
+                    .down_tap
+                    .as_ref()
+                    .is_some_and(|cur| Arc::ptr_eq(cur, &t));
                 if !same {
                     self.set_down_tap(t);
                 }
@@ -1267,10 +1325,7 @@ impl TranslatingWriter {
     fn write_responses_error_to_sink(&mut self, status: u16, typ: &str, msg: &str) {
         self.sink.set_header("Content-Type", "application/json");
         ByteSink::write_head(&mut self.sink, status);
-        let body = to_go_vec(
-            &json!({"error": {"type": typ, "message": msg}}),
-            true,
-        );
+        let body = to_go_vec(&json!({"error": {"type": typ, "message": msg}}), true);
         let mut line = body;
         line.push(b'\n');
         self.write_client_bytes(&line);

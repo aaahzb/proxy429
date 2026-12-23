@@ -15,18 +15,18 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
-use parking_lot::Mutex;
 use p429_config::{parse_config, ConfigState};
 use p429_logview::{Deps, LogviewState};
 use p429_platform::{PlatformState, SystemProbe};
 use p429_recorder::RecorderState;
 use p429_testkit::TempConfigDir;
+use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[allow(unused_imports)]
 pub use script_harness::{
-    msys_sh, msys_forward_path, powershell, test_msys_sh_available, win_slash_path,
+    msys_forward_path, msys_sh, powershell, test_msys_sh_available, win_slash_path,
 };
 
 pub type TestRig = LogviewRig;
@@ -246,7 +246,8 @@ fn make_header_map(headers: &[(&str, &str)]) -> HeaderMap {
     for (k, v) in headers {
         let name = HeaderName::from_bytes(k.as_bytes())
             .unwrap_or_else(|e| panic!("invalid header name {k:?}: {e}"));
-        let val = HeaderValue::from_str(v).unwrap_or_else(|e| panic!("invalid header value {v:?}: {e}"));
+        let val =
+            HeaderValue::from_str(v).unwrap_or_else(|e| panic!("invalid header value {v:?}: {e}"));
         hm.append(name, val);
     }
     hm
@@ -349,15 +350,30 @@ pub fn go_source_text_opt(go_filename: &str) -> Option<String> {
     if let Some(s) = p429_logview::go_test_source_text(go_filename) {
         return Some(s);
     }
-    let base = go_filename.rsplit(['/', '\\']).next().unwrap_or(go_filename);
+    let base = go_filename
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(go_filename);
     match base {
         "page.html" => Some(p429_logview::LOG_VIEWER_HTML.to_string()),
-        "codex-setup.ps1" => Some(String::from_utf8_lossy(p429_logview::CODEX_PS1_TEMPLATE).into_owned()),
-        "codex-setup.sh" => Some(String::from_utf8_lossy(p429_logview::CODEX_SH_TEMPLATE).into_owned()),
-        "grok-setup.ps1" => Some(String::from_utf8_lossy(p429_logview::GROK_PS1_TEMPLATE).into_owned()),
-        "grok-setup.sh" => Some(String::from_utf8_lossy(p429_logview::GROK_SH_TEMPLATE).into_owned()),
-        "claude-setup.ps1" => Some(String::from_utf8_lossy(p429_logview::CLAUDE_PS1_TEMPLATE).into_owned()),
-        "claude-setup.sh" => Some(String::from_utf8_lossy(p429_logview::CLAUDE_SH_TEMPLATE).into_owned()),
+        "codex-setup.ps1" => {
+            Some(String::from_utf8_lossy(p429_logview::CODEX_PS1_TEMPLATE).into_owned())
+        }
+        "codex-setup.sh" => {
+            Some(String::from_utf8_lossy(p429_logview::CODEX_SH_TEMPLATE).into_owned())
+        }
+        "grok-setup.ps1" => {
+            Some(String::from_utf8_lossy(p429_logview::GROK_PS1_TEMPLATE).into_owned())
+        }
+        "grok-setup.sh" => {
+            Some(String::from_utf8_lossy(p429_logview::GROK_SH_TEMPLATE).into_owned())
+        }
+        "claude-setup.ps1" => {
+            Some(String::from_utf8_lossy(p429_logview::CLAUDE_PS1_TEMPLATE).into_owned())
+        }
+        "claude-setup.sh" => {
+            Some(String::from_utf8_lossy(p429_logview::CLAUDE_SH_TEMPLATE).into_owned())
+        }
         _ => None,
     }
 }
@@ -498,7 +514,9 @@ pub fn pure_ascii_errors(name: &str, b: &[u8]) -> Vec<String> {
         errs.push(format!("{name} must not start with UTF-8 BOM"));
     }
     if !bytes_contains(b, "严禁把模型名字显式写到编程工具的配置里".as_bytes()) {
-        errs.push(format!("{name} missing hard-rule sentence 严禁把模型名字显式写到编程工具的配置里"));
+        errs.push(format!(
+            "{name} missing hard-rule sentence 严禁把模型名字显式写到编程工具的配置里"
+        ));
     }
     for (idx, line) in b.split(|c| *c == b'\n').enumerate() {
         let trimmed: &[u8] = {
@@ -597,9 +615,8 @@ pub async fn http_get_base(base_url: &str, path_and_query: &str) -> RespOut {
     let mut stream = tokio::net::TcpStream::connect(host_port)
         .await
         .expect("connect to local script server");
-    let req = format!(
-        "GET {path_and_query} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n"
-    );
+    let req =
+        format!("GET {path_and_query} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
     stream
         .write_all(req.as_bytes())
         .await

@@ -49,17 +49,11 @@ pub async fn handle_codex_script(
     codex_script_response(tpl, anchors, is_sh, &req)
 }
 
-pub async fn handle_codex_setup_ps1(
-    _state: &LogviewState,
-    req: ProxyRequest,
-) -> ProxyResponse {
+pub async fn handle_codex_setup_ps1(_state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     codex_script_response(CODEX_PS1_TEMPLATE, &CODEX_PS1_ANCHORS, false, &req)
 }
 
-pub async fn handle_codex_setup_sh(
-    _state: &LogviewState,
-    req: ProxyRequest,
-) -> ProxyResponse {
+pub async fn handle_codex_setup_sh(_state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     codex_script_response(CODEX_SH_TEMPLATE, &CODEX_SH_ANCHORS, true, &req)
 }
 

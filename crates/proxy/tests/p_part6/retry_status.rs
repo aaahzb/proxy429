@@ -87,7 +87,10 @@ async fn test_non_retryable_status_does_not_burn_budget() {
     let start = Instant::now();
     let resp = tokio::time::timeout(
         Duration::from_secs(30),
-        http_post_json(&srv.endpoint("/v1/messages"), r#"{"model":"m","messages":[]}"#),
+        http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"m","messages":[]}"#,
+        ),
     )
     .await
     .expect("request failed: timeout");
@@ -97,7 +100,11 @@ async fn test_non_retryable_status_does_not_burn_budget() {
         "a deterministic 400 must pass through immediately, took {:?} of a 180s budget",
         elapsed
     );
-    assert_eq!(resp.status, 400, "client status = {}, want 400", resp.status);
+    assert_eq!(
+        resp.status, 400,
+        "client status = {}, want 400",
+        resp.status
+    );
     let ct = resp.header("content-type");
     assert_eq!(
         ct, "application/json",
@@ -132,7 +139,10 @@ async fn test_retryable_status_still_retries() {
 
     let resp = tokio::time::timeout(
         Duration::from_secs(30),
-        http_post_json(&srv.endpoint("/v1/messages"), r#"{"model":"m","messages":[]}"#),
+        http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"m","messages":[]}"#,
+        ),
     )
     .await
     .expect("request failed: timeout");
@@ -174,7 +184,10 @@ async fn test_overloaded_529_error_body_still_retried() {
 
     let resp = tokio::time::timeout(
         Duration::from_secs(30),
-        http_post_json(&srv.endpoint("/v1/messages"), r#"{"model":"m","messages":[]}"#),
+        http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"m","messages":[]}"#,
+        ),
     )
     .await
     .expect("request failed: timeout");
@@ -205,7 +218,10 @@ async fn test_transient_429_error_body_retried_without_status_list() {
 
     let resp = tokio::time::timeout(
         Duration::from_secs(30),
-        http_post_json(&srv.endpoint("/v1/messages"), r#"{"model":"m","messages":[]}"#),
+        http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"m","messages":[]}"#,
+        ),
     )
     .await
     .expect("request failed: timeout");
@@ -277,7 +293,8 @@ async fn test_fast_fail_after_keepalive_records_upstream_status() {
     let row = recent_row_with_model(&rig, "keepalive-400").await;
     let status = row.get("status").and_then(|v| v.as_f64()).unwrap_or(0.0);
     assert_eq!(
-        status, 400.0,
+        status,
+        400.0,
         "the finished flight must record the real upstream status 400, got {:?}",
         row.get("status")
     );

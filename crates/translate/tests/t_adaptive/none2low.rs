@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use http::header::CONTENT_TYPE;
 use http::HeaderValue;
-use parking_lot::Mutex;
 use p429_config::{allow_no_think_block4_anthropic, Config};
 use p429_jsonutil::obj_str;
 use p429_translate::test_internals as ti;
 use p429_translate::{
     anthropic_to_responses_object_opt, responses_to_anthropic_triple, N2LMode, TranslatingWriter,
 };
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use crate::support;
@@ -47,7 +47,11 @@ fn test_none2low_upgrade_shapes() {
     };
 
     let (out, n2l) = triple_out(&mk("claude-fable-5", "none"), "", true, true, false);
-    assert_eq!(n2l, N2LMode::Stealth, "adaptive none: n2l={n2l:?}, want N2LStealth");
+    assert_eq!(
+        n2l,
+        N2LMode::Stealth,
+        "adaptive none: n2l={n2l:?}, want N2LStealth"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
         obj_str(th, "type") == "adaptive"
@@ -57,7 +61,11 @@ fn test_none2low_upgrade_shapes() {
     );
 
     let (out, n2l) = triple_out(&mk("gpt-5-codex", "none"), "", true, true, false);
-    assert_eq!(n2l, N2LMode::Stealth, "budget none: n2l={n2l:?}, want N2LStealth");
+    assert_eq!(
+        n2l,
+        N2LMode::Stealth,
+        "budget none: n2l={n2l:?}, want N2LStealth"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
         obj_str(th, "type") == "enabled" && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 2048,
@@ -72,7 +80,11 @@ fn test_none2low_upgrade_shapes() {
     let mut small = mk("gpt-5-codex", "none");
     small.insert("max_output_tokens".to_string(), json!(1000));
     let (out, n2l) = triple_out(&small, "", true, true, false);
-    assert_eq!(n2l, N2LMode::None, "压顶不足下限: n2l={n2l:?}, want N2LNone（放弃升级）");
+    assert_eq!(
+        n2l,
+        N2LMode::None,
+        "压顶不足下限: n2l={n2l:?}, want N2LNone（放弃升级）"
+    );
     assert_eq!(
         obj_str(go_obj(out.get("thinking")), "type"),
         "disabled",
@@ -90,10 +102,15 @@ fn test_none2low_upgrade_shapes() {
     );
 
     let (out, n2l) = triple_out(&mk("gpt-5-codex", "high"), "", true, true, false);
-    assert_eq!(n2l, N2LMode::None, "high: n2l={n2l:?}, want N2LNone（只升级关思考）");
+    assert_eq!(
+        n2l,
+        N2LMode::None,
+        "high: n2l={n2l:?}, want N2LNone（只升级关思考）"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
-        obj_str(th, "type") == "enabled" && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 16000,
+        obj_str(th, "type") == "enabled"
+            && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 16000,
         "high: thinking={th:?}, want enabled/16000"
     );
 
@@ -122,7 +139,11 @@ fn test_none2low_upgrade_tool_continuation() {
     };
 
     let (out, n2l) = triple_out(&mk(), "", true, true, false);
-    assert_eq!(n2l, N2LMode::Stealth, "工具续轮: n2l={n2l:?}, want N2LStealth");
+    assert_eq!(
+        n2l,
+        N2LMode::Stealth,
+        "工具续轮: n2l={n2l:?}, want N2LStealth"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
         obj_str(th, "type") == "enabled" && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 2048,
@@ -153,10 +174,15 @@ fn test_none2low_try_on_invalid_history() {
     };
 
     let (out, n2l) = triple_out(&mk("gpt-5-codex", "max"), "", true, true, false);
-    assert_eq!(n2l, N2LMode::TryOn, "tryon budget: n2l={n2l:?}, want N2LTryOn");
+    assert_eq!(
+        n2l,
+        N2LMode::TryOn,
+        "tryon budget: n2l={n2l:?}, want N2LTryOn"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
-        obj_str(th, "type") == "enabled" && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 16000,
+        obj_str(th, "type") == "enabled"
+            && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 16000,
         "tryon budget: thinking={th:?}, want enabled/16000（16384 压顶 32000/2）"
     );
     assert!(
@@ -166,7 +192,11 @@ fn test_none2low_try_on_invalid_history() {
     );
 
     let (out, n2l) = triple_out(&mk("fable", "max"), "adaptive", true, true, false);
-    assert_eq!(n2l, N2LMode::TryOn, "tryon adaptive: n2l={n2l:?}, want N2LTryOn");
+    assert_eq!(
+        n2l,
+        N2LMode::TryOn,
+        "tryon adaptive: n2l={n2l:?}, want N2LTryOn"
+    );
     assert!(
         obj_str(go_obj(out.get("thinking")), "type") == "adaptive"
             && obj_str(go_obj(out.get("output_config")), "effort") == "max",
@@ -178,7 +208,11 @@ fn test_none2low_try_on_invalid_history() {
     let mut no_effort = mk("fable", "");
     no_effort.remove("reasoning");
     let (out, n2l) = triple_out(&no_effort, "adaptive", true, true, false);
-    assert_eq!(n2l, N2LMode::TryOn, "tryon 保底: n2l={n2l:?}, want N2LTryOn");
+    assert_eq!(
+        n2l,
+        N2LMode::TryOn,
+        "tryon 保底: n2l={n2l:?}, want N2LTryOn"
+    );
     assert!(
         obj_str(go_obj(out.get("thinking")), "type") == "adaptive"
             && obj_str(go_obj(out.get("output_config")), "effort") == "low",
@@ -213,7 +247,11 @@ fn test_none2low_tool_choice_conflict() {
         "temperature": 0.5
     }));
     let (out, n2l) = triple_out(&body, "", true, true, false);
-    assert_eq!(n2l, N2LMode::None, "tool_choice 冲突: n2l={n2l:?}, want N2LNone（思考已关无需剥离）");
+    assert_eq!(
+        n2l,
+        N2LMode::None,
+        "tool_choice 冲突: n2l={n2l:?}, want N2LNone（思考已关无需剥离）"
+    );
     assert_eq!(
         obj_str(go_obj(out.get("thinking")), "type"),
         "disabled",
@@ -242,11 +280,8 @@ fn test_none2low_tool_choice_conflict() {
 #[test]
 fn test_anth_to_resp_stream_strip_thinking() {
     let events = Arc::new(Mutex::new(Vec::<String>::new()));
-    let mut conv = ti::new_anth_to_resp_stream(
-        Some(ti::vec_emit_cb(events.clone())),
-        "gpt-5-codex",
-        None,
-    );
+    let mut conv =
+        ti::new_anth_to_resp_stream(Some(ti::vec_emit_cb(events.clone())), "gpt-5-codex", None);
     conv.strip_thinking = true;
     ti::feed_sse_to_conv(&mut conv, &support::test_sse_all_blocks());
 
@@ -302,8 +337,13 @@ fn test_translating_writer_strip_thinking_non_stream() {
     tw.write(support::test_sse_all_blocks().as_bytes());
     tw.finish();
 
-    let m: serde_json::Map<String, Value> = serde_json::from_slice(&tw.sink().body)
-        .unwrap_or_else(|e| panic!("响应不是 JSON: {e}; body={}", String::from_utf8_lossy(&tw.sink().body)));
+    let m: serde_json::Map<String, Value> =
+        serde_json::from_slice(&tw.sink().body).unwrap_or_else(|e| {
+            panic!(
+                "响应不是 JSON: {e}; body={}",
+                String::from_utf8_lossy(&tw.sink().body)
+            )
+        });
     let output = go_arr(m.get("output"));
     assert_eq!(
         output.len(),
@@ -370,15 +410,24 @@ fn test_allow_no_think_block4_anthropic() {
     };
 
     let (out, n2l) = triple_out(&mk("gpt-5-codex", "max"), "", false, true, false);
-    assert_eq!(n2l, N2LMode::TryOn, "default budget: n2l={n2l:?}, want N2LTryOn");
+    assert_eq!(
+        n2l,
+        N2LMode::TryOn,
+        "default budget: n2l={n2l:?}, want N2LTryOn"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
-        obj_str(th, "type") == "enabled" && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 16000,
+        obj_str(th, "type") == "enabled"
+            && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 16000,
         "default budget: thinking={th:?}, want enabled/16000"
     );
 
     let (out, n2l) = triple_out(&mk("fable", "max"), "adaptive", false, true, false);
-    assert_eq!(n2l, N2LMode::TryOn, "default adaptive: n2l={n2l:?}, want N2LTryOn");
+    assert_eq!(
+        n2l,
+        N2LMode::TryOn,
+        "default adaptive: n2l={n2l:?}, want N2LTryOn"
+    );
     assert!(
         obj_str(go_obj(out.get("thinking")), "type") == "adaptive"
             && obj_str(go_obj(out.get("output_config")), "effort") == "max",
@@ -401,7 +450,11 @@ fn test_allow_no_think_block4_anthropic() {
     );
 
     let (out, n2l) = triple_out(&mk("gpt-5-codex", "none"), "", true, false, false);
-    assert_eq!(n2l, N2LMode::Stealth, "false 显式关: n2l={n2l:?}, want N2LStealth");
+    assert_eq!(
+        n2l,
+        N2LMode::Stealth,
+        "false 显式关: n2l={n2l:?}, want N2LStealth"
+    );
     let th = go_obj(out.get("thinking"));
     assert!(
         obj_str(th, "type") == "enabled" && go_i64(th.and_then(|m| m.get("budget_tokens"))) == 2048,

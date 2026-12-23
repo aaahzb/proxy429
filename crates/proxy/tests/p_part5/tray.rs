@@ -253,7 +253,8 @@ async fn test_save_config_create_notifies_tray() {
     // Drain the notification channel first, excluding backlog left by other tests
     rig.clear_tray_cfg_channel().await;
 
-    let resp = call_logview_handler(&rig, "/__config", r#"{"upstream":"http://127.0.0.1:1"}"#).await;
+    let resp =
+        call_logview_handler(&rig, "/__config", r#"{"upstream":"http://127.0.0.1:1"}"#).await;
     assert_eq!(resp.status, 200, "保存应 200，实际 {}", resp.status);
     assert!(p.exists(), "保存应新建文件");
     assert!(
@@ -262,7 +263,8 @@ async fn test_save_config_create_notifies_tray() {
     );
 
     // An ordinary save of an existing file posts nothing
-    let resp = call_logview_handler(&rig, "/__config", r#"{"upstream":"http://127.0.0.1:1"}"#).await;
+    let resp =
+        call_logview_handler(&rig, "/__config", r#"{"upstream":"http://127.0.0.1:1"}"#).await;
     assert_eq!(resp.status, 200, "再次保存应 200，实际 {}", resp.status);
     assert!(
         rig.app.tray.try_recv_cfg().await.is_none(),

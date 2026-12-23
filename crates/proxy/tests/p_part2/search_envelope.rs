@@ -5,7 +5,10 @@ const TOOL_CALL_ID_400: &str = r#"{"type":"error","error":{"type":"invalid_reque
 const DEEPSEEK_THINKING_MASK_BODY: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"The `content[].thinking` in the thinking mode must be passed back to the API."}}"#;
 
 // testSearchBlockPair builds a pair of real search blocks (server_tool_use with query + result block with encrypted_content).
-fn test_search_block_pair() -> (serde_json::Map<String, Value>, serde_json::Map<String, Value>) {
+fn test_search_block_pair() -> (
+    serde_json::Map<String, Value>,
+    serde_json::Map<String, Value>,
+) {
     let use_blk = serde_json::json!({
         "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search",
         "input": {"query": "测试查询"},
@@ -115,7 +118,8 @@ async fn test_search_envelope_fail_soft_retry() {
 
     // The 400 isn't passed to the client: the fail-soft retry succeeds with 200.
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200（fail-soft 应兜底）: {}",
         resp.status,
         resp.text()
@@ -202,7 +206,8 @@ async fn test_search_envelope_cutoff_learning() {
     let enc = p429_translate::encode_search_envelope_at(&tri, &use_blk, &res_blk, t0);
     let resp = do_responses_req(&proxy, "k3-256k", &conv_id, &enc).await;
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200: {}",
         resp.status,
         resp.text()
@@ -236,7 +241,8 @@ async fn test_search_envelope_cutoff_learning() {
     let enc = p429_translate::encode_search_envelope_at(&tri, &use_blk, &res_blk, t0 - 60);
     let resp = do_responses_req(&proxy, "k3-256k", &conv_id, &enc).await;
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200: {}",
         resp.status,
         resp.text()
@@ -262,7 +268,8 @@ async fn test_search_envelope_cutoff_learning() {
     let enc = p429_translate::encode_search_envelope_at(&tri, &use_blk, &res_blk, t0);
     let resp = do_responses_req(&proxy, "k3-256k", &conv_id, &enc).await;
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200: {}",
         resp.status,
         resp.text()
@@ -288,7 +295,8 @@ async fn test_search_envelope_cutoff_learning() {
     let enc = p429_translate::encode_search_envelope_at(&tri, &use_blk, &res_blk, t0 + 60);
     let resp = do_responses_req(&proxy, "k3-256k", &conv_id, &enc).await;
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200: {}",
         resp.status,
         resp.text()
@@ -348,7 +356,8 @@ async fn test_search_envelope_thinking_mask_fail_soft() {
     let resp = http_post_json(&proxy.endpoint("/v1/messages"), req_body).await;
 
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200（thinking 签名兜底应剥块重试）: {}",
         resp.status,
         resp.text()
@@ -424,11 +433,7 @@ async fn test_search_envelope_thinking_mask_watermark() {
 
     let enc = p429_translate::encode_search_envelope_at(&tri, &use_blk, &res_blk, t0 - 60);
     let resp = do_responses_req(&proxy, "deepseek-flash", &conv_id, &enc).await;
-    assert_eq!(
-        resp.status, 200,
-        "第二轮状态码={}, want 200",
-        resp.status
-    );
+    assert_eq!(resp.status, 200, "第二轮状态码={}, want 200", resp.status);
     let b = raw_bodies.lock().clone();
     assert_eq!(
         b.len(),
@@ -555,7 +560,8 @@ async fn test_search_envelope_thinking_mask_n2l_rescue_no_watermark() {
     let resp = http_post_json(&proxy.endpoint("/v1/messages"), req_body).await;
 
     assert_eq!(
-        resp.status, 200,
+        resp.status,
+        200,
         "客户端状态码={}, want 200（n2l 兜底应救活）: {}",
         resp.status,
         resp.text()

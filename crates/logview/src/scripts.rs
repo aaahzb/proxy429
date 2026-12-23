@@ -165,7 +165,9 @@ fn serve_baked(tpl: &[u8], anchors: &[&str], is_sh: bool, vals: &[&str]) -> Prox
     let out = if is_sh {
         replace_all_bytes(tpl, b"\r\n", b"\n")
     } else {
-        tpl.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(tpl).to_vec()
+        tpl.strip_prefix(&[0xEF, 0xBB, 0xBF])
+            .unwrap_or(tpl)
+            .to_vec()
     };
     ok_script_response(bake_script_anchors(&out, anchors, vals))
 }
@@ -195,11 +197,7 @@ mod tests {
         assert_eq!(legacy_setup_action("restore", "x"), "restore");
         assert_eq!(legacy_setup_action("", "other"), "");
         assert_eq!(legacy_setup_action("keep", "__restore__"), "keep");
-        let out = bake_script_anchors(
-            b"A='' A='' B=''",
-            &["A=''", "B=''"],
-            &["one", ""],
-        );
+        let out = bake_script_anchors(b"A='' A='' B=''", &["A=''", "B=''"], &["one", ""]);
         assert_eq!(out, b"A='one' A='' B=''");
     }
 }

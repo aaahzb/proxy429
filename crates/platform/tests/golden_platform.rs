@@ -71,15 +71,14 @@ fn row_input(v: &Value) -> String {
 }
 
 fn golden_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../golden/platform__pure.jsonl")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../golden/platform__pure.jsonl")
 }
 
 #[test]
 fn golden_platform_pure() {
     let path = golden_path();
-    let raw = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let raw =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let mut lines = raw.lines().filter(|l| !l.trim().is_empty());
 
     let state = PlatformState::with_lang_detector(|| "en".to_owned());
@@ -124,12 +123,14 @@ fn golden_platform_pure() {
                 let want_detail = v["detail"].as_str().expect("detail string");
                 let (enabled, detail) = scutil_proxy_enabled(&input);
                 assert_eq!(
-                    enabled, want_enabled,
+                    enabled,
+                    want_enabled,
                     "golden row {} scutil enabled in={input:?}",
                     idx + 1
                 );
                 assert_eq!(
-                    detail, want_detail,
+                    detail,
+                    want_detail,
                     "golden row {} scutil detail in={input:?}",
                     idx + 1
                 );
@@ -201,8 +202,7 @@ fn golden_platform_pure() {
                     scutil_out: String::new(),
                     no_proxy: String::new(),
                 };
-                let (armed_risk, armed_detail) =
-                    state.detect_hijack_risk_with(listen, &win_armed);
+                let (armed_risk, armed_detail) = state.detect_hijack_risk_with(listen, &win_armed);
                 if listen.trim().is_empty() {
                     assert!(!armed_risk && armed_detail.is_empty(), "blank listen gated");
                 } else {

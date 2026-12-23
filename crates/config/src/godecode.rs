@@ -624,10 +624,16 @@ pub fn check_valid(data: &[u8]) -> Result<(), String> {
     let mut scan = GoScanner::new();
     for &c in data {
         if scan.step_once(c) == ScanOp::Error {
-            return Err(scan.err.take().unwrap_or_else(|| "invalid JSON".to_string()));
+            return Err(scan
+                .err
+                .take()
+                .unwrap_or_else(|| "invalid JSON".to_string()));
         }
         if scan.err.is_some() && scan.step == Step::Error {
-            return Err(scan.err.take().unwrap_or_else(|| "invalid JSON".to_string()));
+            return Err(scan
+                .err
+                .take()
+                .unwrap_or_else(|| "invalid JSON".to_string()));
         }
     }
     if scan.err.is_some() {
@@ -717,7 +723,9 @@ fn decode_utf8_rune(data: &[u8]) -> (char, usize) {
                 _ => (b1 & 0xC0) == 0x80,
             };
             if b1_ok && (b2 & 0xC0) == 0x80 {
-                let u = (((b0 & 0x0F) as u32) << 12) | (((b1 & 0x3F) as u32) << 6) | ((b2 & 0x3F) as u32);
+                let u = (((b0 & 0x0F) as u32) << 12)
+                    | (((b1 & 0x3F) as u32) << 6)
+                    | ((b2 & 0x3F) as u32);
                 return (char::from_u32(u).unwrap_or('\u{FFFD}'), 3);
             }
         }
@@ -794,13 +802,11 @@ pub fn unquote_go_bytes(token: &[u8]) -> String {
                     let r = read_u16_hex(&token[i + 1..i + 5]);
                     i += 5;
                     if (0xD800..=0xDBFF).contains(&r) {
-                        if i + 6 <= end
-                            && token[i] == b'\\'
-                            && token[i + 1] == b'u'
-                        {
+                        if i + 6 <= end && token[i] == b'\\' && token[i + 1] == b'u' {
                             let r2 = read_u16_hex(&token[i + 2..i + 6]);
                             if (0xDC00..=0xDFFF).contains(&r2) {
-                                let cp = 0x10000 + (((r - 0xD800) as u32) << 10) + (r2 - 0xDC00) as u32;
+                                let cp =
+                                    0x10000 + (((r - 0xD800) as u32) << 10) + (r2 - 0xDC00) as u32;
                                 out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
                                 i += 6;
                                 continue;
@@ -1412,7 +1418,10 @@ impl<'de> Visitor<'de> for MapStrSeed {
     fn visit_unit<E: serde::de::Error>(self) -> Result<BTreeMap<String, String>, E> {
         Ok(BTreeMap::new())
     }
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<BTreeMap<String, String>, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(
+        self,
+        mut map: A,
+    ) -> Result<BTreeMap<String, String>, A::Error> {
         let mut m = self.0;
         while let Some(k) = map.next_key::<String>()? {
             let v: Option<String> = map.next_value()?;
@@ -1641,11 +1650,17 @@ pub(crate) fn decode_enhance_search_ast(
     ctx: &mut GoCtx,
 ) -> EnhanceSearchConfig {
     const TAGS: &[&str] = &["summary_thinking", "summary_level"];
-    walk_ast_struct(obj, "EnhanceSearchConfig", TAGS, ctx, |tag, val, ctx| match tag {
-        "summary_thinking" => ast_bool(&mut out.summary_thinking, val, ctx),
-        "summary_level" => ast_str(&mut out.summary_level, val, ctx),
-        _ => {}
-    });
+    walk_ast_struct(
+        obj,
+        "EnhanceSearchConfig",
+        TAGS,
+        ctx,
+        |tag, val, ctx| match tag {
+            "summary_thinking" => ast_bool(&mut out.summary_thinking, val, ctx),
+            "summary_level" => ast_str(&mut out.summary_level, val, ctx),
+            _ => {}
+        },
+    );
     out
 }
 
@@ -1716,18 +1731,24 @@ fn decode_classifier_route_ast(
         "convertOff2Low",
         "noLazyApply",
     ];
-    walk_ast_struct(obj, "ClassifierRoute", TAGS, ctx, |tag, val, ctx| match tag {
-        "url" => ast_str(&mut out.url, val, ctx),
-        "api" => ast_str(&mut out.api, val, ctx),
-        "model" => ast_str(&mut out.model, val, ctx),
-        "classifier_thinking" => ast_str(&mut out.classifier_thinking, val, ctx),
-        "classifier_thinking_cc" => ast_str(&mut out.classifier_thinking_cc, val, ctx),
-        "classifier_thinking_codex" => ast_str(&mut out.classifier_thinking_codex, val, ctx),
-        "classifier_thinking_grok" => ast_str(&mut out.classifier_thinking_grok, val, ctx),
-        "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
-        "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
-        _ => {}
-    });
+    walk_ast_struct(
+        obj,
+        "ClassifierRoute",
+        TAGS,
+        ctx,
+        |tag, val, ctx| match tag {
+            "url" => ast_str(&mut out.url, val, ctx),
+            "api" => ast_str(&mut out.api, val, ctx),
+            "model" => ast_str(&mut out.model, val, ctx),
+            "classifier_thinking" => ast_str(&mut out.classifier_thinking, val, ctx),
+            "classifier_thinking_cc" => ast_str(&mut out.classifier_thinking_cc, val, ctx),
+            "classifier_thinking_codex" => ast_str(&mut out.classifier_thinking_codex, val, ctx),
+            "classifier_thinking_grok" => ast_str(&mut out.classifier_thinking_grok, val, ctx),
+            "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
+            "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
+            _ => {}
+        },
+    );
     out
 }
 
@@ -1736,13 +1757,7 @@ fn decode_fast_route_ast(
     mut out: FastRoute,
     ctx: &mut GoCtx,
 ) -> FastRoute {
-    const TAGS: &[&str] = &[
-        "url",
-        "api",
-        "model",
-        "convertOff2Low",
-        "noLazyApply",
-    ];
+    const TAGS: &[&str] = &["url", "api", "model", "convertOff2Low", "noLazyApply"];
     walk_ast_struct(obj, "FastRoute", TAGS, ctx, |tag, val, ctx| match tag {
         "url" => ast_str(&mut out.url, val, ctx),
         "api" => ast_str(&mut out.api, val, ctx),
@@ -1759,21 +1774,21 @@ fn decode_multimodal_route_ast(
     mut out: MultimodalRoute,
     ctx: &mut GoCtx,
 ) -> MultimodalRoute {
-    const TAGS: &[&str] = &[
-        "url",
-        "api",
-        "model",
-        "convertOff2Low",
-        "noLazyApply",
-    ];
-    walk_ast_struct(obj, "MultimodalRoute", TAGS, ctx, |tag, val, ctx| match tag {
-        "url" => ast_str(&mut out.url, val, ctx),
-        "api" => ast_str(&mut out.api, val, ctx),
-        "model" => ast_str(&mut out.model, val, ctx),
-        "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
-        "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
-        _ => {}
-    });
+    const TAGS: &[&str] = &["url", "api", "model", "convertOff2Low", "noLazyApply"];
+    walk_ast_struct(
+        obj,
+        "MultimodalRoute",
+        TAGS,
+        ctx,
+        |tag, val, ctx| match tag {
+            "url" => ast_str(&mut out.url, val, ctx),
+            "api" => ast_str(&mut out.api, val, ctx),
+            "model" => ast_str(&mut out.model, val, ctx),
+            "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
+            "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
+            _ => {}
+        },
+    );
     out
 }
 
@@ -1841,43 +1856,45 @@ pub(crate) fn decode_lazy_apply_config_ast(
         "classifier_thinking_codex",
         "classifier_thinking_grok",
     ];
-    walk_ast_struct(obj, "LazyApplyConfig", TAGS, ctx, |tag, val, ctx| match tag {
-        "url" => ast_str(&mut out.url, val, ctx),
-        "api" => ast_str(&mut out.api, val, ctx),
-        "model" => ast_str(&mut out.model, val, ctx),
-        "text_only" => ast_bool(&mut out.text_only, val, ctx),
-        "no_search" => ast_bool(&mut out.no_search, val, ctx),
-        "thinking" => ast_str(&mut out.thinking, val, ctx),
-        "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
-        "enhance_search" => ast_opt_struct(
-            &mut out.enhance_search,
-            val,
-            "config.EnhanceSearchConfig",
-            decode_enhance_search_ast,
-            ctx,
-        ),
-        "summary_mode" => ast_bool(&mut out.summary_mode, val, ctx),
-        "summary_thinking" => ast_bool(&mut out.summary_thinking, val, ctx),
-        "summary_level" => ast_str(&mut out.summary_level, val, ctx),
-        "claudeSearchThinking" => ast_str(&mut out.claude_search_thinking, val, ctx),
-        "claudeSearchSummary" => ast_str(&mut out.claude_search_summary, val, ctx),
-        "noBullshitOnEmptyStandaloneSearch" => {
-            ast_opt_bool(&mut out.no_bullshit_on_empty_standalone_search, val, ctx)
-        }
-        "classifier_thinking" => ast_str(&mut out.classifier_thinking, val, ctx),
-        "classifier_thinking_cc" => ast_str(&mut out.classifier_thinking_cc, val, ctx),
-        "classifier_thinking_codex" => ast_str(&mut out.classifier_thinking_codex, val, ctx),
-        "classifier_thinking_grok" => ast_str(&mut out.classifier_thinking_grok, val, ctx),
-        _ => {}
-    });
+    walk_ast_struct(
+        obj,
+        "LazyApplyConfig",
+        TAGS,
+        ctx,
+        |tag, val, ctx| match tag {
+            "url" => ast_str(&mut out.url, val, ctx),
+            "api" => ast_str(&mut out.api, val, ctx),
+            "model" => ast_str(&mut out.model, val, ctx),
+            "text_only" => ast_bool(&mut out.text_only, val, ctx),
+            "no_search" => ast_bool(&mut out.no_search, val, ctx),
+            "thinking" => ast_str(&mut out.thinking, val, ctx),
+            "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
+            "enhance_search" => ast_opt_struct(
+                &mut out.enhance_search,
+                val,
+                "config.EnhanceSearchConfig",
+                decode_enhance_search_ast,
+                ctx,
+            ),
+            "summary_mode" => ast_bool(&mut out.summary_mode, val, ctx),
+            "summary_thinking" => ast_bool(&mut out.summary_thinking, val, ctx),
+            "summary_level" => ast_str(&mut out.summary_level, val, ctx),
+            "claudeSearchThinking" => ast_str(&mut out.claude_search_thinking, val, ctx),
+            "claudeSearchSummary" => ast_str(&mut out.claude_search_summary, val, ctx),
+            "noBullshitOnEmptyStandaloneSearch" => {
+                ast_opt_bool(&mut out.no_bullshit_on_empty_standalone_search, val, ctx)
+            }
+            "classifier_thinking" => ast_str(&mut out.classifier_thinking, val, ctx),
+            "classifier_thinking_cc" => ast_str(&mut out.classifier_thinking_cc, val, ctx),
+            "classifier_thinking_codex" => ast_str(&mut out.classifier_thinking_codex, val, ctx),
+            "classifier_thinking_grok" => ast_str(&mut out.classifier_thinking_grok, val, ctx),
+            _ => {}
+        },
+    );
     out
 }
 
-fn decode_config_ast(
-    obj: &BTreeMap<String, JsonNode>,
-    mut c: Config,
-    ctx: &mut GoCtx,
-) -> Config {
+fn decode_config_ast(obj: &BTreeMap<String, JsonNode>, mut c: Config, ctx: &mut GoCtx) -> Config {
     const TAGS: &[&str] = &[
         "listen",
         "upstream",
@@ -1980,8 +1997,12 @@ fn decode_config_ast(
         ),
         "convertAlltoStream" => ast_bool(&mut c.convert_all_to_stream, val, ctx),
         "responses_listen" => ast_str(&mut c.responses_listen, val, ctx),
-        "allowNoThinkBlock4Anthropic" => ast_opt_bool(&mut c.allow_no_think_block4_anthropic, val, ctx),
-        "keepMidConversationDeveloper" => ast_bool(&mut c.keep_mid_conversation_developer, val, ctx),
+        "allowNoThinkBlock4Anthropic" => {
+            ast_opt_bool(&mut c.allow_no_think_block4_anthropic, val, ctx)
+        }
+        "keepMidConversationDeveloper" => {
+            ast_bool(&mut c.keep_mid_conversation_developer, val, ctx)
+        }
         _ => {}
     });
     c
@@ -2004,9 +2025,9 @@ pub fn decode_lazy_apply_strict(
         JsonNode::Object(m) => m,
         other => {
             return Err(format!(
-                "lazyApply: json: cannot unmarshal {} into Go value of type map[string]json.RawMessage",
-                other.json_type()
-            ))
+            "lazyApply: json: cannot unmarshal {} into Go value of type map[string]json.RawMessage",
+            other.json_type()
+        ))
         }
     };
     if let Some(er) = m.get("enhance_search") {

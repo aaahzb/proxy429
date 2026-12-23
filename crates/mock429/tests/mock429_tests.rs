@@ -79,7 +79,11 @@ fn parse_sse(raw: &str) -> Vec<(String, Value)> {
 async fn mock_default_429_and_query_override() {
     let m = spawn_mock().await;
     let client = reqwest::Client::new();
-    let r = client.post(format!("{}/v1/messages", m.base_url)).send().await.unwrap();
+    let r = client
+        .post(format!("{}/v1/messages", m.base_url))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 429);
     assert_eq!(r.headers().get("retry-after").unwrap(), "1");
     assert_eq!(r.headers().get("content-type").unwrap(), "application/json");
@@ -94,7 +98,10 @@ async fn mock_default_429_and_query_override() {
         .await
         .unwrap();
     assert_eq!(r2.status(), 200);
-    assert_eq!(r2.headers().get("content-type").unwrap(), "text/event-stream");
+    assert_eq!(
+        r2.headers().get("content-type").unwrap(),
+        "text/event-stream"
+    );
     assert_eq!(
         r2.text().await.unwrap(),
         "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"rate limited\"}}\n\n"
@@ -141,7 +148,11 @@ async fn mock_slow_holds_after_message_start() {
     let m = spawn_mock().await;
     let client = reqwest::Client::new();
     let t0 = Instant::now();
-    let mut r = client.get(format!("{}/slow/", m.base_url)).send().await.unwrap();
+    let mut r = client
+        .get(format!("{}/slow/", m.base_url))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     let first = tokio::time::timeout(Duration::from_millis(800), r.chunk())
         .await
@@ -179,16 +190,23 @@ async fn mock_think_and_search_modes_match_go() {
         .unwrap();
     let tev = parse_sse(&think_raw);
     assert_eq!(tev[0].1["message"]["usage"]["input_tokens"], 10);
-    assert!(tev[0].1["message"].get("model").is_none(), "no model key when request has no model");
+    assert!(
+        tev[0].1["message"].get("model").is_none(),
+        "no model key when request has no model"
+    );
     assert_eq!(tev[1].1["index"], 0);
     assert_eq!(tev[1].1["content_block"]["type"], "thinking");
-    assert!(tev.iter().any(|(e, v)| e == "content_block_delta" && v["delta"]["type"] == "signature_delta" && v["delta"]["signature"] == "sig123"));
+    assert!(tev.iter().any(|(e, v)| e == "content_block_delta"
+        && v["delta"]["type"] == "signature_delta"
+        && v["delta"]["signature"] == "sig123"));
     let text_deltas = tev
         .iter()
         .filter(|(e, v)| e == "content_block_delta" && v["delta"]["type"] == "text_delta")
         .count();
     assert_eq!(text_deltas, 3);
-    assert!(tev.iter().any(|(e, v)| e == "content_block_delta" && v["index"] == 1));
+    assert!(tev
+        .iter()
+        .any(|(e, v)| e == "content_block_delta" && v["index"] == 1));
 
     let sr_raw = client
         .post(format!("{}/search/v1/messages", m.base_url))
@@ -208,7 +226,12 @@ async fn mock_think_and_search_modes_match_go() {
         .collect();
     assert_eq!(
         kinds,
-        vec!["thinking", "server_tool_use", "web_search_tool_result", "text"]
+        vec![
+            "thinking",
+            "server_tool_use",
+            "web_search_tool_result",
+            "text"
+        ]
     );
     assert!(sr_raw.contains("srvtoolu_smoke"));
     assert!(sr_raw.contains("Smoke Result"));

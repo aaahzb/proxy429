@@ -7,10 +7,10 @@ use p429_recorder::test_internals::{
 };
 use p429_recorder::{
     cache_hit_rate, compact_result, fmt_cache_age, fmt_first_byte, fmt_ms, fmt_tokens, fmt_tps,
-    human_bytes, human_num, is_empty_args_json, parse_non_stream_usage, parse_responses_stream_stats,
-    parse_responses_tool_done, parse_responses_tool_name, parse_responses_tool_start, parse_sse_stats,
-    parse_tool_args_delta, parse_tool_block_stop, parse_tool_call_name, parse_tool_call_start,
-    LiveStats, OpenToolCall, UsageAccumulator,
+    human_bytes, human_num, is_empty_args_json, parse_non_stream_usage,
+    parse_responses_stream_stats, parse_responses_tool_done, parse_responses_tool_name,
+    parse_responses_tool_start, parse_sse_stats, parse_tool_args_delta, parse_tool_block_stop,
+    parse_tool_call_name, parse_tool_call_start, LiveStats, OpenToolCall, UsageAccumulator,
 };
 use p429_testkit::{b64_decode, b64_encode, read_golden_jsonl};
 use serde_json::{json, Value};
@@ -31,9 +31,7 @@ fn golden_recorder_sse_stats_sequence() {
             let line = step["line"].as_str().expect("line string");
             match kind {
                 "anthropic" => parse_sse_stats(&stats, line.as_bytes(), &mut acc),
-                "responses" => {
-                    parse_responses_stream_stats(&stats, line.as_bytes(), &mut acc)
-                }
+                "responses" => parse_responses_stream_stats(&stats, line.as_bytes(), &mut acc),
                 other => panic!("unexpected sse kind {other}"),
             }
             assert_eq!(
@@ -56,7 +54,10 @@ fn golden_recorder_sse_stats_sequence() {
             total_steps += 1;
         }
     }
-    assert_eq!(kinds, vec!["anthropic".to_string(), "responses".to_string()]);
+    assert_eq!(
+        kinds,
+        vec!["anthropic".to_string(), "responses".to_string()]
+    );
     assert_eq!(total_steps, 732, "2 sequences x 366 SSE lines");
 }
 
@@ -113,7 +114,8 @@ fn golden_recorder_tool_line_parsers() {
             "r_done": r_done_val,
         });
         assert_eq!(
-            got, row["want"],
+            got,
+            row["want"],
             "tool_line_parsers mismatch row={i} line={:?}",
             String::from_utf8_lossy(&line)
         );
@@ -132,7 +134,11 @@ fn golden_recorder_formatters() {
             "num" => {
                 let n = row["n"].as_i64().expect("n i64");
                 assert_eq!(human_num(n), row["human_num"], "row {i} human_num n={n}");
-                assert_eq!(human_bytes(n), row["human_bytes"], "row {i} human_bytes n={n}");
+                assert_eq!(
+                    human_bytes(n),
+                    row["human_bytes"],
+                    "row {i} human_bytes n={n}"
+                );
                 assert_eq!(fmt_ms(n), row["fmt_ms"], "row {i} fmt_ms n={n}");
                 assert_eq!(fmt_first_byte(n), row["fmt_fb"], "row {i} fmt_fb n={n}");
             }
@@ -159,7 +165,11 @@ fn golden_recorder_formatters() {
                 let out = row["out"].as_i64().unwrap();
                 let is = row["in_seen"].as_bool().unwrap();
                 let os = row["out_seen"].as_bool().unwrap();
-                assert_eq!(fmt_tokens(input, is, out, os), row["v"], "row {i} fmt_tokens");
+                assert_eq!(
+                    fmt_tokens(input, is, out, os),
+                    row["v"],
+                    "row {i} fmt_tokens"
+                );
             }
             "nonstream_usage" => {
                 let body = b64_decode(row["in_b64"].as_str().unwrap());
@@ -169,11 +179,20 @@ fn golden_recorder_formatters() {
                     }
                     None => json!({"in": 0, "cr": 0, "cc": 0, "out": 0, "ok": false}),
                 };
-                assert_eq!(got, row["want"], "row {i} nonstream_usage body={:?}", String::from_utf8_lossy(&body));
+                assert_eq!(
+                    got,
+                    row["want"],
+                    "row {i} nonstream_usage body={:?}",
+                    String::from_utf8_lossy(&body)
+                );
             }
             "empty_args" => {
                 let s = row["s"].as_str().unwrap();
-                assert_eq!(is_empty_args_json(s), row["v"], "row {i} empty_args s={s:?}");
+                assert_eq!(
+                    is_empty_args_json(s),
+                    row["v"],
+                    "row {i} empty_args s={s:?}"
+                );
             }
             "open_tool" => {
                 let mut t = OpenToolCall::new("fn", false);
@@ -181,7 +200,11 @@ fn golden_recorder_formatters() {
                 for p in parts {
                     t.note_partial(p.as_str().unwrap());
                 }
-                assert_eq!(t.args_empty(), row["args_empty"], "row {i} open_tool args_empty");
+                assert_eq!(
+                    t.args_empty(),
+                    row["args_empty"],
+                    "row {i} open_tool args_empty"
+                );
                 assert_eq!(t.has_args, row["has_args"], "row {i} open_tool has_args");
             }
             other => panic!("unknown formatter kind {other}"),
@@ -198,7 +221,10 @@ fn golden_recorder_formatters() {
     ]
     .into_iter()
     .collect();
-    assert_eq!(counts, expected, "per-kind formatter counts must match generator");
+    assert_eq!(
+        counts, expected,
+        "per-kind formatter counts must match generator"
+    );
 }
 
 #[test]
@@ -211,11 +237,14 @@ fn golden_recorder_cache_obs() {
         let cur_in = row["cur_in"].as_i64().unwrap();
         let cur_cc = row["cur_cc"].as_i64().unwrap();
         let interval_ns = row["interval_ns"].as_i64().unwrap();
-        let (kind, out_ns) = p429_recorder::classify_cache_observation(
-            prev_cr, cur_cr, cur_in, cur_cc, interval_ns,
-        );
+        let (kind, out_ns) =
+            p429_recorder::classify_cache_observation(prev_cr, cur_cr, cur_in, cur_cc, interval_ns);
         assert_eq!(kind as i64, row["kind"].as_i64().unwrap(), "row {i} kind");
-        assert_eq!(out_ns, row["out_dur_ns"].as_i64().unwrap(), "row {i} out_dur_ns");
+        assert_eq!(
+            out_ns,
+            row["out_dur_ns"].as_i64().unwrap(),
+            "row {i} out_dur_ns"
+        );
         assert_eq!(fmt_cache_age(out_ns), row["fmt_age"], "row {i} fmt_age");
     }
 }
@@ -232,10 +261,8 @@ fn golden_recorder_lineage_pure() {
             in_count += 1;
             let in_bytes = b64_decode(in_b64);
             let (elems, hashes) = hash_lineage(&in_bytes);
-            let got_elems: Vec<Value> = elems
-                .iter()
-                .map(|e| Value::String(b64_encode(e)))
-                .collect();
+            let got_elems: Vec<Value> =
+                elems.iter().map(|e| Value::String(b64_encode(e))).collect();
             assert_eq!(
                 Value::Array(got_elems),
                 row["want"]["hash_elems_b64"],
@@ -259,7 +286,11 @@ fn golden_recorder_lineage_pure() {
             assert_eq!(bb.len(), in_bytes.len());
             assert_eq!(strip_cache_control(&in_bytes), bb[..n_cc].to_vec());
             let w = &row["want"];
-            assert_eq!(b64_encode(&bb[..n_cc]), w["strip_cc_b64"], "row {i} strip_cc_b64");
+            assert_eq!(
+                b64_encode(&bb[..n_cc]),
+                w["strip_cc_b64"],
+                "row {i} strip_cc_b64"
+            );
             assert_eq!(
                 b64_encode(&strip_volatile_env_blocks(&bb)),
                 w["strip_vol_b64"],

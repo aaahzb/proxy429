@@ -296,7 +296,10 @@ impl LiveStats {
         let s = self.samples.lock();
         let mut avg_fb = 0.0;
         if !s.fb_samples.is_empty() {
-            let sum_fb: i64 = s.fb_samples.iter().fold(0i64, |acc, &v| acc.wrapping_add(v));
+            let sum_fb: i64 = s
+                .fb_samples
+                .iter()
+                .fold(0i64, |acc, &v| acc.wrapping_add(v));
             avg_fb = (sum_fb as f64) / (s.fb_samples.len() as f64);
         }
         let mut sum_st = 0i64;

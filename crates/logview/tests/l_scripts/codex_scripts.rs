@@ -16,7 +16,11 @@ async fn test_codex_setup_ps1_markers() {
             "codex-setup.ps1 anchor {anchor:?} must appear exactly once"
         );
     }
-    assert_eq!(count_subslice(tpl, b"'__restore__'"), 0, "codex-setup.ps1 must not contain '__restore__'");
+    assert_eq!(
+        count_subslice(tpl, b"'__restore__'"),
+        0,
+        "codex-setup.ps1 must not contain '__restore__'"
+    );
     assert!(
         count_subslice(tpl, b"$KEEP_MODEL = '__keep__'") >= 1,
         "codex-setup.ps1 missing $KEEP_MODEL = '__keep__' definition"
@@ -27,17 +31,34 @@ async fn test_codex_setup_ps1_markers() {
         "codex-setup.ps1 default base_url mismatch"
     );
     for want in ["$DEFAULT_CTX     = 262144", "$DEFAULT_COMPACT = 95"] {
-        assert!(count_subslice(tpl, want.as_bytes()) >= 1, "codex-setup.ps1 missing {want:?}");
+        assert!(
+            count_subslice(tpl, want.as_bytes()) >= 1,
+            "codex-setup.ps1 missing {want:?}"
+        );
     }
-    assert_eq!(count_subslice(tpl, b"Ensure-NoProxyForLoopback"), 2, "Ensure-NoProxyForLoopback count");
-    assert_eq!(count_subslice(tpl, b"Proxy429 Local Proxy"), 1, "Proxy429 Local Proxy count");
-    assert!(count_subslice(tpl, b"PROXY429_SKIP_PROXY_FIX") >= 1, "missing PROXY429_SKIP_PROXY_FIX");
+    assert_eq!(
+        count_subslice(tpl, b"Ensure-NoProxyForLoopback"),
+        2,
+        "Ensure-NoProxyForLoopback count"
+    );
+    assert_eq!(
+        count_subslice(tpl, b"Proxy429 Local Proxy"),
+        1,
+        "Proxy429 Local Proxy count"
+    );
+    assert!(
+        count_subslice(tpl, b"PROXY429_SKIP_PROXY_FIX") >= 1,
+        "missing PROXY429_SKIP_PROXY_FIX"
+    );
     for want in [
         r#"$script:KeepOut.Add("model_context_window = $($script:CtxWindow)")"#,
         r#"$script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")"#,
         r#"$script:KeepOut.Add('forced_login_method = "api"')"#,
     ] {
-        assert!(count_subslice(tpl, want.as_bytes()) >= 1, "codex-setup.ps1 missing wiring {want:?}");
+        assert!(
+            count_subslice(tpl, want.as_bytes()) >= 1,
+            "codex-setup.ps1 missing wiring {want:?}"
+        );
     }
     for banned in [
         "$BAKED_MODEL",
@@ -52,14 +73,21 @@ async fn test_codex_setup_ps1_markers() {
         "BUILTIN_MODELS",
         "gpt-",
     ] {
-        assert_eq!(count_subslice(tpl, banned.as_bytes()), 0, "codex-setup.ps1 must not contain {banned:?}");
+        assert_eq!(
+            count_subslice(tpl, banned.as_bytes()),
+            0,
+            "codex-setup.ps1 must not contain {banned:?}"
+        );
     }
     for want in [
         r#"web_search = "live""#,
         "supports_standalone_web_search = true",
         "$LEGACY_CATALOG_FILENAME = 'proxy429-models.json'",
     ] {
-        assert!(count_subslice(tpl, want.as_bytes()) >= 1, "codex-setup.ps1 missing web marker {want:?}");
+        assert!(
+            count_subslice(tpl, want.as_bytes()) >= 1,
+            "codex-setup.ps1 missing web marker {want:?}"
+        );
     }
 }
 
@@ -76,7 +104,11 @@ async fn test_codex_setup_sh_markers() {
     }
     assert_pure_ascii("codex-setup.sh", tpl);
     assert!(tpl.starts_with(b"#!"), "codex-setup.sh missing shebang");
-    assert_eq!(count_subslice(tpl, b"Proxy429 Local Proxy"), 1, "Proxy429 Local Proxy count");
+    assert_eq!(
+        count_subslice(tpl, b"Proxy429 Local Proxy"),
+        1,
+        "Proxy429 Local Proxy count"
+    );
     for marker in [
         "backup-proxy429",
         "'__keep__'",
@@ -90,7 +122,10 @@ async fn test_codex_setup_sh_markers() {
         "supports_standalone_web_search = true",
         "LEGACY_CATALOG_FILENAME='proxy429-models.json'",
     ] {
-        assert!(count_subslice(tpl, marker.as_bytes()) >= 1, "codex-setup.sh missing marker {marker:?}");
+        assert!(
+            count_subslice(tpl, marker.as_bytes()) >= 1,
+            "codex-setup.sh missing marker {marker:?}"
+        );
     }
     for banned in [
         "'__restore__'",
@@ -104,7 +139,11 @@ async fn test_codex_setup_sh_markers() {
         "BUILTIN_MODELS",
         "gpt-",
     ] {
-        assert_eq!(count_subslice(tpl, banned.as_bytes()), 0, "codex-setup.sh must not contain {banned:?}");
+        assert_eq!(
+            count_subslice(tpl, banned.as_bytes()),
+            0,
+            "codex-setup.sh must not contain {banned:?}"
+        );
     }
 }
 
@@ -130,12 +169,21 @@ async fn test_codex_script_handler_bake() {
         "$BAKED_COMPACT_PERCENT = '90'",
         "$BAKED_ACTION = 'restore'",
     ] {
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "ps1 bake missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "ps1 bake missing {want:?}"
+        );
     }
     for banned in ["zzlegacy", "zzlegacy2"] {
-        assert!(!helpers::contains_bytes(&r.body, banned.as_bytes()), "legacy param {banned} must not be baked");
+        assert!(
+            !helpers::contains_bytes(&r.body, banned.as_bytes()),
+            "legacy param {banned} must not be baked"
+        );
     }
-    assert!(!r.body.starts_with(&[0xEF, 0xBB, 0xBF]), "ps1 body must not start with BOM");
+    assert!(
+        !r.body.starts_with(&[0xEF, 0xBB, 0xBF]),
+        "ps1 body must not start with BOM"
+    );
 
     let r = helpers::call_codex_handler(
         &rig.state,
@@ -153,7 +201,10 @@ async fn test_codex_script_handler_bake() {
         "BAKED_COMPACT_PERCENT='90'",
         "BAKED_ACTION='restore'",
     ] {
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "sh bake missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "sh bake missing {want:?}"
+        );
     }
     assert!(!r.body.contains(&b'\r'), "sh body must not contain CR");
 
@@ -174,7 +225,10 @@ async fn test_codex_script_handler_bake() {
         "DEFAULT_CTX='262144'",
         "DEFAULT_COMPACT='95'",
     ] {
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "sh partial bake missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "sh partial bake missing {want:?}"
+        );
     }
 }
 
@@ -189,7 +243,10 @@ async fn test_codex_script_handler_validation() {
     let bad: [(String, &str); 12] = [
         ("/__codexsetup.ps1?base=javascript:x".to_string(), base_err),
         ("/__codexsetup.ps1?base=http://x%27y".to_string(), base_err),
-        (format!("/__codexsetup.ps1?base=http://{}", "a".repeat(200)), base_err),
+        (
+            format!("/__codexsetup.ps1?base=http://{}", "a".repeat(200)),
+            base_err,
+        ),
         ("/__codexsetup.ps1?ctx=abc".to_string(), ctx_err),
         ("/__codexsetup.ps1?ctx=4095".to_string(), ctx_err),
         ("/__codexsetup.ps1?ctx=2000001".to_string(), ctx_err),
@@ -215,10 +272,26 @@ async fn test_codex_script_handler_validation() {
     }
 
     let cases: [(bool, &str, &str); 4] = [
-        (false, "/__codexsetup.ps1?action=restore", "$BAKED_ACTION = 'restore'"),
-        (true, "/__codexsetup.sh?action=restore", "BAKED_ACTION='restore'"),
-        (false, "/__codexsetup.ps1?model=__restore__", "$BAKED_ACTION = 'restore'"),
-        (true, "/__codexsetup.sh?model=__restore__", "BAKED_ACTION='restore'"),
+        (
+            false,
+            "/__codexsetup.ps1?action=restore",
+            "$BAKED_ACTION = 'restore'",
+        ),
+        (
+            true,
+            "/__codexsetup.sh?action=restore",
+            "BAKED_ACTION='restore'",
+        ),
+        (
+            false,
+            "/__codexsetup.ps1?model=__restore__",
+            "$BAKED_ACTION = 'restore'",
+        ),
+        (
+            true,
+            "/__codexsetup.sh?model=__restore__",
+            "BAKED_ACTION='restore'",
+        ),
     ];
     for (is_sh, target, want) in cases {
         let (tpl, anchors): (&[u8], &[&str]) = if is_sh {
@@ -226,9 +299,14 @@ async fn test_codex_script_handler_validation() {
         } else {
             (lv::CODEX_SETUP_PS1, &lv::CODEX_PS1_ANCHORS)
         };
-        let r = helpers::call_codex_handler(&rig.state, tpl, anchors, is_sh, target, "127.0.0.1:43210").await;
+        let r =
+            helpers::call_codex_handler(&rig.state, tpl, anchors, is_sh, target, "127.0.0.1:43210")
+                .await;
         assert_eq!(r.status, 200, "{target} status must be 200");
-        assert!(helpers::contains_bytes(&r.body, want.as_bytes()), "{target} missing {want:?}");
+        assert!(
+            helpers::contains_bytes(&r.body, want.as_bytes()),
+            "{target} missing {want:?}"
+        );
     }
 
     let r = helpers::call_codex_handler(
@@ -241,8 +319,14 @@ async fn test_codex_script_handler_validation() {
     )
     .await;
     assert_eq!(r.status, 200);
-    assert!(!helpers::contains_bytes(&r.body, b"zzlegacy"), "legacy model/catalog must not be baked");
-    assert!(helpers::contains_bytes(&r.body, b"BAKED_ACTION=''"), "unset action must stay empty anchor");
+    assert!(
+        !helpers::contains_bytes(&r.body, b"zzlegacy"),
+        "legacy model/catalog must not be baked"
+    );
+    assert!(
+        helpers::contains_bytes(&r.body, b"BAKED_ACTION=''"),
+        "unset action must stay empty anchor"
+    );
 }
 
 #[tokio::test]
@@ -270,7 +354,15 @@ async fn test_codex_script_handler_local_only() {
     )
     .await;
     assert_eq!(ok.status, 200);
-    let rr = router_call(rig.state.clone(), "GET", "/__codexsetup.ps1", &[], b"", "10.0.0.5:1234").await;
+    let rr = router_call(
+        rig.state.clone(),
+        "GET",
+        "/__codexsetup.ps1",
+        &[],
+        b"",
+        "10.0.0.5:1234",
+    )
+    .await;
     assert_eq!(rr.status, 403);
 }
 
@@ -286,15 +378,31 @@ async fn test_codex_setup_writes_no_model_name() {
     );
     assert!(
         sh_text.contains(r#"KR_OUT[$n]="model_context_window = $CTX_WINDOW""#)
-            && sh_text.contains(r#"KR_OUT[$n]="model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT""#),
+            && sh_text
+                .contains(r#"KR_OUT[$n]="model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT""#),
         "sh: rebuild must write model_context_window and model_auto_compact_token_limit"
     );
     for (name, src) in [("ps1", ps1.as_str()), ("sh", sh_text.as_str())] {
-        assert!(!src.contains("preferred_auth_method"), "{name}: preferred_auth_method must stay gone");
-        assert!(src.contains("__keep__"), "{name}: manifest marker __keep__ must stay");
-        assert!(src.contains("严禁把模型名字显式写到编程工具的配置里"), "{name}: hard-rule sentence must be visible");
-        assert!(!src.contains("model_catalog_json = "), "{name}: model_catalog_json must never be written");
-        assert!(src.contains(r#"web_search = "live""#), "{name}: web_search = \"live\" must be written");
+        assert!(
+            !src.contains("preferred_auth_method"),
+            "{name}: preferred_auth_method must stay gone"
+        );
+        assert!(
+            src.contains("__keep__"),
+            "{name}: manifest marker __keep__ must stay"
+        );
+        assert!(
+            src.contains("严禁把模型名字显式写到编程工具的配置里"),
+            "{name}: hard-rule sentence must be visible"
+        );
+        assert!(
+            !src.contains("model_catalog_json = "),
+            "{name}: model_catalog_json must never be written"
+        );
+        assert!(
+            src.contains(r#"web_search = "live""#),
+            "{name}: web_search = \"live\" must be written"
+        );
         assert!(
             src.contains("supports_standalone_web_search = true"),
             "{name}: supports_standalone_web_search must be written"
@@ -336,7 +444,10 @@ async fn test_log_viewer_shared_window_row() {
         "codexModelChoice",
         "claudeModelChoice",
     ] {
-        assert!(!html.contains(banned), "page must not contain default-model picker {banned:?}");
+        assert!(
+            !html.contains(banned),
+            "page must not contain default-model picker {banned:?}"
+        );
     }
 }
 
@@ -372,7 +483,8 @@ async fn test_codex_script_window_lifecycle_ps1() {
     let cfg = helpers::read_text(&cfg_path);
     sh::assert_keep_rebuilt(&cfg, 131072, 117964);
     assert!(
-        out1.contains("Rebuilt config.toml from scratch") && out1.contains("codex app-server daemon restart"),
+        out1.contains("Rebuilt config.toml from scratch")
+            && out1.contains("codex app-server daemon restart"),
         "install output missing rebuild/restart notice:\n{out1}"
     );
     assert!(
@@ -380,14 +492,24 @@ async fn test_codex_script_window_lifecycle_ps1() {
         "install output missing window explanation:\n{out1}"
     );
     helpers::assert_not_exists(&legacy_catalog, "install must not write catalog file");
-    assert_eq!(helpers::read_text(&user_models), user_models_content, "install must not modify user models.json");
-    helpers::assert_not_exists(&home.join("backup-proxy429").join("models.json"), "install must not move user models.json into backup");
+    assert_eq!(
+        helpers::read_text(&user_models),
+        user_models_content,
+        "install must not modify user models.json"
+    );
+    helpers::assert_not_exists(
+        &home.join("backup-proxy429").join("models.json"),
+        "install must not move user models.json into backup",
+    );
     assert_eq!(
         helpers::read_text(&home.join("backup-proxy429").join("config.toml")),
         sh::RICH_SEED,
         "pre-install backup must equal original config bytes"
     );
-    helpers::assert_not_exists(&prev_config, "first install must not write config.toml.prev");
+    helpers::assert_not_exists(
+        &prev_config,
+        "first install must not write config.toml.prev",
+    );
     for line in [
         "script_version=2.2.0",
         "model_slug=__keep__",
@@ -396,34 +518,70 @@ async fn test_codex_script_window_lifecycle_ps1() {
         "base_url=http://127.0.0.1:8081/v1",
         "--- config.toml changes ---",
     ] {
-        assert!(sh::manifest_has_line(&manifest_path, line), "manifest missing {line:?}:\n{}", helpers::read_text(&manifest_path));
+        assert!(
+            sh::manifest_has_line(&manifest_path, line),
+            "manifest missing {line:?}:\n{}",
+            helpers::read_text(&manifest_path)
+        );
     }
-    sh::assert_valid_toml_file(&cfg_path).await.expect("install config.toml valid TOML");
+    sh::assert_valid_toml_file(&cfg_path)
+        .await
+        .expect("install config.toml valid TOML");
 
     // 2) rerun
     let out2 = sh::must_run_codex_ps1(&rerun_script, &home, "").await;
     let refreshed = helpers::read_text(&cfg_path);
     sh::assert_keep_rebuilt(&refreshed, 200000, 170000);
     assert!(
-        !refreshed.contains("model_context_window = 131072") && !refreshed.contains("model_auto_compact_token_limit = 117964"),
+        !refreshed.contains("model_context_window = 131072")
+            && !refreshed.contains("model_auto_compact_token_limit = 117964"),
         "old window values still present after rerun:\n{refreshed}"
     );
-    assert!(out2.contains("Proxy429 wiring refreshed"), "rerun output missing refresh notice:\n{out2}");
-    assert_eq!(helpers::read_text(&prev_config), cfg, "rerun must snapshot previous config into config.toml.prev");
-    for line in ["script_version=2.2.0", "model_slug=__keep__", "catalog_value="] {
-        assert!(sh::manifest_has_line(&manifest_path, line), "rerun manifest missing {line:?}");
+    assert!(
+        out2.contains("Proxy429 wiring refreshed"),
+        "rerun output missing refresh notice:\n{out2}"
+    );
+    assert_eq!(
+        helpers::read_text(&prev_config),
+        cfg,
+        "rerun must snapshot previous config into config.toml.prev"
+    );
+    for line in [
+        "script_version=2.2.0",
+        "model_slug=__keep__",
+        "catalog_value=",
+    ] {
+        assert!(
+            sh::manifest_has_line(&manifest_path, line),
+            "rerun manifest missing {line:?}"
+        );
     }
     assert_eq!(helpers::read_text(&user_models), user_models_content);
-    sh::assert_valid_toml_file(&cfg_path).await.expect("rerun config.toml valid TOML");
+    sh::assert_valid_toml_file(&cfg_path)
+        .await
+        .expect("rerun config.toml valid TOML");
 
     // 3) restore
     let out = sh::must_run_codex_ps1(&restore_script, &home, "y\n").await;
-    assert_eq!(helpers::read_text(&cfg_path), sh::RICH_SEED, "restore must restore original config bytes");
+    assert_eq!(
+        helpers::read_text(&cfg_path),
+        sh::RICH_SEED,
+        "restore must restore original config bytes"
+    );
     assert_eq!(helpers::read_text(&user_models), user_models_content);
-    helpers::assert_not_exists(&home.join("backup-proxy429"), "restore must delete backup dir");
+    helpers::assert_not_exists(
+        &home.join("backup-proxy429"),
+        "restore must delete backup dir",
+    );
     helpers::assert_not_exists(&legacy_catalog, "restore must not create catalog file");
-    assert!(!out.contains("proxy429-models.json deleted"), "restore must not report deleting catalog:\n{out}");
-    assert!(out.contains("this version wrote no catalog"), "restore must state catalog was not written:\n{out}");
+    assert!(
+        !out.contains("proxy429-models.json deleted"),
+        "restore must not report deleting catalog:\n{out}"
+    );
+    assert!(
+        out.contains("this version wrote no catalog"),
+        "restore must state catalog was not written:\n{out}"
+    );
 }
 
 #[tokio::test]
@@ -449,20 +607,42 @@ async fn test_codex_script_leaves_user_catalog_ps1() {
 
     sh::must_run_codex_ps1(&install_script, &home, "").await;
     let cfg = helpers::read_text(&cfg_path);
-    assert!(cfg.contains("model_provider = \"proxy429\""), "install must write provider:\n{cfg}");
+    assert!(
+        cfg.contains("model_provider = \"proxy429\""),
+        "install must write provider:\n{cfg}"
+    );
     assert!(
         !cfg.contains("model_catalog_json") && !cfg.contains("proxy429-models"),
         "install must not reference user catalog in config:\n{cfg}"
     );
-    assert_eq!(helpers::read_text(&legacy_path), user_catalog, "install modified user catalog");
-    assert!(sh::manifest_has_line(&manifest_path, "catalog_value="), "new manifest must record empty catalog_value");
+    assert_eq!(
+        helpers::read_text(&legacy_path),
+        user_catalog,
+        "install modified user catalog"
+    );
+    assert!(
+        sh::manifest_has_line(&manifest_path, "catalog_value="),
+        "new manifest must record empty catalog_value"
+    );
 
     sh::must_run_codex_ps1(&install_script, &home, "").await;
-    assert_eq!(helpers::read_text(&legacy_path), user_catalog, "rerun modified user catalog");
+    assert_eq!(
+        helpers::read_text(&legacy_path),
+        user_catalog,
+        "rerun modified user catalog"
+    );
 
     sh::must_run_codex_ps1(&restore_script, &home, "y\n").await;
-    assert_eq!(helpers::read_text(&legacy_path), user_catalog, "restore must keep user catalog");
-    assert_eq!(helpers::read_text(&cfg_path), orig, "restore must restore original config bytes");
+    assert_eq!(
+        helpers::read_text(&legacy_path),
+        user_catalog,
+        "restore must keep user catalog"
+    );
+    assert_eq!(
+        helpers::read_text(&cfg_path),
+        orig,
+        "restore must restore original config bytes"
+    );
 }
 
 #[tokio::test]
@@ -515,7 +695,10 @@ async fn test_codex_script_legacy_catalog_cleanup_ps1() {
     let rerun_script = bake_codex(&rig, sh::CODEX_INSTALL_Q).await;
     let out = sh::must_run_codex_ps1(&rerun_script, &home, "").await;
     let got = helpers::read_text(&cfg_path);
-    assert!(got.contains("approval_policy = \"never\""), "rebuild must keep approval_policy:\n{got}");
+    assert!(
+        got.contains("approval_policy = \"never\""),
+        "rebuild must keep approval_policy:\n{got}"
+    );
     assert!(
         !got.contains("model = \"")
             && !got.contains("\"fable\"")
@@ -525,7 +708,8 @@ async fn test_codex_script_legacy_catalog_cleanup_ps1() {
         "rebuild must not restore old pin/tui/catalog state:\n{got}"
     );
     assert!(
-        got.contains(r#"web_search = "live""#) && got.contains("supports_standalone_web_search = true"),
+        got.contains(r#"web_search = "live""#)
+            && got.contains("supports_standalone_web_search = true"),
         "rebuild must write web config:\n{got}"
     );
     helpers::assert_not_exists(&models_path, "rerun must delete script-owned catalog");
@@ -533,14 +717,27 @@ async fn test_codex_script_legacy_catalog_cleanup_ps1() {
         out.contains("Deleted the leftover model catalog of an older script version"),
         "rerun must report deleting legacy catalog:\n{out}"
     );
-    for line in ["script_version=2.1.0", "model_slug=__keep__", "catalog_value="] {
-        assert!(sh::manifest_has_line(&manifest_path, line), "manifest after cleanup missing {line:?}:\n{}", helpers::read_text(&manifest_path));
+    for line in [
+        "script_version=2.1.0",
+        "model_slug=__keep__",
+        "catalog_value=",
+    ] {
+        assert!(
+            sh::manifest_has_line(&manifest_path, line),
+            "manifest after cleanup missing {line:?}:\n{}",
+            helpers::read_text(&manifest_path)
+        );
     }
-    sh::assert_valid_toml_file(&cfg_path).await.expect("cleaned config valid TOML");
+    sh::assert_valid_toml_file(&cfg_path)
+        .await
+        .expect("cleaned config valid TOML");
 
     sh::must_run_codex_ps1(&rerun_script, &home, "").await;
     let got2 = helpers::read_text(&cfg_path);
-    assert_eq!(got2, got, "second rerun after cleanup must be byte-identical");
+    assert_eq!(
+        got2, got,
+        "second rerun after cleanup must be byte-identical"
+    );
 }
 
 #[tokio::test]
@@ -560,16 +757,29 @@ async fn test_codex_script_duplicate_key_ps1() {
     let script = bake_codex(&rig, sh::CODEX_INSTALL_Q).await;
     let (out, ok) = sh::run_codex_ps1(&script, &home, "").await;
     assert!(!ok, "duplicate top-level key must abort install:\n{out}");
-    assert!(out.contains("duplicate top-level key"), "must report readable duplicate key error:\n{out}");
-    assert!(!out.contains("cannot be retrieved"), "StrictMode variable exception leaked:\n{out}");
-    assert_eq!(helpers::read_text(&cfg_path), seed, "config must remain unchanged after abort");
+    assert!(
+        out.contains("duplicate top-level key"),
+        "must report readable duplicate key error:\n{out}"
+    );
+    assert!(
+        !out.contains("cannot be retrieved"),
+        "StrictMode variable exception leaked:\n{out}"
+    );
+    assert_eq!(
+        helpers::read_text(&cfg_path),
+        seed,
+        "config must remain unchanged after abort"
+    );
     let leftovers: Vec<String> = std::fs::read_dir(&home)
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| name.ends_with(".proxy429-tmp"))
         .collect();
-    assert!(leftovers.is_empty(), "temp files left behind after abort: {leftovers:?}");
+    assert!(
+        leftovers.is_empty(),
+        "temp files left behind after abort: {leftovers:?}"
+    );
 }
 
 #[tokio::test]
@@ -590,11 +800,13 @@ async fn test_codex_script_fresh_machine_ps1() {
     let out1 = sh::must_run_codex_ps1(&s_install, &home, "").await;
     let cfg = helpers::read_text(&cfg_path);
     assert!(
-        cfg.contains("model_provider = \"proxy429\"") && cfg.contains("model_context_window = 131072"),
+        cfg.contains("model_provider = \"proxy429\"")
+            && cfg.contains("model_context_window = 131072"),
         "fresh install must write provider wiring and window:\n{cfg}"
     );
     assert!(
-        cfg.contains(r#"web_search = "live""#) && cfg.contains("supports_standalone_web_search = true"),
+        cfg.contains(r#"web_search = "live""#)
+            && cfg.contains("supports_standalone_web_search = true"),
         "fresh install must write web config:\n{cfg}"
     );
     helpers::assert_not_exists(&legacy_catalog, "install must not write catalog file");
@@ -616,27 +828,37 @@ async fn test_codex_script_fresh_machine_ps1() {
     let out = sh::must_run_codex_ps1(&s_rerun, &home, "").await;
     let cfg = helpers::read_text(&cfg_path);
     assert!(
-        !cfg.contains("model_context_window = 131072") && cfg.contains("model_auto_compact_token_limit = 170000"),
+        !cfg.contains("model_context_window = 131072")
+            && cfg.contains("model_auto_compact_token_limit = 170000"),
         "rerun must refresh window values:\n{cfg}"
     );
     assert!(
         cfg.contains("model_provider = \"proxy429\"") && cfg.contains("[model_providers.proxy429]"),
         "rerun must write provider wiring:\n{cfg}"
     );
-    assert!(out.contains("Proxy429 wiring refreshed"), "rerun output missing refresh notice:\n{out}");
+    assert!(
+        out.contains("Proxy429 wiring refreshed"),
+        "rerun output missing refresh notice:\n{out}"
+    );
     assert!(
         !out.contains("Cannot find path") && !out.contains("cannot be retrieved"),
         "missing backup config leaked raw PowerShell error:\n{out}"
     );
     assert!(
-        sh::manifest_has_line(&manifest_path, "model_slug=__keep__") && sh::manifest_has_line(&manifest_path, "catalog_value="),
+        sh::manifest_has_line(&manifest_path, "model_slug=__keep__")
+            && sh::manifest_has_line(&manifest_path, "catalog_value="),
         "rerun manifest must record keep and empty catalog_value"
     );
-    sh::assert_valid_toml_file(&cfg_path).await.expect("rerun config valid TOML");
+    sh::assert_valid_toml_file(&cfg_path)
+        .await
+        .expect("rerun config valid TOML");
 
     let s_restore = bake_codex(&rig, sh::CODEX_RESTORE_Q).await;
     sh::must_run_codex_ps1(&s_restore, &home, "y\n").await;
-    helpers::assert_not_exists(&cfg_path, "restore on fresh machine must delete script-created config.toml");
+    helpers::assert_not_exists(
+        &cfg_path,
+        "restore on fresh machine must delete script-created config.toml",
+    );
     helpers::assert_not_exists(&legacy_catalog, "restore must not create catalog file");
 }
 
@@ -661,20 +883,29 @@ async fn run_menu_bom_comment_case(label: &str, line: &str) {
     let rig = new_rig();
     let script = bake_codex(&rig, "?ctx=131072&compact=90").await;
     let out = sh::must_run_codex_ps1(&script, &home, "1\n").await;
-    assert!(out.contains("Choose an action:"), "{label}: menu must appear without baked address and with backup:\n{out}");
+    assert!(
+        out.contains("Choose an action:"),
+        "{label}: menu must appear without baked address and with backup:\n{out}"
+    );
     let cfg_bytes = sh::read_file_bytes(&cfg_path);
     let cfg = String::from_utf8_lossy(&cfg_bytes).into_owned();
-    assert!(cfg.contains("approval_policy = \"never\""), "rebuild lost first key after BOM:\nconfig:\n{cfg}\noutput:\n{out}");
+    assert!(
+        cfg.contains("approval_policy = \"never\""),
+        "rebuild lost first key after BOM:\nconfig:\n{cfg}\noutput:\n{out}"
+    );
     assert!(
         !cfg.contains("laptop") && cfg.contains("base_url = \"http://127.0.0.1:9999/v1\"\n"),
         "rebuild must recover clean base_url from old provider block (beating manifest):\n{cfg}"
     );
     assert!(
-        cfg.contains("model_context_window = 131072") && cfg.contains("model_auto_compact_token_limit = 117964"),
+        cfg.contains("model_context_window = 131072")
+            && cfg.contains("model_auto_compact_token_limit = 117964"),
         "menu rerun must write baked window values:\n{cfg}"
     );
     assert!(
-        cfg.contains(r#"web_search = "live""#) && cfg.contains("supports_standalone_web_search = true") && !cfg.contains("model_catalog_json"),
+        cfg.contains(r#"web_search = "live""#)
+            && cfg.contains("supports_standalone_web_search = true")
+            && !cfg.contains("model_catalog_json"),
         "menu rerun must write web config without catalog:\n{cfg}"
     );
     assert!(
@@ -682,9 +913,17 @@ async fn run_menu_bom_comment_case(label: &str, line: &str) {
         "manifest base_url must sync to provider block value:\n{}",
         helpers::read_text(&manifest_path)
     );
-    helpers::assert_not_exists(&home.join("proxy429-models.json"), "menu rerun must not write catalog");
-    assert!(!cfg_bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "rebuilt config must not start with BOM");
-    sh::assert_valid_toml_file(&cfg_path).await.expect("menu rerun config valid TOML");
+    helpers::assert_not_exists(
+        &home.join("proxy429-models.json"),
+        "menu rerun must not write catalog",
+    );
+    assert!(
+        !cfg_bytes.starts_with(&[0xEF, 0xBB, 0xBF]),
+        "rebuilt config must not start with BOM"
+    );
+    sh::assert_valid_toml_file(&cfg_path)
+        .await
+        .expect("menu rerun config valid TOML");
 }
 
 #[tokio::test]
@@ -692,7 +931,11 @@ async fn test_codex_script_menu_bom_and_comment_ps1_double_quoted() {
     if sh::skip_no_powershell("test_codex_script_menu_bom_and_comment_ps1_double_quoted") {
         return;
     }
-    run_menu_bom_comment_case("double-quoted", "base_url = \"http://127.0.0.1:9999/v1\" # laptop\n").await;
+    run_menu_bom_comment_case(
+        "double-quoted",
+        "base_url = \"http://127.0.0.1:9999/v1\" # laptop\n",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -700,7 +943,11 @@ async fn test_codex_script_menu_bom_and_comment_ps1_single_quoted() {
     if sh::skip_no_powershell("test_codex_script_menu_bom_and_comment_ps1_single_quoted") {
         return;
     }
-    run_menu_bom_comment_case("single-quoted", "base_url = 'http://127.0.0.1:9999/v1' # laptop\n").await;
+    run_menu_bom_comment_case(
+        "single-quoted",
+        "base_url = 'http://127.0.0.1:9999/v1' # laptop\n",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -723,12 +970,23 @@ async fn test_codex_script_never_touches_user_models_ps1() {
     let rig = new_rig();
     let script = bake_codex(&rig, sh::CODEX_INSTALL_Q).await;
     sh::must_run_codex_ps1(&script, &home, "").await;
-    assert_eq!(helpers::read_text(&user_models), first, "install modified user models.json");
-    helpers::assert_not_exists(&backup_models, "install must not create models.json quarantine backup");
+    assert_eq!(
+        helpers::read_text(&user_models),
+        first,
+        "install modified user models.json"
+    );
+    helpers::assert_not_exists(
+        &backup_models,
+        "install must not create models.json quarantine backup",
+    );
 
     helpers::write_text(&user_models, second);
     let out = sh::must_run_codex_ps1(&script, &home, "").await;
-    assert_eq!(helpers::read_text(&user_models), second, "rerun modified user models.json");
+    assert_eq!(
+        helpers::read_text(&user_models),
+        second,
+        "rerun modified user models.json"
+    );
     assert!(
         !(out.contains("model catalog") && out.contains("Moved")),
         "rerun must not report moving catalog:\n{out}"
@@ -736,5 +994,9 @@ async fn test_codex_script_never_touches_user_models_ps1() {
 
     let sr = bake_codex(&rig, sh::CODEX_RESTORE_Q).await;
     sh::must_run_codex_ps1(&sr, &home, "y\n").await;
-    assert_eq!(helpers::read_text(&user_models), second, "restore modified user models.json");
+    assert_eq!(
+        helpers::read_text(&user_models),
+        second,
+        "restore modified user models.json"
+    );
 }

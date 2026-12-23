@@ -138,7 +138,9 @@ fn assert_example_strictly_decodable(v: &Value) {
     }
     if let Some(Value::Array(routes)) = top.get("routes") {
         for (i, r) in routes.iter().enumerate() {
-            let ro = r.as_object().unwrap_or_else(|| panic!("routes[{i}] object"));
+            let ro = r
+                .as_object()
+                .unwrap_or_else(|| panic!("routes[{i}] object"));
             assert_keys_known(ro, ROUTE_TAGS, &format!("routes[{i}]"));
             if let Some(Value::Object(es)) = ro.get("enhance_search") {
                 assert_keys_known(es, ENHANCE_TAGS, &format!("routes[{i}].enhance_search"));
@@ -171,14 +173,23 @@ fn test_config_example_matches_struct() {
 
     let c: Config = serde_json::from_slice(bytes).expect("strict template decode");
 
-    assert!(!c.listen.is_empty() && !c.upstream.is_empty(), "listen/upstream 不能为空");
+    assert!(
+        !c.listen.is_empty() && !c.upstream.is_empty(),
+        "listen/upstream 不能为空"
+    );
     assert!(!c.routes.is_empty(), "routes 演示条目不能为空");
-    assert!(!c.retry_status_codes.is_empty(), "retry_status_codes 不能为空");
+    assert!(
+        !c.retry_status_codes.is_empty(),
+        "retry_status_codes 不能为空"
+    );
 
     let valid_level = ["low", "mid", "high", "max"];
     let valid_effort = ["", "low", "mid", "high", "max"];
     for (i, r) in c.routes.iter().enumerate() {
-        assert!(!r.pattern.is_empty() && !r.url.is_empty(), "routes[{i}] 缺 pattern/url");
+        assert!(
+            !r.pattern.is_empty() && !r.url.is_empty(),
+            "routes[{i}] 缺 pattern/url"
+        );
         if let Some(es) = &r.enhance_search {
             assert!(
                 valid_level.contains(&es.summary_level.as_str()),
@@ -227,7 +238,10 @@ fn test_config_example_matches_struct() {
     }
 
     let raw_map = raw_val.as_object().unwrap();
-    assert!(!raw_map.contains_key("search_debug_dir"), "search_debug_dir must not appear in template");
+    assert!(
+        !raw_map.contains_key("search_debug_dir"),
+        "search_debug_dir must not appear in template"
+    );
 }
 
 fn c_listen_check(bytes: &[u8]) -> String {
@@ -275,7 +289,10 @@ fn test_config_json_schema_stable() {
     };
     let out = serde_json::to_string(&c).expect("serialize Config");
     assert!(!out.contains("Presence"), "presence metadata leaked: {out}");
-    assert!(!out.contains("presence"), "lowercase presence leaked: {out}");
+    assert!(
+        !out.contains("presence"),
+        "lowercase presence leaked: {out}"
+    );
     assert!(
         out.contains(r#""allowNoThinkBlock4Anthropic":false"#),
         "allowNoThinkBlock4Anthropic key changed: {out}"
@@ -285,8 +302,14 @@ fn test_config_json_schema_stable() {
 #[test]
 fn test_lazy_apply_rejects_presence_metadata() {
     let err = parse_config(br#"{"upstream":"http://u","lazyApply":{"Presence":{}}}"#).unwrap_err();
-    assert!(err.to_string().contains(r#"unknown field "Presence""#), "got: {err}");
-    assert_eq!(err.to_string(), r#"lazyApply: json: unknown field "Presence""#);
+    assert!(
+        err.to_string().contains(r#"unknown field "Presence""#),
+        "got: {err}"
+    );
+    assert_eq!(
+        err.to_string(),
+        r#"lazyApply: json: unknown field "Presence""#
+    );
 }
 
 // ============================================================================
@@ -325,22 +348,34 @@ fn test_lazy_apply_connection_defaults() {
         let x = c.classifier_route.as_ref().unwrap();
         (&x.url, &x.api, &x.model)
     };
-    assert_eq!((cr_u.as_str(), cr_a.as_str(), cr_m.as_str()), ("http://d", "sk-d", "m-d"));
+    assert_eq!(
+        (cr_u.as_str(), cr_a.as_str(), cr_m.as_str()),
+        ("http://d", "sk-d", "m-d")
+    );
     let (fr_u, fr_a, fr_m) = {
         let x = c.fast_route.as_ref().unwrap();
         (&x.url, &x.api, &x.model)
     };
-    assert_eq!((fr_u.as_str(), fr_a.as_str(), fr_m.as_str()), ("http://d", "sk-d", "m-d"));
+    assert_eq!(
+        (fr_u.as_str(), fr_a.as_str(), fr_m.as_str()),
+        ("http://d", "sk-d", "m-d")
+    );
     let (mf_u, mf_a, mf_m) = {
         let x = c.multimodal_fallback.as_ref().unwrap();
         (&x.url, &x.api, &x.model)
     };
-    assert_eq!((mf_u.as_str(), mf_a.as_str(), mf_m.as_str()), ("http://d", "sk-d", "m-d"));
+    assert_eq!(
+        (mf_u.as_str(), mf_a.as_str(), mf_m.as_str()),
+        ("http://d", "sk-d", "m-d")
+    );
     let (sf_u, sf_a, sf_m) = {
         let x = c.search_fallback.as_ref().unwrap();
         (&x.url, &x.api, &x.model)
     };
-    assert_eq!((sf_u.as_str(), sf_a.as_str(), sf_m.as_str()), ("http://d", "sk-d", "m-d"));
+    assert_eq!(
+        (sf_u.as_str(), sf_a.as_str(), sf_m.as_str()),
+        ("http://d", "sk-d", "m-d")
+    );
 }
 
 #[test]
@@ -369,8 +404,15 @@ fn test_lazy_apply_connection_go_literal() {
             ..LazyApplyConfig::default()
         }),
         routes: vec![
-            RouteRule { pattern: "a".into(), ..RouteRule::default() },
-            RouteRule { pattern: "b".into(), url: "http://b".into(), ..RouteRule::default() },
+            RouteRule {
+                pattern: "a".into(),
+                ..RouteRule::default()
+            },
+            RouteRule {
+                pattern: "b".into(),
+                url: "http://b".into(),
+                ..RouteRule::default()
+            },
         ],
         fast_route: Some(FastRoute::default()),
         ..Config::default()
@@ -378,11 +420,19 @@ fn test_lazy_apply_connection_go_literal() {
     apply_lazy_apply_connections(&mut c);
     assert_eq!(
         (&c.routes[0].url, &c.routes[0].api, &c.routes[0].model),
-        (&"http://d".to_string(), &"sk-d".to_string(), &"m-d".to_string())
+        (
+            &"http://d".to_string(),
+            &"sk-d".to_string(),
+            &"m-d".to_string()
+        )
     );
     assert_eq!(
         (&c.routes[1].url, &c.routes[1].api, &c.routes[1].model),
-        (&"http://b".to_string(), &"sk-d".to_string(), &"m-d".to_string())
+        (
+            &"http://b".to_string(),
+            &"sk-d".to_string(),
+            &"m-d".to_string()
+        )
     );
     assert_eq!(c.fast_route.as_ref().unwrap().url, "http://d");
 }
@@ -453,7 +503,10 @@ fn test_legacy_guard_key_still_loads() {
     assert_eq!(la.no_bullshit_on_empty_standalone_search, Some(true));
     assert!(effective_search_guard(Some(&c), Some(&c.routes[0]), None));
     assert_eq!(
-        c.search_fallback.as_ref().unwrap().no_bullshit_on_empty_standalone_search,
+        c.search_fallback
+            .as_ref()
+            .unwrap()
+            .no_bullshit_on_empty_standalone_search,
         Some(true)
     );
     assert_eq!(warns.len(), 3);
@@ -527,7 +580,11 @@ fn test_match_model() {
         ("*", "anything", true),
     ];
     for (pattern, name, want) in cases {
-        assert_eq!(match_model(pattern, name), want, "match_model({pattern:?}, {name:?})");
+        assert_eq!(
+            match_model(pattern, name),
+            want,
+            "match_model({pattern:?}, {name:?})"
+        );
     }
 }
 
@@ -535,9 +592,21 @@ fn test_match_model() {
 fn test_match_route_rule() {
     let c = Config {
         routes: vec![
-            RouteRule { pattern: "Fallback".into(), url: "http://reserved".into(), ..RouteRule::default() },
-            RouteRule { pattern: "pre*".into(), url: "http://pre".into(), ..RouteRule::default() },
-            RouteRule { pattern: "*fable*".into(), url: "http://kimi".into(), ..RouteRule::default() },
+            RouteRule {
+                pattern: "Fallback".into(),
+                url: "http://reserved".into(),
+                ..RouteRule::default()
+            },
+            RouteRule {
+                pattern: "pre*".into(),
+                url: "http://pre".into(),
+                ..RouteRule::default()
+            },
+            RouteRule {
+                pattern: "*fable*".into(),
+                url: "http://kimi".into(),
+                ..RouteRule::default()
+            },
         ],
         ..Config::default()
     };
@@ -548,7 +617,9 @@ fn test_match_route_rule() {
         ("gpt-5", ""),
     ];
     for (model, want) in cases {
-        let got = match_route_rule(&c, model).map(|rr| rr.url.as_str()).unwrap_or("");
+        let got = match_route_rule(&c, model)
+            .map(|rr| rr.url.as_str())
+            .unwrap_or("");
         assert_eq!(got, want, "match_route_rule({model:?})");
     }
 }
@@ -564,7 +635,8 @@ fn test_load_config_ui_lang_ignored() {
         let body = format!(r#"{{"upstream":"http://x","ui_lang":"{lang}"}}"#);
         let p = dir.path().join("config.json");
         fs::write(&p, body.as_bytes()).unwrap();
-        let (c, _) = load_config(&p).unwrap_or_else(|e| panic!("ui_lang={lang:?} should load: {e}"));
+        let (c, _) =
+            load_config(&p).unwrap_or_else(|e| panic!("ui_lang={lang:?} should load: {e}"));
         assert_eq!(c.upstream, "http://x");
     }
 }
@@ -579,7 +651,10 @@ fn test_program_settings_round_trip() {
 
     assert_eq!(state.read_program_setting("ui-lang"), "");
     state.write_program_setting("ui-lang", "zh").unwrap();
-    assert_eq!(state.program_settings_path().file_name().unwrap(), "program-settings.txt");
+    assert_eq!(
+        state.program_settings_path().file_name().unwrap(),
+        "program-settings.txt"
+    );
 
     let data = fs::read_to_string(state.program_settings_path()).unwrap();
     let text = format!("# 程序设置（与路由配置分离）\n{data}other=1\n");
@@ -606,24 +681,39 @@ fn test_program_settings_round_trip() {
 #[test]
 fn test_validate_route_effort_enum() {
     for ok in ["", "low", "mid", "high", "max"] {
-        let body = format!(r#"{{"upstream":"http://u","routes":[{{"pattern":"x","url":"http://r","effort":"{ok}"}}]}}"#);
-        assert!(parse_config(body.as_bytes()).is_ok(), "effort={ok:?} should load");
+        let body = format!(
+            r#"{{"upstream":"http://u","routes":[{{"pattern":"x","url":"http://r","effort":"{ok}"}}]}}"#
+        );
+        assert!(
+            parse_config(body.as_bytes()).is_ok(),
+            "effort={ok:?} should load"
+        );
     }
-    let body = r#"{"upstream":"http://u","routes":[{"pattern":"x","url":"http://r","effort":"bogus"}]}"#;
+    let body =
+        r#"{"upstream":"http://u","routes":[{"pattern":"x","url":"http://r","effort":"bogus"}]}"#;
     let err = parse_config(body.as_bytes()).unwrap_err().to_string();
-    assert!(err.contains("effort") && err.contains(r#"pattern "x""#), "got: {err}");
+    assert!(
+        err.contains("effort") && err.contains(r#"pattern "x""#),
+        "got: {err}"
+    );
 }
 
 #[test]
 fn test_validate_compact_effort_enum() {
     for ok in ["", "low", "mid", "high", "max"] {
         let body = format!(r#"{{"upstream":"http://u","compactEffort":"{ok}"}}"#);
-        assert!(parse_config(body.as_bytes()).is_ok(), "compactEffort={ok:?} should load");
+        assert!(
+            parse_config(body.as_bytes()).is_ok(),
+            "compactEffort={ok:?} should load"
+        );
     }
     for bad in ["medium", "off", "MAX", "bogus"] {
         let body = format!(r#"{{"upstream":"http://u","compactEffort":"{bad}"}}"#);
         let err = parse_config(body.as_bytes()).unwrap_err().to_string();
-        assert!(err.contains("compactEffort"), "compactEffort={bad:?} error: {err}");
+        assert!(
+            err.contains("compactEffort"),
+            "compactEffort={bad:?} error: {err}"
+        );
     }
 }
 
@@ -640,7 +730,10 @@ fn test_salvage_config_keeps_the_console_reachable() {
 		"upstream": "http://should-not-be-used.example.com",
 		"lazyApply": {"totallyUnknownKey": 1}
 	}"#;
-    assert!(parse_config(broken).is_err(), "fixture must be rejected by strict loader");
+    assert!(
+        parse_config(broken).is_err(),
+        "fixture must be rejected by strict loader"
+    );
 
     let c = salvage_config(broken);
     assert_eq!(c.listen, "127.0.0.1:19190");
@@ -691,7 +784,12 @@ fn strict_sub_all_supported_fields() {
 			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"}}"#,
     );
     let la = c.lazy_apply.as_ref().expect("LazyApply is Some");
-    assert!(la.text_only && la.no_search && la.thinking == "adaptive" && la.convert_off2low == "translate");
+    assert!(
+        la.text_only
+            && la.no_search
+            && la.thinking == "adaptive"
+            && la.convert_off2low == "translate"
+    );
     let es = la.enhance_search.as_ref().expect("enhance_search Some");
     assert!(es.summary_thinking && es.summary_level == "high");
     assert!(la.summary_mode && la.summary_thinking && la.summary_level == "max");
@@ -706,9 +804,18 @@ fn strict_sub_all_supported_fields() {
 }
 
 fn strict_sub_connection_fields_accepted() {
-    let c = must_parse_lazy(r#"{"upstream":"http://u","lazyApply":{"url":"http://d","api":"sk-d","model":"m-d"}}"#);
+    let c = must_parse_lazy(
+        r#"{"upstream":"http://u","lazyApply":{"url":"http://d","api":"sk-d","model":"m-d"}}"#,
+    );
     let la = c.lazy_apply.as_ref().expect("connection defaults Some");
-    assert_eq!((&la.url, &la.api, &la.model), (&"http://d".to_string(), &"sk-d".to_string(), &"m-d".to_string()));
+    assert_eq!(
+        (&la.url, &la.api, &la.model),
+        (
+            &"http://d".to_string(),
+            &"sk-d".to_string(),
+            &"m-d".to_string()
+        )
+    );
 }
 
 fn strict_sub_unsupported_connection_and_unknown_fields_rejected() {
@@ -724,7 +831,10 @@ fn strict_sub_nested_enhance_search_is_strict() {
     let body = r#"{"upstream":"http://u","lazyApply":{"enhance_search":{"bogus":1}}}"#;
     let err = parse_config(body.as_bytes()).unwrap_err().to_string();
     assert!(err.contains("lazyApply.enhance_search"), "got: {err}");
-    assert_eq!(err, r#"lazyApply.enhance_search: json: unknown field "bogus""#);
+    assert_eq!(
+        err,
+        r#"lazyApply.enhance_search: json: unknown field "bogus""#
+    );
 }
 
 fn strict_sub_enums_validated() {
@@ -742,26 +852,54 @@ fn strict_sub_enums_validated() {
     for (key, value) in cases {
         let body = format!(r#"{{"upstream":"http://u","lazyApply":{{"{key}":"{value}"}}}}"#);
         let err = parse_config(body.as_bytes()).unwrap_err().to_string();
-        assert!(err.contains("lazyApply"), "lazyApply.{key}={value:?}: got {err}");
+        assert!(
+            err.contains("lazyApply"),
+            "lazyApply.{key}={value:?}: got {err}"
+        );
     }
-    let body = r#"{"upstream":"http://u","lazyApply":{"enhance_search":{"summary_level":"ultra"}}}"#;
+    let body =
+        r#"{"upstream":"http://u","lazyApply":{"enhance_search":{"summary_level":"ultra"}}}"#;
     let err = parse_config(body.as_bytes()).unwrap_err().to_string();
-    assert!(err.contains("lazyApply.enhance_search"), "nested summary_level: got {err}");
+    assert!(
+        err.contains("lazyApply.enhance_search"),
+        "nested summary_level: got {err}"
+    );
 }
 
 fn strict_sub_inherit_accepted_on_every_classifier_key() {
-    for key in ["classifier_thinking", "classifier_thinking_cc", "classifier_thinking_codex", "classifier_thinking_grok"] {
+    for key in [
+        "classifier_thinking",
+        "classifier_thinking_cc",
+        "classifier_thinking_codex",
+        "classifier_thinking_grok",
+    ] {
         let body = format!(r#"{{"upstream":"http://u","lazyApply":{{"{key}":"inherit"}}}}"#);
-        assert!(parse_config(body.as_bytes()).is_ok(), "lazyApply.{key}=inherit");
+        assert!(
+            parse_config(body.as_bytes()).is_ok(),
+            "lazyApply.{key}=inherit"
+        );
     }
-    for key in ["classifier_thinking", "classifier_thinking_cc", "classifier_thinking_codex", "classifier_thinking_grok"] {
-        let body = format!(r#"{{"upstream":"http://u","classifier_route":{{"url":"http://c","{key}":"inherit"}}}}"#);
-        assert!(parse_config(body.as_bytes()).is_ok(), "classifier_route.{key}=inherit");
+    for key in [
+        "classifier_thinking",
+        "classifier_thinking_cc",
+        "classifier_thinking_codex",
+        "classifier_thinking_grok",
+    ] {
+        let body = format!(
+            r#"{{"upstream":"http://u","classifier_route":{{"url":"http://c","{key}":"inherit"}}}}"#
+        );
+        assert!(
+            parse_config(body.as_bytes()).is_ok(),
+            "classifier_route.{key}=inherit"
+        );
     }
 }
 
 fn strict_sub_null_and_absent_mean_no_defaults() {
-    for body in [r#"{"upstream":"http://u"}"#, r#"{"upstream":"http://u","lazyApply":null}"#] {
+    for body in [
+        r#"{"upstream":"http://u"}"#,
+        r#"{"upstream":"http://u","lazyApply":null}"#,
+    ] {
         assert!(must_parse_lazy(body).lazy_apply.is_none(), "{body}");
     }
 }
@@ -814,10 +952,14 @@ fn test_lazy_apply_presence() {
     let la = c.lazy_apply.as_ref().expect("LazyApply is Some");
     assert!(la.presence.written("text_only", false));
     assert!(!la.presence.written("no_search", false));
-    assert!(la.presence.written("noBullshitOnEmptyStandaloneSearch", false));
+    assert!(la
+        .presence
+        .written("noBullshitOnEmptyStandaloneSearch", false));
     assert_eq!(la.no_bullshit_on_empty_standalone_search, None);
 
-    let c = must_parse_lazy(r#"{"upstream":"http://u","routes":[{"pattern":"a","url":"http://a","text_only":false}]}"#);
+    let c = must_parse_lazy(
+        r#"{"upstream":"http://u","routes":[{"pattern":"a","url":"http://a","text_only":false}]}"#,
+    );
     assert!(c.routes[0].presence.written("text_only", false));
     assert!(!c.routes[0].presence.written("no_search", false));
 }
@@ -858,30 +1000,60 @@ fn test_lazy_apply_effective_route_fields() {
         effective_convert_off2low(Some(&c), local, written, opt_out)
     };
     assert_eq!(
-        conv(&r[0].convert_off2low, r[0].presence.written("convertOff2Low", !r[0].convert_off2low.is_empty()), r[0].no_lazy_apply),
+        conv(
+            &r[0].convert_off2low,
+            r[0].presence
+                .written("convertOff2Low", !r[0].convert_off2low.is_empty()),
+            r[0].no_lazy_apply
+        ),
         "translate"
     );
     assert_eq!(
-        conv(&r[1].convert_off2low, r[1].presence.written("convertOff2Low", !r[1].convert_off2low.is_empty()), r[1].no_lazy_apply),
+        conv(
+            &r[1].convert_off2low,
+            r[1].presence
+                .written("convertOff2Low", !r[1].convert_off2low.is_empty()),
+            r[1].no_lazy_apply
+        ),
         ""
     );
     assert_eq!(
-        conv(&r[2].convert_off2low, r[2].presence.written("convertOff2Low", !r[2].convert_off2low.is_empty()), r[2].no_lazy_apply),
+        conv(
+            &r[2].convert_off2low,
+            r[2].presence
+                .written("convertOff2Low", !r[2].convert_off2low.is_empty()),
+            r[2].no_lazy_apply
+        ),
         "all"
     );
     let fr = c.fast_route.as_ref().unwrap();
     assert_eq!(
-        conv(&fr.convert_off2low, fr.presence.written("convertOff2Low", !fr.convert_off2low.is_empty()), fr.no_lazy_apply),
+        conv(
+            &fr.convert_off2low,
+            fr.presence
+                .written("convertOff2Low", !fr.convert_off2low.is_empty()),
+            fr.no_lazy_apply
+        ),
         "translate"
     );
     let mf = c.multimodal_fallback.as_ref().unwrap();
     assert_eq!(
-        conv(&mf.convert_off2low, mf.presence.written("convertOff2Low", !mf.convert_off2low.is_empty()), mf.no_lazy_apply),
+        conv(
+            &mf.convert_off2low,
+            mf.presence
+                .written("convertOff2Low", !mf.convert_off2low.is_empty()),
+            mf.no_lazy_apply
+        ),
         ""
     );
     let sf = c.search_fallback.as_ref().unwrap();
     assert_eq!(
-        conv(&sf.convert_off2low, sf.presence.written("convertOff2Low", !sf.convert_off2low.is_empty()), sf.no_lazy_apply),
+        conv(
+            &sf.convert_off2low,
+            sf.presence
+                .written("convertOff2Low", !sf.convert_off2low.is_empty()),
+            sf.no_lazy_apply
+        ),
         "translate"
     );
 
@@ -893,14 +1065,26 @@ fn test_lazy_apply_effective_route_fields() {
             ..LazyApplyConfig::default()
         }),
         routes: vec![
-            RouteRule { pattern: "x".into(), url: "http://x".into(), ..RouteRule::default() },
-            RouteRule { pattern: "y".into(), url: "http://y".into(), text_only: true, ..RouteRule::default() },
+            RouteRule {
+                pattern: "x".into(),
+                url: "http://x".into(),
+                ..RouteRule::default()
+            },
+            RouteRule {
+                pattern: "y".into(),
+                url: "http://y".into(),
+                text_only: true,
+                ..RouteRule::default()
+            },
         ],
         ..Config::default()
     };
     assert!(effective_route_text_only(Some(&lit), Some(&lit.routes[0])));
     assert!(!effective_route_no_search(Some(&lit), Some(&lit.routes[0])));
-    assert_eq!(effective_route_thinking(Some(&lit), Some(&lit.routes[0])), "adaptive");
+    assert_eq!(
+        effective_route_thinking(Some(&lit), Some(&lit.routes[0])),
+        "adaptive"
+    );
     assert!(effective_route_text_only(Some(&lit), Some(&lit.routes[1])));
 }
 
@@ -914,8 +1098,14 @@ fn test_lazy_apply_effective_classifier() {
 	}"#,
     );
     assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierCC), "low");
-    assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierCodex), "off");
-    assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierGrok), "low");
+    assert_eq!(
+        classifier_thinking_mode_for(Some(&c), ClassifierCodex),
+        "off"
+    );
+    assert_eq!(
+        classifier_thinking_mode_for(Some(&c), ClassifierGrok),
+        "low"
+    );
 
     let c = must_parse_lazy(
         r#"{
@@ -934,7 +1124,11 @@ fn test_lazy_apply_effective_classifier() {
 		"classifier_route":{"url":"http://c","noLazyApply":true}
 	}"#,
     );
-    for kind in [ClassifierSource::Cc, ClassifierSource::Codex, ClassifierSource::Grok] {
+    for kind in [
+        ClassifierSource::Cc,
+        ClassifierSource::Codex,
+        ClassifierSource::Grok,
+    ] {
         assert_eq!(classifier_thinking_mode_for(Some(&c), kind), "");
     }
 
@@ -953,8 +1147,14 @@ fn test_lazy_apply_effective_classifier() {
 		"classifier_route":{"url":"http://c","classifier_thinking":"off","classifier_thinking_grok":"low"}
 	}"#,
     );
-    assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierGrok), "low");
-    assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierCodex), "off");
+    assert_eq!(
+        classifier_thinking_mode_for(Some(&c), ClassifierGrok),
+        "low"
+    );
+    assert_eq!(
+        classifier_thinking_mode_for(Some(&c), ClassifierCodex),
+        "off"
+    );
 
     let c = must_parse_lazy(
         r#"{
@@ -962,7 +1162,10 @@ fn test_lazy_apply_effective_classifier() {
 		"classifier_route":{"url":"http://c","classifier_thinking":"off","classifier_thinking_grok":"inherit"}
 	}"#,
     );
-    assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierGrok), "inherit");
+    assert_eq!(
+        classifier_thinking_mode_for(Some(&c), ClassifierGrok),
+        "inherit"
+    );
     assert_eq!(classifier_thinking_mode_for(Some(&c), ClassifierCC), "off");
 
     let c = must_parse_lazy(
@@ -971,7 +1174,11 @@ fn test_lazy_apply_effective_classifier() {
 		"classifier_route":{"url":"http://c","classifier_thinking":"inherit"}
 	}"#,
     );
-    for kind in [ClassifierSource::Cc, ClassifierSource::Codex, ClassifierSource::Grok] {
+    for kind in [
+        ClassifierSource::Cc,
+        ClassifierSource::Codex,
+        ClassifierSource::Grok,
+    ] {
         assert_eq!(classifier_thinking_mode_for(Some(&c), kind), "inherit");
     }
 }
@@ -983,14 +1190,20 @@ fn test_classifier_convert_off2_low() {
 		"routes":[{"pattern":"*","url":"http://r","convertOff2Low":"all"}],
 		"classifier_route":{"url":"http://c"}}"#,
     );
-    assert_eq!(classifier_convert_off2low(Some(&c), Some(&c.routes[0])), "all");
+    assert_eq!(
+        classifier_convert_off2low(Some(&c), Some(&c.routes[0])),
+        "all"
+    );
     assert_eq!(classifier_convert_off2low(Some(&c), None), "");
 
     let c = must_parse_lazy(
         r#"{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
 		"routes":[{"pattern":"*","url":"http://r"}],"classifier_route":{"url":"http://c"}}"#,
     );
-    assert_eq!(classifier_convert_off2low(Some(&c), Some(&c.routes[0])), "all");
+    assert_eq!(
+        classifier_convert_off2low(Some(&c), Some(&c.routes[0])),
+        "all"
+    );
 
     let c = must_parse_lazy(
         r#"{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
@@ -1006,7 +1219,10 @@ fn test_classifier_convert_off2_low() {
         r#"{"upstream":"http://u","lazyApply":{"convertOff2Low":"translate"},
 		"routes":[{"pattern":"*","url":"http://r"}],"classifier_route":{"url":"http://c","convertOff2Low":"all"}}"#,
     );
-    assert_eq!(classifier_convert_off2low(Some(&c), Some(&c.routes[0])), "all");
+    assert_eq!(
+        classifier_convert_off2low(Some(&c), Some(&c.routes[0])),
+        "all"
+    );
 
     let c = must_parse_lazy(
         r#"{"upstream":"http://u","lazyApply":{"convertOff2Low":"all"},
@@ -1019,22 +1235,38 @@ fn test_classifier_convert_off2_low() {
 		"routes":[{"pattern":"*","url":"http://r","convertOff2Low":"all"}],
 		"classifier_route":{"url":"http://c","noLazyApply":true}}"#,
     );
-    assert_eq!(classifier_convert_off2low(Some(&c), Some(&c.routes[0])), "all");
+    assert_eq!(
+        classifier_convert_off2low(Some(&c), Some(&c.routes[0])),
+        "all"
+    );
 
     let lit = Config {
-        classifier_route: Some(ClassifierRoute { convert_off2low: "off".into(), ..ClassifierRoute::default() }),
-        lazy_apply: Some(LazyApplyConfig { convert_off2low: "all".into(), ..LazyApplyConfig::default() }),
+        classifier_route: Some(ClassifierRoute {
+            convert_off2low: "off".into(),
+            ..ClassifierRoute::default()
+        }),
+        lazy_apply: Some(LazyApplyConfig {
+            convert_off2low: "all".into(),
+            ..LazyApplyConfig::default()
+        }),
         ..Config::default()
     };
     assert_eq!(classifier_convert_off2low(Some(&lit), None), "");
     assert_eq!(classifier_convert_off2low(None, None), "");
 
     for v in ["off", "translate", "all", ""] {
-        let body = format!(r#"{{"upstream":"http://u","classifier_route":{{"url":"http://c","convertOff2Low":"{v}"}}}}"#);
-        assert!(parse_config(body.as_bytes()).is_ok(), "classifier_route.convertOff2Low={v:?}");
+        let body = format!(
+            r#"{{"upstream":"http://u","classifier_route":{{"url":"http://c","convertOff2Low":"{v}"}}}}"#
+        );
+        assert!(
+            parse_config(body.as_bytes()).is_ok(),
+            "classifier_route.convertOff2Low={v:?}"
+        );
     }
     for v in ["always", "true", "none"] {
-        let body = format!(r#"{{"upstream":"http://u","classifier_route":{{"url":"http://c","convertOff2Low":"{v}"}}}}"#);
+        let body = format!(
+            r#"{{"upstream":"http://u","classifier_route":{{"url":"http://c","convertOff2Low":"{v}"}}}}"#
+        );
         let err = parse_config(body.as_bytes()).unwrap_err().to_string();
         assert!(err.contains("classifier_route"), "got: {err}");
     }
@@ -1110,11 +1342,19 @@ fn test_lazy_apply_effective_fallback_search() {
 		"search_fallback":{"url":"http://s"}
 	}"#;
     let c = must_parse_lazy(base);
-    let eff = effective_fallback_search_settings(Some(&c), Some(&c.routes[0]), c.search_fallback.as_ref());
+    let eff = effective_fallback_search_settings(
+        Some(&c),
+        Some(&c.routes[0]),
+        c.search_fallback.as_ref(),
+    );
     let (inject, think) = resolve_search_behavior(Some(&eff));
     assert_eq!((inject.as_str(), think.as_str()), ("high", "max"));
     assert_eq!(eff.convert_off2low, "translate");
-    assert!(effective_search_guard(Some(&c), Some(&c.routes[0]), c.search_fallback.as_ref()));
+    assert!(effective_search_guard(
+        Some(&c),
+        Some(&c.routes[0]),
+        c.search_fallback.as_ref()
+    ));
 
     let c = must_parse_lazy(
         r#"{
@@ -1124,7 +1364,11 @@ fn test_lazy_apply_effective_fallback_search() {
 		"search_fallback":{"url":"http://s","claudeSearchThinking":"low","claudeSearchSummary":"forceLow"}
 	}"#,
     );
-    let eff = effective_fallback_search_settings(Some(&c), Some(&c.routes[0]), c.search_fallback.as_ref());
+    let eff = effective_fallback_search_settings(
+        Some(&c),
+        Some(&c.routes[0]),
+        c.search_fallback.as_ref(),
+    );
     let (inject, think) = resolve_search_behavior(Some(&eff));
     assert_eq!((inject.as_str(), think.as_str()), ("high", "max"));
 
@@ -1136,7 +1380,11 @@ fn test_lazy_apply_effective_fallback_search() {
 		"search_fallback":{"url":"http://s","claudeSearchThinking":"low","claudeSearchSummary":"forceLow"}
 	}"#,
     );
-    let eff = effective_fallback_search_settings(Some(&c), Some(&c.routes[0]), c.search_fallback.as_ref());
+    let eff = effective_fallback_search_settings(
+        Some(&c),
+        Some(&c.routes[0]),
+        c.search_fallback.as_ref(),
+    );
     let (inject, think) = resolve_search_behavior(Some(&eff));
     assert_eq!((inject.as_str(), think.as_str()), ("mid", "mid"));
 
@@ -1148,7 +1396,11 @@ fn test_lazy_apply_effective_fallback_search() {
 		"search_fallback":{"url":"http://s","claudeSearchThinking":"low","claudeSearchSummary":"forceLow"}
 	}"#,
     );
-    let eff = effective_fallback_search_settings(Some(&c), Some(&c.routes[0]), c.search_fallback.as_ref());
+    let eff = effective_fallback_search_settings(
+        Some(&c),
+        Some(&c.routes[0]),
+        c.search_fallback.as_ref(),
+    );
     let (inject, think) = resolve_search_behavior(Some(&eff));
     assert_eq!((inject.as_str(), think.as_str()), ("low", "low"));
 
@@ -1160,7 +1412,11 @@ fn test_lazy_apply_effective_fallback_search() {
 		"search_fallback":{"url":"http://s","noLazyApply":true,"claudeSearchThinking":"low","claudeSearchSummary":"forceLow"}
 	}"#,
     );
-    let eff = effective_fallback_search_settings(Some(&c), Some(&c.routes[0]), c.search_fallback.as_ref());
+    let eff = effective_fallback_search_settings(
+        Some(&c),
+        Some(&c.routes[0]),
+        c.search_fallback.as_ref(),
+    );
     let (inject, think) = resolve_search_behavior(Some(&eff));
     assert_eq!((inject.as_str(), think.as_str()), ("high", "max"));
 
@@ -1255,7 +1511,11 @@ fn test_lazy_apply_effective_guard() {
         r#"{"upstream":"http://u","lazyApply":{"noBullshitOnEmptyStandaloneSearch":true},
 		"search_fallback":{"url":"http://s"}}"#,
     );
-    assert!(effective_search_guard(Some(&c), None, c.search_fallback.as_ref()));
+    assert!(effective_search_guard(
+        Some(&c),
+        None,
+        c.search_fallback.as_ref()
+    ));
 }
 
 #[test]
@@ -1302,7 +1562,11 @@ fn test_lazy_apply_pattern_array_and_vars() {
     assert_eq!(la.claude_search_thinking, "max");
     assert_eq!(c.routes.len(), 2);
     for (i, rr) in c.routes.iter().enumerate() {
-        assert_eq!(effective_route_thinking(Some(&c), Some(rr)), "adaptive", "route {i}");
+        assert_eq!(
+            effective_route_thinking(Some(&c), Some(rr)),
+            "adaptive",
+            "route {i}"
+        );
         let ds = effective_direct_search_settings(Some(&c), Some(rr));
         let (_, got) = resolve_search_behavior(Some(&ds));
         assert_eq!(got, "max", "route {i}");
@@ -1319,14 +1583,28 @@ fn test_lazy_apply_go_literal_presence_fallback() {
             convert_off2low: "translate".into(),
             ..LazyApplyConfig::default()
         }),
-        routes: vec![RouteRule { pattern: "a".into(), url: "http://a".into(), ..RouteRule::default() }],
+        routes: vec![RouteRule {
+            pattern: "a".into(),
+            url: "http://a".into(),
+            ..RouteRule::default()
+        }],
         ..Config::default()
     };
     assert!(effective_route_no_search(Some(&c), Some(&c.routes[0])));
-    let standalone = RouteRule { pattern: "b".into(), url: "http://b".into(), ..RouteRule::default() };
+    let standalone = RouteRule {
+        pattern: "b".into(),
+        url: "http://b".into(),
+        ..RouteRule::default()
+    };
     assert!(effective_route_no_search(Some(&c), Some(&standalone)));
-    assert_eq!(effective_convert_off2low(Some(&c), "", false, false), "translate");
-    assert_eq!(effective_convert_off2low(Some(&c), "all", true, false), "all");
+    assert_eq!(
+        effective_convert_off2low(Some(&c), "", false, false),
+        "translate"
+    );
+    assert_eq!(
+        effective_convert_off2low(Some(&c), "all", true, false),
+        "all"
+    );
     assert_eq!(effective_convert_off2low(Some(&c), "", false, true), "");
 }
 
@@ -1347,7 +1625,10 @@ fn test_lazy_apply_effective_fallback_thinking() {
         effective_fallback_thinking(Some(&c), c.search_fallback.as_ref()),
         "auto"
     );
-    assert_eq!(effective_route_thinking(Some(&c), Some(&c.routes[0])), "budget");
+    assert_eq!(
+        effective_route_thinking(Some(&c), Some(&c.routes[0])),
+        "budget"
+    );
 
     let inherit = must_parse_lazy(
         r#"{
@@ -1437,20 +1718,32 @@ fn test_materialize_lazy_apply() {
 	}"#;
     let out = materialize_lazy_apply(raw.as_bytes()).expect("MaterializeLazyApply");
     let text = String::from_utf8(out.clone()).unwrap();
-    assert!(text.contains(r#""$TH""#), "preview must keep $VAR unexpanded:\n{text}");
-    assert!(text.contains(r#""lazyApply""#), "preview must keep lazyApply itself:\n{text}");
+    assert!(
+        text.contains(r#""$TH""#),
+        "preview must keep $VAR unexpanded:\n{text}"
+    );
+    assert!(
+        text.contains(r#""lazyApply""#),
+        "preview must keep lazyApply itself:\n{text}"
+    );
     let (top, routes) = lazy_preview_objects(&out);
     assert_eq!(routes.len(), 3);
 
     for key in behavior_inherited_keys(&LAZY_APPLY_ROUTE_KEYS) {
         assert!(routes[0].contains_key(&key), "route a missing {key:?}");
     }
-    assert_eq!(routes[0].get("url").map(json_string_of).unwrap(), r#""http://a""#);
+    assert_eq!(
+        routes[0].get("url").map(json_string_of).unwrap(),
+        r#""http://a""#
+    );
     for key in ["api", "model"] {
         assert!(!routes[0].contains_key(key), "route a must not gain {key}");
     }
     assert_eq!(json_string_of(routes[0].get("text_only").unwrap()), "true");
-    assert_eq!(json_string_of(routes[0].get("claudeSearchThinking").unwrap()), r#""$TH""#);
+    assert_eq!(
+        json_string_of(routes[0].get("claudeSearchThinking").unwrap()),
+        r#""$TH""#
+    );
     assert!(!routes[0].contains_key("summary_mode"));
 
     assert_eq!(routes[1].len(), 3);
@@ -1466,7 +1759,11 @@ fn test_materialize_lazy_apply() {
         ("noBullshitOnEmptyStandaloneSearch", "false"),
     ];
     for (key, want) in want_c {
-        assert_eq!(json_string_of(routes[2].get(key).unwrap()), want, "route c {key}");
+        assert_eq!(
+            json_string_of(routes[2].get(key).unwrap()),
+            want,
+            "route c {key}"
+        );
     }
 
     let sf = lazy_preview_object(&top, "search_fallback");
@@ -1572,7 +1869,8 @@ fn lazy_apply_snapshot(c: &Config) -> String {
             effective_convert_off2low(
                 Some(c),
                 &fr.convert_off2low,
-                fr.presence.written("convertOff2Low", !fr.convert_off2low.is_empty()),
+                fr.presence
+                    .written("convertOff2Low", !fr.convert_off2low.is_empty()),
                 fr.no_lazy_apply,
             ),
         );
@@ -1587,7 +1885,8 @@ fn lazy_apply_snapshot(c: &Config) -> String {
             effective_convert_off2low(
                 Some(c),
                 &mf.convert_off2low,
-                mf.presence.written("convertOff2Low", !mf.convert_off2low.is_empty()),
+                mf.presence
+                    .written("convertOff2Low", !mf.convert_off2low.is_empty()),
                 mf.no_lazy_apply,
             ),
         );
@@ -1637,13 +1936,24 @@ fn test_materialize_lazy_apply_behavior_equivalence() {
     ];
     for (i, body) in bodies.iter().enumerate() {
         let before = must_parse_lazy(body);
-        let out = materialize_lazy_apply(body.as_bytes()).unwrap_or_else(|e| panic!("config {i} mat: {e}"));
+        let out = materialize_lazy_apply(body.as_bytes())
+            .unwrap_or_else(|e| panic!("config {i} mat: {e}"));
         let after = parse_config(&out)
-            .unwrap_or_else(|e| panic!("config {i} parse materialized: {e}\n{}", String::from_utf8_lossy(&out)))
+            .unwrap_or_else(|e| {
+                panic!(
+                    "config {i} parse materialized: {e}\n{}",
+                    String::from_utf8_lossy(&out)
+                )
+            })
             .0;
         let want = lazy_apply_snapshot(&before);
         let got = lazy_apply_snapshot(&after);
-        assert_eq!(want, got, "config {i} materialized behavior differs\njson:\n{}", String::from_utf8_lossy(&out));
+        assert_eq!(
+            want,
+            got,
+            "config {i} materialized behavior differs\njson:\n{}",
+            String::from_utf8_lossy(&out)
+        );
     }
 }
 
@@ -1678,18 +1988,35 @@ fn test_materialize_lazy_apply_compact_objects() {
 
 #[test]
 fn test_materialize_lazy_apply_template() {
-    let out = materialize_lazy_apply(CONFIG_EXAMPLE_BYTES).expect("MaterializeLazyApply(config.example.json)");
-    assert_ne!(out, CONFIG_EXAMPLE_BYTES, "template preview should gain inherited keys");
+    let out = materialize_lazy_apply(CONFIG_EXAMPLE_BYTES)
+        .expect("MaterializeLazyApply(config.example.json)");
+    assert_ne!(
+        out, CONFIG_EXAMPLE_BYTES,
+        "template preview should gain inherited keys"
+    );
     let text = String::from_utf8(out.clone()).unwrap();
     let mut last = -1isize;
-    for key in ["\"listen\":", "\"upstream\":", "\"vars\":", "\"lazyApply\":", "\"routes\":", "\"classifier_route\":", "\"search_fallback\":"] {
+    for key in [
+        "\"listen\":",
+        "\"upstream\":",
+        "\"vars\":",
+        "\"lazyApply\":",
+        "\"routes\":",
+        "\"classifier_route\":",
+        "\"search_fallback\":",
+    ] {
         let idx = text.find(key).map(|i| i as isize).unwrap_or(-1);
         assert!(idx > last, "top-level order changed or key missing: {key}");
         last = idx;
     }
-    assert!(text.contains(r#""pattern": "claude-opus*""#), "existing route formatting rewritten");
+    assert!(
+        text.contains(r#""pattern": "claude-opus*""#),
+        "existing route formatting rewritten"
+    );
     let after = parse_config(&out).expect("materialized template parses").0;
-    let before = parse_config(CONFIG_EXAMPLE_BYTES).expect("template parses").0;
+    let before = parse_config(CONFIG_EXAMPLE_BYTES)
+        .expect("template parses")
+        .0;
     assert_eq!(lazy_apply_snapshot(&before), lazy_apply_snapshot(&after));
 }
 
@@ -1726,25 +2053,43 @@ fn test_materialize_lazy_apply_case_variants() {
     let raw = r#"{"upstream":"http://u","lazyApply":{"url":"http://d","api":"sk-d"},"routes":[{"pattern":"a","URL":"http://own"}]}"#;
     let out = materialize_lazy_apply(raw.as_bytes()).unwrap();
     let (_, routes) = lazy_preview_objects(&out);
-    assert!(!routes[0].contains_key("url"), "must not append canonical url beside URL: {:?}", routes[0]);
-    assert_eq!(json_string_of(routes[0].get("URL").unwrap()), r#""http://own""#);
+    assert!(
+        !routes[0].contains_key("url"),
+        "must not append canonical url beside URL: {:?}",
+        routes[0]
+    );
+    assert_eq!(
+        json_string_of(routes[0].get("URL").unwrap()),
+        r#""http://own""#
+    );
     assert!(routes[0].contains_key("api"));
 
-    let raw = r#"{"upstream":"http://u","lazyApply":{"URL":"http://d"},"routes":[{"pattern":"a"}]}"#;
+    let raw =
+        r#"{"upstream":"http://u","lazyApply":{"URL":"http://d"},"routes":[{"pattern":"a"}]}"#;
     let out = materialize_lazy_apply(raw.as_bytes()).unwrap();
     let (_, routes) = lazy_preview_objects(&out);
-    assert_eq!(json_string_of(routes[0].get("url").unwrap()), r#""http://d""#);
+    assert_eq!(
+        json_string_of(routes[0].get("url").unwrap()),
+        r#""http://d""#
+    );
 
-    let raw = r#"{"upstream":"http://u","LazyApply":{"url":"http://d"},"Routes":[{"pattern":"a"}]}"#;
+    let raw =
+        r#"{"upstream":"http://u","LazyApply":{"url":"http://d"},"Routes":[{"pattern":"a"}]}"#;
     let out = materialize_lazy_apply(raw.as_bytes()).unwrap();
     let variant_top: Value = serde_json::from_slice(&out).unwrap();
-    let variant_routes = variant_top.get("Routes").and_then(|v| v.as_array()).expect("Routes array");
+    let variant_routes = variant_top
+        .get("Routes")
+        .and_then(|v| v.as_array())
+        .expect("Routes array");
     assert_eq!(json_string_of(&variant_routes[0]["url"]), r#""http://d""#);
 
     let raw = r#"{"upstream":"http://u","lazyApply":{"url":"http://exact"},"LazyApply":{"url":"http://variant"},"routes":[{"pattern":"a"}]}"#;
     let out = materialize_lazy_apply(raw.as_bytes()).unwrap();
     let (_, routes) = lazy_preview_objects(&out);
-    assert_eq!(json_string_of(routes[0].get("url").unwrap()), r#""http://exact""#);
+    assert_eq!(
+        json_string_of(routes[0].get("url").unwrap()),
+        r#""http://exact""#
+    );
     let before = must_parse_lazy(raw);
     let after = parse_config(&out).unwrap().0;
     assert_eq!(lazy_apply_snapshot(&before), lazy_apply_snapshot(&after));
@@ -1752,7 +2097,10 @@ fn test_materialize_lazy_apply_case_variants() {
     let raw = r#"{"upstream":"http://u","lazyApply":{"url":"http://first"},"lazyApply":{"url":"http://last"},"routes":[{"pattern":"a"}]}"#;
     let out = materialize_lazy_apply(raw.as_bytes()).unwrap();
     let (_, routes) = lazy_preview_objects(&out);
-    assert_eq!(json_string_of(routes[0].get("url").unwrap()), r#""http://last""#);
+    assert_eq!(
+        json_string_of(routes[0].get("url").unwrap()),
+        r#""http://last""#
+    );
     let before = must_parse_lazy(raw);
     let after = parse_config(&out).unwrap().0;
     assert_eq!(lazy_apply_snapshot(&before), lazy_apply_snapshot(&after));
@@ -1777,24 +2125,53 @@ fn test_materialize_lazy_apply_only_supported_fields() {
     let out = materialize_lazy_apply(raw.as_bytes()).expect("MaterializeLazyApply");
     let (top, routes) = lazy_preview_objects(&out);
     let route = &routes[0];
-    for key in ["thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyStandaloneSearch"] {
+    for key in [
+        "thinking",
+        "convertOff2Low",
+        "claudeSearchThinking",
+        "noBullshitOnEmptyStandaloneSearch",
+    ] {
         assert!(route.contains_key(key), "routes[] missing {key}");
     }
     let sf = lazy_preview_object(&top, "search_fallback");
-    assert_eq!(sf.get("thinking").map(json_string_of).unwrap(), r#""adaptive""#);
-    for key in ["thinking", "convertOff2Low", "claudeSearchThinking", "noBullshitOnEmptyStandaloneSearch"] {
+    assert_eq!(
+        sf.get("thinking").map(json_string_of).unwrap(),
+        r#""adaptive""#
+    );
+    for key in [
+        "thinking",
+        "convertOff2Low",
+        "claudeSearchThinking",
+        "noBullshitOnEmptyStandaloneSearch",
+    ] {
         assert!(sf.contains_key(key), "search_fallback missing {key}");
     }
     for name in ["fast_route", "multimodal_fallback"] {
         let obj = lazy_preview_object(&top, name);
-        assert!(!obj.contains_key("thinking"), "{name} must not receive thinking");
-        assert!(obj.contains_key("convertOff2Low"), "{name} missing convertOff2Low");
+        assert!(
+            !obj.contains_key("thinking"),
+            "{name} must not receive thinking"
+        );
+        assert!(
+            obj.contains_key("convertOff2Low"),
+            "{name} missing convertOff2Low"
+        );
     }
     let cr = lazy_preview_object(&top, "classifier_route");
-    for key in ["thinking", "claudeSearchThinking", "noBullshitOnEmptyStandaloneSearch"] {
-        assert!(!cr.contains_key(key), "classifier_route must not receive {key}");
+    for key in [
+        "thinking",
+        "claudeSearchThinking",
+        "noBullshitOnEmptyStandaloneSearch",
+    ] {
+        assert!(
+            !cr.contains_key(key),
+            "classifier_route must not receive {key}"
+        );
     }
-    assert_eq!(cr.get("convertOff2Low").map(json_string_of).unwrap(), r#""all""#);
+    assert_eq!(
+        cr.get("convertOff2Low").map(json_string_of).unwrap(),
+        r#""all""#
+    );
 }
 
 // ============================================================================
@@ -1823,7 +2200,11 @@ fn extra_duplicate_and_case_variant_keys_input_order() {
         (r#"{"listen":"a","listen":null}"#, ""),
         (r#"{"listen":null,"listen":"z"}"#, "z"),
     ] {
-        assert_eq!(must_parse_lazy(raw).listen, want_parse, "parse_config {raw}");
+        assert_eq!(
+            must_parse_lazy(raw).listen,
+            want_parse,
+            "parse_config {raw}"
+        );
     }
     assert!(serde_json::from_str::<Config>(r#"{"max_retries":"bad"}"#).is_err());
     assert!(serde_json::from_str::<Config>(r#"{"listen":1}"#).is_err());
@@ -1836,9 +2217,11 @@ fn extra_duplicate_and_case_variant_keys_input_order() {
         5
     );
     assert_eq!(
-        serde_json::from_str::<Config>(r#"{"allowNoThinkBlock4Anthropic":true,"allowNoThinkBlock4Anthropic":null}"#)
-            .unwrap()
-            .allow_no_think_block4_anthropic,
+        serde_json::from_str::<Config>(
+            r#"{"allowNoThinkBlock4Anthropic":true,"allowNoThinkBlock4Anthropic":null}"#
+        )
+        .unwrap()
+        .allow_no_think_block4_anthropic,
         None
     );
     assert_eq!(
@@ -1847,16 +2230,14 @@ fn extra_duplicate_and_case_variant_keys_input_order() {
     );
 
     // serde_json::from_str on input-order keys merges case-variant nested objects field by field.
-    let c: Config = serde_json::from_str(
-        r#"{"classifier_route":{"url":"u"},"Classifier_Route":{"api":"k"}}"#,
-    )
-    .unwrap();
+    let c: Config =
+        serde_json::from_str(r#"{"classifier_route":{"url":"u"},"Classifier_Route":{"api":"k"}}"#)
+            .unwrap();
     let cr = c.classifier_route.unwrap();
     assert_eq!((cr.url.as_str(), cr.api.as_str()), ("u", "k"));
-    let c_null: Config = serde_json::from_str(
-        r#"{"classifier_route":{"url":"u"},"Classifier_Route":null}"#,
-    )
-    .unwrap();
+    let c_null: Config =
+        serde_json::from_str(r#"{"classifier_route":{"url":"u"},"Classifier_Route":null}"#)
+            .unwrap();
     assert!(c_null.classifier_route.is_none());
 
     // serde Decode errors on first type error in input order.
@@ -1866,7 +2247,9 @@ fn extra_duplicate_and_case_variant_keys_input_order() {
     // [null] element in []RouteRule decodes as zero RouteRule, both in parse_config and serde.
     assert_eq!(must_parse_lazy(r#"{"routes":[null]}"#).routes.len(), 1);
     assert_eq!(
-        serde_json::from_str::<Config>(r#"{"routes":[null]}"#).unwrap().routes,
+        serde_json::from_str::<Config>(r#"{"routes":[null]}"#)
+            .unwrap()
+            .routes,
         vec![RouteRule::default()]
     );
 }
@@ -1880,14 +2263,26 @@ fn extra_parse_config_error_texts_match_go_encoding_json() {
 
     // Syntax scanner texts (verified via Go oracle query above).
     let syntax_cases: Vec<(&[u8], &str)> = vec![
-        (br#"{"upstream":"u"} trailing"#, "invalid character 't' after top-level value"),
+        (
+            br#"{"upstream":"u"} trailing"#,
+            "invalid character 't' after top-level value",
+        ),
         (b"", "unexpected end of JSON input"),
         (b"{", "unexpected end of JSON input"),
         (b"x", "invalid character 'x' looking for beginning of value"),
-        (br#"{"a":1,}"#, "invalid character '}' looking for beginning of object key string"),
+        (
+            br#"{"a":1,}"#,
+            "invalid character '}' looking for beginning of object key string",
+        ),
         (b"{} {}", "invalid character '{' after top-level value"),
-        (b"'abc'", r"invalid character '\'' looking for beginning of value"),
-        (br#"{"listen":"a",}"#, "invalid character '}' looking for beginning of object key string"),
+        (
+            b"'abc'",
+            r"invalid character '\'' looking for beginning of value",
+        ),
+        (
+            br#"{"listen":"a",}"#,
+            "invalid character '}' looking for beginning of object key string",
+        ),
     ];
     for (raw, want) in syntax_cases {
         let err = parse_config(raw).unwrap_err().to_string();
@@ -1931,13 +2326,16 @@ fn extra_parse_config_error_texts_match_go_encoding_json() {
 
     // ParseConfig collapses exact duplicate keys into map[string]json.RawMessage first (last value wins
     // before struct decode), verified with Go probe: last value "9" wins with NO type error.
-    let (c_dup, _) = parse_config(br#"{"max_retries":1,"max_retries":"bad","max_retries":9}"#).unwrap();
+    let (c_dup, _) =
+        parse_config(br#"{"max_retries":1,"max_retries":"bad","max_retries":9}"#).unwrap();
     assert_eq!(c_dup.max_retries, 9);
     // Distinct case-variant keys survive in map and sort alphabetically for struct decode: "Listen" before "listen".
     // Both "bad" and "ok" are strings so listen="bad" wins with NO type error (Go probe verified).
     let (c_sorted, _) = parse_config(br#"{"listen":"bad","Listen":"ok"}"#).unwrap();
     assert_eq!(c_sorted.listen, "bad");
-    let err_sorted = parse_config(br#"{"listen":1,"Listen":"ok"}"#).unwrap_err().to_string();
+    let err_sorted = parse_config(br#"{"listen":1,"Listen":"ok"}"#)
+        .unwrap_err()
+        .to_string();
     assert_eq!(
         err_sorted,
         "json: cannot unmarshal number into Go struct field Config.listen of type string"
@@ -1947,7 +2345,9 @@ fn extra_parse_config_error_texts_match_go_encoding_json() {
 #[test]
 fn extra_hermetic_vars_expansion_never_reads_host_env() {
     // Host PATH is set on this machine; parse_config must never consult std::env.
-    let err = parse_config(br#"{"upstream":"$PATH"}"#).unwrap_err().to_string();
+    let err = parse_config(br#"{"upstream":"$PATH"}"#)
+        .unwrap_err()
+        .to_string();
     assert_eq!(err, r#"undefined variable "PATH" in upstream"#);
 
     let err = parse_config(br#"{"routes":[{"pattern":"a","url":"${USERPROFILE}"}]}"#)
@@ -1974,7 +2374,9 @@ fn extra_hermetic_vars_expansion_never_reads_host_env() {
     assert_eq!(c.upstream, "https://api.example.test/v1");
 
     // vars type validation messages.
-    let err = parse_config(br#"{"vars":{"A":1}}"#).unwrap_err().to_string();
+    let err = parse_config(br#"{"vars":{"A":1}}"#)
+        .unwrap_err()
+        .to_string();
     assert_eq!(err, "vars.A must be a string");
     let err = parse_config(br#"{"vars":5}"#).unwrap_err().to_string();
     assert_eq!(
@@ -1990,7 +2392,9 @@ fn extra_hermetic_vars_expansion_never_reads_host_env() {
 #[test]
 fn extra_pattern_array_and_route_expansion_errors() {
     assert_eq!(
-        parse_config(br#"{"routes":[{"pattern":[]}]}"#).unwrap_err().to_string(),
+        parse_config(br#"{"routes":[{"pattern":[]}]}"#)
+            .unwrap_err()
+            .to_string(),
         "route #1 pattern array is empty"
     );
     assert_eq!(
@@ -2000,7 +2404,9 @@ fn extra_pattern_array_and_route_expansion_errors() {
         "route #2 pattern must be a string or an array of strings"
     );
     // Case-insensitive "Pattern" does NOT trigger array expansion (Go checks exact m["pattern"]).
-    let err = parse_config(br#"{"routes":[{"Pattern":["a","b"]}]}"#).unwrap_err().to_string();
+    let err = parse_config(br#"{"routes":[{"Pattern":["a","b"]}]}"#)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("pattern"), "got: {err}");
     // routes: null is explicitly expanded to [].
     assert_eq!(must_parse_lazy(r#"{"routes":null}"#).routes.len(), 0);
@@ -2027,11 +2433,19 @@ fn extra_config_presence_variants() {
     );
     assert!(c.routes[0].presence.written("text_only", false));
     assert!(!c.routes[0].presence.written("no_search", true));
-    assert!(c.classifier_route.as_ref().unwrap().presence.written("url", false));
+    assert!(c
+        .classifier_route
+        .as_ref()
+        .unwrap()
+        .presence
+        .written("url", false));
     // serde Deserialize alone leaves presence Untracked (no source-key tracking map).
-    let c2: Config = serde_json::from_str(r#"{"routes":[{"pattern":"a","text_only":false}]}"#).unwrap();
+    let c2: Config =
+        serde_json::from_str(r#"{"routes":[{"pattern":"a","text_only":false}]}"#).unwrap();
     assert!(c2.routes[0].presence.is_untracked());
-    assert!(!c2.routes[0].presence.written("text_only", c2.routes[0].text_only));
+    assert!(!c2.routes[0]
+        .presence
+        .written("text_only", c2.routes[0].text_only));
 }
 
 #[test]
@@ -2062,19 +2476,31 @@ fn extra_removed_keys_warnings_and_enum_validations() {
         let body = format!(r#"{{"routes":[{{"pattern":"a","effort":"{bad}"}}]}}"#);
         assert!(parse_config(body.as_bytes()).is_err());
     }
-    for bad in [r#"{"fast_route":{"convertOff2Low":"off"}}"#, r#"{"search_fallback":{"thinking":"turbo"}}"#, r#"{"classifier_route":{"classifier_thinking":"mid"}}"#] {
+    for bad in [
+        r#"{"fast_route":{"convertOff2Low":"off"}}"#,
+        r#"{"search_fallback":{"thinking":"turbo"}}"#,
+        r#"{"classifier_route":{"classifier_thinking":"mid"}}"#,
+    ] {
         assert!(parse_config(bad.as_bytes()).is_err(), "{bad} should fail");
     }
 
     // Defaults applied by parse_config when <= 0, not when positive; retry_status_codes is NOT defaulted.
-    let c = must_parse_lazy(r#"{"upstream_header_timeout_s":0,"ping_interval_s":-1,"recent_sample_window":0}"#);
+    let c = must_parse_lazy(
+        r#"{"upstream_header_timeout_s":0,"ping_interval_s":-1,"recent_sample_window":0}"#,
+    );
     assert_eq!(c.upstream_header_timeout_s, 70.0);
     assert_eq!(c.ping_interval_s, 5.0);
     assert_eq!(c.recent_sample_window, 20);
     assert!(c.retry_status_codes.is_empty());
-    let c = must_parse_lazy(r#"{"upstream_header_timeout_s":12.5,"ping_interval_s":3,"recent_sample_window":7}"#);
+    let c = must_parse_lazy(
+        r#"{"upstream_header_timeout_s":12.5,"ping_interval_s":3,"recent_sample_window":7}"#,
+    );
     assert_eq!(
-        (c.upstream_header_timeout_s, c.ping_interval_s, c.recent_sample_window),
+        (
+            c.upstream_header_timeout_s,
+            c.ping_interval_s,
+            c.recent_sample_window
+        ),
         (12.5, 3.0, 7)
     );
 }
@@ -2087,17 +2513,37 @@ fn extra_routes_helpers_and_search_behavior() {
     assert!(!is_reserved_route_pattern("Fast_Route"));
     assert!(!is_reserved_route_pattern("Fallback2"));
 
-    assert!(has_catch_all_route(&[RouteRule { pattern: "*".into(), ..RouteRule::default() }]));
-    assert!(!has_catch_all_route(&[RouteRule { pattern: "*x".into(), ..RouteRule::default() }]));
+    assert!(has_catch_all_route(&[RouteRule {
+        pattern: "*".into(),
+        ..RouteRule::default()
+    }]));
+    assert!(!has_catch_all_route(&[RouteRule {
+        pattern: "*x".into(),
+        ..RouteRule::default()
+    }]));
 
     // resolve_search_behavior precedence and defaults.
-    let mut sf = SearchRoute { summary_mode: true, summary_level: "".into(), summary_thinking: true, ..SearchRoute::default() };
-    assert_eq!(resolve_search_behavior(Some(&sf)), ("low".into(), "low".into()));
+    let mut sf = SearchRoute {
+        summary_mode: true,
+        summary_level: "".into(),
+        summary_thinking: true,
+        ..SearchRoute::default()
+    };
+    assert_eq!(
+        resolve_search_behavior(Some(&sf)),
+        ("low".into(), "low".into())
+    );
     sf.claude_search_summary = "noForce".into();
-    assert_eq!(resolve_search_behavior(Some(&sf)), ("".into(), "low".into()));
+    assert_eq!(
+        resolve_search_behavior(Some(&sf)),
+        ("".into(), "low".into())
+    );
     sf.claude_search_summary = "forceMid".into();
     sf.claude_search_thinking = "off".into();
-    assert_eq!(resolve_search_behavior(Some(&sf)), ("mid".into(), "off".into()));
+    assert_eq!(
+        resolve_search_behavior(Some(&sf)),
+        ("mid".into(), "off".into())
+    );
     assert_eq!(resolve_search_behavior(None), ("".into(), "".into()));
 
     // Non-nil default SearchRoute when nil args (03-config.md contract).
@@ -2138,7 +2584,10 @@ fn extra_resolve_config_path_priorities_and_state_files() {
 
     // 1. Flag path always wins as-is.
     let flag = dir.path().join("explicit.json");
-    assert_eq!(resolve_config_path_in(flag.to_str().unwrap(), &cwd, Some(&udir)), flag);
+    assert_eq!(
+        resolve_config_path_in(flag.to_str().unwrap(), &cwd, Some(&udir)),
+        flag
+    );
 
     // 2. Neither cwd/config.json nor user configs exist yet: user proxy429/config.json created from template.
     let p1 = resolve_config_path_in("", &cwd, Some(&udir));
@@ -2156,9 +2605,16 @@ fn extra_resolve_config_path_priorities_and_state_files() {
     fs::write(udir.join("proxy429").join("a.json"), b"{}").unwrap();
     assert_eq!(
         list_config_files_in(&udir.join("proxy429")),
-        vec!["a.json".to_string(), "b.json".to_string(), "config.json".to_string()]
+        vec![
+            "a.json".to_string(),
+            "b.json".to_string(),
+            "config.json".to_string()
+        ]
     );
-    assert_eq!(resolve_config_path_in("", &cwd, Some(&udir)), udir.join("proxy429").join("a.json"));
+    assert_eq!(
+        resolve_config_path_in("", &cwd, Some(&udir)),
+        udir.join("proxy429").join("a.json")
+    );
 
     // 4. active-config.txt pointing to an existing file beats alphabetical first.
     write_active_config_state_in(&udir.join("proxy429").join("b.json")).unwrap();
@@ -2166,7 +2622,10 @@ fn extra_resolve_config_path_priorities_and_state_files() {
         read_active_config_state_in(&udir.join("proxy429")),
         udir.join("proxy429").join("b.json").to_string_lossy()
     );
-    assert_eq!(resolve_config_path_in("", &cwd, Some(&udir)), udir.join("proxy429").join("b.json"));
+    assert_eq!(
+        resolve_config_path_in("", &cwd, Some(&udir)),
+        udir.join("proxy429").join("b.json")
+    );
 
     // Stale active-config.txt (deleted target) falls back to alphabetical.
     assert_eq!(
@@ -2175,7 +2634,10 @@ fn extra_resolve_config_path_priorities_and_state_files() {
     );
     fs::remove_file(udir.join("proxy429").join("b.json")).unwrap();
     assert_eq!(read_active_config_state_in(&udir.join("proxy429")), "");
-    assert_eq!(resolve_config_path_in("", &cwd, Some(&udir)), udir.join("proxy429").join("a.json"));
+    assert_eq!(
+        resolve_config_path_in("", &cwd, Some(&udir)),
+        udir.join("proxy429").join("a.json")
+    );
 
     // 5. <cwd>/config.json existing beats user dir.
     let cwd_cfg = cwd.join("config.json");
@@ -2184,7 +2646,10 @@ fn extra_resolve_config_path_priorities_and_state_files() {
 
     // user_config_dir None without cwd config -> "config.json".
     fs::remove_file(&cwd_cfg).unwrap();
-    assert_eq!(resolve_config_path_in("", &cwd, None), PathBuf::from("config.json"));
+    assert_eq!(
+        resolve_config_path_in("", &cwd, None),
+        PathBuf::from("config.json")
+    );
 }
 
 #[test]
@@ -2214,7 +2679,10 @@ fn extra_config_state_rename_warnings_and_program_settings_bytes() {
     assert!(Arc::ptr_eq(&st.current().unwrap(), &arc));
 
     st.set_config_warnings(vec!["k1".into(), "k2".into()]);
-    assert_eq!(st.get_config_warnings(), vec!["k1".to_string(), "k2".to_string()]);
+    assert_eq!(
+        st.get_config_warnings(),
+        vec!["k1".to_string(), "k2".to_string()]
+    );
     st.set_config_warnings(Vec::new());
     assert!(st.get_config_warnings().is_empty());
 
@@ -2228,7 +2696,10 @@ fn extra_config_state_rename_warnings_and_program_settings_bytes() {
     // CRLF normalized to LF; comment preserved; trailing blank lines stripped when appending.
     fs::write(&ps, b"# comment\r\nother = 1\r\n\r\n\r\n").unwrap();
     st.write_program_setting("ui-lang", "zh").unwrap();
-    assert_eq!(fs::read_to_string(&ps).unwrap(), "# comment\nother = 1\nui-lang=zh\n");
+    assert_eq!(
+        fs::read_to_string(&ps).unwrap(),
+        "# comment\nother = 1\nui-lang=zh\n"
+    );
 
     // Duplicate key lines each match Go's loop (every matching line replaced in place, no dedup).
     fs::write(&ps, b"a=1\nb=2\na=3\n").unwrap();
@@ -2246,7 +2717,8 @@ fn extra_config_state_rename_warnings_and_program_settings_bytes() {
 
 #[test]
 fn extra_program_settings_match_all_368_go_oracle_cases() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/program_settings_cases.jsonl");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/program_settings_cases.jsonl");
     let data = fs::read_to_string(&path).expect("committed program-settings oracle fixture");
     let mut cases_run = 0usize;
     for line in data.lines() {
@@ -2257,7 +2729,9 @@ fn extra_program_settings_match_all_368_go_oracle_cases() {
         let v: Value = serde_json::from_str(line).unwrap();
         let init = v.get("init_b64").and_then(|x| x.as_str()).unwrap_or("");
         use base64::Engine;
-        let init_bytes = base64::engine::general_purpose::STANDARD.decode(init).unwrap();
+        let init_bytes = base64::engine::general_purpose::STANDARD
+            .decode(init)
+            .unwrap();
         let dir = tempfile::TempDir::new().unwrap();
         let ps = dir.path().join("program-settings.txt");
         let exists_init = v.get("exists").and_then(|x| x.as_bool()).unwrap_or(true);
@@ -2269,10 +2743,15 @@ fn extra_program_settings_match_all_368_go_oracle_cases() {
         write_program_setting_in(&ps, key, val).unwrap();
         let got_bytes = fs::read(&ps).unwrap();
         let want_b64 = v.get("out_b64").and_then(|x| x.as_str()).unwrap_or("");
-        let want_bytes = base64::engine::general_purpose::STANDARD.decode(want_b64).unwrap();
+        let want_bytes = base64::engine::general_purpose::STANDARD
+            .decode(want_b64)
+            .unwrap();
         assert_eq!(got_bytes, want_bytes, "ps oracle case failed for {line}");
     }
-    assert_eq!(cases_run, 368, "all 368 Go WriteProgramSetting oracle cases must run");
+    assert_eq!(
+        cases_run, 368,
+        "all 368 Go WriteProgramSetting oracle cases must run"
+    );
 }
 
 #[test]
@@ -2289,7 +2768,9 @@ fn extra_parallel_config_state_isolation_across_threads() {
                 fs::write(&p, b"{}").unwrap();
                 let st = Arc::new(ConfigState::new());
                 st.set_current_path(&p);
-                st.store(must_parse_lazy(&format!(r#"{{"upstream":"http://{tag}"}}"#)));
+                st.store(must_parse_lazy(&format!(
+                    r#"{{"upstream":"http://{tag}"}}"#
+                )));
                 st.set_config_warnings(vec![tag.clone()]);
                 st.set_config_load_error(&format!("err-{tag}"));
                 st.write_program_setting("owner", &tag).unwrap();

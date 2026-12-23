@@ -22,7 +22,10 @@ async fn recent_list(rig: &ProxyRig) -> Vec<Value> {
 
 #[test]
 fn test_extract_conv_id() {
-    let chunk = format!("{{\"role\":\"user\",\"content\":\"{}\"}},", "x".repeat(1024));
+    let chunk = format!(
+        "{{\"role\":\"user\",\"content\":\"{}\"}},",
+        "x".repeat(1024)
+    );
     let big_messages = format!(
         "\"messages\":[{}{{\"role\":\"user\",\"content\":\"尾\"}}]",
         chunk.repeat(64)
@@ -57,7 +60,11 @@ fn test_extract_conv_id() {
     ];
     for (name, body, want) in &cases {
         let got = extract_conv_id(body.as_bytes());
-        assert_eq!(got, *want, "{}: extractConvID = {:?}，期望 {:?}", name, got, want);
+        assert_eq!(
+            got, *want,
+            "{}: extractConvID = {:?}，期望 {:?}",
+            name, got, want
+        );
     }
 }
 
@@ -136,12 +143,15 @@ async fn test_recent_flights_cache_refreshed() {
     reset_stats(&rig.app);
     let key = "s1|route:a";
     let t0 = SystemTime::now();
-    rig.app.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 1,
-        conv_key: key.to_string(),
-        start: ago(t0, Duration::from_secs(180)),
-        ..Default::default()
-    }]);
+    rig.app
+        .recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 1,
+            conv_key: key.to_string(),
+            start: ago(t0, Duration::from_secs(180)),
+            ..Default::default()
+        }]);
 
     async fn call(rig: &ProxyRig) -> String {
         let list = recent_list(rig).await;
@@ -174,19 +184,47 @@ async fn test_recent_flights_cache_refreshed() {
     }
 
     let got = call(&rig).await;
-    assert!(got.contains(':'), "无在途流应为实时年龄（约 3:0x），实际 {:?}", got);
+    assert!(
+        got.contains(':'),
+        "无在途流应为实时年龄（约 3:0x），实际 {:?}",
+        got
+    );
     register(&rig, 90, "s1", "route:a", 2, t0, 1);
     let got = call(&rig).await;
-    assert!(got.contains(':'), "黄灯在途流不应触发冻结显示，实际 {:?}", got);
+    assert!(
+        got.contains(':'),
+        "黄灯在途流不应触发冻结显示，实际 {:?}",
+        got
+    );
     register(&rig, 91, "other", "route:a", 3, t0, 1);
     let got = call(&rig).await;
-    assert!(got.contains(':'), "异键绿灯在途流不应触发冻结显示，实际 {:?}", got);
-    register(&rig, 92, "s1", "route:a", 3, ago(t0, Duration::from_secs(40)), 1);
+    assert!(
+        got.contains(':'),
+        "异键绿灯在途流不应触发冻结显示，实际 {:?}",
+        got
+    );
+    register(
+        &rig,
+        92,
+        "s1",
+        "route:a",
+        3,
+        ago(t0, Duration::from_secs(40)),
+        1,
+    );
     let got = call(&rig).await;
-    assert_eq!(got, "[2:20]", "同键绿灯在途流应冻结显示 [2:20]，实际 {:?}", got);
+    assert_eq!(
+        got, "[2:20]",
+        "同键绿灯在途流应冻结显示 [2:20]，实际 {:?}",
+        got
+    );
     rig.app.recorder.flights.unregister(92);
     let got = call(&rig).await;
-    assert!(got.contains(':'), "在途流结束后应恢复实时递增，实际 {:?}", got);
+    assert!(
+        got.contains(':'),
+        "在途流结束后应恢复实时递增，实际 {:?}",
+        got
+    );
     rig.app.recorder.flights.unregister(90);
     rig.app.recorder.flights.unregister(91);
 }
@@ -239,7 +277,9 @@ async fn test_recent_flights_cache_age_superseded_bracket() {
         );
         finals.insert(
             id,
-            r.get("cacheAgeFinal").and_then(|v| v.as_bool()).unwrap_or(false),
+            r.get("cacheAgeFinal")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         );
     }
     let age = |id: u64| ages.get(&id).cloned().unwrap_or_default();
@@ -325,7 +365,9 @@ async fn test_recent_flights_cache_age_follows_lineage() {
         );
         finals.insert(
             id,
-            r.get("cacheAgeFinal").and_then(|v| v.as_bool()).unwrap_or(false),
+            r.get("cacheAgeFinal")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         );
     }
     let age = |id: u64| ages.get(&id).cloned().unwrap_or_default();
@@ -361,12 +403,15 @@ async fn test_recent_flights_cache_age_bracket_continuity() {
     let rig = ProxyRig::new();
     reset_stats(&rig.app);
     let t0 = SystemTime::now();
-    rig.app.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 1,
-        conv_key: "s1|route:a".to_string(),
-        start: ago(t0, Duration::from_secs(180)),
-        ..Default::default()
-    }]);
+    rig.app
+        .recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 1,
+            conv_key: "s1|route:a".to_string(),
+            start: ago(t0, Duration::from_secs(180)),
+            ..Default::default()
+        }]);
     let f = Flight::new(
         2,
         ago(t0, Duration::from_secs(180)) + Duration::from_secs(40),
@@ -388,7 +433,9 @@ async fn test_recent_flights_cache_age_bracket_continuity() {
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .to_string(),
-                    r.get("cacheAgeFinal").and_then(|v| v.as_bool()).unwrap_or(false),
+                    r.get("cacheAgeFinal")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
                 );
             }
         }
@@ -403,13 +450,16 @@ async fn test_recent_flights_cache_age_bracket_continuity() {
         fin
     );
     rig.app.recorder.flights.unregister(2);
-    rig.app.recorder.finished.append_row_for_test(FinishedFlight {
-        id: 2,
-        conv_key: "s1|route:a".to_string(),
-        start: f.start,
-        last_flight: 1,
-        ..Default::default()
-    });
+    rig.app
+        .recorder
+        .finished
+        .append_row_for_test(FinishedFlight {
+            id: 2,
+            conv_key: "s1|route:a".to_string(),
+            start: f.start,
+            last_flight: 1,
+            ..Default::default()
+        });
     let (got, fin) = call(&rig).await;
     assert!(
         !(got != "[0:40]" || !fin),
@@ -424,12 +474,15 @@ async fn test_recent_flights_cache_age_no_negative() {
     let rig = ProxyRig::new();
     reset_stats(&rig.app);
     let t0 = SystemTime::now();
-    rig.app.recorder.finished.replace_rows_for_test(vec![FinishedFlight {
-        id: 1,
-        conv_key: "s1|route:a".to_string(),
-        start: ago(t0, Duration::from_secs(60)),
-        ..Default::default()
-    }]);
+    rig.app
+        .recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 1,
+            conv_key: "s1|route:a".to_string(),
+            start: ago(t0, Duration::from_secs(60)),
+            ..Default::default()
+        }]);
     let f = Flight::new(93, ago(t0, Duration::from_secs(600)));
     f.with_inner(|i| {
         i.conv_id = "s1".to_string();
@@ -453,7 +506,11 @@ async fn test_recent_flights_cache_age_no_negative() {
         "在途流早于锚行开始时不应冻结（更不能为负），实际 {:?}",
         got
     );
-    assert!(got.contains(':'), "应显示实时年龄（约 1:0x），实际 {:?}", got);
+    assert!(
+        got.contains(':'),
+        "应显示实时年龄（约 1:0x），实际 {:?}",
+        got
+    );
     rig.app.recorder.flights.unregister(93);
 }
 
@@ -491,7 +548,8 @@ fn test_trim_finished_locked_user_example_14_keep_10_protect_s2_11_rows() {
     for (i, ff) in rows[1..].iter().enumerate() {
         let want_id = (i as u64) + 4;
         assert_eq!(
-            ff.id, want_id,
+            ff.id,
+            want_id,
             "finished[{}].id = {}，期望 {}",
             i + 1,
             ff.id,
@@ -586,11 +644,7 @@ fn test_obs_key_of() {
     assert_eq!(got, "", "upstreamKey 空应返回空，实际 {:?}", got);
     f.set_upstream_key("https://api.x.com|model-a");
     let got = key_of(&f);
-    assert_eq!(
-        got, "sid-1|https://api.x.com|model-a",
-        "配对键 = {:?}",
-        got
-    );
+    assert_eq!(got, "sid-1|https://api.x.com|model-a", "配对键 = {:?}", got);
     f.set_conv_id(&"x".repeat(600));
     let got = key_of(&f);
     assert_eq!(
@@ -605,18 +659,106 @@ fn test_obs_key_of() {
 #[test]
 fn test_classify_cache_observation() {
     let cases: [(&str, i64, i64, i64, i64, i64, i32); 12] = [
-        ("存活：命中率 100%", 2000, 5000, 100, 0, ns_minutes(5), OBS_ALIVE),
-        ("存活：命中率恰 95% 边界（总量 2000）", 2000, 1900, 100, 0, ns_minutes(3), OBS_ALIVE),
-        ("中间地带 94% 不观测", 2000, 1880, 120, 0, ns_minutes(3), OBS_NONE),
-        ("中间地带 60% 不观测", 1000, 1200, 800, 0, ns_minutes(5), OBS_NONE),
-        ("死亡：前条命中过 + 后条零命中", 1000, 0, 3000, 0, ns_minutes(8), OBS_DEAD),
-        ("死亡：残留命中 20% 也算（系统提示词缓存）", 1000, 400, 1600, 0, ns_minutes(8), OBS_DEAD),
-        ("命中率恰 50% 边界不观测", 1000, 1000, 1000, 0, ns_minutes(8), OBS_NONE),
-        ("前条未命中过的零命中不算死亡（前条没写过缓存）", 0, 0, 3000, 0, ns_minutes(8), OBS_NONE),
-        ("体量不足 1024 不观测（命中率虽达标，总体量 1000）", 1000, 950, 50, 0, ns_minutes(5), OBS_NONE),
+        (
+            "存活：命中率 100%",
+            2000,
+            5000,
+            100,
+            0,
+            ns_minutes(5),
+            OBS_ALIVE,
+        ),
+        (
+            "存活：命中率恰 95% 边界（总量 2000）",
+            2000,
+            1900,
+            100,
+            0,
+            ns_minutes(3),
+            OBS_ALIVE,
+        ),
+        (
+            "中间地带 94% 不观测",
+            2000,
+            1880,
+            120,
+            0,
+            ns_minutes(3),
+            OBS_NONE,
+        ),
+        (
+            "中间地带 60% 不观测",
+            1000,
+            1200,
+            800,
+            0,
+            ns_minutes(5),
+            OBS_NONE,
+        ),
+        (
+            "死亡：前条命中过 + 后条零命中",
+            1000,
+            0,
+            3000,
+            0,
+            ns_minutes(8),
+            OBS_DEAD,
+        ),
+        (
+            "死亡：残留命中 20% 也算（系统提示词缓存）",
+            1000,
+            400,
+            1600,
+            0,
+            ns_minutes(8),
+            OBS_DEAD,
+        ),
+        (
+            "命中率恰 50% 边界不观测",
+            1000,
+            1000,
+            1000,
+            0,
+            ns_minutes(8),
+            OBS_NONE,
+        ),
+        (
+            "前条未命中过的零命中不算死亡（前条没写过缓存）",
+            0,
+            0,
+            3000,
+            0,
+            ns_minutes(8),
+            OBS_NONE,
+        ),
+        (
+            "体量不足 1024 不观测（命中率虽达标，总体量 1000）",
+            1000,
+            950,
+            50,
+            0,
+            ns_minutes(5),
+            OBS_NONE,
+        ),
         ("间隔为零不观测", 1000, 5000, 100, 0, 0, OBS_NONE),
-        ("间隔为负不观测", 1000, 5000, 100, 0, -ns_minutes(1), OBS_NONE),
-        ("体量不足优先于死亡判定", 1000, 0, 500, 0, ns_minutes(8), OBS_NONE),
+        (
+            "间隔为负不观测",
+            1000,
+            5000,
+            100,
+            0,
+            -ns_minutes(1),
+            OBS_NONE,
+        ),
+        (
+            "体量不足优先于死亡判定",
+            1000,
+            0,
+            500,
+            0,
+            ns_minutes(8),
+            OBS_NONE,
+        ),
     ];
     for (name, prev_cr, cur_cr, cur_in, cur_cc, interval_ns, want) in cases {
         let (got, got_iv) =
@@ -662,8 +804,18 @@ fn test_record_cache_obs_locked() {
 
     {
         let e = &map["u|m"];
-        assert_eq!(e.alive_max_ns, ns_minutes(9), "aliveMax = {}，期望 9min", e.alive_max_ns);
-        assert_eq!(e.dead_min_ns, ns_minutes(20), "deadMin = {}，期望 20min", e.dead_min_ns);
+        assert_eq!(
+            e.alive_max_ns,
+            ns_minutes(9),
+            "aliveMax = {}，期望 9min",
+            e.alive_max_ns
+        );
+        assert_eq!(
+            e.dead_min_ns,
+            ns_minutes(20),
+            "deadMin = {}，期望 20min",
+            e.dead_min_ns
+        );
         assert_eq!(e.samples, 5, "samples = {}，期望 5", e.samples);
         let e2 = &map["u2|m2"];
         assert!(
@@ -709,11 +861,7 @@ fn test_record_cache_obs_locked() {
             e.dead_min_ns
         );
         assert_eq!(e.samples, 2, "不矛盾观测后 samples = {}，期望 2", e.samples);
-        assert_eq!(
-            e.alive_at,
-            Some(stale),
-            "新增死亡观测不应动下界形成时间"
-        );
+        assert_eq!(e.alive_at, Some(stale), "新增死亡观测不应动下界形成时间");
         assert!(e.dead_at.is_some(), "上界成立应记上界形成时间 deadAt");
     }
 
@@ -731,7 +879,11 @@ fn test_record_cache_obs_locked() {
             e.alive_at.is_none(),
             "下界作废重测时其形成时间应清零（界不存在则形成时间不存在）"
         );
-        assert_eq!(e.samples, 1, "再次交叉作废后 samples = {}，期望 1", e.samples);
+        assert_eq!(
+            e.samples, 1,
+            "再次交叉作废后 samples = {}，期望 1",
+            e.samples
+        );
         assert!(
             e.dead_at.map_or(false, |t| t > stale),
             "上界压低应重置上界形成时间"
@@ -784,10 +936,7 @@ fn test_snapshot_cache_obs() {
             dead_at: None,
         },
     );
-    rig.app
-        .recorder
-        .finished
-        .replace_cache_obs_for_test(map);
+    rig.app.recorder.finished.replace_cache_obs_for_test(map);
     let got = rig
         .app
         .recorder

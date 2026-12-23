@@ -150,8 +150,9 @@ pub async fn serve_next_handler(
 pub async fn serve_custom_handler<F, Fut>(app: &Arc<p429_proxy::AppState>, f: F) -> RunningServer
 where
     F: Fn(ProxyRequest) -> Fut + Send + Sync + 'static,
-    Fut: std::future::Future<Output = Result<p429_pipeline::ProxyResponse, p429_pipeline::ProxyError>>
-        + Send
+    Fut: std::future::Future<
+            Output = Result<p429_pipeline::ProxyResponse, p429_pipeline::ProxyError>,
+        > + Send
         + 'static,
 {
     let next: NextHandler = Arc::new(move |req: ProxyRequest| Box::pin(f(req)));
@@ -227,7 +228,8 @@ pub async fn serve_responses_router(app: &Arc<p429_proxy::AppState>) -> RunningS
 
 /// Go `httptest.NewServer(http.HandlerFunc(translate.ChatCompletionsHandler(handler)))`.
 pub async fn serve_chat_lane(app: &Arc<p429_proxy::AppState>) -> RunningServer {
-    let next = p429_translate::chat_completions_handler(app.translate.clone(), main_next_handler(app));
+    let next =
+        p429_translate::chat_completions_handler(app.translate.clone(), main_next_handler(app));
     serve_next_handler(app, next).await
 }
 

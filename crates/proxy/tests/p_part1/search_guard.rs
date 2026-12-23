@@ -9,8 +9,7 @@ use p429_proxy::last_user_message_text;
 
 #[test]
 fn test_only_empty_search_results() {
-    let non_empty =
-        r#"[{"type":"web_search_tool_result_content","url":"https://example.com","title":"result"}]"#;
+    let non_empty = r#"[{"type":"web_search_tool_result_content","url":"https://example.com","title":"result"}]"#;
     // (name, raw, want)
     let cases: Vec<(&str, String, bool)> = vec![
         ("one empty", search_guard_result_sse("[]"), true),
@@ -58,7 +57,10 @@ fn test_only_empty_search_results() {
     ];
     for (name, raw, want) in cases {
         let got = only_empty_search_results(raw.as_bytes());
-        assert_eq!(got, want, "{name}: onlyEmptySearchResults() = {got}, want {want} (raw: {raw:?})");
+        assert_eq!(
+            got, want,
+            "{name}: onlyEmptySearchResults() = {got}, want {want} (raw: {raw:?})"
+        );
     }
 }
 
@@ -86,7 +88,10 @@ fn test_synthesize_search_guard_sse() {
         r#""output_tokens":42"#,
         SEARCH_GUARD_FIXED_TEXT,
     ] {
-        assert!(text.contains(want), "synthetic stream missing {want:?}:\n{text}");
+        assert!(
+            text.contains(want),
+            "synthetic stream missing {want:?}:\n{text}"
+        );
     }
     assert!(
         !text.contains("web_search_tool_result") && !text.contains("thinking_delta"),
@@ -116,7 +121,12 @@ fn test_synthesize_search_guard_sse() {
             fixed_text.push_str(piece);
         }
         if typ == "message_delta" {
-            delta_usage = Some(ev["usage"].as_object().expect("usage must be an object").clone());
+            delta_usage = Some(
+                ev["usage"]
+                    .as_object()
+                    .expect("usage must be an object")
+                    .clone(),
+            );
         }
         events.push(typ);
     }
@@ -160,8 +170,18 @@ fn test_effective_search_guard_base_rule() {
         ("route off direct", Some(false), None, false),
         ("inherit fallback on", None, Some(true), true),
         ("inherit fallback off", None, Some(false), false),
-        ("route on overrides fallback off", Some(true), Some(false), true),
-        ("route off overrides fallback on", Some(false), Some(true), false),
+        (
+            "route on overrides fallback off",
+            Some(true),
+            Some(false),
+            true,
+        ),
+        (
+            "route off overrides fallback on",
+            Some(false),
+            Some(true),
+            false,
+        ),
     ];
     for &(name, route, fallback, want) in cases {
         let rr = RouteRule {
@@ -173,7 +193,10 @@ fn test_effective_search_guard_base_rule() {
             ..Default::default()
         };
         let got = effective_search_guard(Some(&base), Some(&rr), Some(&sf));
-        assert_eq!(got, want, "{name}: effectiveSearchGuard() = {got}, want {want}");
+        assert_eq!(
+            got, want,
+            "{name}: effectiveSearchGuard() = {got}, want {want}"
+        );
     }
     assert!(
         !effective_search_guard(Some(&base), None, None),
@@ -195,8 +218,9 @@ fn test_search_guard_json_option_name() {
         "noBullshitOnEmptyStandaloneSearch:true did not enable the route guard"
     );
 
-    let fallback: SearchRoute = serde_json::from_str(r#"{"noBullshitOnEmptyStandaloneSearch":false}"#)
-        .unwrap_or_else(|e| panic!("unmarshal fallback option: {e}"));
+    let fallback: SearchRoute =
+        serde_json::from_str(r#"{"noBullshitOnEmptyStandaloneSearch":false}"#)
+            .unwrap_or_else(|e| panic!("unmarshal fallback option: {e}"));
     assert_eq!(
         fallback.no_bullshit_on_empty_standalone_search,
         Some(false),
@@ -220,7 +244,12 @@ async fn test_search_guard_marker_keeps_request_body() {
     };
     let (out, bodies, _route_called, _recent) =
         run_search_e2e_full(&rig, rr, None, true, SEARCH_SUBAGENT_REQ, None).await;
-    assert_eq!(bodies.len(), 1, "route upstream should receive one POST, got {}", bodies.len());
+    assert_eq!(
+        bodies.len(),
+        1,
+        "route upstream should receive one POST, got {}",
+        bodies.len()
+    );
     let got = last_user_message_text(&bodies[0]);
     let want = last_user_message_text(SEARCH_SUBAGENT_REQ.as_bytes());
     assert_eq!(
@@ -245,7 +274,12 @@ async fn test_search_guard_marker_body_byte_identical() {
     };
     let (_out, bodies, _route_called, _recent) =
         run_search_e2e_full(&rig, rr, None, true, SEARCH_SUBAGENT_REQ, None).await;
-    assert_eq!(bodies.len(), 1, "route upstream should receive one POST, got {}", bodies.len());
+    assert_eq!(
+        bodies.len(),
+        1,
+        "route upstream should receive one POST, got {}",
+        bodies.len()
+    );
     assert_eq!(
         bodies[0].as_slice(),
         SEARCH_SUBAGENT_REQ.as_bytes(),
@@ -272,7 +306,12 @@ async fn test_search_guard_leaves_summary_injection_alone() {
     };
     let (_out, bodies, _route_called, _recent) =
         run_search_e2e_full(&rig, rr, None, true, SEARCH_SUBAGENT_REQ, None).await;
-    assert_eq!(bodies.len(), 1, "route upstream should receive one POST, got {}", bodies.len());
+    assert_eq!(
+        bodies.len(),
+        1,
+        "route upstream should receive one POST, got {}",
+        bodies.len()
+    );
     let sent = String::from_utf8_lossy(&bodies[0]).into_owned();
     assert!(
         sent.contains("The user's original question (the search intent) is"),
@@ -337,7 +376,12 @@ async fn test_search_guard_no_marker_leaves_body_alone() {
     };
     let (_out, bodies, _route_called, _recent) =
         run_search_e2e_full(&rig, rr, None, true, body, None).await;
-    assert_eq!(bodies.len(), 1, "route upstream should receive one POST, got {}", bodies.len());
+    assert_eq!(
+        bodies.len(),
+        1,
+        "route upstream should receive one POST, got {}",
+        bodies.len()
+    );
     let got = last_user_message_text(&bodies[0]);
     assert_eq!(
         got, "search without the subagent marker",
@@ -362,9 +406,15 @@ async fn test_search_guard_from_legacy_config_file() {
     let rig = ProxyRig::new();
     let p = rig.temp.write_named("legacy.json", LEGACY_CFG);
     let (c, warns) = load_config(&p).unwrap_or_else(|e| {
-        panic!("a legacy-spelled config must still load (this is what made the app unopenable): {e}")
+        panic!(
+            "a legacy-spelled config must still load (this is what made the app unopenable): {e}"
+        )
     });
-    assert_eq!(warns.len(), 1, "expected one migration warning, got {warns:?}");
+    assert_eq!(
+        warns.len(),
+        1,
+        "expected one migration warning, got {warns:?}"
+    );
 
     let rr = c.routes[0].clone();
     let upstream_sse = search_guard_upstream_sse("[]", SEARCH_GUARD_FABRICATED_ANSWER);
@@ -391,5 +441,8 @@ async fn test_search_guard_from_legacy_config_file() {
         "fabricated answer leaked: {}",
         got.client
     );
-    assert!(got.flight.search_guard, "flight should carry the empty-search badge");
+    assert!(
+        got.flight.search_guard,
+        "flight should carry the empty-search badge"
+    );
 }

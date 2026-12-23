@@ -115,7 +115,10 @@ fn test_search_marker_query() {
     ];
     for &(name, body, want) in cases {
         let got = p429_proxy::search_marker_query(body.as_bytes());
-        assert_eq!(got, want, "{name}: searchMarkerQuery = {got:?}, want {want:?}");
+        assert_eq!(
+            got, want,
+            "{name}: searchMarkerQuery = {got:?}, want {want:?}"
+        );
     }
 }
 
@@ -129,8 +132,8 @@ fn test_inject_after_marker_string_form() {
     let instr = "Line1\nLine2 \"quoted\"";
     let (out, ok) = p429_proxy::inject_after_marker(input.as_bytes(), instr);
     assert!(ok, "injectAfterMarker 应成功");
-    let m: Value = serde_json::from_slice(&out)
-        .unwrap_or_else(|e| panic!("注入后不是合法 JSON: {e}"));
+    let m: Value =
+        serde_json::from_slice(&out).unwrap_or_else(|e| panic!("注入后不是合法 JSON: {e}"));
     let content = m["messages"]
         .as_array()
         .and_then(|a| a.first())
@@ -530,9 +533,9 @@ fn test_summary_level_config() {
         ("mid", "medium-detail"),
         ("high", "detailed comprehensive"),
         ("HIGH", "detailed comprehensive"), // Case-insensitive
-        ("max", "verbatim"),               // max: full restatement of steps/methods/code/formulas
-        ("full", "verbatim"),              // full equals max
-        ("unknown", "short plaintext"),    // Unknown falls back to low
+        ("max", "verbatim"),                // max: full restatement of steps/methods/code/formulas
+        ("full", "verbatim"),               // full equals max
+        ("unknown", "short plaintext"),     // Unknown falls back to low
     ];
     for &(level, want_key) in cases {
         let instr = p429_proxy::summary_level_config(level, "测试查询");
@@ -678,12 +681,11 @@ async fn test_search_fallback_no_force() {
         "上游应只收到 1 个 POST，实收 {}",
         bodies.len()
     );
-    let want = SEARCH_SUBAGENT_REQ
-        .replacen(
-            r#""model":"claude-opus-4-8""#,
-            r#""model":"kimi-for-coding""#,
-            1,
-        );
+    let want = SEARCH_SUBAGENT_REQ.replacen(
+        r#""model":"claude-opus-4-8""#,
+        r#""model":"kimi-for-coding""#,
+        1,
+    );
     assert_eq!(
         bodies[0].as_slice(),
         want.as_bytes(),

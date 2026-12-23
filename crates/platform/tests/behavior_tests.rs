@@ -3,8 +3,8 @@
 use axum::extract::ConnectInfo;
 use p429_platform::{
     detect_lang_from_env, detect_lang_from_locale, detect_system_lang_os, is_local_axum,
-    is_local_remote, no_proxy_covers_loopback, proxy_override_covers_loopback, reg_query_value_data,
-    scutil_proxy_enabled, OsSystemProbe, PlatformState, SystemProbe,
+    is_local_remote, no_proxy_covers_loopback, proxy_override_covers_loopback,
+    reg_query_value_data, scutil_proxy_enabled, OsSystemProbe, PlatformState, SystemProbe,
 };
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -116,32 +116,32 @@ impl SystemProbe for MockProbe {
 fn is_local_remote_matches_go_split_host_port_edges() {
     let cases = [
         ("", false),
-        ("127.0.0.1", false),          // bare host without port fails SplitHostPort
-        ("localhost", false),          // bare localhost without port fails SplitHostPort
-        ("127.0.0.1:", true),          // Go SplitHostPort permits empty port string
-        ("localhost:", true),          // empty port permitted
-        (":8080", false),              // empty host
-        ("[::1]:", true),              // empty port on bracketed v6
-        ("::1", false),                // unbracketed colons -> tooManyColons
-        ("::1:80", false),             // unbracketed IPv6 -> tooManyColons
-        ("[::1", false),               // missing ']'
-        ("[::1]", false),              // bracketed host without ':port'
-        ("[::1]80", false),            // ']' not followed by ':'
-        ("[::1]foo:80", false),        // extra chars between ']' and last ':'
-        ("[::1]:80:90", false),        // colon after first ']:' -> tooManyColons
-        ("127.0.0.1:80:90", false),    // unbracketed extra colon in host
-        ("127.0.0.1:abc", true),       // SplitHostPort does not validate numeric port
-        ("127.0.0.1:99999", true),     // SplitHostPort does not bound port number
-        ("LOCALHOST:8080", false),     // host comparison is case-sensitive in Go
-        ("Localhost:8080", false),     // mixed case also rejected
-        ("127.:80", true),             // HasPrefix(host, "127.") semantics
-        ("127.x:80", true),            // HasPrefix(host, "127.") semantics
-        ("12.0.0.1:80", false),        // not 127. prefix
-        ("[fe80::1%lo0]:80", false),   // scoped IPv6 not equal to ::1
-        ("[::1%eth0]:80", false),      // scoped ::1 zone string not equal to "::1"
-        ("foo[bar:80", false),         // unexpected '[' in address
-        ("foo]bar:80", false),         // unexpected ']' in address
-        ("[127.0.0.1]:80", true),      // SplitHostPort strips brackets -> host "127.0.0.1"
+        ("127.0.0.1", false),       // bare host without port fails SplitHostPort
+        ("localhost", false),       // bare localhost without port fails SplitHostPort
+        ("127.0.0.1:", true),       // Go SplitHostPort permits empty port string
+        ("localhost:", true),       // empty port permitted
+        (":8080", false),           // empty host
+        ("[::1]:", true),           // empty port on bracketed v6
+        ("::1", false),             // unbracketed colons -> tooManyColons
+        ("::1:80", false),          // unbracketed IPv6 -> tooManyColons
+        ("[::1", false),            // missing ']'
+        ("[::1]", false),           // bracketed host without ':port'
+        ("[::1]80", false),         // ']' not followed by ':'
+        ("[::1]foo:80", false),     // extra chars between ']' and last ':'
+        ("[::1]:80:90", false),     // colon after first ']:' -> tooManyColons
+        ("127.0.0.1:80:90", false), // unbracketed extra colon in host
+        ("127.0.0.1:abc", true),    // SplitHostPort does not validate numeric port
+        ("127.0.0.1:99999", true),  // SplitHostPort does not bound port number
+        ("LOCALHOST:8080", false),  // host comparison is case-sensitive in Go
+        ("Localhost:8080", false),  // mixed case also rejected
+        ("127.:80", true),          // HasPrefix(host, "127.") semantics
+        ("127.x:80", true),         // HasPrefix(host, "127.") semantics
+        ("12.0.0.1:80", false),     // not 127. prefix
+        ("[fe80::1%lo0]:80", false), // scoped IPv6 not equal to ::1
+        ("[::1%eth0]:80", false),   // scoped ::1 zone string not equal to "::1"
+        ("foo[bar:80", false),      // unexpected '[' in address
+        ("foo]bar:80", false),      // unexpected ']' in address
+        ("[127.0.0.1]:80", true),   // SplitHostPort strips brackets -> host "127.0.0.1"
     ];
     for (remote, want) in cases {
         assert_eq!(is_local_remote(remote), want, "is_local_remote({remote:?})");
@@ -166,7 +166,10 @@ fn is_local_axum_handles_connect_info_variants() {
     let v6_local = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 443);
     assert!(is_local_axum(Some(&ConnectInfo(v6_local))));
 
-    let v6_other = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)), 443);
+    let v6_other = SocketAddr::new(
+        IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)),
+        443,
+    );
     assert!(!is_local_axum(Some(&ConnectInfo(v6_other))));
 
     let v4_via_ip = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
@@ -234,8 +237,14 @@ fn scutil_proxy_enabled_edge_cases() {
         (true, "h:1".to_owned())
     );
     // Wrong spacing around colon does not match exact Go prefix.
-    assert_eq!(scutil_proxy_enabled("HTTPEnable: 1\nHTTPProxy: 1.2.3.4"), (false, String::new()));
-    assert_eq!(scutil_proxy_enabled("  HTTPEnable : 1  extra"), (false, String::new()));
+    assert_eq!(
+        scutil_proxy_enabled("HTTPEnable: 1\nHTTPProxy: 1.2.3.4"),
+        (false, String::new())
+    );
+    assert_eq!(
+        scutil_proxy_enabled("  HTTPEnable : 1  extra"),
+        (false, String::new())
+    );
 }
 
 #[test]
@@ -246,20 +255,32 @@ fn reg_query_value_data_last_field_and_field_count_rules() {
         "world"
     );
     // Fewer than 3 fields never match.
-    assert_eq!(reg_query_value_data("ProxyEnable REG_DWORD", "ProxyEnable"), "");
+    assert_eq!(
+        reg_query_value_data("ProxyEnable REG_DWORD", "ProxyEnable"),
+        ""
+    );
     assert_eq!(reg_query_value_data("ProxyEnable", "ProxyEnable"), "");
     // Exactly 3 fields return third.
-    assert_eq!(reg_query_value_data("ProxyEnable XX yy", "ProxyEnable"), "yy");
-    // Name match is exact and case-sensitive.
-    assert_eq!(reg_query_value_data("proxyenable REG_DWORD 0x1", "ProxyEnable"), "");
-    assert_eq!(reg_query_value_data("proxyenable REG_DWORD 0x1", "proxyenable"), "0x1");
-    // First matching line wins when key repeated.
     assert_eq!(
-        reg_query_value_data("A T 1\nA T 2\n", "A"),
-        "1"
+        reg_query_value_data("ProxyEnable XX yy", "ProxyEnable"),
+        "yy"
     );
+    // Name match is exact and case-sensitive.
+    assert_eq!(
+        reg_query_value_data("proxyenable REG_DWORD 0x1", "ProxyEnable"),
+        ""
+    );
+    assert_eq!(
+        reg_query_value_data("proxyenable REG_DWORD 0x1", "proxyenable"),
+        "0x1"
+    );
+    // First matching line wins when key repeated.
+    assert_eq!(reg_query_value_data("A T 1\nA T 2\n", "A"), "1");
     // Tab-separated registry output.
-    assert_eq!(reg_query_value_data("\tNO_PROXY\tREG_SZ\tlocalhost\t", "NO_PROXY"), "localhost");
+    assert_eq!(
+        reg_query_value_data("\tNO_PROXY\tREG_SZ\tlocalhost\t", "NO_PROXY"),
+        "localhost"
+    );
 }
 
 #[test]
@@ -346,15 +367,27 @@ fn platform_state_lang_defaults_detector_and_isolation() {
         "zh".to_owned()
     });
     assert_eq!(state.current_ui_lang(), "en");
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "constructor must not run detector");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "constructor must not run detector"
+    );
 
     state.apply_ui_lang("zh");
     assert_eq!(state.current_ui_lang(), "zh");
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "explicit zh skips detector");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "explicit zh skips detector"
+    );
 
     state.apply_ui_lang("en");
     assert_eq!(state.current_ui_lang(), "en");
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "explicit en skips detector");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "explicit en skips detector"
+    );
 
     // Only exact lowercase "zh"/"en" are explicit; other strings fall back to detector.
     state.apply_ui_lang("ZH");
@@ -402,14 +435,19 @@ fn windows_hijack_matrix_and_short_circuit_probe_order() {
     // Gate blanks: whitespace-only listen returns (false, "") without touching probe.
     for ws in ["", " ", "\t\r\n"] {
         let p = MockProbe::new("windows").windows_proxy("127.0.0.1:7890");
-        assert_eq!(state.detect_hijack_risk_with(ws, &p), (false, String::new()));
+        assert_eq!(
+            state.detect_hijack_risk_with(ws, &p),
+            (false, String::new())
+        );
         assert!(p.calls().is_empty());
     }
 
     // Proxy off -> false, and no bypass probes queried.
-    let off = MockProbe::new("windows")
-        .env("NO_PROXY", "example.com");
-    assert_eq!(state.detect_hijack_risk_with(listen, &off), (false, String::new()));
+    let off = MockProbe::new("windows").env("NO_PROXY", "example.com");
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &off),
+        (false, String::new())
+    );
     assert_eq!(off.calls(), vec!["windows_proxy_server"]);
 
     // Proxy on, no bypass anywhere -> risk true with exact server detail.
@@ -434,15 +472,24 @@ fn windows_hijack_matrix_and_short_circuit_probe_order() {
     let env_upper = MockProbe::new("windows")
         .windows_proxy("127.0.0.1:7890")
         .env("NO_PROXY", "foo, localhost ,bar");
-    assert_eq!(state.detect_hijack_risk_with(listen, &env_upper), (false, String::new()));
-    assert_eq!(env_upper.calls(), vec!["windows_proxy_server", "env:NO_PROXY"]);
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &env_upper),
+        (false, String::new())
+    );
+    assert_eq!(
+        env_upper.calls(),
+        vec!["windows_proxy_server", "env:NO_PROXY"]
+    );
 
     // Lowercase process no_proxy consulted only when uppercase NO_PROXY non-covering.
     let env_lower = MockProbe::new("windows")
         .windows_proxy("127.0.0.1:7890")
         .env("NO_PROXY", "example.com")
         .env("no_proxy", "::1");
-    assert_eq!(state.detect_hijack_risk_with(listen, &env_lower), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &env_lower),
+        (false, String::new())
+    );
     assert_eq!(
         env_lower.calls(),
         vec!["windows_proxy_server", "env:NO_PROXY", "env:no_proxy"]
@@ -463,7 +510,10 @@ fn windows_hijack_matrix_and_short_circuit_probe_order() {
     user_env.user_no_proxy = "127.0.0.1".to_owned();
     user_env.machine_no_proxy = "*".to_owned();
     user_env.proxy_override = "<-loopback>".to_owned();
-    assert_eq!(state.detect_hijack_risk_with(listen, &user_env), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &user_env),
+        (false, String::new())
+    );
     assert_eq!(
         user_env.calls(),
         vec![
@@ -479,7 +529,10 @@ fn windows_hijack_matrix_and_short_circuit_probe_order() {
     machine_env.user_no_proxy = "example.com".to_owned();
     machine_env.machine_no_proxy = "foo, ::1".to_owned();
     machine_env.proxy_override = "<-loopback>".to_owned();
-    assert_eq!(state.detect_hijack_risk_with(listen, &machine_env), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &machine_env),
+        (false, String::new())
+    );
     assert_eq!(
         machine_env.calls(),
         vec![
@@ -506,7 +559,14 @@ fn windows_hijack_matrix_and_short_circuit_probe_order() {
         p.proxy_override = ov.to_owned();
         assert_eq!(
             state.detect_hijack_risk_with(listen, &p),
-            (want_risk, if want_risk { "192.168.1.4:7890".to_owned() } else { String::new() }),
+            (
+                want_risk,
+                if want_risk {
+                    "192.168.1.4:7890".to_owned()
+                } else {
+                    String::new()
+                }
+            ),
             "override {ov:?}"
         );
     }
@@ -527,11 +587,15 @@ fn windows_hijack_matrix_and_short_circuit_probe_order() {
 fn darwin_hijack_matrix_ignores_exceptions_list_and_process_env() {
     let state = PlatformState::new();
     let listen = "127.0.0.1:8081";
-    let on_scutil = "<dictionary> {\n  HTTPEnable : 1\n  HTTPProxy : 127.0.0.1\n  HTTPPort : 8118\n}";
+    let on_scutil =
+        "<dictionary> {\n  HTTPEnable : 1\n  HTTPProxy : 127.0.0.1\n  HTTPPort : 8118\n}";
 
     // scutil off -> false and launchd never queried.
     let off = MockProbe::new("darwin").scutil("<dictionary> {\n  HTTPEnable : 0\n}");
-    assert_eq!(state.detect_hijack_risk_with(listen, &off), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &off),
+        (false, String::new())
+    );
     assert_eq!(off.calls(), vec!["scutil_proxy"]);
 
     // HTTP on without launchd NO_PROXY -> risk true with host:port detail, even when scutil
@@ -559,7 +623,10 @@ fn darwin_hijack_matrix_ignores_exceptions_list_and_process_env() {
     let ld_upper = MockProbe::new("darwin")
         .scutil(on_scutil)
         .launchd("NO_PROXY", "foo, localhost");
-    assert_eq!(state.detect_hijack_risk_with(listen, &ld_upper), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &ld_upper),
+        (false, String::new())
+    );
     assert_eq!(
         ld_upper.calls(),
         vec!["scutil_proxy", "launchd_env:NO_PROXY"]
@@ -570,7 +637,10 @@ fn darwin_hijack_matrix_ignores_exceptions_list_and_process_env() {
         .scutil(on_scutil)
         .launchd("NO_PROXY", "example.com")
         .launchd("no_proxy", "*");
-    assert_eq!(state.detect_hijack_risk_with(listen, &ld_lower), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &ld_lower),
+        (false, String::new())
+    );
     assert_eq!(
         ld_lower.calls(),
         vec![
@@ -597,7 +667,10 @@ fn linux_and_default_hijack_matrix_env_priority_and_exact_nonempty() {
 
     // No proxy env set -> false (NO_PROXY state irrelevant).
     let none = MockProbe::new("linux").env("NO_PROXY", "example.com");
-    assert_eq!(state.detect_hijack_risk_with(listen, &none), (false, String::new()));
+    assert_eq!(
+        state.detect_hijack_risk_with(listen, &none),
+        (false, String::new())
+    );
     assert_eq!(
         none.calls(),
         vec![
@@ -611,7 +684,14 @@ fn linux_and_default_hijack_matrix_env_priority_and_exact_nonempty() {
     );
 
     // Each proxy variable individually yields its own exact "env <NAME>" detail.
-    for key in ["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"] {
+    for key in [
+        "https_proxy",
+        "HTTPS_PROXY",
+        "http_proxy",
+        "HTTP_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ] {
         let p = MockProbe::new("linux").env(key, "http://proxy.example:8080");
         assert_eq!(
             state.detect_hijack_risk_with(listen, &p),
@@ -637,7 +717,11 @@ fn linux_and_default_hijack_matrix_env_priority_and_exact_nonempty() {
     );
 
     // NO_PROXY or lowercase no_proxy covering loopback suppresses risk.
-    for (np_key, np_val) in [("NO_PROXY", "127.0.0.1"), ("no_proxy", "foo, ::1"), ("NO_PROXY", "*")] {
+    for (np_key, np_val) in [
+        ("NO_PROXY", "127.0.0.1"),
+        ("no_proxy", "foo, ::1"),
+        ("NO_PROXY", "*"),
+    ] {
         let p = MockProbe::new("linux")
             .env("all_proxy", "socks5://127.0.0.1:1080")
             .env(np_key, np_val);
@@ -675,12 +759,18 @@ fn detect_hijack_risk_with_is_pure_and_instances_isolated() {
         a.detect_hijack_risk_with("127.0.0.1:8081", &armed),
         (true, "127.0.0.1:7890".to_owned())
     );
-    assert!(!a.proxy_hijack_risk(), "detect_hijack_risk_with must not store risk flag");
+    assert!(
+        !a.proxy_hijack_risk(),
+        "detect_hijack_risk_with must not store risk flag"
+    );
     assert_eq!(a.proxy_hijack_detail(), "");
 
     a.dismiss_proxy_hijack();
     assert!(a.proxy_hijack_dismissed());
-    assert!(!b.proxy_hijack_dismissed(), "dismissal never leaks across instances");
+    assert!(
+        !b.proxy_hijack_dismissed(),
+        "dismissal never leaks across instances"
+    );
     assert!(!b.proxy_hijack_risk());
 }
 
@@ -705,10 +795,13 @@ async fn watch_proxy_hijack_first_tick_immediate_and_self_cancels() {
         state.watch_proxy_hijack(listen_fn, probe, token.clone()),
     )
     .await
-    .expect("watchdog must return promptly once cancelled")
-    ;
+    .expect("watchdog must return promptly once cancelled");
 
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "exactly one immediate tick before sleep");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "exactly one immediate tick before sleep"
+    );
     assert!(state.proxy_hijack_risk());
     assert_eq!(state.proxy_hijack_detail(), "127.0.0.1:7890");
 }
@@ -763,18 +856,15 @@ async fn watch_proxy_hijack_gate_skips_probes_and_pre_cancelled_skips_all() {
 async fn watch_proxy_hijack_spawned_task_observable_and_cancellable() {
     let state = Arc::new(PlatformState::new());
     let token = CancellationToken::new();
-    let probe: Arc<dyn SystemProbe> =
-        Arc::new(MockProbe::new("darwin").scutil("HTTPEnable : 1\nHTTPProxy : 10.1.2.3\nHTTPPort : 7890"));
+    let probe: Arc<dyn SystemProbe> = Arc::new(
+        MockProbe::new("darwin").scutil("HTTPEnable : 1\nHTTPProxy : 10.1.2.3\nHTTPPort : 7890"),
+    );
 
     let state_worker = state.clone();
     let token_worker = token.clone();
     let handle = tokio::spawn(async move {
         state_worker
-            .watch_proxy_hijack(
-                || "localhost:9090".to_owned(),
-                probe,
-                token_worker,
-            )
+            .watch_proxy_hijack(|| "localhost:9090".to_owned(), probe, token_worker)
             .await;
     });
 
@@ -812,8 +902,7 @@ fn public_api_signatures_match_04_platform_contract() {
     let _: fn() -> &'static str = detect_system_lang_os;
     let _: fn() -> PlatformState = PlatformState::new;
     let _: fn() -> PlatformState = PlatformState::default;
-    let _: fn(fn() -> String) -> PlatformState =
-        |f| PlatformState::with_lang_detector(f);
+    let _: fn(fn() -> String) -> PlatformState = |f| PlatformState::with_lang_detector(f);
     let _: fn(&PlatformState, &str) = PlatformState::apply_ui_lang;
     let _: fn(&PlatformState) -> String = PlatformState::current_ui_lang;
     let _: fn(&PlatformState) -> bool = PlatformState::proxy_hijack_risk;
@@ -827,5 +916,12 @@ fn public_api_signatures_match_04_platform_contract() {
     fn assert_env_fn<T: Fn(&str) -> Option<String>>(lookup: T) -> &'static str {
         detect_lang_from_env(lookup)
     }
-    assert_eq!(assert_env_fn(|k| if k == "LANG" { Some("zh_CN".into()) } else { None }), "zh");
+    assert_eq!(
+        assert_env_fn(|k| if k == "LANG" {
+            Some("zh_CN".into())
+        } else {
+            None
+        }),
+        "zh"
+    );
 }

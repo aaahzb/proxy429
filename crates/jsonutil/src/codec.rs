@@ -303,9 +303,16 @@ pub(crate) fn format_go_float(f: f64) -> String {
     let num = Number::from_f64(f).unwrap();
     let ryu_str = num.to_string();
     let negative = ryu_str.starts_with('-');
-    let unsigned = if negative { &ryu_str[1..] } else { &ryu_str[..] };
+    let unsigned = if negative {
+        &ryu_str[1..]
+    } else {
+        &ryu_str[..]
+    };
     let (mant_part, exp_part) = match unsigned.find(['e', 'E']) {
-        Some(p) => (&unsigned[..p], unsigned[p + 1..].parse::<i32>().unwrap_or(0)),
+        Some(p) => (
+            &unsigned[..p],
+            unsigned[p + 1..].parse::<i32>().unwrap_or(0),
+        ),
         None => (unsigned, 0),
     };
     let point_idx = mant_part.find('.').unwrap_or(mant_part.len());

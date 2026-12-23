@@ -5,7 +5,9 @@ use serde_json::{json, Map, Value};
 
 use p429_jsonutil::parse_go_value;
 
-use crate::responses_tools::{canonical_json_value, tool_call_item_from_registry, tool_call_item_id, ToolRegistry};
+use crate::responses_tools::{
+    canonical_json_value, tool_call_item_from_registry, tool_call_item_id, ToolRegistry,
+};
 
 pub const DSML_SPACE: &str = r"[ \t\r\n\x{3000}]*";
 
@@ -145,7 +147,9 @@ impl DsmlScanner {
                 self.in_env = false;
                 continue;
             }
-            let open = DSML_WRAPPER_OPEN_RE.find(&self.buf).map(|m| (m.start(), m.end()));
+            let open = DSML_WRAPPER_OPEN_RE
+                .find(&self.buf)
+                .map(|m| (m.start(), m.end()));
             let hold = match open {
                 Some((s, _)) => s,
                 None => dsml_partial_marker_index(&self.buf).unwrap_or(self.buf.len()),
@@ -257,7 +261,13 @@ pub fn is_dsml_marker_prefix(s: &str) -> bool {
     if rest.contains('>') || rest.contains('＞') {
         return false;
     }
-    for tag in ["tool_calls", "function_calls", "calls", "invoke", "parameter"] {
+    for tag in [
+        "tool_calls",
+        "function_calls",
+        "calls",
+        "invoke",
+        "parameter",
+    ] {
         if tag.starts_with(&rest) {
             return true;
         }
@@ -399,7 +409,8 @@ pub fn build_dsml_tool_call_item(
         args = "{}".to_string();
     }
     let item_id = tool_call_item_id(reg, &call_id, &call.name);
-    let item = tool_call_item_from_registry(reg, &item_id, "completed", &call_id, &call.name, &args);
+    let item =
+        tool_call_item_from_registry(reg, &item_id, "completed", &call_id, &call.name, &args);
     DsmlToolCallItem {
         call_id,
         item_id,

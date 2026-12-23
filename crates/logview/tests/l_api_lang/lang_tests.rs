@@ -1,8 +1,8 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
-use p429_logview as lv;
 use crate::support::*;
+use p429_logview as lv;
 
 // Ports internal/logview/lang_test.go:20-77 (TestUILangHandlerWritesProgramSettings).
 #[tokio::test]
@@ -38,7 +38,13 @@ async fn test_uilang_handler_writes_program_settings() {
 
     // Switch to English -> ui-lang=en appears in program-settings.txt, effective language becomes en, config file untouched.
     let w = post(r#"{"lang":"en"}"#).await;
-    assert_eq!(w.status, 200, "POST en status={}, body={}", w.status, w.text());
+    assert_eq!(
+        w.status,
+        200,
+        "POST en status={}, body={}",
+        w.status,
+        w.text()
+    );
     assert_eq!(rig.config.read_program_setting("ui-lang"), "en");
     assert_eq!(
         String::from_utf8_lossy(&std::fs::read(&path).unwrap()),
@@ -47,18 +53,34 @@ async fn test_uilang_handler_writes_program_settings() {
     );
     assert_eq!(rig.platform.current_ui_lang(), "en");
     let ps_after_en = String::from_utf8_lossy(&std::fs::read(&ps_path).unwrap()).into_owned();
-    assert!(ps_after_en.contains("ui-lang=en"), "program-settings content: {ps_after_en:?}");
+    assert!(
+        ps_after_en.contains("ui-lang=en"),
+        "program-settings content: {ps_after_en:?}"
+    );
 
     // Empty string -> key deleted, falling back to system language; config file still untouched.
     let w = post(r#"{"lang":""}"#).await;
-    assert_eq!(w.status, 200, "POST empty status={}, body={}", w.status, w.text());
+    assert_eq!(
+        w.status,
+        200,
+        "POST empty status={}, body={}",
+        w.status,
+        w.text()
+    );
     assert_eq!(rig.config.read_program_setting("ui-lang"), "");
     assert!(
         !String::from_utf8_lossy(&std::fs::read(&ps_path).unwrap()).contains("ui-lang="),
         "ui-lang key must be removed from program-settings.txt"
     );
-    assert_eq!(String::from_utf8_lossy(&std::fs::read(&path).unwrap()), orig);
-    assert_eq!(rig.platform.current_ui_lang(), "en", "rig detector falls back to en");
+    assert_eq!(
+        String::from_utf8_lossy(&std::fs::read(&path).unwrap()),
+        orig
+    );
+    assert_eq!(
+        rig.platform.current_ui_lang(),
+        "en",
+        "rig detector falls back to en"
+    );
 
     // Illegal value -> 400, program-settings.txt untouched.
     let before = std::fs::read(&ps_path).unwrap();
@@ -66,8 +88,14 @@ async fn test_uilang_handler_writes_program_settings() {
     assert_eq!(w.status, 400, "POST fr status={}, want 400", w.status);
     assert_eq!(w.text(), "lang must be zh / en / empty (follow system)\n");
     let after = std::fs::read(&ps_path).unwrap();
-    assert_eq!(before, after, "invalid value must not modify program-settings.txt");
-    assert_eq!(String::from_utf8_lossy(&std::fs::read(&path).unwrap()), orig);
+    assert_eq!(
+        before, after,
+        "invalid value must not modify program-settings.txt"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&std::fs::read(&path).unwrap()),
+        orig
+    );
     assert_eq!(rig.platform.current_ui_lang(), "en");
 
     // Additional positive branch for zh: accepted, persisted, and applied hot without touching config.json.
@@ -75,7 +103,10 @@ async fn test_uilang_handler_writes_program_settings() {
     assert_eq!(w.status, 200);
     assert_eq!(rig.config.read_program_setting("ui-lang"), "zh");
     assert_eq!(rig.platform.current_ui_lang(), "zh");
-    assert_eq!(String::from_utf8_lossy(&std::fs::read(&path).unwrap()), orig);
+    assert_eq!(
+        String::from_utf8_lossy(&std::fs::read(&path).unwrap()),
+        orig
+    );
 }
 
 // Ports internal/logview/lang_test.go:78-100 (TestRenderLogViewerEN).
@@ -152,7 +183,10 @@ async fn test_render_log_viewer_en_js_syntax() {
     let dir = tempfile::tempdir().unwrap();
     let env = p429_testkit::child_env_base(&[]);
     let ranges = script_ranges(&page);
-    assert!(!ranges.is_empty(), "rendered English page must contain script blocks");
+    assert!(
+        !ranges.is_empty(),
+        "rendered English page must contain script blocks"
+    );
 
     for (i, (s, e)) in ranges.into_iter().enumerate() {
         let f = dir.path().join(format!("script{i}.js"));
@@ -186,12 +220,18 @@ async fn test_log_viewer_version_badge() {
         let w = call_handle(&rig.state, "GET", "/__logs", &[], &[], "127.0.0.1:12345").await;
         assert_eq!(w.status, 200);
         let body = w.text();
-        assert!(body.contains(r#"id="verBox""#), "page missing version badge verBox");
+        assert!(
+            body.contains(r#"id="verBox""#),
+            "page missing version badge verBox"
+        );
         assert!(
             body.contains(&format!(">{v}<")),
             "version badge should display {v:?} verbatim"
         );
-        assert!(!body.contains("__VERSION__"), "__VERSION__ placeholder was not replaced");
+        assert!(
+            !body.contains("__VERSION__"),
+            "__VERSION__ placeholder was not replaced"
+        );
     }
 }
 
@@ -205,13 +245,12 @@ fn test_render_log_viewer_en_no_chinese() {
     // ports lang_test.go:212-254 verbatim including the conditional guards, // line comments,
     // <option value="zh">中文</option>, and /* */ CSS comments.
     let body = strip_en_page_exemptions(&en);
-    let han = body.chars().enumerate().find(|(_, r)| ('\u{4e00}'..='\u{9fff}').contains(r));
+    let han = body
+        .chars()
+        .enumerate()
+        .find(|(_, r)| ('\u{4e00}'..='\u{9fff}').contains(r));
     if let Some((ci, ch)) = han {
-        let context: String = body
-            .chars()
-            .skip(ci.saturating_sub(30))
-            .take(60)
-            .collect();
+        let context: String = body.chars().skip(ci.saturating_sub(30)).take(60).collect();
         panic!("English page retains Chinese {ch:?} (context: {context:?})");
     }
 }
@@ -224,7 +263,10 @@ async fn test_log_viewer_handler_zh_doc_body() {
     let w = call_handle(&rig.state, "GET", "/__logs", &[], &[], "127.0.0.1:12345").await;
     assert_eq!(w.status, 200);
     let body = w.text();
-    assert!(!body.contains("__DOC_BODY__"), "Chinese page retains __DOC_BODY__ placeholder");
+    assert!(
+        !body.contains("__DOC_BODY__"),
+        "Chinese page retains __DOC_BODY__ placeholder"
+    );
     assert!(
         body.contains(r#"<section class="docSec" id="doc-quickstart" data-group="开始使用">"#),
         "Chinese page missing doc body"
@@ -256,7 +298,10 @@ fn test_log_viewer_upstream_byte_cards() {
         "card('发给上游', fmtBytes(d.bytesUp))",
         "card('上游返回', fmtBytes(d.bytesDown))",
     ] {
-        assert!(lv::LOG_VIEWER_HTML.contains(want), "status card missing {want:?}");
+        assert!(
+            lv::LOG_VIEWER_HTML.contains(want),
+            "status card missing {want:?}"
+        );
     }
     for gone in ["card('流出'", "card('速率'"] {
         assert!(
@@ -325,7 +370,10 @@ fn test_log_viewer_heatmap() {
         "nowSlot-191",
         "'-48h','-40h','-32h','-24h','-16h','-8h'",
     ] {
-        assert!(lv::LOG_VIEWER_HTML.contains(want), "activity heatmap missing {want:?}");
+        assert!(
+            lv::LOG_VIEWER_HTML.contains(want),
+            "activity heatmap missing {want:?}"
+        );
     }
 
     assert!(

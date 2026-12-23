@@ -18,7 +18,9 @@ pub(crate) fn go_obj(v: Option<&Value>) -> Option<&Map> {
 }
 
 pub(crate) fn go_arr(v: Option<&Value>) -> &[Value] {
-    v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+    v.and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
 }
 
 pub(crate) fn go_str(v: Option<&Value>) -> &str {
@@ -38,6 +40,10 @@ pub(crate) fn obj_map(v: Value) -> Map {
 }
 
 pub(crate) fn parse_obj(b: &[u8]) -> Map {
-    serde_json::from_slice::<Map>(b)
-        .unwrap_or_else(|e| panic!("invalid JSON object: {e}; body={}", String::from_utf8_lossy(b)))
+    serde_json::from_slice::<Map>(b).unwrap_or_else(|e| {
+        panic!(
+            "invalid JSON object: {e}; body={}",
+            String::from_utf8_lossy(b)
+        )
+    })
 }

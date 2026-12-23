@@ -87,16 +87,16 @@ pub fn effective_direct_search_settings(c: Option<&Config>, rr: Option<&RouteRul
             synth.claude_search_summary = la.claude_search_summary.clone();
         }
     }
-    if rr
-        .presence
-        .written("claudeSearchThinking", !rr.claude_search_thinking.is_empty())
-    {
+    if rr.presence.written(
+        "claudeSearchThinking",
+        !rr.claude_search_thinking.is_empty(),
+    ) {
         synth.claude_search_thinking = rr.claude_search_thinking.clone();
     } else if let Some(la) = la {
-        if la
-            .presence
-            .written("claudeSearchThinking", !la.claude_search_thinking.is_empty())
-        {
+        if la.presence.written(
+            "claudeSearchThinking",
+            !la.claude_search_thinking.is_empty(),
+        ) {
             synth.claude_search_thinking = la.claude_search_thinking.clone();
         }
     }
@@ -152,42 +152,40 @@ pub fn effective_fallback_search_settings(
         {
             eff.summary_thinking = la.summary_thinking;
         }
-        if !sf.presence.written("summary_level", !sf.summary_level.is_empty())
-            && la.presence.written("summary_level", !la.summary_level.is_empty())
+        if !sf
+            .presence
+            .written("summary_level", !sf.summary_level.is_empty())
+            && la
+                .presence
+                .written("summary_level", !la.summary_level.is_empty())
         {
             eff.summary_level = la.summary_level.clone();
         }
-        if !sf
-            .presence
-            .written("claudeSearchThinking", !sf.claude_search_thinking.is_empty())
-            && la.presence.written(
-                "claudeSearchThinking",
-                !la.claude_search_thinking.is_empty(),
-            )
-        {
+        if !sf.presence.written(
+            "claudeSearchThinking",
+            !sf.claude_search_thinking.is_empty(),
+        ) && la.presence.written(
+            "claudeSearchThinking",
+            !la.claude_search_thinking.is_empty(),
+        ) {
             eff.claude_search_thinking = la.claude_search_thinking.clone();
         }
         if !sf
             .presence
             .written("claudeSearchSummary", !sf.claude_search_summary.is_empty())
-            && la.presence.written(
-                "claudeSearchSummary",
-                !la.claude_search_summary.is_empty(),
-            )
+            && la
+                .presence
+                .written("claudeSearchSummary", !la.claude_search_summary.is_empty())
         {
             eff.claude_search_summary = la.claude_search_summary.clone();
         }
-        if !sf
-            .presence
-            .written(
-                "noBullshitOnEmptyStandaloneSearch",
-                sf.no_bullshit_on_empty_standalone_search.is_some(),
-            )
-            && la.presence.written(
-                "noBullshitOnEmptyStandaloneSearch",
-                la.no_bullshit_on_empty_standalone_search.is_some(),
-            )
-        {
+        if !sf.presence.written(
+            "noBullshitOnEmptyStandaloneSearch",
+            sf.no_bullshit_on_empty_standalone_search.is_some(),
+        ) && la.presence.written(
+            "noBullshitOnEmptyStandaloneSearch",
+            la.no_bullshit_on_empty_standalone_search.is_some(),
+        ) {
             eff.no_bullshit_on_empty_standalone_search = la.no_bullshit_on_empty_standalone_search;
         }
     }
@@ -211,16 +209,16 @@ pub fn effective_fallback_search_settings(
             eff.claude_search_summary = route_summary;
         }
         let mut route_thinking = String::new();
-        if rr
-            .presence
-            .written("claudeSearchThinking", !rr.claude_search_thinking.is_empty())
-        {
+        if rr.presence.written(
+            "claudeSearchThinking",
+            !rr.claude_search_thinking.is_empty(),
+        ) {
             route_thinking = rr.claude_search_thinking.clone();
         } else if let Some(la) = la_route {
-            if la
-                .presence
-                .written("claudeSearchThinking", !la.claude_search_thinking.is_empty())
-            {
+            if la.presence.written(
+                "claudeSearchThinking",
+                !la.claude_search_thinking.is_empty(),
+            ) {
                 route_thinking = la.claude_search_thinking.clone();
             }
         }
@@ -240,10 +238,10 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
     let la_model = la.model.clone();
 
     let fill = |p: &crate::types::ConfigPresence,
-                    opt_out: bool,
-                    url: &mut String,
-                    api: &mut String,
-                    model: &mut String| {
+                opt_out: bool,
+                url: &mut String,
+                api: &mut String,
+                model: &mut String| {
         if opt_out {
             return;
         }

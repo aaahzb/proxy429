@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 
 use p429_config::{ClassifierSource, Config};
-use p429_jsonutil::{locate_top_fields, parse_go_value, set_top_level_json_value, to_go_vec, FieldSpan};
-use p429_recorder::{LiveStats, RecorderState, FinishedStore, FlightRegistry};
+use p429_jsonutil::{
+    locate_top_fields, parse_go_value, set_top_level_json_value, to_go_vec, FieldSpan,
+};
+use p429_recorder::{FinishedStore, FlightRegistry, LiveStats, RecorderState};
 use serde_json::Value;
 use std::sync::atomic::Ordering;
 
@@ -493,10 +495,14 @@ fn bump_classifier_rewrites(stats: &LiveStats, kind: ClassifierSource) {
     stats.classifier_rewrites.fetch_add(1, Ordering::SeqCst);
     match kind {
         ClassifierSource::Codex => {
-            stats.classifier_rewrites_codex.fetch_add(1, Ordering::SeqCst);
+            stats
+                .classifier_rewrites_codex
+                .fetch_add(1, Ordering::SeqCst);
         }
         ClassifierSource::Grok => {
-            stats.classifier_rewrites_grok.fetch_add(1, Ordering::SeqCst);
+            stats
+                .classifier_rewrites_grok
+                .fetch_add(1, Ordering::SeqCst);
         }
         _ => {
             stats.classifier_rewrites_cc.fetch_add(1, Ordering::SeqCst);
@@ -1109,7 +1115,10 @@ pub fn summary_level_config_at(
         q = "search".to_string();
     }
     let tz = chrono::FixedOffset::east_opt(8 * 3600).expect("valid UTC+8 offset");
-    let now = now_utc.with_timezone(&tz).format("%Y-%m-%d %H:%M").to_string();
+    let now = now_utc
+        .with_timezone(&tz)
+        .format("%Y-%m-%d %H:%M")
+        .to_string();
     let base = format!(
         "Current date and time is {now} (UTC+8, Beijing time).\n\
          The user's original question (the search intent) is: \"{q}\".\n\
@@ -1137,7 +1146,9 @@ pub fn has_search_subagent_marker(body: &[u8]) -> bool {
 pub fn is_compaction_request(body: &[u8]) -> bool {
     if contains_subslice(body, b"tasked with summarizing the following conversation")
         && first_system_item_text(body).starts_with(COMPACTION_SIDE_CALL_SYSTEM)
-        && last_user_message_text(body).trim().ends_with(COMPACTION_SIDE_CALL_CLOSE)
+        && last_user_message_text(body)
+            .trim()
+            .ends_with(COMPACTION_SIDE_CALL_CLOSE)
     {
         return true;
     }
@@ -1168,13 +1179,17 @@ pub fn is_title_refresh_request(body: &[u8]) -> bool {
         let system = first_system_item_text(body);
         if first_prompt
             && system.starts_with(TITLE_FIRST_PROMPT_SYSTEM)
-            && last_user_message_text(body).trim().starts_with("<user_query>")
+            && last_user_message_text(body)
+                .trim()
+                .starts_with("<user_query>")
         {
             return true;
         }
         if conversation
             && system.starts_with(TITLE_CONVERSATION_SYSTEM)
-            && last_user_message_text(body).trim().starts_with("<conversation>")
+            && last_user_message_text(body)
+                .trim()
+                .starts_with("<conversation>")
         {
             return true;
         }
@@ -1207,16 +1222,31 @@ pub fn restore_title_tools(
     refresh_translated: &str,
 ) -> (Vec<u8>, usize, bool, String) {
     let Some(spans) = locate_top_fields(body) else {
-        return (body.to_vec(), 0, false, "refresh body unparsable".to_string());
+        return (
+            body.to_vec(),
+            0,
+            false,
+            "refresh body unparsable".to_string(),
+        );
     };
     for s in &spans {
         if s.name == "tools" {
-            return (body.to_vec(), 0, false, "refresh already carries tools".to_string());
+            return (
+                body.to_vec(),
+                0,
+                false,
+                "refresh already carries tools".to_string(),
+            );
         }
     }
     let (parent, parent_translated) = p429_recorder::find_req_body(flights, finished, parent_id);
     if parent.is_empty() {
-        return (body.to_vec(), 0, false, "parent body not recorded".to_string());
+        return (
+            body.to_vec(),
+            0,
+            false,
+            "parent body not recorded".to_string(),
+        );
     }
     if req_shape(&parent_translated) != req_shape(refresh_translated) {
         return (
@@ -1227,7 +1257,12 @@ pub fn restore_title_tools(
         );
     }
     let Some(pspans) = locate_top_fields(&parent) else {
-        return (body.to_vec(), 0, false, "parent body unparsable".to_string());
+        return (
+            body.to_vec(),
+            0,
+            false,
+            "parent body unparsable".to_string(),
+        );
     };
     let mut tools: Option<&[u8]> = None;
     for s in &pspans {
@@ -1240,7 +1275,12 @@ pub fn restore_title_tools(
     let arr_count = match parse_go_value(tools) {
         Some(Value::Array(a)) if !a.is_empty() => a.len(),
         _ => {
-            return (body.to_vec(), 0, false, "parent has no usable tools".to_string());
+            return (
+                body.to_vec(),
+                0,
+                false,
+                "parent has no usable tools".to_string(),
+            );
         }
     };
     // Go unmarshals tools into []json.RawMessage: validate JSON already done by parse_go_value.
@@ -1256,7 +1296,13 @@ pub fn restore_title_tools_rec(
     parent_id: u64,
     refresh_translated: &str,
 ) -> (Vec<u8>, usize, bool, String) {
-    restore_title_tools(&rec.flights, &rec.finished, body, parent_id, refresh_translated)
+    restore_title_tools(
+        &rec.flights,
+        &rec.finished,
+        body,
+        parent_id,
+        refresh_translated,
+    )
 }
 
 pub fn search_marker_span(body: &[u8]) -> Option<(usize, usize)> {
@@ -1286,7 +1332,9 @@ fn marker_in_content(content: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
     let tc = trim_go_bytes(content);
     if let Some(ranges) = top_array_element_ranges(tc) {
         for (s, e) in ranges {
-            let Some(item_raw) = tc.get(s..e) else { continue };
+            let Some(item_raw) = tc.get(s..e) else {
+                continue;
+            };
             let item_spans = locate_top_fields(item_raw).unwrap_or_default();
             let text_raw = find_key_span(&item_spans, "text").map(|ts| span_slice(item_raw, ts));
             let Some(tr) = text_raw else { continue };
@@ -1314,7 +1362,9 @@ fn marker_in_string(raw: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
         return None;
     }
     let inner = &raw[1..raw.len() - 1];
-    let at = inner.windows(SEARCH_SUBAGENT_MARKER.len()).position(|w| w == SEARCH_SUBAGENT_MARKER.as_bytes())?;
+    let at = inner
+        .windows(SEARCH_SUBAGENT_MARKER.len())
+        .position(|w| w == SEARCH_SUBAGENT_MARKER.as_bytes())?;
     Some((raw.to_vec(), 1 + at, raw.len() - 1))
 }
 
@@ -1364,7 +1414,8 @@ pub fn rewrite_search_thinking(body: &[u8], level: &str) -> (Vec<u8>, String, bo
         return (body.to_vec(), String::new(), false);
     }
     if level == "off" {
-        let Some(nb) = set_top_level_json_value(body, "thinking", Some(b"{\"type\":\"disabled\"}")) else {
+        let Some(nb) = set_top_level_json_value(body, "thinking", Some(b"{\"type\":\"disabled\"}"))
+        else {
             return (body.to_vec(), String::new(), false);
         };
         let nb = set_top_level_json_value(&nb, "output_config", None).unwrap_or(nb);
@@ -1375,7 +1426,8 @@ pub fn rewrite_search_thinking(body: &[u8], level: &str) -> (Vec<u8>, String, bo
     if effort.is_empty() {
         return (body.to_vec(), String::new(), false);
     }
-    let Some(nb) = set_top_level_json_value(body, "thinking", Some(b"{\"type\":\"adaptive\"}")) else {
+    let Some(nb) = set_top_level_json_value(body, "thinking", Some(b"{\"type\":\"adaptive\"}"))
+    else {
         return (body.to_vec(), String::new(), false);
     };
     let oc = format!("{{\"effort\":\"{effort}\"}}");

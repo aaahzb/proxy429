@@ -25,7 +25,11 @@ const STRIP_SSE_INPUT: &str = concat!(
 );
 
 const DETECTION_CASES: [(&str, &str, bool); 9] = [
-    ("无思考字段不动", r#"{"model":"m","max_tokens":4096,"messages":[]}"#, false),
+    (
+        "无思考字段不动",
+        r#"{"model":"m","max_tokens":4096,"messages":[]}"#,
+        false,
+    ),
     (
         "thinking enabled 不动",
         r#"{"thinking":{"type":"enabled","budget_tokens":5000},"max_tokens":8192}"#,
@@ -41,14 +45,26 @@ const DETECTION_CASES: [(&str, &str, bool); 9] = [
         r#"{"thinking":{"type":"disabled"},"max_tokens":8192}"#,
         true,
     ),
-    ("effort none 升级", r#"{"reasoning_effort":"none","max_tokens":8192}"#, true),
-    ("effort off 升级", r#"{"reasoning_effort":"off","max_tokens":8192}"#, true),
+    (
+        "effort none 升级",
+        r#"{"reasoning_effort":"none","max_tokens":8192}"#,
+        true,
+    ),
+    (
+        "effort off 升级",
+        r#"{"reasoning_effort":"off","max_tokens":8192}"#,
+        true,
+    ),
     (
         "effort disabled 升级",
         r#"{"reasoning_effort":"disabled","max_tokens":8192}"#,
         true,
     ),
-    ("effort low 不动", r#"{"reasoning_effort":"low","max_tokens":8192}"#, false),
+    (
+        "effort low 不动",
+        r#"{"reasoning_effort":"low","max_tokens":8192}"#,
+        false,
+    ),
     (
         "thinking 在则不看 effort",
         r#"{"thinking":{"type":"enabled"},"reasoning_effort":"none","max_tokens":8192}"#,
@@ -107,11 +123,20 @@ fn run_guard_case(name: &str, body: &str, model: &str) {
 #[test]
 fn test_low_thinking_budget() {
     let (b, ok) = low_thinking_budget(0);
-    assert!(ok && b == 2048, "无 max_tokens 时不压顶: got {b},{ok} want 2048,true");
+    assert!(
+        ok && b == 2048,
+        "无 max_tokens 时不压顶: got {b},{ok} want 2048,true"
+    );
     let (b, ok) = low_thinking_budget(3000);
-    assert!(ok && b == 1500, "应压到 max_tokens/2: got {b},{ok} want 1500,true");
+    assert!(
+        ok && b == 1500,
+        "应压到 max_tokens/2: got {b},{ok} want 1500,true"
+    );
     let (b, ok) = low_thinking_budget(2048);
-    assert!(ok && b == 1024, "2048/2=1024 恰好踩线应放行: got {b},{ok} want 1024,true");
+    assert!(
+        ok && b == 1024,
+        "2048/2=1024 恰好踩线应放行: got {b},{ok} want 1024,true"
+    );
     let (_, ok) = low_thinking_budget(1500);
     assert!(!ok, "750<1024 应放弃升级");
 }
@@ -192,7 +217,10 @@ fn test_upgrade_off_to_low_think_style_override() {
     let body = br#"{"max_tokens":8192,"thinking":{"type":"disabled"}}"#;
 
     let (nb, up, ab) = maybe_upgrade_off_to_low(body, "deepseek-v4-flash", "");
-    assert!(up && !ab, "budget lookup: up={up} ab={ab}, want up=true ab=false");
+    assert!(
+        up && !ab,
+        "budget lookup: up={up} ab={ab}, want up=true ab=false"
+    );
     let p = parse_obj(&nb);
     assert_eq!(
         obj_str(p.get("thinking").and_then(|v| v.as_object()), "type"),
@@ -499,7 +527,10 @@ fn test_stripper_sse_chunk_split() {
     let mut got = two.feed(&bytes[..cut]);
     got.extend_from_slice(&two.feed(&bytes[cut..]));
     got.extend_from_slice(&two.flush());
-    assert_eq!(got, want, "分块喂入结果应与一次性一致:\n{got:?}\n---\n{want:?}");
+    assert_eq!(
+        got, want,
+        "分块喂入结果应与一次性一致:\n{got:?}\n---\n{want:?}"
+    );
 }
 
 #[test]
@@ -538,7 +569,8 @@ fn test_stripper_sse_redacted() {
         "redacted 块应剥离: {out}"
     );
     assert!(
-        out.contains("\"index\":0,\"type\":\"content_block_start\"") && out.contains("\"tool_use\""),
+        out.contains("\"index\":0,\"type\":\"content_block_start\"")
+            && out.contains("\"tool_use\""),
         "tool_use 块应重编号为 index 0: {out}"
     );
 }
@@ -588,10 +620,5 @@ fn test_stripper_json_passthrough() {
     let mut s2 = ThinkingStripper::new("application/json");
     let body = r#"{"content":[{"type":"text","text":"hi"}]}"#;
     s2.feed(body.as_bytes());
-    assert_eq!(
-        s2.flush(),
-        body.as_bytes(),
-        "无思考块应原样返回: {}",
-        body
-    );
+    assert_eq!(s2.flush(), body.as_bytes(), "无思考块应原样返回: {}", body);
 }

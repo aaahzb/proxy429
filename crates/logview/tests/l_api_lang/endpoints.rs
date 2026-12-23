@@ -2,10 +2,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::support::*;
 use p429_logview::{LogviewState, LAZY_PREVIEW_PATH};
 use p429_recorder::{FinishedFlight, Flight, HEAT_SLOTS};
 use serde_json::json;
-use crate::support::*;
 
 const LOCAL_ADDR: &str = "127.0.0.1:50000";
 
@@ -28,7 +28,8 @@ async fn rc_json(state: &Arc<LogviewState>, method: &str, path: &str, body: &str
 async fn assert_local_only(state: &Arc<LogviewState>, method: &str, path: &str, body: &[u8]) {
     let non_local = router_call(state.clone(), method, path, &[], body, "10.0.0.5:1234").await;
     assert_eq!(
-        non_local.status, 403,
+        non_local.status,
+        403,
         "non-local {method} {path} must be 403, got {} ({})",
         non_local.status,
         non_local.text()
@@ -60,7 +61,12 @@ fn assert_json_ok_headers(r: &RespOut, no_store: bool) {
     if no_store {
         assert_eq!(r.header("Cache-Control").as_deref(), Some("no-store"));
     } else {
-        assert_eq!(r.header("Cache-Control"), None, "no Cache-Control on {}", r.text());
+        assert_eq!(
+            r.header("Cache-Control"),
+            None,
+            "no Cache-Control on {}",
+            r.text()
+        );
     }
 }
 
@@ -257,11 +263,21 @@ async fn endpoint_get_flightreq_contract() {
     // Unknown id, missing id, invalid id, flight with no recorded request body.
     for unknown in ["/__flightreq?id=999999", "/__flightreq"] {
         let r = rc(&rig.state, "GET", unknown, b"").await;
-        assert_eq!(r.status, if unknown.ends_with("999999") { 404 } else { 400 });
+        assert_eq!(
+            r.status,
+            if unknown.ends_with("999999") {
+                404
+            } else {
+                400
+            }
+        );
     }
     let r_404 = rc(&rig.state, "GET", "/__flightreq?id=999999", b"").await;
     assert_eq!(r_404.status, 404);
-    assert_eq!(r_404.text(), "stream does not exist or no request body recorded\n");
+    assert_eq!(
+        r_404.text(),
+        "stream does not exist or no request body recorded\n"
+    );
 
     let r_bad = rc(&rig.state, "GET", "/__flightreq?id=abc", b"").await;
     assert_eq!(r_bad.status, 400);
@@ -271,7 +287,10 @@ async fn endpoint_get_flightreq_contract() {
     rig.recorder.register(empty_f);
     let r_empty = rc(&rig.state, "GET", "/__flightreq?id=13", b"").await;
     assert_eq!(r_empty.status, 404);
-    assert_eq!(r_empty.text(), "stream does not exist or no request body recorded\n");
+    assert_eq!(
+        r_empty.text(),
+        "stream does not exist or no request body recorded\n"
+    );
 
     // status.go:369 has no method check.
     let post = rc(&rig.state, "POST", "/__flightreq?id=12", b"").await;
@@ -368,7 +387,9 @@ async fn endpoint_get_logs_contract() {
     assert_eq!(r_zh.header("Cache-Control").as_deref(), Some("no-store"));
     let zh_body = r_zh.text();
     assert!(zh_body.contains(r#"<html lang="zh">"#));
-    assert!(zh_body.contains(r#"<section class="docSec" id="doc-quickstart" data-group="开始使用">"#));
+    assert!(
+        zh_body.contains(r#"<section class="docSec" id="doc-quickstart" data-group="开始使用">"#)
+    );
     assert!(zh_body.contains(">release v2026.10.12.1<"));
     assert!(!zh_body.contains("__DOC_BODY__"));
     assert!(!zh_body.contains("__VERSION__"));
@@ -486,19 +507,28 @@ async fn endpoint_get_uilang_contract() {
     let rig = new_rig();
     let r0 = rc(&rig.state, "GET", "/__uilang", b"").await;
     assert_json_ok_headers(&r0, false);
-    assert_eq!(r0.text(), "{\"lang\":\"en\",\"ok\":true,\"source\":\"system\"}\n");
+    assert_eq!(
+        r0.text(),
+        "{\"lang\":\"en\",\"ok\":true,\"source\":\"system\"}\n"
+    );
 
     let w = rc_json(&rig.state, "POST", "/__uilang", r#"{"lang":"zh"}"#).await;
     assert_eq!(w.status, 200);
     let r1 = rc(&rig.state, "GET", "/__uilang", b"").await;
     assert_json_ok_headers(&r1, false);
-    assert_eq!(r1.text(), "{\"lang\":\"zh\",\"ok\":true,\"source\":\"program\"}\n");
+    assert_eq!(
+        r1.text(),
+        "{\"lang\":\"zh\",\"ok\":true,\"source\":\"program\"}\n"
+    );
 
     let w_empty = rc_json(&rig.state, "POST", "/__uilang", r#"{"lang":""}"#).await;
     assert_eq!(w_empty.status, 200);
     let r2 = rc(&rig.state, "GET", "/__uilang", b"").await;
     assert_json_ok_headers(&r2, false);
-    assert_eq!(r2.text(), "{\"lang\":\"en\",\"ok\":true,\"source\":\"system\"}\n");
+    assert_eq!(
+        r2.text(),
+        "{\"lang\":\"en\",\"ok\":true,\"source\":\"system\"}\n"
+    );
 
     // Non-GET non-POST -> 405 method not allowed (logview.go:166-168).
     let r_put = rc(&rig.state, "PUT", "/__uilang", br#"{"lang":"en"}"#).await;
@@ -520,7 +550,11 @@ async fn endpoint_post_clearlogs_contract() {
     assert_json_ok_headers(&r, false);
     assert_eq!(r.text(), "{\"ok\":true}\n");
     assert_eq!(rig.recorder.logs.len(), 0);
-    assert!(rig.recorder.logs.window(0, p429_recorder::MAX_LOG_BUF).is_empty());
+    assert!(rig
+        .recorder
+        .logs
+        .window(0, p429_recorder::MAX_LOG_BUF)
+        .is_empty());
     assert!(rc(&rig.state, "GET", "/__logs/data", b"").await.json()["lines"].is_null());
 
     // Refill and verify non-POST and non-local callers do NOT clear the ring.
@@ -535,7 +569,10 @@ async fn endpoint_post_clearlogs_contract() {
         );
     }
     assert_local_only(&rig.state, "POST", "/__clearlogs", b"").await;
-    assert_eq!(rig.recorder.logs.window(0, p429_recorder::MAX_LOG_BUF), vec!["keep me\n".to_string()]);
+    assert_eq!(
+        rig.recorder.logs.window(0, p429_recorder::MAX_LOG_BUF),
+        vec!["keep me\n".to_string()]
+    );
 }
 
 // endpoint::POST /__config — Go logview.go:96-101 and config.go:40-81 (ConfigPostHandler),
@@ -580,7 +617,10 @@ async fn endpoint_post_config_contract() {
         Some("text/plain; charset=utf-8")
     );
     let body = rr.text();
-    assert!(body.contains(r#"config key "translateNone2Low" was removed"#), "{body}");
+    assert!(
+        body.contains(r#"config key "translateNone2Low" was removed"#),
+        "{body}"
+    );
     assert!(body.contains("convertOff2Low"), "{body}");
     assert_eq!(
         body,
@@ -595,7 +635,11 @@ async fn endpoint_post_config_contract() {
     // Invalid JSON syntax -> 400 "invalid config; not saved: ...\n", file untouched.
     let rj = rc(&rig.state, "POST", "/__config", br#"{"upstream":"#).await;
     assert_eq!(rj.status, 400);
-    assert!(rj.text().starts_with("invalid config; not saved: "), "{}", rj.text());
+    assert!(
+        rj.text().starts_with("invalid config; not saved: "),
+        "{}",
+        rj.text()
+    );
     assert!(rj.text().ends_with('\n'));
     assert_eq!(std::fs::read(&cur).unwrap(), before_removed);
     assert_eq!(rig.reload_call_count(), 1);
@@ -623,7 +667,13 @@ async fn endpoint_post_config_contract() {
     assert_eq!(rig.reload_call_count(), 3);
 
     // Non-POST method on /__config dispatches to configGetHandler (logview.go:97-100) and never writes body.
-    let r_put = rc(&rig.state, "PUT", "/__config", br#"{"upstream":"http://other"}"#).await;
+    let r_put = rc(
+        &rig.state,
+        "PUT",
+        "/__config",
+        br#"{"upstream":"http://other"}"#,
+    )
+    .await;
     assert_json_ok_headers(&r_put, true);
     assert_eq!(r_put.json()["exists"], json!(true));
     assert_eq!(std::fs::read(&created).unwrap(), good);
@@ -722,9 +772,16 @@ async fn endpoint_post_hijackdismiss_contract() {
     assert_json_ok_headers(&r_ok, false);
     assert_eq!(r_ok.text(), "{\"ok\":true}\n");
     assert!(rig.platform.proxy_hijack_dismissed());
-    assert!(rig.platform.proxy_hijack_risk(), "risk flag itself stays armed, dismissal hides banner");
+    assert!(
+        rig.platform.proxy_hijack_risk(),
+        "risk flag itself stays armed, dismissal hides banner"
+    );
     let ld_after = rc(&rig.state, "GET", "/__logs/data", b"").await;
-    assert!(!ld_after.text().contains("hijackRisk"), "{}", ld_after.text());
+    assert!(
+        !ld_after.text().contains("hijackRisk"),
+        "{}",
+        ld_after.text()
+    );
 }
 
 // endpoint::POST /__lazyapply — Go preview.go:16-36 and preview_test.go:14-61.
@@ -734,8 +791,7 @@ async fn endpoint_post_lazyapply_contract() {
     let cfg_path = rig.config.current_config_path();
     let cfg_before = std::fs::read(&cfg_path).unwrap();
 
-    const VALID: &str =
-        r#"{"upstream":"http://u","lazyApply":{"text_only":true},"routes":[{"pattern":"a","url":"http://a"}]}"#;
+    const VALID: &str = r#"{"upstream":"http://u","lazyApply":{"text_only":true},"routes":[{"pattern":"a","url":"http://a"}]}"#;
     let r = router_call(
         rig.state.clone(),
         "POST",
@@ -762,7 +818,11 @@ async fn endpoint_post_lazyapply_contract() {
 
     let r_bad = rc(&rig.state, "POST", "/__lazyapply", br#"{"upstream":"#).await;
     assert_eq!(r_bad.status, 400);
-    assert!(r_bad.text().starts_with("invalid config: "), "{}", r_bad.text());
+    assert!(
+        r_bad.text().starts_with("invalid config: "),
+        "{}",
+        r_bad.text()
+    );
     assert!(r_bad.text().ends_with('\n'));
 
     let no_lazy = r#"{"upstream":"http://u"}"#;
@@ -815,7 +875,10 @@ async fn endpoint_post_reload_contract() {
 #[tokio::test]
 async fn endpoint_post_resetstats_contract() {
     let rig = new_rig();
-    rig.recorder.stats.classifier_hits.store(12, Ordering::SeqCst);
+    rig.recorder
+        .stats
+        .classifier_hits
+        .store(12, Ordering::SeqCst);
     rig.recorder.stats.with_inner_mut(|g| {
         g.cache_read = 777;
         g.input_tokens = 888;
@@ -829,11 +892,17 @@ async fn endpoint_post_resetstats_contract() {
     assert_eq!(r_get.status, 405);
     assert_eq!(r_get.text(), "method not allowed\n");
     assert_eq!(rig.clear_stats_call_count(), 0);
-    assert_eq!(rig.recorder.stats.classifier_hits.load(Ordering::SeqCst), 12);
+    assert_eq!(
+        rig.recorder.stats.classifier_hits.load(Ordering::SeqCst),
+        12
+    );
 
     assert_local_only(&rig.state, "POST", "/__resetstats", b"").await;
     assert_eq!(rig.clear_stats_call_count(), 0);
-    assert_eq!(rig.recorder.stats.classifier_hits.load(Ordering::SeqCst), 12);
+    assert_eq!(
+        rig.recorder.stats.classifier_hits.load(Ordering::SeqCst),
+        12
+    );
 
     let r = rc(&rig.state, "POST", "/__resetstats", b"").await;
     assert_json_ok_headers(&r, false);
@@ -874,7 +943,10 @@ async fn endpoint_post_uilang_contract() {
     let before_ps = std::fs::read(&ps_path).unwrap();
     let r_fr = rc_json(&rig.state, "POST", "/__uilang", r#"{"lang":"fr"}"#).await;
     assert_eq!(r_fr.status, 400);
-    assert_eq!(r_fr.text(), "lang must be zh / en / empty (follow system)\n");
+    assert_eq!(
+        r_fr.text(),
+        "lang must be zh / en / empty (follow system)\n"
+    );
     assert_eq!(std::fs::read(&ps_path).unwrap(), before_ps);
     assert_eq!(rig.platform.current_ui_lang(), "en");
 

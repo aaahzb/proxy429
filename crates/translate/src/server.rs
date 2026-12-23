@@ -12,8 +12,8 @@ use p429_config::{
 use p429_jsonutil::{obj_str, to_go_json_vec};
 use p429_pipeline::{
     bridge, http_plain_error, write_responses_error, BufferSink, DownMsg, FlightTap, N2LMode,
-    NextHandler, ProxyError, ProxyRequest, ProxyResponse, RequestMeta, ResponseControl, SearchReplayCtx,
-    TranslatedKind, WriterKind,
+    NextHandler, ProxyError, ProxyRequest, ProxyResponse, RequestMeta, ResponseControl,
+    SearchReplayCtx, TranslatedKind, WriterKind,
 };
 use p429_platform::is_local_remote;
 
@@ -369,10 +369,7 @@ fn fresh_anthropic_headers(req: &ProxyRequest) -> HeaderMap {
     headers
 }
 
-pub fn responses_handler(
-    state: Arc<crate::TranslateState>,
-    next: NextHandler,
-) -> NextHandler {
+pub fn responses_handler(state: Arc<crate::TranslateState>, next: NextHandler) -> NextHandler {
     let core = state.core();
     Arc::new(move |req: ProxyRequest| {
         let core = core.clone();
@@ -430,7 +427,10 @@ pub(crate) async fn serve_responses_with_core(
         }
     };
 
-    let client_stream = body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let client_stream = body
+        .get("stream")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let orig_model = obj_str(Some(&body), "model").to_string();
     let reasoning_echo = responses_reasoning_echo(&body);
     let mut conv_id = obj_str(Some(&body), "prompt_cache_key").to_string();
@@ -478,7 +478,8 @@ pub(crate) async fn serve_responses_with_core(
         off2_low = effective_convert_off2low(
             Some(cfg),
             &rr.convert_off2low,
-            rr.presence.written("convertOff2Low", !rr.convert_off2low.is_empty()),
+            rr.presence
+                .written("convertOff2Low", !rr.convert_off2low.is_empty()),
             rr.no_lazy_apply,
         );
         if let Some(sf) = cfg.search_fallback.as_ref() {
@@ -496,7 +497,8 @@ pub(crate) async fn serve_responses_with_core(
             off2_low = effective_convert_off2low(
                 Some(cfg),
                 &fr.convert_off2low,
-                fr.presence.written("convertOff2Low", !fr.convert_off2low.is_empty()),
+                fr.presence
+                    .written("convertOff2Low", !fr.convert_off2low.is_empty()),
                 fr.no_lazy_apply,
             );
         }
@@ -515,11 +517,20 @@ pub(crate) async fn serve_responses_with_core(
         cutoff,
     ) {
         Ok(v) => v,
-        Err(e) => return Ok(write_responses_error(400, "invalid_request_error", &e.to_string())),
+        Err(e) => {
+            return Ok(write_responses_error(
+                400,
+                "invalid_request_error",
+                &e.to_string(),
+            ))
+        }
     };
     anth.insert("stream".to_string(), Value::Bool(true));
     if orig_model == "fast_route"
-        && cfg.fast_route.as_ref().is_some_and(|fr| !fr.url.is_empty() && !fr.model.is_empty())
+        && cfg
+            .fast_route
+            .as_ref()
+            .is_some_and(|fr| !fr.url.is_empty() && !fr.model.is_empty())
     {
         anth.insert("speed".to_string(), Value::String("fast".to_string()));
     }
@@ -557,10 +568,7 @@ struct RouterCtx {
     next: NextHandler,
 }
 
-pub fn responses_router(
-    state: Arc<crate::TranslateState>,
-    next: NextHandler,
-) -> axum::Router<()> {
+pub fn responses_router(state: Arc<crate::TranslateState>, next: NextHandler) -> axum::Router<()> {
     build_responses_router(state.core(), next)
 }
 
@@ -606,10 +614,14 @@ async fn axum_alpha(
 ) -> axum::response::Response {
     let remote = router_peer_addr(&req);
     match ProxyRequest::from_axum(req, remote, RequestMeta::default(), ROUTER_MAX_BODY).await {
-        Ok(pr) => match crate::search_endpoint::serve_alpha_with_core(&ctx.core, ctx.next.clone(), pr).await {
-            Ok(r) => r.into_axum(),
-            Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
-        },
+        Ok(pr) => {
+            match crate::search_endpoint::serve_alpha_with_core(&ctx.core, ctx.next.clone(), pr)
+                .await
+            {
+                Ok(r) => r.into_axum(),
+                Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+            }
+        }
         Err(_) => http_plain_error(400, "read body failed").into_axum(),
     }
 }
