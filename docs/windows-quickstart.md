@@ -17,8 +17,8 @@ Copy `config.example.json` to `config.json` and replace the placeholder API keys
 - `upstream`: the default upstream, e.g. a Volcano/ARK address
 - `routes[].api`: each routed model's upstream key
 - `classifier_route.api`, `fast_route.api`, `multimodal_fallback.api`, `search_fallback.api`: the fallback routes' keys
-- `search_fallback` supports search summary mode (`summary_mode: true`): the proxy builds the response itself in two steps (step1 search + step2 summary) without calling the main model. Summary verbosity is controlled by `summary_level` (`low`/`mid`/`high`/`max`, default `low`). See "Search summary mode" in [DESIGN.md](DESIGN.md).
-- A `routes[]` entry can also set `"enhance_search": {...}` to enable **enhanced search**: when the main upstream supports search, search-tool-carrying requests don't call the main model; the route's own upstream runs the kimi summary mode instead. See "Enhanced search" in [DESIGN.md](DESIGN.md).
+- `search_fallback` with `"summary_mode": true` (legacy switch, superseded by `claudeSearchSummary`): injects a summary instruction into standalone search sub-agent requests (those whose final user message opens with `Perform a web search for the query`) so the search upstream searches and summarizes in a single request. Summary verbosity is controlled by `summary_level` (`low`/`mid`/`high`/`max`, default `low`). See "Search summary injection (standalone search sub-agent requests)" in [DESIGN.md](DESIGN.md).
+- A `routes[]` entry can also set `"enhance_search": {...}` (or `claudeSearchSummary`/`claudeSearchThinking` directly) to enable **enhanced search**: on a search-capable route, standalone search sub-agent requests keep going to that route's own upstream, with the summary instruction injected and thinking rewritten per the route's settings. See "Enhanced search (enhance_search inside routes)" in [DESIGN.md](DESIGN.md).
 
 Quick reference for common fields:
 

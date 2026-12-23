@@ -536,21 +536,36 @@ pub mod gui {
 
     #[cfg(target_os = "macos")]
     fn pump_mac_events(app: &objc2_app_kit::NSApplication) {
-        use objc2_app_kit::NSEventMask;
-        use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
-        let until = NSDate::dateWithTimeIntervalSinceNow(0.0);
-        unsafe {
-            let mode = NSDefaultRunLoopMode;
-            while let Some(ev) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
-                NSEventMask::Any,
-                Some(&until),
-                mode,
-                true,
-            ) {
-                app.sendEvent(&ev);
+        objc2::rc::autoreleasepool(|_| {
+            use objc2_app_kit::NSEventMask;
+            use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+            let until = NSDate::dateWithTimeIntervalSinceNow(0.0);
+            unsafe {
+                let mode = NSDefaultRunLoopMode;
+                while let Some(ev) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                    NSEventMask::Any,
+                    Some(&until),
+                    mode,
+                    true,
+                ) {
+                    app.sendEvent(&ev);
+                }
             }
+            app.updateWindows();
+        });
+    }
+
+    // NSApp.run is not entered, so nothing else drains autoreleased AppKit/muda temporaries on macOS.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn with_autorelease_pool<R>(f: impl FnOnce() -> R) -> R {
+        #[cfg(target_os = "macos")]
+        {
+            objc2::rc::autoreleasepool(|_| f())
         }
-        app.updateWindows();
+        #[cfg(not(target_os = "macos"))]
+        {
+            f()
+        }
     }
 
     /// Runs the tray icon and menu loop on the current thread until `app.cancel` or Quit.
@@ -606,78 +621,86 @@ pub mod gui {
         let mut prev_snap: Option<TrayPollSnapshot> = None;
         let mut last_tick = std::time::Instant::now() - std::time::Duration::from_secs(1);
         loop {
-            #[cfg(windows)]
-            pump_win32_messages();
-            #[cfg(target_os = "macos")]
-            pump_mac_events(&mac_app);
+            with_autorelease_pool(|| {
+                #[cfg(windows)]
+                pump_win32_messages();
+                #[cfg(target_os = "macos")]
+                pump_mac_events(&mac_app);
+            });
             if app.cancel.is_cancelled() {
                 break;
             }
 
-            let mut rebuild_menu = false;
-            let mut refresh_kicks = false;
-            if let Ok(mut g) = app.tray.kick_rx.try_lock() {
-                while g.try_recv().is_ok() {
-                    refresh_kicks = true;
-                }
-            }
-            if let Ok(mut g) = app.tray.cfg_rx.try_lock() {
-                while g.try_recv().is_ok() {
-                    rebuild_menu = true;
-                }
-            }
-
-            while let Ok(ev) = MenuEvent::receiver().try_recv() {
-                let id = ev.id.0.as_str();
-                if id == MENU_ID_LOGS {
-                    open_log_viewer(&app);
-                } else if id == MENU_ID_REFRESH {
-                    rebuild_menu = true;
-                } else if id == MENU_ID_QUIT {
-                    app.cancel.cancel();
-                    // Go exits as soon as systray.Run returns; force the exit if a wedged task or
-                    // runtime worker keeps the graceful path from finishing.
-                    std::thread::spawn(|| {
-                        std::thread::sleep(std::time::Duration::from_millis(1500));
-                        std::process::exit(0);
-                    });
-                } else if let Some(fname) = parse_config_menu_item_id(id) {
-                    let full = config_dir_of_current(&app).join(&fname);
-                    let _enter = rt.enter();
-                    if let Err(e) = switch_config(&app, &full) {
-                        app.recorder
-                            .log_line(&format!("[switch] {fname} failed: {e}"));
+            with_autorelease_pool(|| {
+                let mut rebuild_menu = false;
+                let mut refresh_kicks = false;
+                if let Ok(mut g) = app.tray.kick_rx.try_lock() {
+                    while g.try_recv().is_ok() {
+                        refresh_kicks = true;
                     }
-                    rebuild_menu = true;
                 }
-            }
-
-            if rebuild_menu {
-                let files = app.config.list_config_files();
-                spec = build_tray_menu_spec(&app.platform, &files, &current_config_file_name(&app));
-                let m = build_native_menu(&spec);
-                tray.set_menu(Some(Box::new(m)));
-            }
-
-            if refresh_kicks || last_tick.elapsed() >= std::time::Duration::from_millis(200) {
-                last_tick = std::time::Instant::now();
-                let snap = compute_tray_poll_snapshot(
-                    &app.recorder.stats,
-                    !app.config.get_config_warnings().is_empty(),
-                    !app.config.config_load_error().is_empty(),
-                );
-                if prev_snap
-                    .as_ref()
-                    .map_or(true, |p| should_update_tray(p, &snap))
-                {
-                    if let Some(ic) = icon_from_state(snap.state) {
-                        let _ = tray.set_icon(Some(ic));
+                if let Ok(mut g) = app.tray.cfg_rx.try_lock() {
+                    while g.try_recv().is_ok() {
+                        rebuild_menu = true;
                     }
-                    let tip = tray_tip(&app.platform, snap.active, snap.waiting, &snap.cfg_key);
-                    let _ = tray.set_tooltip(Some(&tip));
-                    prev_snap = Some(snap);
                 }
-            }
+
+                while let Ok(ev) = MenuEvent::receiver().try_recv() {
+                    let id = ev.id.0.as_str();
+                    if id == MENU_ID_LOGS {
+                        open_log_viewer(&app);
+                    } else if id == MENU_ID_REFRESH {
+                        rebuild_menu = true;
+                    } else if id == MENU_ID_QUIT {
+                        app.cancel.cancel();
+                        // Go exits as soon as systray.Run returns; force the exit if a wedged task or
+                        // runtime worker keeps the graceful path from finishing.
+                        std::thread::spawn(|| {
+                            std::thread::sleep(std::time::Duration::from_millis(1500));
+                            std::process::exit(0);
+                        });
+                    } else if let Some(fname) = parse_config_menu_item_id(id) {
+                        let full = config_dir_of_current(&app).join(&fname);
+                        let _enter = rt.enter();
+                        if let Err(e) = switch_config(&app, &full) {
+                            app.recorder
+                                .log_line(&format!("[switch] {fname} failed: {e}"));
+                        }
+                        rebuild_menu = true;
+                    }
+                }
+
+                if rebuild_menu {
+                    let files = app.config.list_config_files();
+                    spec = build_tray_menu_spec(
+                        &app.platform,
+                        &files,
+                        &current_config_file_name(&app),
+                    );
+                    let m = build_native_menu(&spec);
+                    tray.set_menu(Some(Box::new(m)));
+                }
+
+                if refresh_kicks || last_tick.elapsed() >= std::time::Duration::from_millis(200) {
+                    last_tick = std::time::Instant::now();
+                    let snap = compute_tray_poll_snapshot(
+                        &app.recorder.stats,
+                        !app.config.get_config_warnings().is_empty(),
+                        !app.config.config_load_error().is_empty(),
+                    );
+                    if prev_snap
+                        .as_ref()
+                        .map_or(true, |p| should_update_tray(p, &snap))
+                    {
+                        if let Some(ic) = icon_from_state(snap.state) {
+                            let _ = tray.set_icon(Some(ic));
+                        }
+                        let tip = tray_tip(&app.platform, snap.active, snap.waiting, &snap.cfg_key);
+                        let _ = tray.set_tooltip(Some(&tip));
+                        prev_snap = Some(snap);
+                    }
+                }
+            });
             #[cfg(target_os = "macos")]
             std::thread::sleep(std::time::Duration::from_millis(10));
             #[cfg(not(target_os = "macos"))]

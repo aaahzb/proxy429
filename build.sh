@@ -59,14 +59,15 @@ elif [ "$os_kind" = "windows" ]; then
     [A-Za-z]:*)
       d=$(printf '%s' "${CARGO_TARGET_DIR%%:*}" | tr 'A-Z' 'a-z')
       r=${CARGO_TARGET_DIR#*:}
-      r=${r//\\//}
+      r=$(printf '%s' "$r" | tr '\134' '/')
       TARGET_DIR="/$d$r"
-      export CARGO_TARGET_DIR="${CARGO_TARGET_DIR%%:*}:$r"
+      export CARGO_TARGET_DIR="$d:$r"
       ;;
-    /*)
-      d=$(printf '%s' "$CARGO_TARGET_DIR" | cut -c 2 | tr 'a-z' 'A-Z')
-      r=$(printf '%s' "$CARGO_TARGET_DIR" | cut -c 3-)
-      export CARGO_TARGET_DIR="$d:/$r"
+    /[A-Za-z]/*)
+      d=$(printf '%s' "$CARGO_TARGET_DIR" | cut -c 2)
+      r=${CARGO_TARGET_DIR#??}
+      TARGET_DIR="/$d$r"
+      export CARGO_TARGET_DIR="$(printf '%s' "$d" | tr 'a-z' 'A-Z'):$r"
       ;;
     *)
       TARGET_DIR="$CARGO_TARGET_DIR"

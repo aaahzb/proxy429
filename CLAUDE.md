@@ -69,7 +69,8 @@ NEVER write any model name explicitly into a coding tool's configuration.
   `python -B tools/coverage/verify_completeness.py --refresh-assets` to refresh asset pins.
 - The setup scripts must stay functionally identical between `.ps1` and `.sh`.
 - `main` is pure Rust. Never reintroduce Go sources (`*.go`, `go.mod`, `go.sum`) on `main`.
-  The `go-final` branch holds the last Go implementation (`5393383`, tag `v2026.12.22.1`).
+  The last Go commit (`5393383`) is kept on the remote tag `v2026.12.22.1` (and on the
+  local branch `go-final` when present).
 - `.cargo/config.toml` is gitignored and not committed, so CI uses crates.io directly.
   For a faster local mirror in China, `docs/development.md` shows an optional local
   `.cargo/config.toml` snippet.

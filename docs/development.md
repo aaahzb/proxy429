@@ -10,7 +10,7 @@ For user configuration and behavior switches, read the [Usage Guide](usage.md). 
 
 Proxy429 on `main` is a pure Rust Cargo workspace (`Cargo.toml` has `[workspace]` and `resolver = "2"`, and `workspace.package` sets `edition = "2021"`). Building, testing, and running Proxy429 on `main` requires no Go toolchain.
 
-The last Go implementation lives on the `go-final` branch at commit `5393383` (tag `v2026.12.22.1`). Tags created before the Rust merge remain in Git history. Never add Go sources (`*.go`, `go.mod`, or `go.sum`) back to `main`.
+The last Go implementation is at commit `5393383` (tag `v2026.12.22.1` on `origin`, and the local branch `go-final` when present). Tags created before the Rust merge remain in Git history. Never add Go sources (`*.go`, `go.mod`, or `go.sum`) back to `main`.
 
 The workspace builds three binaries:
 
@@ -20,7 +20,7 @@ The workspace builds three binaries:
 | `mock429` | `p429-mock429` | `crates/mock429/src/main.rs` (`autolib = false`) | Scripted mock upstream for smoke tests. Listens on `127.0.0.1:9099` by default and honors the `MOCK429_LISTEN` environment variable |
 | `docgen` | `p429-docgen` | `crates/docgen/src/bin/docgen.rs` (library in `crates/docgen/src/lib.rs`) | Renders `assets/console-doc/doc-zh.html` and `doc-en.html` into `crates/logview/src/doc_generated.rs`, or checks sync with `-check` (or `--check`) |
 
-Run a built proxy directly with flags such as `-config <path>`, `-no-tray`, and `-version` (or `--version`). Use `-h` for help. Single-dash and double-dash forms work for these flags, and `build.sh` passes `-config` and `-no-tray` to the proxy during smoke runs. The default Anthropic-compatible listener is `127.0.0.1:8080` with the console at `http://127.0.0.1:8080/__logs`. The optional `responses_listen` listener serves Responses and Chat Completions traffic (the config template sets `127.0.0.1:8081`).
+Run a built proxy directly with flags such as `-config <path>`, `-no-tray`, and `-version` (or `--version`). Use `-h` for help. Single-dash and double-dash forms work for these flags. `test/smoke/smoke.sh` launches `release/proxy429` with `-config <scratch>/config.json` and `-no-tray` after `build.sh` has produced the binaries. The default Anthropic-compatible listener is `127.0.0.1:8080` with the console at `http://127.0.0.1:8080/__logs`. The optional `responses_listen` listener serves Responses and Chat Completions traffic (the config template sets `127.0.0.1:8081`).
 
 ### Workspace layout
 
@@ -75,7 +75,7 @@ Other top-level directories and their roles:
 
 MSYS shell detection in `testkit` and `smoke.sh` probes candidates with `[ -d /c/Windows ]`. `testkit` also rejects paths containing `\windows\system32\` or `\windows\syswow64\`, which filters out the WSL launcher `C:\Windows\System32\bash.exe`. Full Git for Windows provides `bash.exe` and GNU `sleep` under `usr/bin`.
 
-Minimal MinGit installations sometimes ship only `sh.exe` without GNU `sleep`. When `sleep` is absent, `smoke.sh` falls back to `ping -n 2 127.0.0.1` for one-second waits, so runs are slower there. Use full Git Bash on Windows for local runs. CI's `windows-latest` Git Bash environment is authoritative.
+Minimal MinGit installations sometimes ship only `sh.exe` without GNU `sleep`. When `sleep` is absent, `smoke.sh` falls back to `powershell.exe ... Start-Sleep -Milliseconds` for fractional waits (so sub-second polling intervals stay sub-second) and to `ping -n <n+1>` for integer waits. Full Git Bash on Windows provides GNU `sleep` and is the recommended local environment. CI's `windows-latest` Git Bash environment is authoritative.
 
 Linux `--features tray` builds pull in `tray-icon`'s Linux dependencies, including GTK, `libappindicator`, and `libxdo` crates, and need their native development packages and a GTK event loop. CI therefore runs `--features tray` proxy tests only on Windows and macOS, builds Linux headless with `bash build.sh`, and `build.sh` rejects `--tray` on Linux.
 
@@ -209,7 +209,7 @@ Run these checks before you consider a change ready. CI runs most of them on eve
    cargo test -p p429-proxy --features tray --locked
    ```
 
-   This compiles the tray GUI feature and runs its tests, including `native_menu_items_carry_contract_ids` in `crates/proxy/src/tray.rs`. That test builds the native menu with `tray-icon`'s `muda` menu builders (`Menu`, `MenuItem`, `Submenu`, and `PredefinedMenuItem`) and asserts that Open console, refresh, quit, and per-config items carry their contract IDs. Run this command on Windows or macOS only in normal development, because Linux tray compilation needs GTK, `libappindicator`, and `libxdo` system libraries.
+   This compiles the tray GUI feature and runs its tests, including `native_menu_items_carry_contract_ids` on Windows (which builds the native menu with `tray-icon`'s `muda` menu builders and asserts the Open console, refresh, quit, and per-config items carry their contract IDs) and `tray_menu_spec_carries_contract_ids` on both Windows and macOS (pure menu-spec IDs). On macOS, `native_menu_items_carry_contract_ids` is gated to Windows because `muda::Menu` requires the process main thread and Rust tests run on worker threads; real native menu construction on the main thread is covered by `test/smoke/tray-launch-macos.sh` and the real binary. Run this command on Windows or macOS only in normal development, because Linux tray compilation needs GTK, `libappindicator`, and `libxdo` system libraries.
 
 5. Run the repository hard-rule gate.
 
@@ -221,7 +221,7 @@ Run these checks before you consider a change ready. CI runs most of them on eve
 
    - No `.go`, `go.mod`, or `go.sum` files exist outside ignored build directories (`.git`, `target`, `target-*`, `release`, `__pycache__`, `.baseline`, `.arena`, `Temp`, and `tmp`).
    - `CLAUDE.md` contains the required prohibition and README rule markers.
-   - All six setup scripts in `assets/scripts/` carry the verbatim Chinese and English prohibition comments, contain no BOM, use LF for `.sh`, and contain no model pin, default-model, or catalog assignments or hardcoded model slugs on executable lines. Grok's runtime `[model."$id"]` table keys pass because they are variables, not string literals.
+   - All six setup scripts in `assets/scripts/` carry the verbatim Chinese and English prohibition comments, contain no BOM, use LF for `.sh`, and contain no model pin, default-model, catalog, or model-slug literals on executable lines (checked after quote-aware comment stripping, with `self_check()` proving the gate catches known bypass forms). The six `crates/logview/src/` generator files are also scanned for model slugs and catalog-key assignments on non-comment lines. Grok's runtime `[model."$id"]` table keys pass because they are variables, not string literals.
    - `crates/logview/src/` files (`claude.rs`, `codex.rs`, `grok.rs`, `scripts.rs`, `lib.rs`, and `logview.rs`) and `assets/console/page.html` keep the verbatim prohibition comment markers.
    - `README.md` has `## English` and `## 中文` sections with equal `### ` heading counts, equal capability bullet counts under `### What you get` and `### 能做什么`, no forbidden internal identifiers or measured-percentage debug stats in capability bullets, at most 216 lines, and relative Markdown `](...)` link targets that exist on disk.
    - The four canonical docs `docs/usage.md`, `docs/DESIGN.md`, `docs/autostart-setup.md`, and `docs/windows-quickstart.md` exist.

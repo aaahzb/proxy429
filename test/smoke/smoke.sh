@@ -84,9 +84,15 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
     "$shp" -c '[ -d /c/Windows ]' 2>/dev/null && { SHBIN=$shp; break; }
   done ;;
 esac
-# A reduced MSYS has no coreutils sleep; a double ping provides the same one-second wait.
+# A reduced MSYS has no coreutils sleep; fall back to PowerShell Start-Sleep (sub-second aware) or ping.
 if ! command -v sleep >/dev/null 2>&1; then
-  sleep() { ping -n 2 127.0.0.1 >/dev/null 2>&1; }
+  sleep() {
+    local s="${1:-1}"
+    case "$s" in
+      *.*) powershell.exe -NoProfile -Command "Start-Sleep -Milliseconds ([int]($s * 1000))" >/dev/null 2>&1 || ping -n 2 127.0.0.1 >/dev/null 2>&1 ;;
+      *) ping -n "$((s + 1))" 127.0.0.1 >/dev/null 2>&1 ;;
+    esac
+  }
 fi
 
 EXE_SUFFIX=""

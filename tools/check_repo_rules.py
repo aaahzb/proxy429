@@ -13,18 +13,27 @@ ZH_BAN_LINE = "// 严禁把模型名字显式写到编程工具的配置里！"
 ZH_BAN_SCRIPT = "严禁把模型名字显式写到编程工具的配置里"
 EN_BAN_SCRIPT = "NEVER write any model name explicitly into a coding tool's configuration."
 
-MODEL_ASSIGN_RE = re.compile(r"(?<![\w.])model\s*=\s*['\"]", re.I)
+MODEL_ASSIGN_RE = re.compile(
+    r"(?:"
+    r"(?<![\w.])model\s*=\s*['\"]"
+    r"|(?:^|[\s{;])model\s*=\s*"
+    r"|(?:^|[\s\"'(])default\s*=\s*['\"]"
+    r"|\b(?:ANTHROPIC_MODEL|DEFAULT_MODEL|CLAUDE_CODE_SUBAGENT_MODEL)\b\s*=\s*['\"]"
+    r")",
+    re.I,
+)
 BANNED_KEY_RE = re.compile(r"(?:default_model|model_catalog_json)\s*=", re.I)
 MODEL_SLUG_RE = re.compile(
-    r"(?:\bgrok-\d+(?:\.\d+)?|\bclaude-(?:\d|sonnet|opus|haiku|fable)|\bgpt-\d+(?:\.\d+)?|\bdeepseek-(?:chat|reasoner|v\d))",
+    r"(?:\bgrok-\d+(?:\.\d+)?|\bclaude-(?:\d|sonnet|opus|haiku|fable)|\bgpt-\d+(?:\.\d+)?|\bdeepseek-|\bgemini-)",
     re.I,
 )
 
 README_FORBIDDEN_IN_CAPABILITY = [
     "crates/", "internal/", ".rs:", ".go:", "fn ", "LineageArchive", "LastFlight",
-    "cacheAgeFinal", "/__lineage", "/__logs/data", "/__recentflights",
+    "cacheAgeFinal", "/__lineage", "/__logs/data", "/__recentflights", "output_config",
+    "hijackRisk", "lazyApply",
 ]
-DEBUG_STAT_RE = re.compile(r"(?:实测|measured)\s*\d+(?:\.\d+)?%")
+DEBUG_STAT_RE = re.compile(r"(?:实测|measured)\s*\d+(?:\.\d+)?%|\d+(?:\.\d+)?%\s*(?:→|->)\s*\d+(?:\.\d+)?%")
 
 README_MAX_LINES = 216
 
@@ -70,17 +79,49 @@ def executable_lines(text, suffix):
     return out
 
 
+def rs_code_lines(text):
+    out = []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("//"):
+            continue
+        cut = strip_comment(s).strip()
+        if cut:
+            out.append(cut)
+    return out
+
+
+def github_anchor(heading):
+    s = heading.strip().lower()
+    s = "".join(ch for ch in s if ch.isalnum() or ch in " -_")
+    return s.replace(" ", "-")
+
+
 def self_check():
-    for bad in (
-        ('$x = "a # b"; model = "gpt-5"', ".ps1", MODEL_ASSIGN_RE),
-        ("model = 'claude-3-5-sonnet' # pin", ".sh", MODEL_SLUG_RE),
-        ("default_model = 'x'", ".sh", BANNED_KEY_RE),
-        ("$s = 'it''s # ok'; grok-4.6", ".ps1", MODEL_SLUG_RE),
-    ):
-        lines = executable_lines(bad[0], bad[1])
-        assert len(lines) == 1 and bad[2].search(lines[0]), f"self_check failed to detect: {bad[0]!r} -> {lines!r}"
-    clean = executable_lines('foo bar # model = "gpt-5"\n# model = "gpt-5"\n', ".sh")
-    assert clean == ["foo bar"], f"self_check failed to strip comments: {clean!r}"
+    bad_cases = (
+        ('$x = "a # b"; model = "gpt-5"', ".ps1"),
+        ("model = 'claude-3-5-sonnet' # pin", ".sh"),
+        ("model='claude-3-5-sonnet'", ".sh"),
+        ("default = 'gemini-2.5-pro'", ".ps1"),
+        ('web_search = "gemini-2.5-pro"', ".ps1"),
+        ('ANTHROPIC_MODEL="gemini-2.5-pro"', ".sh"),
+        ('DEFAULT_MODEL="claude-sonnet-4"', ".ps1"),
+        ("model_catalog_json = 'x.json'", ".sh"),
+        ("default_model = 'x'", ".sh"),
+        ("$s = 'it''s # ok'; deepseek-r1", ".ps1"),
+    )
+    for text, ext in bad_cases:
+        lines = executable_lines(text, ext)
+        assert len(lines) == 1, f"self_check line split failed: {text!r} -> {lines!r}"
+        s = lines[0]
+        hit = MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s)
+        assert hit, f"self_check failed to detect: {text!r}"
+    clean = executable_lines(
+        'foo bar # model = "gpt-5"\n# model = "gpt-5"\n$KEEP_MODEL = \'__keep__\'\nweb_search = "live"\n',
+        ".sh",
+    )
+    for s in clean:
+        assert not (MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s)), f"false positive: {s!r}"
     assert not MODEL_SLUG_RE.search("grok-setup.ps1")
 
 
@@ -128,24 +169,29 @@ def main():
             if needle not in claude_md:
                 failures.append(f"CLAUDE.md missing required rule text: {needle!r}")
 
-    for tool in ("claude", "codex", "grok"):
-        for ext in ("ps1", "sh"):
-            rel = f"assets/scripts/{tool}-setup.{ext}"
-            p = ROOT / rel
-            if not p.exists():
-                failures.append(f"missing setup script template: {rel}")
-                continue
-            data = p.read_bytes()
-            if data.startswith(b"\xef\xbb\xbf"):
-                failures.append(f"{rel}: must not start with UTF-8 BOM")
-            text = data.decode("utf-8")
-            if ZH_BAN_SCRIPT not in text or EN_BAN_SCRIPT not in text:
-                failures.append(f"{rel}: missing verbatim model-name prohibition comment")
-            if ext == "sh" and b"\r" in data:
-                failures.append(f"{rel}: must use LF line endings (no CR bytes)")
-            for s in executable_lines(text, f".{ext}"):
-                if MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s):
-                    failures.append(f"{rel}: suspicious model pin literal on executable line: {s[:120]!r}")
+    expected_scripts = {f"{tool}-setup.{ext}" for tool in ("claude", "codex", "grok") for ext in ("ps1", "sh")}
+    scripts_dir = ROOT / "assets" / "scripts"
+    actual_scripts = {p.name for p in scripts_dir.glob("*") if p.suffix in (".ps1", ".sh")} if scripts_dir.exists() else set()
+    for extra in sorted(actual_scripts - expected_scripts):
+        failures.append(f"unexpected extra setup script template in assets/scripts: {extra}")
+    for fname in sorted(expected_scripts):
+        ext = fname.rsplit(".", 1)[1]
+        rel = f"assets/scripts/{fname}"
+        p = ROOT / rel
+        if not p.exists():
+            failures.append(f"missing setup script template: {rel}")
+            continue
+        data = p.read_bytes()
+        if data.startswith(b"\xef\xbb\xbf"):
+            failures.append(f"{rel}: must not start with UTF-8 BOM")
+        text = data.decode("utf-8")
+        if ZH_BAN_SCRIPT not in text or EN_BAN_SCRIPT not in text:
+            failures.append(f"{rel}: missing verbatim model-name prohibition comment")
+        if ext == "sh" and b"\r" in data:
+            failures.append(f"{rel}: must use LF line endings (no CR bytes)")
+        for s in executable_lines(text, f".{ext}"):
+            if MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s):
+                failures.append(f"{rel}: suspicious model pin literal on executable line: {s[:120]!r}")
 
     for name in ("claude.rs", "codex.rs", "grok.rs", "scripts.rs", "lib.rs", "logview.rs"):
         p = ROOT / "crates" / "logview" / "src" / name
@@ -155,6 +201,9 @@ def main():
         txt = p.read_text(encoding="utf-8")
         if ZH_BAN_LINE not in txt or EN_BAN_LINE not in txt:
             failures.append(f"crates/logview/src/{name}: missing verbatim prohibition comment lines")
+        for line in rs_code_lines(txt):
+            if BANNED_KEY_RE.search(line) or MODEL_SLUG_RE.search(line):
+                failures.append(f"crates/logview/src/{name}: model slug or catalog key on code line: {line[:120]!r}")
 
     page_html = ROOT / "assets" / "console" / "page.html"
     if page_html.exists():
@@ -198,10 +247,14 @@ def main():
             if target.startswith(("http://", "https://", "#", "mailto:")):
                 continue
             target_path = urllib.parse.unquote(target.split("#", 1)[0])
-            if not target_path:
-                continue
-            if not (ROOT / target_path).exists():
+            anchor = target.split("#", 1)[1] if "#" in target else ""
+            resolved = ROOT / target_path if target_path else readme_p
+            if target_path and not resolved.exists():
                 failures.append(f"README.md relative link target missing on disk: {target}")
+            elif anchor and resolved.exists() and resolved.suffix.lower() == ".md":
+                heads = [github_anchor(l.lstrip("#").strip()) for l in resolved.read_text(encoding="utf-8-sig").splitlines() if l.startswith("#")]
+                if anchor not in heads:
+                    failures.append(f"README.md link anchor #{anchor} not found in {target_path}")
 
     if failures:
         print(f"REPO RULES FAIL ({len(failures)} issue(s)):", file=sys.stderr)
