@@ -1,0 +1,49 @@
+{
+  "tag": "v2026.12.23.1",
+  "target_commitish": "main",
+  "tag_ref_object_sha": "c950c853e4f9c46f8580bcbe3bfba3ded448a20c",
+  "tag_ref_type": "commit",
+  "html_url": "https://github.com/aaahzb/proxy429/releases/tag/v2026.12.23.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-23T05:03:31Z",
+  "body": "## What changed since v2026.12.22.1\n\n- chore(porting): record all-green GitHub CI on pure-Rust commit (local only) (c950c85)\n- chore(porting): record verified release dry-run and asset evidence (local only) (bf5abab)\n- chore(porting): track committed evidence logs and finalize audit reconciliation (40d03a9)\n- chore(porting): store durable verification evidence and reconcile audit trail (718af26)\n- fix: harden repo gates and address independent review findings (133adb9)\n- docs: sync repo rule ceiling and CI no-fail-fast flags (2f74f28)\n- chore(porting): record comment review fixes in local audit log (66fd4b3)\n- chore: apply comment review fixes and tighten repo rule gate (f301d74)\n- chore(porting): record accidental main push in audit log (local only) (54468c8)\n- fix(ci): resolve cross-platform compile and shell test failures from GitHub runs (b4a94e6)\n- chore(porting): append audit verification rows (a892a09)\n- chore(porting): record final local verification in merge audit (8c3c4c3)\n- build: handle CARGO_TARGET_DIR on MSYS without cygpath (ab38453)\n- docs: adapt README, CLAUDE, and guides to pure Rust (4b06633)\n- test(tray): keep native muda menu id test on Windows and test spec ids cross-platform (6fc73ca)\n- chore(tools): require explicit reference binary in diff harness and fix manual test config (7b5ee74)\n- build(ci): restore macOS app/DMG release parity and harden CI and smoke gates (bfa4ddd)\n- style: apply rustfmt across the workspace (d44bb94)\n- fix(proxy): run macOS tray on main thread and publish hijack detail before flag (6a2c98b)\n- chore: remove redundant doc snapshots and port API tables, resolve probe PATHEXT on Windows (0921606)\n- test(coverage): make asset pins self-consistent and pass --locked to cargo (d8c3f09)\n- chore: drop Go and port-only scaffolding from Rust main (dce2d08)\n- feat!: reimplement proxy429 in Rust (bc4f84e)\n\n**Full diff**: https://github.com/aaahzb/proxy429/compare/v2026.12.22.1...v2026.12.23.1\n\n## Download\n\n| Platform | File |\n|---|---|\n| Windows x64 | `Proxy429-windows-x64.exe` (tray app, windowless) |\n| Linux x64 | `Proxy429-linux-x64.tar.gz` (headless proxy + usage.md + config.example.json; tar.gz keeps the executable bit) |\n| macOS Apple Silicon (arm64) | `Proxy429-macOS-AppleSilicon-arm64.dmg` (`Proxy429.app` menu-bar app) |\n\n> **First launch warning (expected, not a defect)**: the builds carry no paid code-signing certificate (macOS is ad-hoc signed without Apple notarization; Windows has no Authenticode certificate), so the OS warns on first launch. macOS: System Settings > Privacy & Security > Open Anyway, or run `xattr -d com.apple.quarantine /Applications/Proxy429.app` once. Windows SmartScreen: More info > Run anyway. The warning returns after every update that replaces the app.\n\n> Linux release binary runs headless: after launch open `http://127.0.0.1:8080/__logs` for the web console, or stop it with Ctrl+C.\n",
+  "assets": [
+    {
+      "name": "Proxy429-linux-x64.tar.gz",
+      "size": 5301582,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2026.12.23.1/Proxy429-linux-x64.tar.gz"
+    },
+    {
+      "name": "Proxy429-macOS-AppleSilicon-arm64.dmg",
+      "size": 5583658,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2026.12.23.1/Proxy429-macOS-AppleSilicon-arm64.dmg"
+    },
+    {
+      "name": "Proxy429-windows-x64.exe",
+      "size": 12130816,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2026.12.23.1/Proxy429-windows-x64.exe"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 51251080655,
+      "name": "Release",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51251080655"
+    },
+    {
+      "id": 51251074009,
+      "name": "CI",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51251074009"
+    }
+  ]
+}
