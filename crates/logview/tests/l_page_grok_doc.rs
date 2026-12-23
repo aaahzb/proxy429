@@ -1840,10 +1840,18 @@ fn test_cache_age_grey_and_tooltip_scope() {
         "bare .active leaks accent green into the status pane"
     );
     assert!(html.contains("#flights td { color:#d4d4d4; }"));
-    assert!(html.contains("f.cacheAge.charAt(0)==='['"));
     assert!(!html.contains("没有会话标识的请求显示 -"));
     assert!(html.contains("无会话标识的分类器"));
     let en = lv::render_log_viewer_en(html);
     assert!(!en.contains("requests without a session marker show"));
     assert!(en.contains("classifier requests without a session marker"));
+    let pair = lv::en_html_repl()
+        .iter()
+        .find(|p| p[0].starts_with("按会话+路由并沿消息链"))
+        .expect("cache age tooltip pair");
+    assert!(
+        !pair[1].contains('"'),
+        "EN tooltip sits inside title=\"...\" so it must not contain double quotes"
+    );
+    assert_eq!(lv::render_log_viewer_en(&pair[0]), pair[1]);
 }

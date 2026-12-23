@@ -43,11 +43,12 @@
   #flightView .ss-placeholder { color:#777; }
   #flights tr.inflight > td { background:#22292a; }
   #flights tr.inflight:hover > td { background:#283132; }
+  #flights td { color:#d4d4d4; }
   #flights .numlink { cursor:pointer; }
   #flights .numlink:hover { text-decoration:underline; }
   .st { font-weight:bold; }
   #status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
-  .idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }
+  .st.idle { color:#969696; } .st.wait { color:#d9b34a; } .st.active { color:#4ec9b0; } .st.dead { color:#c75; }
   .cards { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
   .card { background:#252526; border:1px solid #333; border-radius:4px; padding:8px 12px; min-width:96px; }
   .card .k { color:#9a9a9a; font-size:11px; }
@@ -182,7 +183,7 @@
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
-    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流开始时缓存刚被它写入，显示距现在的时长（m:ss 递增）。当下一条沿链续写的流开始时（它的前置就是这条流），这条完成行冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；那条在途流开始转发后（返回第一个字）也显示同一个冻结的方括号；在途流完成后旧行保留方括号并转为灰色，新行接替递增。还没有任何流接续它的完成行保持递增、不转灰。与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和没有会话标识的请求显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
+    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条链，后一条开始转发后前一条冻结为 [m:ss]，最新一条持续计时。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -1185,7 +1186,7 @@ function streamRow(f, live){
       + (f.noStop?'<span style="color:#f48771">[无stop]</span>':'')
       + (f.searchGuard?'<span style="color:#f48771">[空搜]</span>':'')+'</td>';
     cells += '<td>'+(f.hitRate||'-')+(f.stripped>0?'<span style="color:#f48771">[剥'+f.stripped+']</span>':'')+'</td>';
-    cells += '<td>'+(f.cacheAge ? (f.cacheAgeFinal ? '<span style="color:#777">'+f.cacheAge+'</span>' : f.cacheAge) : '-')+'</td>';
+    cells += '<td>'+(f.cacheAge && f.cacheAge !== '-' ? (f.cacheAgeFinal || f.cacheAge.charAt(0)==='[' ? '<span style="color:#777">' : '<span style="color:#969696">') + f.cacheAge + '</span>' : '-')+'</td>';
     cells += '<td>'+(f.firstByte||'-')+'</td>';
     cells += '<td>'+(f.tps||'-')+'</td>';
     cells += '<td>'+f.ended+'</td>';

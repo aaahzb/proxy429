@@ -9,7 +9,7 @@ use p429_pipeline::{http_plain_error, ProxyRequest, ProxyResponse};
 use p429_platform::is_local_remote;
 use p429_recorder::{
     cache_hit_rate, compact_result, fmt_cache_age, fmt_first_byte, fmt_ms, fmt_tokens, fmt_tps,
-    FinishedFlight, Flight, FlightInner, STAGE_FORWARD,
+    FinishedFlight, Flight, FlightInner, ROUTE_CLASSIFIER, STAGE_FORWARD,
 };
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
@@ -320,6 +320,14 @@ pub fn is_cache_side_row(ff: &FinishedFlight) -> bool {
     ff.title_refresh || ff.compaction || ff.count_tokens || ff.search_marker
 }
 
+fn cache_age_tracked_row(ff: &FinishedFlight) -> bool {
+    ff.stage >= STAGE_FORWARD && !time_is_zero(ff.start) && !is_cache_side_row(ff)
+}
+
+fn sessionless_classifier_row(conv_key: &str, route_reason: i32) -> bool {
+    conv_key.is_empty() && route_reason == ROUTE_CLASSIFIER
+}
+
 pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
     if !is_local_remote(&req.remote_addr) {
         return http_plain_error(403, "forbidden (local only)");
@@ -382,8 +390,6 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
     for f in &flights {
         active_by_id.insert(f.id, f.as_ref());
     }
-    // Only (conv_key, start) of finished rows is needed for the cache-age lookup; borrow the store
-    // instead of deep-cloning every finished payload on each 500 ms poll.
     let finished_by_id: HashMap<u64, (String, SystemTime)> =
         state.recorder.finished.with_rows(|rows| {
             rows.iter()
@@ -416,24 +422,34 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
             || f.compaction.load(Ordering::SeqCst)
             || ls.count_tokens
             || ls.search_marker;
-        if stage == STAGE_FORWARD && !time_is_zero(f.start) && ls.last_flight != 0 && !cache_side {
-            let k = &ls.conv_key;
-            if !k.is_empty() {
-                let mut p_start: Option<SystemTime> = None;
-                if let Some(p) = active_by_id.get(&ls.last_flight) {
-                    let pk = p.conv_key();
-                    if !pk.is_empty() && &pk == k && !time_is_zero(p.start) && p.start < f.start {
-                        p_start = Some(p.start);
+        if !cache_side && !time_is_zero(f.start) {
+            let mut frozen_start: Option<SystemTime> = None;
+            if stage == STAGE_FORWARD && ls.last_flight != 0 {
+                let k = &ls.conv_key;
+                if !k.is_empty() {
+                    if let Some(p) = active_by_id.get(&ls.last_flight) {
+                        let pk = p.conv_key();
+                        if !pk.is_empty() && &pk == k && !time_is_zero(p.start) && p.start < f.start
+                        {
+                            frozen_start = Some(p.start);
+                        }
+                    } else if let Some((pk, pstart)) = finished_by_id.get(&ls.last_flight) {
+                        if !pk.is_empty() && pk == k && !time_is_zero(*pstart) && *pstart < f.start
+                        {
+                            frozen_start = Some(*pstart);
+                        }
                     }
-                } else if let Some((pk, pstart)) = finished_by_id.get(&ls.last_flight) {
-                    if !pk.is_empty() && pk == k && !time_is_zero(*pstart) && *pstart < f.start {
-                        p_start = Some(*pstart);
-                    }
-                }
-                if let Some(ps) = p_start {
-                    cache_age = format!("[{}]", fmt_cache_age(system_time_diff_ns(f.start, ps)));
                 }
             }
+            cache_age = match frozen_start {
+                Some(ps) => {
+                    format!(
+                        "[{}]",
+                        fmt_cache_age(system_time_diff_ns(f.start, ps).max(0))
+                    )
+                }
+                None => fmt_cache_age(system_time_diff_ns(now, f.start).max(0)),
+            };
         }
         d.flights.push(FlightInfo {
             id: f.id,
@@ -631,29 +647,29 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
     let active = state.recorder.flights.snapshot();
     let now = SystemTime::now();
 
-    // Snapshot the active candidates before borrowing the finished store so the two locks are
-    // never nested.
     let mut active_cands: Vec<(u64, String, SystemTime)> = Vec::new();
+    let mut active_cls_cands: Vec<(String, SystemTime)> = Vec::new();
     for f in &active {
-        let last_flight = f.last_flight();
         if f.stage.load(Ordering::SeqCst) != STAGE_FORWARD
-            || last_flight == 0
             || is_cache_side_flight(f)
+            || time_is_zero(f.start)
         {
             continue;
         }
         let ck = f.conv_key();
-        if !ck.is_empty() {
+        if sessionless_classifier_row(&ck, f.route_reason.load(Ordering::SeqCst)) {
+            active_cls_cands.push((f.with_inner(|i| i.upstream_key.clone()), f.start));
+        }
+        let last_flight = f.last_flight();
+        if last_flight != 0 && !ck.is_empty() {
             active_cands.push((last_flight, ck, f.start));
         }
     }
 
-    // Borrow the finished rows under one brief lock; building the response only reads fields and
-    // never clones the stored content/request payloads.
     let out: Vec<serde_json::Value> = state.recorder.finished.with_rows(|finished| {
         let mut by_id: HashMap<u64, usize> = HashMap::with_capacity(finished.len());
         for (i, ff) in finished.iter().enumerate() {
-            if !ff.conv_key.is_empty() && !is_cache_side_row(ff) {
+            if !ff.conv_key.is_empty() && cache_age_tracked_row(ff) {
                 by_id.insert(ff.id, i);
             }
         }
@@ -663,7 +679,7 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
                         child_start: SystemTime,
                         finalized: bool| {
             let p = &finished[parent_idx];
-            if p.conv_key.is_empty() || time_is_zero(child_start) || child_start <= p.start {
+            if !cache_age_tracked_row(p) || time_is_zero(child_start) || child_start <= p.start {
                 return;
             }
             match successor.get(&p.id) {
@@ -681,7 +697,7 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
         };
 
         for c in finished {
-            if c.last_flight == 0 || c.conv_key.is_empty() || is_cache_side_row(c) {
+            if c.last_flight == 0 || c.conv_key.is_empty() || !cache_age_tracked_row(c) {
                 continue;
             }
             if let Some(&p_idx) = by_id.get(&c.last_flight) {
@@ -698,20 +714,54 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
             }
         }
 
+        let mut cls_cands: HashMap<String, Vec<(SystemTime, bool)>> = HashMap::new();
+        for ff in finished.iter() {
+            if cache_age_tracked_row(ff)
+                && sessionless_classifier_row(&ff.conv_key, ff.route_reason)
+            {
+                cls_cands
+                    .entry(ff.upstream_key.clone())
+                    .or_default()
+                    .push((ff.start, true));
+            }
+        }
+        for (uk, start) in &active_cls_cands {
+            cls_cands
+                .entry(uk.clone())
+                .or_default()
+                .push((*start, false));
+        }
+        for (i, ff) in finished.iter().enumerate() {
+            if !cache_age_tracked_row(ff)
+                || !sessionless_classifier_row(&ff.conv_key, ff.route_reason)
+            {
+                continue;
+            }
+            if let Some(cands) = cls_cands.get(&ff.upstream_key) {
+                let best = cands
+                    .iter()
+                    .filter(|(s, _)| *s > ff.start)
+                    .min_by_key(|(s, fin)| (*s, !*fin));
+                if let Some(&(start, finalized)) = best {
+                    consider(&mut successor, i, start, finalized);
+                }
+            }
+        }
+
         let mut out: Vec<serde_json::Value> = Vec::with_capacity(finished.len());
         for i in (0..finished.len()).rev() {
             let ff = &finished[i];
             let mut cache_age = "-".to_string();
             let mut cache_age_final = false;
-            if !ff.conv_key.is_empty() && !is_cache_side_row(ff) {
+            if cache_age_tracked_row(ff) {
                 if let Some(succ) = successor.get(&ff.id) {
                     cache_age = format!(
                         "[{}]",
-                        fmt_cache_age(system_time_diff_ns(succ.start, ff.start))
+                        fmt_cache_age(system_time_diff_ns(succ.start, ff.start).max(0))
                     );
                     cache_age_final = succ.finalized;
                 } else {
-                    cache_age = fmt_cache_age(system_time_diff_ns(now, ff.start));
+                    cache_age = fmt_cache_age(system_time_diff_ns(now, ff.start).max(0));
                 }
             }
             let (mut compact_pct, mut compact_save) = (String::new(), String::new());

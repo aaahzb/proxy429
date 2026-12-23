@@ -1,7 +1,9 @@
 use crate::support::*;
 use p429_proxy::extract_conv_id;
 use p429_recorder::test_internals::record_cache_obs_locked;
-use p429_recorder::{CacheObsEntry, CacheObsKind, CacheObsRow, CACHE_OBS_MAX_KEY_LEN};
+use p429_recorder::{
+    CacheObsEntry, CacheObsKind, CacheObsRow, CACHE_OBS_MAX_KEY_LEN, STAGE_FORWARD,
+};
 
 fn ns_minutes(n: i64) -> i64 {
     n * 60 * 1_000_000_000
@@ -150,6 +152,7 @@ async fn test_recent_flights_cache_refreshed() {
             id: 1,
             conv_key: key.to_string(),
             start: ago(t0, Duration::from_secs(180)),
+            stage: STAGE_FORWARD,
             ..Default::default()
         }]);
 
@@ -239,6 +242,7 @@ async fn test_recent_flights_cache_age_superseded_bracket() {
             id: 1,
             conv_key: "s1|route:a".to_string(),
             start: ago(t0, Duration::from_secs(600)),
+            stage: STAGE_FORWARD,
             ..Default::default()
         },
         FinishedFlight {
@@ -246,6 +250,7 @@ async fn test_recent_flights_cache_age_superseded_bracket() {
             conv_key: "s1|route:a".to_string(),
             start: ago(t0, Duration::from_secs(360)),
             last_flight: 1,
+            stage: STAGE_FORWARD,
             ..Default::default()
         },
         FinishedFlight {
@@ -253,12 +258,14 @@ async fn test_recent_flights_cache_age_superseded_bracket() {
             conv_key: "s1|route:a".to_string(),
             start: ago(t0, Duration::from_secs(120)),
             last_flight: 2,
+            stage: STAGE_FORWARD,
             ..Default::default()
         },
         FinishedFlight {
             id: 4,
             conv_key: String::new(),
             start: ago(t0, Duration::from_secs(60)),
+            stage: STAGE_FORWARD,
             ..Default::default()
         },
     ]);
@@ -313,7 +320,11 @@ async fn test_recent_flights_cache_age_superseded_bracket() {
         fin(3),
         fin(4)
     );
-    assert_eq!(age(4), "-", "无会话标识行应显示 -，实际 {:?}", age(4));
+    assert!(
+        age(4).contains(':') && !age(4).contains('['),
+        "无会话标识转发完成行应显示递增计时，实际 {:?}",
+        age(4)
+    );
 }
 
 #[tokio::test]
@@ -326,12 +337,14 @@ async fn test_recent_flights_cache_age_follows_lineage() {
             id: 1,
             conv_key: "s1|route:a".to_string(),
             start: ago(t0, Duration::from_secs(19)),
+            stage: STAGE_FORWARD,
             ..Default::default()
         },
         FinishedFlight {
             id: 2,
             conv_key: "s1|route:a".to_string(),
             title_refresh: true,
+            stage: STAGE_FORWARD,
             start: ago(t0, Duration::from_secs(18)),
             ..Default::default()
         },
@@ -339,6 +352,7 @@ async fn test_recent_flights_cache_age_follows_lineage() {
             id: 3,
             conv_key: "s1|route:a".to_string(),
             last_flight: 1,
+            stage: STAGE_FORWARD,
             start: ago(t0, Duration::from_secs(1)),
             ..Default::default()
         },
@@ -346,6 +360,7 @@ async fn test_recent_flights_cache_age_follows_lineage() {
             id: 4,
             conv_key: "s1|route:a".to_string(),
             title_refresh: true,
+            stage: STAGE_FORWARD,
             start: ago(t0, Duration::from_millis(500)),
             ..Default::default()
         },
@@ -386,7 +401,7 @@ async fn test_recent_flights_cache_age_follows_lineage() {
     );
     assert!(
         age(3).contains(':') && !age(3).contains('[') && !fin(3),
-        "#3 尚无任何流接续（没有成为前置），应继续正常颜色递增而不是灰色，实际 {:?} final={}",
+        "#3 尚无任何流接续（没有成为前置），应继续递增（cacheAgeFinal=false），实际 {:?} final={}",
         age(3),
         fin(3)
     );
@@ -410,6 +425,7 @@ async fn test_recent_flights_cache_age_bracket_continuity() {
             id: 1,
             conv_key: "s1|route:a".to_string(),
             start: ago(t0, Duration::from_secs(180)),
+            stage: STAGE_FORWARD,
             ..Default::default()
         }]);
     let f = Flight::new(
@@ -445,7 +461,7 @@ async fn test_recent_flights_cache_age_bracket_continuity() {
     let (got, fin) = call(&rig).await;
     assert!(
         !(got != "[0:40]" || fin),
-        "在途时 #1 应冻结为 [0:40] 且保持正常颜色（cacheAgeFinal=false），实际 {:?} final={}",
+        "在途时 #1 应冻结为 [0:40] 且 cacheAgeFinal=false，实际 {:?} final={}",
         got,
         fin
     );
@@ -458,6 +474,7 @@ async fn test_recent_flights_cache_age_bracket_continuity() {
             conv_key: "s1|route:a".to_string(),
             start: f.start,
             last_flight: 1,
+            stage: STAGE_FORWARD,
             ..Default::default()
         });
     let (got, fin) = call(&rig).await;
@@ -481,6 +498,7 @@ async fn test_recent_flights_cache_age_no_negative() {
             id: 1,
             conv_key: "s1|route:a".to_string(),
             start: ago(t0, Duration::from_secs(60)),
+            stage: STAGE_FORWARD,
             ..Default::default()
         }]);
     let f = Flight::new(93, ago(t0, Duration::from_secs(600)));

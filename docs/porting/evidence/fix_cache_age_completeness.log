@@ -1,0 +1,10 @@
+[assets] verified 11 pinned asset files
+[rust] cargo test -- --list discovered 1133 compiled tests
+[manifest] 695/695 entries mapped to existing Rust tests (0 pending)
+[manifest] informational: 180 Rust tests are not referenced by manifest entries (extra unit tests are welcome)
+
+PASS: completeness and asset gates satisfied
+
+--- STDERR ---
+
+EXIT_CODE=0

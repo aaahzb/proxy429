@@ -1,0 +1,25 @@
+PASS: classifier #1 produced live-shaped routeReason=2, 99.9% hit, last=0 — {"id":1,"rr":2,"hit":"99.9%","ca":"0:00"}
+PASS: classifier #1 finished shows counting m:ss (not -) — 0:00
+PASS: classifier #1 counting age is grey #969696 — rgb(150, 150, 150)
+PASS: status pane no longer inherits accent green .active — rgb(212, 212, 212)
+PASS: JSON for finished #1 has frozen bracket with cacheAgeFinal=false while #2 in flight — [0:02] final=false
+PASS: finished #1 [m:ss] renders grey #777 even when cacheAgeFinal=false (no green bracket) — [0:02] color=rgb(119, 119, 119) htmlSpan=rgb(212, 212, 212)
+PASS: in-flight classifier #2 shows ticking m:ss in neutral light grey (not -, not green) — 0:00 color=rgb(212, 212, 212)
+PASS: in-flight classifier #2 completed with 200
+PASS: finished #1 keeps grey bracket after successor archives — [0:02] rgb(119, 119, 119)
+PASS: finished #2 is now the counting leaf (no brackets) — 0:03
+PASS: finished classifier leaf cache age ticks continuously — 0:03 -> 0:05
+PASS: main-turn chain established lineage (#N<-M) — 3
+PASS: main chain superseded row bracket is grey #777 — [0:02]
+PASS: main chain leaf row counts m:ss in grey — 0:00
+PASS: all #flights td base computed colors are neutral grey (R==G==B), none teal green
+PASS: active tab label color unchanged — rgb(212, 212, 212)
+PASS: status pill .st class still applies its color rule — st idle rgb(150, 150, 150)
+PASS: ZH tooltip documents session-less classifier chain
+PASS: EN header translated to Cache age — Cache age?
+PASS: EN tooltip fully translated with session-less classifier rule and zero leftover Chinese — zhFrags=[] tail=s). Only side calls unrelated to the message chain ([Title]/[Compact]/[Search]/[count_tokens], ...) and requests interrupted before forwarding (e.g. yellow-light 499) show -. Real upstream cache lifetime is dynamic — click the Cache-hit card for measured lifetimes per upstream (grouped by URL+model)
+PASS: EN page finished classifier row has grey non-dash cache age — 0:09 rgb(150, 150, 150)
+PASS: zero uncaught JS exceptions in browser during E2E
+
+SUMMARY: pass=22 fail=0
+CACHE AGE BROWSER E2E PASS

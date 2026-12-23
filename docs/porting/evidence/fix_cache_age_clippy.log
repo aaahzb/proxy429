@@ -1,0 +1,2276 @@
+
+--- STDERR ---
+warning: useless use of `format!`
+  --> crates\docgen\tests\docgen_tests.rs:36:9
+   |
+36 |         format!("<section class=\"docSec\">a\rb</section>").as_bytes(),
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using `.to_string()`: `"<section class=\"docSec\">a\rb</section>".to_string()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_format
+   = note: `#[warn(clippy::useless_format)]` on by default
+
+warning: useless use of `format!`
+  --> crates\docgen\tests\docgen_tests.rs:48:9
+   |
+48 |         format!("<section class=\"docSec\">`x`</section>").as_bytes(),
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using `.to_string()`: `"<section class=\"docSec\">`x`</section>".to_string()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_format
+
+warning: `p429-docgen` (test "docgen_tests") generated 2 warnings (run `cargo clippy --fix --test "docgen_tests" -p p429-docgen -- ` to apply 2 suggestions)
+warning: writing `&String` instead of `&str` involves a new object where a slice will do
+  --> crates\config\src\godecode.rs:19:24
+   |
+19 | pub fn is_empty_str(s: &String) -> bool {
+   |                        ^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#ptr_arg
+   = note: `#[warn(clippy::ptr_arg)]` on by default
+help: change this to
+   |
+19 - pub fn is_empty_str(s: &String) -> bool {
+19 + pub fn is_empty_str(s: &str) -> bool {
+   |
+
+warning: manual implementation of `Iterator::find`
+  --> crates\config\src\godecode.rs:63:5
+   |
+63 | /     for &t in tags {
+64 | |         if t.len() == folded.len() && t.as_bytes().eq_ignore_ascii_case(folded.as_bytes()) {
+65 | |             return Some(t);
+...  |
+68 | |     None
+   | |________^ help: replace with an iterator: `tags.iter().find(|&&t| t.len() == folded.len() && t.as_bytes().eq_ignore_ascii_case(folded.as_bytes())).copied().map(|v| v as _)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_find
+   = note: `#[warn(clippy::manual_find)]` on by default
+
+warning: manual `RangeInclusive::contains` implementation
+   --> crates\config\src\godecode.rs:191:11
+    |
+191 |     ) && !(u >= 0x2028 && u <= 0x2029)
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `(0x2028..=0x2029).contains(&u)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_range_contains
+    = note: `#[warn(clippy::manual_range_contains)]` on by default
+
+warning: this returns a `Result<_, ()>`
+   --> crates\config\src\godecode.rs:658:1
+    |
+658 | pub fn scan_first_value(data: &[u8]) -> Result<(usize, usize), ()> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: use a custom `Error` type instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#result_unit_err
+    = note: `#[warn(clippy::result_unit_err)]` on by default
+
+warning: the loop variable `i` is used to index `data`
+   --> crates\config\src\lazy_apply_preview.rs:387:22
+    |
+387 |             for i in pos..data.len() {
+    |                      ^^^^^^^^^^^^^^^
+    |
+note: for this index operation
+   --> crates\config\src\lazy_apply_preview.rs:388:23
+    |
+388 |                 match data[i] {
+    |                       ^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_range_loop
+    = note: `#[warn(clippy::needless_range_loop)]` on by default
+help: consider using an iterator and `.enumerate()`
+    |
+387 -             for i in pos..data.len() {
+387 +             for (i, <item>) in data.iter().enumerate().skip(pos) {
+    |
+
+warning: this `if let` can be collapsed into the outer `if let`
+   --> crates\config\src\load.rs:421:9
+    |
+421 | /         if let JsonNode::Array(entries) = raw {
+422 | |             for (i, rr) in c.routes.iter_mut().enumerate() {
+423 | |                 if i >= entries.len() {
+424 | |                     break;
+...   |
+431 | |         }
+    | |_________^
+    |
+help: the outer pattern can be modified to include the inner pattern
+   --> crates\config\src\load.rs:420:21
+    |
+420 |     if let Some((_, raw)) = find_top_key(top, "routes") {
+    |                     ^^^ replace this binding
+421 |         if let JsonNode::Array(entries) = raw {
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^ with this pattern
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_match
+    = note: `#[warn(clippy::collapsible_match)]` on by default
+
+warning: this `if` statement can be collapsed
+   --> crates\config\src\state.rs:168:5
+    |
+168 | /     if !in_cwd {
+169 | |         if std::fs::create_dir_all(&dir).is_ok() {
+170 | |             if std::fs::write(&default_path, CONFIG_EXAMPLE_BYTES).is_ok() {
+171 | |                 log::info!(
+...   |
+177 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `#[warn(clippy::collapsible_if)]` on by default
+help: collapse nested if block
+    |
+168 ~     if !in_cwd
+169 ~         && std::fs::create_dir_all(&dir).is_ok() {
+170 |             if std::fs::write(&default_path, CONFIG_EXAMPLE_BYTES).is_ok() {
+...
+175 |             }
+176 ~         }
+    |
+
+warning: this `if` statement can be collapsed
+   --> crates\config\src\state.rs:169:9
+    |
+169 | /         if std::fs::create_dir_all(&dir).is_ok() {
+170 | |             if std::fs::write(&default_path, CONFIG_EXAMPLE_BYTES).is_ok() {
+171 | |                 log::info!(
+172 | |                     "[config] first run; default config created: {}",
+...   |
+176 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+169 ~         if std::fs::create_dir_all(&dir).is_ok()
+170 ~             && std::fs::write(&default_path, CONFIG_EXAMPLE_BYTES).is_ok() {
+171 |                 log::info!(
+...
+174 |                 );
+175 ~             }
+    |
+
+   Compiling p429-proxy v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\proxy)
+warning: it looks like the same item is being pushed into this `Vec`
+  --> crates\jsonutil\tests\helpers_and_codec.rs:71:9
+   |
+71 |         bytes.push(b'[');
+   |         ^^^^^
+   |
+   = help: consider using `vec![b'[';SIZE]`
+   = help: or `bytes.extend(std::iter::repeat_n(b'[', SIZE))`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#same_item_push
+   = note: `#[warn(clippy::same_item_push)]` on by default
+
+warning: it looks like the same item is being pushed into this `Vec`
+  --> crates\jsonutil\tests\helpers_and_codec.rs:75:9
+   |
+75 |         bytes.push(b']');
+   |         ^^^^^
+   |
+   = help: consider using `vec![b']';SIZE]`
+   = help: or `bytes.extend(std::iter::repeat_n(b']', SIZE))`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#same_item_push
+
+warning: it looks like the same item is being pushed into this `Vec`
+  --> crates\jsonutil\tests\helpers_and_codec.rs:91:9
+   |
+91 |         obj_bytes.push(b'}');
+   |         ^^^^^^^^^
+   |
+   = help: consider using `vec![b'}';SIZE]`
+   = help: or `obj_bytes.extend(std::iter::repeat_n(b'}', SIZE))`
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#same_item_push
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates\jsonutil\tests\go_tests.rs:113:12
+    |
+113 |     let _: fn(&[u8], &str, Option<&[u8]>) -> Option<Vec<u8>> = set_top_level_json_value;
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+    = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: `p429-config` (lib) generated 8 warnings (run `cargo clippy --fix --lib -p p429-config -- ` to apply 4 suggestions)
+warning: `p429-jsonutil` (test "helpers_and_codec") generated 3 warnings
+warning: `p429-jsonutil` (test "go_tests") generated 1 warning
+warning: using `chunks_exact` with a constant chunk size
+  --> crates\platform\src\lang.rs:94:14
+   |
+94 |             .chunks_exact(2)
+   |              ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<2>().0.iter()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#chunks_exact_to_as_chunks
+   = note: `#[warn(clippy::chunks_exact_to_as_chunks)]` on by default
+
+warning: this `map_or` can be simplified
+   --> crates\platform\src\proxycheck.rs:203:28
+    |
+203 |               let is_batch = p.extension().and_then(|e| e.to_str()).map_or(false, |e| {
+    |  ____________________________^
+204 | |                 e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd")
+205 | |             });
+    | |______________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_some_and` instead
+    |
+203 -             let is_batch = p.extension().and_then(|e| e.to_str()).map_or(false, |e| {
+203 +             let is_batch = p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+    |
+
+warning: comparison to empty slice
+   --> crates\platform\src\proxycheck.rs:394:24
+    |
+394 |                     if probe.env(v) != "" {
+    |                        ^^^^^^^^^^^^^^^^^^ help: using `!is_empty` is clearer and more explicit: `!probe.env(v).is_empty()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+    = note: `#[warn(clippy::comparison_to_empty)]` on by default
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+   --> crates\jsonutil\tests\golden_jsonutil.rs:117:47
+    |
+117 |             let want_bytes = decode_b64_field(&want, "out_b64");
+    |                                               ^^^^^ help: change this to: `want`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrow
+    = note: `#[warn(clippy::needless_borrow)]` on by default
+
+warning: `p429-platform` (lib) generated 3 warnings (run `cargo clippy --fix --lib -p p429-platform -- ` to apply 3 suggestions)
+warning: `p429-jsonutil` (test "golden_jsonutil") generated 1 warning (run `cargo clippy --fix --test "golden_jsonutil" -p p429-jsonutil -- ` to apply 1 suggestion)
+warning: this can be `std::io::Error::other(_)`
+   --> crates\pipeline\src\lib.rs:563:30
+    |
+563 |             item.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))
+    |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#io_other_error
+    = note: `#[warn(clippy::io_other_error)]` on by default
+help: use `std::io::Error::other`
+    |
+563 -             item.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))
+563 +             item.map_err(|e| std::io::Error::other(e.to_string()))
+    |
+
+warning: this can be `std::io::Error::other(_)`
+   --> crates\pipeline\src\lib.rs:739:9
+    |
+739 |         std::io::Error::new(std::io::ErrorKind::Other, e.to_string())
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#io_other_error
+help: use `std::io::Error::other`
+    |
+739 -         std::io::Error::new(std::io::ErrorKind::Other, e.to_string())
+739 +         std::io::Error::other(e.to_string())
+    |
+
+warning: `p429-pipeline` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p p429-pipeline -- ` to apply 2 suggestions)
+warning: `p429-pipeline` (lib test) generated 2 warnings (2 duplicates)
+warning: useless conversion to the same type: `std::env::SplitPaths<'_>`
+   --> crates\testkit\src\lib.rs:606:38
+    |
+606 |               let dirs: Vec<PathBuf> = std::env::split_paths(&path_env)
+    |  ______________________________________^
+607 | |                 .into_iter()
+    | |____________________________^ help: consider removing `.into_iter()`: `std::env::split_paths(&path_env)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_conversion
+    = note: `#[warn(clippy::useless_conversion)]` on by default
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+   --> crates\testkit\src\lib.rs:679:30
+    |
+679 |     let out = silent_command(&p.as_os_str())
+    |                              ^^^^^^^^^^^^^^ help: change this to: `p.as_os_str()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrow
+    = note: `#[warn(clippy::needless_borrow)]` on by default
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates\recorder\src\gojson.rs:437:47
+    |
+437 | pub(crate) fn struct_members(input: &[u8]) -> Option<(bool, Vec<(String, &[u8])>)> {
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+    = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: this can be `std::io::Error::other(_)`
+   --> crates\recorder\src\heat.rs:203:22
+    |
+203 |         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#io_other_error
+    = note: `#[warn(clippy::io_other_error)]` on by default
+help: use `std::io::Error::other`
+    |
+203 -         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+203 +         .map_err(|e| std::io::Error::other(e.to_string()))?;
+    |
+
+warning: non-binding `let` on a future
+   --> crates\recorder\src\heat.rs:283:9
+    |
+283 |         let _ = self.spawn_saver_loop_handle(cancel);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider awaiting the future or dropping explicitly with `std::mem::drop`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#let_underscore_future
+    = note: `#[warn(clippy::let_underscore_future)]` on by default
+
+warning: writing `&mut Vec` instead of `&mut [_]` involves a new object where a slice will do
+  --> crates\recorder\src\lineage.rs:30:52
+   |
+30 | pub(crate) fn strip_cache_control_inplace_sim(buf: &mut Vec<u8>) -> usize {
+   |                                                    ^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#ptr_arg
+   = note: `#[warn(clippy::ptr_arg)]` on by default
+help: change this to
+   |
+30 - pub(crate) fn strip_cache_control_inplace_sim(buf: &mut Vec<u8>) -> usize {
+30 + pub(crate) fn strip_cache_control_inplace_sim(buf: &mut [u8]) -> usize {
+   |
+
+warning: this `map_or` can be simplified
+   --> crates\recorder\src\lineage.rs:123:20
+    |
+123 |                 if open_idx.map_or(true, |oi| p < oi) {
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_none_or` instead
+    |
+123 -                 if open_idx.map_or(true, |oi| p < oi) {
+123 +                 if open_idx.is_none_or(|oi| p < oi) {
+    |
+
+warning: this `impl` can be derived
+   --> crates\recorder\src\lineage.rs:223:1
+    |
+223 | / impl Default for SigHolder {
+224 | |     fn default() -> Self {
+225 | |         Self {
+226 | |             signature: String::new(),
+...   |
+229 | | }
+    | |_^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#derivable_impls
+    = note: `#[warn(clippy::derivable_impls)]` on by default
+help: replace the manual implementation with a derive attribute
+    |
+219 + #[derive(Default)]
+220 | struct SigHolder {
+    |
+
+warning: this function has too many arguments (9/7)
+  --> crates\recorder\src\sse_stats.rs:21:1
+   |
+21 | / fn apply_usage_fields(
+22 | |     stats: &LiveStats,
+23 | |     input: Option<i64>,
+24 | |     cr: Option<i64>,
+...  |
+30 | |     last_out: &mut i64,
+31 | | ) {
+   | |_^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_arguments
+   = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: this `map_or` can be simplified
+   --> crates\translate\src\dsml.rs:206:5
+    |
+206 |     reg.map_or(true, |r| !r.specs.is_empty())
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_none_or` instead
+    |
+206 -     reg.map_or(true, |r| !r.specs.is_empty())
+206 +     reg.is_none_or(|r| !r.specs.is_empty())
+    |
+
+warning: derefed type is same as origin
+   --> crates\translate\src\responses.rs:333:17
+    |
+333 |                 replay.as_deref_mut(),
+    |                 ^^^^^^^^^^^^^^^^^^^^^ help: try: `replay`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_option_as_deref
+    = note: `#[warn(clippy::needless_option_as_deref)]` on by default
+
+warning: this `if` can be collapsed into the outer `match`
+   --> crates\translate\src\responses.rs:757:17
+    |
+757 | /                 if obj_str(Some(item), "status") == "incomplete" {
+758 | |                     continue;
+759 | |                 }
+    | |_________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_match
+    = note: `#[warn(clippy::collapsible_match)]` on by default
+help: collapse nested if block
+    |
+756 ~             "function_call" | "custom_tool_call" | "tool_search_call"
+757 ~                 if obj_str(Some(item), "status") == "incomplete" => {
+758 |                     continue;
+759 ~                 }
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\translate\src\responses.rs:874:37
+    |
+874 |                     let origin_ok = req_triple.map_or(false, |rt| rt.same_origin(&tri));
+    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+874 -                     let origin_ok = req_triple.map_or(false, |rt| rt.same_origin(&tri));
+874 +                     let origin_ok = req_triple.is_some_and(|rt| rt.same_origin(&tri));
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\translate\src\responses.rs:881:40
+    |
+881 | ...                   Some(c) => ts_opt.map_or(true, |t| t <= c),
+    |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+881 -                             Some(c) => ts_opt.map_or(true, |t| t <= c),
+881 +                             Some(c) => ts_opt.is_none_or(|t| t <= c),
+    |
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+    --> crates\translate\src\responses.rs:1683:6
+     |
+1683 | ) -> Option<(SearchTriple, Vec<Map<String, Value>>, Option<SystemTime>)> {
+     |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+     = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+    --> crates\translate\src\responses.rs:1736:6
+     |
+1736 | ) -> Option<(SearchTriple, Vec<Map<String, Value>>, SystemTime)> {
+     |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+
+warning: this `map_or` can be simplified
+    --> crates\translate\src\responses.rs:2317:16
+     |
+2317 |             if inp.map_or(true, |m| m.is_empty()) {
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+     |
+2317 -             if inp.map_or(true, |m| m.is_empty()) {
+2317 +             if inp.is_none_or(|m| m.is_empty()) {
+     |
+
+warning: this `map_or` can be simplified
+    --> crates\translate\src\responses.rs:2332:16
+     |
+2332 |             if content.map_or(true, |a| a.is_empty()) {
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+     |
+2332 -             if content.map_or(true, |a| a.is_empty()) {
+2332 +             if content.is_none_or(|a| a.is_empty()) {
+     |
+
+warning: this `if` statement can be collapsed
+   --> crates\translate\src\search_endpoint.rs:420:9
+    |
+420 | /         if bytes[i] == b'%' {
+421 | |             if i + 2 >= bytes.len()
+422 | |                 || !bytes[i + 1].is_ascii_hexdigit()
+423 | |                 || !bytes[i + 2].is_ascii_hexdigit()
+...   |
+427 | |         }
+    | |_________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+    = note: `#[warn(clippy::collapsible_if)]` on by default
+help: collapse nested if block
+    |
+420 ~         if bytes[i] == b'%'
+421 ~             && (i + 2 >= bytes.len()
+422 |                 || !bytes[i + 1].is_ascii_hexdigit()
+423 ~                 || !bytes[i + 2].is_ascii_hexdigit())
+424 |             {
+425 |                 return Err(fail());
+426 ~             }
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\translate\src\search_endpoint.rs:431:12
+    |
+431 |         || u.host_str().map_or(true, |h| h.is_empty())
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+431 -         || u.host_str().map_or(true, |h| h.is_empty())
+431 +         || u.host_str().is_none_or(|h| h.is_empty())
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\translate\src\search_endpoint.rs:458:12
+    |
+458 |         if query_pos.map_or(true, |q| ps < q) && frag_pos.map_or(true, |f| ps < f) {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+458 -         if query_pos.map_or(true, |q| ps < q) && frag_pos.map_or(true, |f| ps < f) {
+458 +         if query_pos.is_none_or(|q| ps < q) && frag_pos.map_or(true, |f| ps < f) {
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\translate\src\search_endpoint.rs:458:50
+    |
+458 |         if query_pos.map_or(true, |q| ps < q) && frag_pos.map_or(true, |f| ps < f) {
+    |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+458 -         if query_pos.map_or(true, |q| ps < q) && frag_pos.map_or(true, |f| ps < f) {
+458 +         if query_pos.map_or(true, |q| ps < q) && frag_pos.is_none_or(|f| ps < f) {
+    |
+
+warning: this `impl` can be derived
+  --> crates\translate\src\server.rs:37:1
+   |
+37 | / impl Default for ResponsesServerSlot {
+38 | |     fn default() -> Self {
+39 | |         Self {
+40 | |             target_listen: String::new(),
+...  |
+46 | | }
+   | |_^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#derivable_impls
+   = note: `#[warn(clippy::derivable_impls)]` on by default
+help: replace the manual implementation with a derive attribute
+   |
+30 + #[derive(Default)]
+31 | pub struct ResponsesServerSlot {
+   |
+
+warning: this can be `std::io::Error::other(_)`
+  --> crates\translate\src\server.rs:84:28
+   |
+84 |                   return Err(std::io::Error::new(
+   |  ____________________________^
+85 | |                     std::io::ErrorKind::Other,
+86 | |                     format!("no tokio runtime for Responses server: {e}"),
+87 | |                 ));
+   | |_________________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#io_other_error
+   = note: `#[warn(clippy::io_other_error)]` on by default
+help: use `std::io::Error::other`
+   |
+84 ~                 return Err(std::io::Error::other(
+85 ~                     format!("no tokio runtime for Responses server: {e}"),
+   |
+
+warning: this `if` statement can be collapsed
+   --> crates\translate\src\server.rs:274:5
+    |
+274 | /     if !bytes.is_empty() {
+275 | |         if tx.send(DownMsg::Chunk(Bytes::from(bytes))).await.is_err() {
+276 | |             return false;
+277 | |         }
+278 | |     }
+    | |_____^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_if
+help: collapse nested if block
+    |
+274 ~     if !bytes.is_empty()
+275 ~         && tx.send(DownMsg::Chunk(Bytes::from(bytes))).await.is_err() {
+276 |             return false;
+277 ~         }
+    |
+
+warning: useless use of `format!`
+  --> crates\translate\src\util.rs:31:21
+   |
+31 |           None => Err(format!(
+   |  _____________________^
+32 | |             "json: cannot unmarshal number into Go value of type float64"
+33 | |         )),
+   | |_________^ help: consider using `.to_string()`: `"json: cannot unmarshal number into Go value of type float64".to_string()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_format
+   = note: `#[warn(clippy::useless_format)]` on by default
+
+warning: `p429-testkit` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p p429-testkit -- ` to apply 2 suggestions)
+warning: `p429-recorder` (lib) generated 7 warnings (run `cargo clippy --fix --lib -p p429-recorder -- ` to apply 3 suggestions)
+warning: `p429-translate` (lib) generated 17 warnings (run `cargo clippy --fix --lib -p p429-translate -- ` to apply 15 suggestions)
+warning: `p429-testkit` (lib test) generated 2 warnings (2 duplicates)
+    Checking p429-logview v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\logview)
+warning: useless use of `format!`
+   --> crates\translate\tests\support\mod.rs:772:13
+    |
+772 | /             format!(
+773 | |                 "event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"rate_limit_error\",\"message\":\"slow down\"}}}}...
+774 | |             ),
+    | |_____________^ help: consider using `.to_string()`: `"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"slow down\"}}\n\n".to_string()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_format
+    = note: `#[warn(clippy::useless_format)]` on by default
+
+warning: the following explicit lifetimes could be elided: 'a
+  --> crates\translate\tests\t_core.rs:67:15
+   |
+67 | fn msg_block0<'a>(m: &'a Map<String, Value>) -> &'a Map<String, Value> {
+   |               ^^      ^^                         ^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_lifetimes
+   = note: `#[warn(clippy::needless_lifetimes)]` on by default
+help: elide the lifetimes
+   |
+67 - fn msg_block0<'a>(m: &'a Map<String, Value>) -> &'a Map<String, Value> {
+67 + fn msg_block0(m: &Map<String, Value>) -> &Map<String, Value> {
+   |
+
+warning: this `map_or` can be simplified
+   --> crates\translate\tests\t_core.rs:863:9
+    |
+863 |         out.get("output_config").map_or(true, |v| v.is_null()),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_none_or` instead
+    |
+863 -         out.get("output_config").map_or(true, |v| v.is_null()),
+863 +         out.get("output_config").is_none_or(|v| v.is_null()),
+    |
+
+warning: this `MutexGuard` is held across an await point
+   --> crates\translate\tests\t_search\endpoint.rs:163:9
+    |
+163 |     let caps = captured.lock();
+    |         ^^^^
+    |
+    = help: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
+note: these are all the await points this lock is held through
+   --> crates\translate\tests\t_search\endpoint.rs:204:25
+    |
+204 |     srv.stop_and_join().await;
+    |                         ^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#await_holding_lock
+    = note: `#[warn(clippy::await_holding_lock)]` on by default
+
+warning: this `if` can be collapsed into the outer `match`
+   --> crates\translate\tests\t_search\envelope.rs:588:21
+    |
+588 | /                     if obj_str(Some(o), "encrypted_content").starts_with(ti::SEARCH_ENVELOPE_PREFIX)
+589 | |                     {
+590 | |                         env_item = Some(o.clone());
+591 | |                     }
+    | |_____________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#collapsible_match
+    = note: `#[warn(clippy::collapsible_match)]` on by default
+help: collapse nested if block
+    |
+587 ~                 "reasoning"
+588 |                     if obj_str(Some(o), "encrypted_content").starts_with(ti::SEARCH_ENVELOPE_PREFIX)
+589 ~                     => {
+590 |                         env_item = Some(o.clone());
+591 ~                     }
+    |
+
+warning: comparison to empty slice
+   --> crates\translate\tests\t_search\envelope.rs:583:24
+    |
+583 |                     if obj_str(sub_obj(o, "action"), "query") != "" {
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: using `!is_empty` is clearer and more explicit: `!obj_str(sub_obj(o, "action"), "query").is_empty()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+    = note: `#[warn(clippy::comparison_to_empty)]` on by default
+
+warning: useless use of `vec!`
+   --> crates\translate\tests\t_search\contracts.rs:329:16
+    |
+329 |     let many = vec!["needle"; 12].join(" ");
+    |                ^^^^^^^^^^^^^^^^^^ help: you can use an array directly: `["needle"; 12]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_vec
+    = note: `#[warn(clippy::useless_vec)]` on by default
+
+warning: equality checks against false can be replaced by a negation
+  --> crates\config\tests\config_keys_tests.rs:50:13
+   |
+50 |     assert!(ConfigPresence::Keys(std::collections::BTreeSet::new()).written("url", true) == false);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `!ConfigPresence::Keys(std::collections::BTreeSet::new()).written("url", true)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_comparison
+   = note: `#[warn(clippy::bool_comparison)]` on by default
+
+warning: the borrowed expression implements the required traits
+   --> crates\config\tests\config_keys_tests.rs:214:45
+    |
+214 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(0.75));
+    |                                             ^^^^ help: change this to: `got`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+    = note: `#[warn(clippy::needless_borrows_for_generic_args)]` on by default
+
+warning: the borrowed expression implements the required traits
+   --> crates\config\tests\config_keys_tests.rs:920:45
+    |
+920 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(true));
+    |                                             ^^^^ help: change this to: `got`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: used `assert_eq!` with a literal bool
+   --> crates\config\tests\config_keys_tests.rs:923:13
+    |
+923 |             assert_eq!(c.convert_all_to_stream, false);
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+    = note: `#[warn(clippy::bool_assert_comparison)]` on by default
+help: replace it with `assert!(..)`
+    |
+923 -             assert_eq!(c.convert_all_to_stream, false);
+923 +             assert!(!c.convert_all_to_stream);
+    |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:1308:45
+     |
+1308 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(true));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:1311:13
+     |
+1311 |             assert_eq!(c.fix_grok_title_tools_miss, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+1311 -             assert_eq!(c.fix_grok_title_tools_miss, false);
+1311 +             assert!(!c.fix_grok_title_tools_miss);
+     |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:1349:45
+     |
+1349 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(true));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:1352:13
+     |
+1352 |             assert_eq!(c.keep_mid_conversation_developer, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+1352 -             assert_eq!(c.keep_mid_conversation_developer, false);
+1352 +             assert!(!c.keep_mid_conversation_developer);
+     |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:1621:45
+     |
+1621 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(true));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:1624:13
+     |
+1624 |             assert_eq!(c.log_request_detail, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+1624 -             assert_eq!(c.log_request_detail, false);
+1624 +             assert!(!c.log_request_detail);
+     |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:1661:45
+     |
+1661 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(33.5));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:1692:45
+     |
+1692 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(7));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:2043:13
+     |
+2043 |             assert_eq!(owner.no_lazy_apply, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+2043 -             assert_eq!(owner.no_lazy_apply, false);
+2043 +             assert!(!owner.no_lazy_apply);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:2097:13
+     |
+2097 |             assert_eq!(owner.no_search, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+2097 -             assert_eq!(owner.no_search, false);
+2097 +             assert!(!owner.no_search);
+     |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:2193:45
+     |
+2193 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(2.5));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:2230:45
+     |
+2230 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(50));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:2267:45
+     |
+2267 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(true));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:2270:13
+     |
+2270 |             assert_eq!(c.respect_retry_after, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+2270 -             assert_eq!(c.respect_retry_after, false);
+2270 +             assert!(!c.respect_retry_after);
+     |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:2693:38
+     |
+2693 |                   serde_json::to_value(&pj(
+     |  ______________________________________^
+2694 | |                     json!({"routes": [{"pattern": "s*", "enhance_search": {}}]})
+2695 | |                 ))
+     | |_________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+help: change this to
+     |
+2693 ~                 serde_json::to_value(pj(
+2694 +                     json!({"routes": [{"pattern": "s*", "enhance_search": {}}]})
+2695 ~                 ))
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:2987:13
+     |
+2987 |             assert_eq!(owner.no_search, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+2987 -             assert_eq!(owner.no_search, false);
+2987 +             assert!(!owner.no_search);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:3080:13
+     |
+3080 |             assert_eq!(owner.text_only, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+3080 -             assert_eq!(owner.text_only, false);
+3080 +             assert!(!owner.text_only);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:3571:13
+     |
+3571 |             assert_eq!(owner.summary_mode, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+3571 -             assert_eq!(owner.summary_mode, false);
+3571 +             assert!(!owner.summary_mode);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:3616:13
+     |
+3616 |             assert_eq!(owner.summary_thinking, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+3616 -             assert_eq!(owner.summary_thinking, false);
+3616 +             assert!(!owner.summary_thinking);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:3803:13
+     |
+3803 |             assert_eq!(owner.summary_mode, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+3803 -             assert_eq!(owner.summary_mode, false);
+3803 +             assert!(!owner.summary_mode);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:3848:13
+     |
+3848 |             assert_eq!(owner.summary_thinking, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+3848 -             assert_eq!(owner.summary_thinking, false);
+3848 +             assert!(!owner.summary_thinking);
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\config\tests\config_keys_tests.rs:3892:13
+     |
+3892 |             assert_eq!(owner.text_only, false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+3892 -             assert_eq!(owner.text_only, false);
+3892 +             assert!(!owner.text_only);
+     |
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:3989:45
+     |
+3989 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(120.5));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:4054:45
+     |
+4054 |             assert_eq!(serde_json::to_value(&got).unwrap(), json!(45.5));
+     |                                             ^^^^ help: change this to: `got`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: the borrowed expression implements the required traits
+    --> crates\config\tests\config_keys_tests.rs:4220:42
+     |
+4220 |             assert!(serde_json::to_value(&pj(jv("vars", json!({}))))
+     |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `pj(jv("vars", json!({})))`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: this `repeat().take()` can be written more concisely
+  --> crates\recorder\tests\flight_trim_cache_tests.rs:26:16
+   |
+26 |     raw.extend(std::iter::repeat(b'q').take(q));
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using `repeat_n()` instead: `std::iter::repeat_n(b'q', q)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_repeat_n
+   = note: `#[warn(clippy::manual_repeat_n)]` on by default
+
+warning: this `repeat().take()` can be written more concisely
+  --> crates\recorder\tests\flight_trim_cache_tests.rs:31:21
+   |
+31 |     expected.extend(std::iter::repeat(b'q').take(q));
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using `repeat_n()` instead: `std::iter::repeat_n(b'q', q)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_repeat_n
+
+warning: this operation has no effect
+   --> crates\recorder\tests\flight_trim_cache_tests.rs:598:9
+    |
+598 |         1 * min_ns,
+    |         ^^^^^^^^^^ help: consider reducing it to: `min_ns`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#identity_op
+    = note: `#[warn(clippy::identity_op)]` on by default
+
+warning: this operation has no effect
+   --> crates\recorder\tests\flight_trim_cache_tests.rs:607:43
+    |
+607 |     assert_eq!(map["u2|m2"].alive_max_ns, 1 * min_ns);
+    |                                           ^^^^^^^^^^ help: consider reducing it to: `min_ns`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#identity_op
+
+warning: this operation has no effect
+   --> crates\translate\tests\support_smoke.rs:781:15
+    |
+781 |     let now = (p429_translate::test_internals::unix_secs_now() / 1) as u64;
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider reducing it to: `p429_translate::test_internals::unix_secs_now()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#identity_op
+    = note: `#[warn(clippy::identity_op)]` on by default
+
+warning: `p429-recorder` (lib test) generated 7 warnings (7 duplicates)
+warning: `p429-translate` (test "golden_translate") generated 1 warning (run `cargo clippy --fix --test "golden_translate" -p p429-translate -- ` to apply 1 suggestion)
+warning: `p429-translate` (test "t_core") generated 3 warnings (1 duplicate) (run `cargo clippy --fix --test "t_core" -p p429-translate -- ` to apply 2 suggestions)
+warning: `p429-platform` (lib test) generated 3 warnings (3 duplicates)
+warning: `p429-translate` (test "t_search") generated 5 warnings (1 duplicate) (run `cargo clippy --fix --test "t_search" -p p429-translate -- ` to apply 3 suggestions)
+warning: `p429-translate` (lib test) generated 17 warnings (17 duplicates)
+warning: `p429-config` (test "config_keys_tests") generated 29 warnings (run `cargo clippy --fix --test "config_keys_tests" -p p429-config -- ` to apply 29 suggestions)
+warning: `p429-recorder` (test "flight_trim_cache_tests") generated 4 warnings (run `cargo clippy --fix --test "flight_trim_cache_tests" -p p429-recorder -- ` to apply 4 suggestions)
+warning: `p429-translate` (test "support_smoke") generated 2 warnings (1 duplicate) (run `cargo clippy --fix --test "support_smoke" -p p429-translate -- ` to apply 1 suggestion)
+warning: useless use of `format!`
+   --> crates\recorder\tests\lineage_tests.rs:543:25
+    |
+543 |     let expected_last = format!("{{\"role\":\"user\",\"content\":\"m4095\"}}");
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using `.to_string()`: `"{\"role\":\"user\",\"content\":\"m4095\"}".to_string()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_format
+    = note: `#[warn(clippy::useless_format)]` on by default
+
+warning: the following explicit lifetimes could be elided: 'a
+   --> crates\translate\tests\t_streams.rs:105:13
+    |
+105 | fn fn_m_ref<'a>(tcm: Option<&'a Map<String, Value>>) -> Option<&'a Map<String, Value>> {
+    |             ^^               ^^                                 ^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_lifetimes
+    = note: `#[warn(clippy::needless_lifetimes)]` on by default
+help: elide the lifetimes
+    |
+105 - fn fn_m_ref<'a>(tcm: Option<&'a Map<String, Value>>) -> Option<&'a Map<String, Value>> {
+105 + fn fn_m_ref(tcm: Option<&Map<String, Value>>) -> Option<&Map<String, Value>> {
+    |
+
+warning: unnecessary use of `clone` to create a slice from a reference
+    --> crates\translate\tests\t_streams.rs:1680:46
+     |
+1680 |         !ti::trailing_turn_supports_thinking(&[tool_result.clone()]),
+     |                                              ^^^^^^^^^^^^^^^^^^^^^^ help: try: `std::slice::from_ref(&tool_result)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#cloned_ref_to_slice_refs
+     = note: `#[warn(clippy::cloned_ref_to_slice_refs)]` on by default
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+    --> crates\translate\tests\t_streams.rs:1915:6
+     |
+1915 | ) -> Vec<(&'static str, Map<String, Value>, Option<Map<String, Value>>)> {
+     |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+     = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: the following explicit lifetimes could be elided: 'a
+   --> crates\translate\tests\t_tools.rs:123:27
+    |
+123 | fn first_block_of_message<'a>(msgs: &'a [Value], msg_idx: usize) -> &'a Map<String, Value> {
+    |                           ^^         ^^                              ^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_lifetimes
+    = note: `#[warn(clippy::needless_lifetimes)]` on by default
+help: elide the lifetimes
+    |
+123 - fn first_block_of_message<'a>(msgs: &'a [Value], msg_idx: usize) -> &'a Map<String, Value> {
+123 + fn first_block_of_message(msgs: &[Value], msg_idx: usize) -> &Map<String, Value> {
+    |
+
+warning: using `contains()` instead of `iter().any()` is more efficient
+   --> crates\config\tests\config_tests.rs:124:13
+    |
+124 |             allowed.iter().any(|a| *a == k.as_str()),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `allowed.contains(&k.as_str())`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_contains
+    = note: `#[warn(clippy::manual_contains)]` on by default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\config\tests\config_tests.rs:268:5
+    |
+268 |     la.presence = presence.clone();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::LazyApplyConfig { presence: presence.clone(), ..Default::default() }` and removing relevant reassignments
+   --> crates\config\tests\config_tests.rs:267:5
+    |
+267 |     let mut la = LazyApplyConfig::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+    = note: `#[warn(clippy::field_reassign_with_default)]` on by default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\config\tests\config_tests.rs:270:5
+    |
+270 |     rr.presence = presence.clone();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::RouteRule { presence: presence.clone(), ..Default::default() }` and removing relevant reassignments
+   --> crates\config\tests\config_tests.rs:269:5
+    |
+269 |     let mut rr = RouteRule::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\config\tests\config_tests.rs:272:5
+    |
+272 |     cr.presence = presence.clone();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::ClassifierRoute { presence: presence.clone(), ..Default::default() }` and removing relevant reassignments
+   --> crates\config\tests\config_tests.rs:271:5
+    |
+271 |     let mut cr = ClassifierRoute::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\config\tests\config_tests.rs:274:5
+    |
+274 |     fr.presence = presence.clone();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::FastRoute { presence: presence.clone(), ..Default::default() }` and removing relevant reassignments
+   --> crates\config\tests\config_tests.rs:273:5
+    |
+273 |     let mut fr = FastRoute::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\config\tests\config_tests.rs:276:5
+    |
+276 |     mf.presence = presence.clone();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::MultimodalRoute { presence: presence.clone(), ..Default::default() }` and removing relevant reassignments
+   --> crates\config\tests\config_tests.rs:275:5
+    |
+275 |     let mut mf = MultimodalRoute::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\config\tests\config_tests.rs:278:5
+    |
+278 |     sf.presence = presence;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::SearchRoute { presence: presence, ..Default::default() }` and removing relevant reassignments
+   --> crates\config\tests\config_tests.rs:277:5
+    |
+277 |     let mut sf = SearchRoute::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+
+warning: using `write!()` with a format string that ends in a single newline
+    --> crates\config\tests\config_tests.rs:1788:17
+     |
+1788 |   ...   let _ = write!(
+     |  _______________^
+1789 | | ...       b,
+1790 | | ...       "route{} conn=({:?},{:?},{:?}) text={} no_search={} thinking={:?} conv={:?} direct=({:?},{:?}) guardDirect={} guardFal...
+1791 | | ...       i,
+...    |
+1807 | | ...       effective_search_guard(Some(c), Some(rr), c.search_fallback.as_ref()),
+1808 | | ...   );
+     | |_______^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#write_with_newline
+     = note: `#[warn(clippy::write_with_newline)]` on by default
+help: use `writeln!` instead
+     |
+1788 ~         let _ = writeln!(
+1789 |             b,
+1790 ~             "route{} conn=({:?},{:?},{:?}) text={} no_search={} thinking={:?} conv={:?} direct=({:?},{:?}) guardDirect={} guardFallback={}",
+     |
+
+warning: using `write!()` with a format string that ends in a single newline
+    --> crates\config\tests\config_tests.rs:1812:21
+     |
+1812 |               let _ = write!(
+     |  _____________________^
+1813 | |                 b,
+1814 | |                 "route{} fallback=({:?},{:?}) conv={:?} thinking={:?}\n",
+1815 | |                 i,
+...    |
+1819 | |                 effective_fallback_thinking(Some(c), Some(sf)),
+1820 | |             );
+     | |_____________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#write_with_newline
+help: use `writeln!` instead
+     |
+1812 ~             let _ = writeln!(
+1813 |                 b,
+1814 ~                 "route{} fallback=({:?},{:?}) conv={:?} thinking={:?}",
+     |
+
+warning: using `write!()` with a format string that ends in a single newline
+    --> crates\config\tests\config_tests.rs:1826:17
+     |
+1826 |           let _ = write!(
+     |  _________________^
+1827 | |             b,
+1828 | |             "fallback-only conn=({:?},{:?},{:?}) conv={:?} search=({:?},{:?}) guard={} thinking={:?}\n",
+1829 | |             sf.url,
+...    |
+1841 | |             effective_fallback_thinking(Some(c), Some(sf)),
+1842 | |         );
+     | |_________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#write_with_newline
+help: use `writeln!` instead
+     |
+1826 ~         let _ = writeln!(
+1827 |             b,
+1828 ~             "fallback-only conn=({:?},{:?},{:?}) conv={:?} search=({:?},{:?}) guard={} thinking={:?}",
+     |
+
+warning: using `write!()` with a format string that ends in a single newline
+    --> crates\config\tests\config_tests.rs:1854:13
+     |
+1854 |       let _ = write!(
+     |  _____________^
+1855 | |         b,
+1856 | |         "classifier cc={:?} codex={:?} grok={:?}{}\n",
+1857 | |         classifier_thinking_mode_for(Some(c), ClassifierCC),
+...    |
+1860 | |         cr,
+1861 | |     );
+     | |_____^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#write_with_newline
+help: use `writeln!` instead
+     |
+1854 ~     let _ = writeln!(
+1855 |         b,
+1856 ~         "classifier cc={:?} codex={:?} grok={:?}{}",
+     |
+
+warning: using `write!()` with a format string that ends in a single newline
+    --> crates\config\tests\config_tests.rs:1863:17
+     |
+1863 |           let _ = write!(
+     |  _________________^
+1864 | |             b,
+1865 | |             "fast conn=({:?},{:?},{:?}) conv={:?}\n",
+1866 | |             fr.url,
+...    |
+1875 | |             ),
+1876 | |         );
+     | |_________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#write_with_newline
+help: use `writeln!` instead
+     |
+1863 ~         let _ = writeln!(
+1864 |             b,
+1865 ~             "fast conn=({:?},{:?},{:?}) conv={:?}",
+     |
+
+warning: using `write!()` with a format string that ends in a single newline
+    --> crates\config\tests\config_tests.rs:1879:17
+     |
+1879 |           let _ = write!(
+     |  _________________^
+1880 | |             b,
+1881 | |             "multimodal conn=({:?},{:?},{:?}) conv={:?}\n",
+1882 | |             mf.url,
+...    |
+1891 | |             ),
+1892 | |         );
+     | |_________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#write_with_newline
+help: use `writeln!` instead
+     |
+1879 ~         let _ = writeln!(
+1880 |             b,
+1881 ~             "multimodal conn=({:?},{:?},{:?}) conv={:?}",
+     |
+
+warning: this assertion has a constant value
+   --> crates\testkit\tests\testkit_tests.rs:124:9
+    |
+124 |         assert!(!cfg!(windows), "powershell.exe must be present on Windows");
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider moving this into a const block: `const { assert!(..) }`
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#assertions_on_constants
+    = note: `#[warn(clippy::assertions_on_constants)]` on by default
+
+warning: accessing first element with `output.get(0)`
+   --> crates\translate\tests\t_adaptive\none2low.rs:392:31
+    |
+392 |             && obj_str(go_obj(output.get(0)), "type") == "reasoning"
+    |                               ^^^^^^^^^^^^^ help: try: `output.first()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#get_first
+    = note: `#[warn(clippy::get_first)]` on by default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\translate\tests\t_adaptive\none2low.rs:482:5
+    |
+482 |     c_false.allow_no_think_block4_anthropic = Some(false);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::Config { allow_no_think_block4_anthropic: Some(false), ..Default::default() }` and removing relevant reassignments
+   --> crates\translate\tests\t_adaptive\none2low.rs:481:5
+    |
+481 |     let mut c_false = Config::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+    = note: `#[warn(clippy::field_reassign_with_default)]` on by default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\translate\tests\t_adaptive\none2low.rs:488:5
+    |
+488 |     c_true.allow_no_think_block4_anthropic = Some(true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_config::Config { allow_no_think_block4_anthropic: Some(true), ..Default::default() }` and removing relevant reassignments
+   --> crates\translate\tests\t_adaptive\none2low.rs:487:5
+    |
+487 |     let mut c_true = Config::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+
+warning: this `map_or` can be simplified
+   --> crates\translate\tests\t_adaptive\off2low.rs:241:22
+    |
+241 |     let has_budget = th.map_or(false, |m| m.contains_key("budget_tokens"));
+    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_some_and` instead
+    |
+241 -     let has_budget = th.map_or(false, |m| m.contains_key("budget_tokens"));
+241 +     let has_budget = th.is_some_and(|m| m.contains_key("budget_tokens"));
+    |
+
+warning: this `map_or` can be simplified
+  --> crates\translate\tests\t_adaptive.rs:35:5
+   |
+35 |     m.get(key).map_or(true, Value::is_null)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+   |
+35 -     m.get(key).map_or(true, Value::is_null)
+35 +     m.get(key).is_none_or(Value::is_null)
+   |
+
+warning: `p429-config` (lib test) generated 8 warnings (8 duplicates)
+warning: `p429-recorder` (test "lineage_tests") generated 1 warning (run `cargo clippy --fix --test "lineage_tests" -p p429-recorder -- ` to apply 1 suggestion)
+warning: `p429-translate` (test "t_streams") generated 4 warnings (1 duplicate) (run `cargo clippy --fix --test "t_streams" -p p429-translate -- ` to apply 2 suggestions)
+warning: `p429-translate` (test "t_tools") generated 2 warnings (1 duplicate) (run `cargo clippy --fix --test "t_tools" -p p429-translate -- ` to apply 1 suggestion)
+warning: `p429-config` (test "config_tests") generated 13 warnings (run `cargo clippy --fix --test "config_tests" -p p429-config -- ` to apply 7 suggestions)
+warning: `p429-testkit` (test "testkit_tests") generated 1 warning
+warning: `p429-translate` (test "t_adaptive") generated 6 warnings (1 duplicate) (run `cargo clippy --fix --test "t_adaptive" -p p429-translate -- ` to apply 3 suggestions)
+warning: the loop variable `i` is used to index `data`
+   --> crates\logview\src\gojson.rs:498:14
+    |
+498 |     for i in start..data.len() {
+    |              ^^^^^^^^^^^^^^^^^
+    |
+note: for this index operation
+   --> crates\logview\src\gojson.rs:499:25
+    |
+499 |         match scan.step(data[i]) {
+    |                         ^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_range_loop
+    = note: `#[warn(clippy::needless_range_loop)]` on by default
+help: consider using an iterator and `.enumerate()`
+    |
+498 -     for i in start..data.len() {
+498 +     for (i, <item>) in data.iter().enumerate().skip(start) {
+    |
+
+warning: `p429-logview` (lib) generated 1 warning
+warning: `p429-logview` (lib test) generated 1 warning (1 duplicate)
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates\logview\tests\support\script_harness.rs:1284:33
+     |
+1284 |     run_grok_script_case(state, &v, &c).await;
+     |                                 ^^ help: change this to: `v`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrow
+     = note: `#[warn(clippy::needless_borrow)]` on by default
+
+warning: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\logview\tests\support\mod.rs:135:5
+    |
+135 |     d.version = "v1.2.3-test".to_string();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `p429_logview::Deps { version: "v1.2.3-test".to_string(), ..Default::default() }` and removing relevant reassignments
+   --> crates\logview\tests\support\mod.rs:134:5
+    |
+134 |     let mut d = Deps::default();
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#field_reassign_with_default
+    = note: `#[warn(clippy::field_reassign_with_default)]` on by default
+
+warning: this loop could be written as a `while let` loop
+   --> crates\logview\tests\support\mod.rs:499:5
+    |
+499 | /     loop {
+500 | |         let Some(i) = body.find("/*") else {
+501 | |             break;
+502 | |         };
+...   |
+506 | |         body = format!("{}{}", &body[..i], &body[i + j_rel + 2..]);
+507 | |     }
+    | |_____^ help: try: `while let Some(i) = body.find("/*") { .. }`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#while_let_loop
+    = note: `#[warn(clippy::while_let_loop)]` on by default
+
+warning: the borrowed expression implements the required traits
+   --> crates\logview\tests\support_smoke.rs:419:40
+    |
+419 |     let orig_cfg_bytes = std::fs::read(&rig.config.current_config_path()).unwrap();
+    |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `rig.config.current_config_path()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+    = note: `#[warn(clippy::needless_borrows_for_generic_args)]` on by default
+
+warning: the borrowed expression implements the required traits
+   --> crates\logview\tests\support_smoke.rs:444:23
+    |
+444 |         std::fs::read(&rig.config.current_config_path()).unwrap(),
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `rig.config.current_config_path()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates\logview\tests\support_smoke.rs:1500:32
+     |
+1500 |     let env = sh::sh_child_env(&work.path(), &[&stub], &[]);
+     |                                ^^^^^^^^^^^^ help: change this to: `work.path()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrow
+
+warning: using `contains()` instead of `iter().any()` is more efficient
+  --> crates\proxy\src\forward.rs:53:5
+   |
+53 |     cfg.retry_status_codes.iter().any(|&rc| rc == code)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `cfg.retry_status_codes.contains(&code)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_contains
+   = note: `#[warn(clippy::manual_contains)]` on by default
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\forward.rs:314:15
+    |
+314 |     let raw = f.map_or(false, |f| f.responses_raw());
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_some_and` instead
+    |
+314 -     let raw = f.map_or(false, |f| f.responses_raw());
+314 +     let raw = f.is_some_and(|f| f.responses_raw());
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\forward.rs:320:15
+    |
+320 |     let raw = f.map_or(false, |f| f.responses_raw());
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+320 -     let raw = f.map_or(false, |f| f.responses_raw());
+320 +     let raw = f.is_some_and(|f| f.responses_raw());
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\forward.rs:590:16
+    |
+590 |             if stripper.as_ref().map_or(false, |s| !s.sse) {
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+590 -             if stripper.as_ref().map_or(false, |s| !s.sse) {
+590 +             if stripper.as_ref().is_some_and(|s| !s.sse) {
+    |
+
+warning: this function has too many arguments (8/7)
+    --> crates\proxy\src\forward.rs:1019:1
+     |
+1019 | / pub async fn forward_to_sink(
+1020 | |     reader: &mut StreamLineReader,
+1021 | |     head: &[u8],
+1022 | |     status: u16,
+...    |
+1027 | |     sink: &mut dyn ByteSink,
+1028 | | ) -> i64 {
+     | |________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_arguments
+     = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: `p429-logview` (test "support_smoke") generated 6 warnings (run `cargo clippy --fix --test "support_smoke" -p p429-logview -- ` to apply 4 suggestions)
+warning: match can be simplified with `.unwrap_or_default()`
+    --> crates\proxy\src\forward.rs:1227:21
+     |
+1227 |               None => match reader.read_line().await {
+     |  _____________________^
+1228 | |                 Ok(v) => v,
+1229 | |                 Err(_) => None,
+1230 | |             },
+     | |_____________^ help: ascribe the type std::option::Option<std::vec::Vec<u8>> and replace your expression with: `reader.read_line().await.unwrap_or_default()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_unwrap_or_default
+     = note: `#[warn(clippy::manual_unwrap_or_default)]` on by default
+
+warning: this function has too many arguments (11/7)
+   --> crates\proxy\src\handler.rs:227:1
+    |
+227 | / async fn run_forward_streaming(
+228 | |     mut reader: StreamLineReader,
+229 | |     head: &[u8],
+230 | |     status: u16,
+...   |
+238 | |     head_sent_flag: &mut bool,
+239 | | ) -> i64 {
+    | |________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_arguments
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\handler.rs:434:26
+    |
+434 |         let store_down = down_body.as_ref().map_or(false, |db| db != &body);
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+434 -         let store_down = down_body.as_ref().map_or(false, |db| db != &body);
+434 +         let store_down = down_body.as_ref().is_some_and(|db| db != &body);
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\handler.rs:768:12
+    |
+768 |           if cfg
+    |  ____________^
+769 | |             .fast_route
+770 | |             .as_ref()
+771 | |             .map_or(false, |fr| !fr.url.is_empty())
+    | |___________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+771 -             .map_or(false, |fr| !fr.url.is_empty())
+771 +             .is_some_and(|fr| !fr.url.is_empty())
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\handler.rs:930:29
+    |
+930 |     let downstream_tapped = ctrl.as_ref().map_or(false, |c| c.supports_down_tap());
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+930 -     let downstream_tapped = ctrl.as_ref().map_or(false, |c| c.supports_down_tap());
+930 +     let downstream_tapped = ctrl.as_ref().is_some_and(|c| c.supports_down_tap());
+    |
+
+warning: this `map_or` can be simplified
+    --> crates\proxy\src\handler.rs:1083:12
+     |
+1083 |           && cfg
+     |  ____________^
+1084 | |             .classifier_route
+1085 | |             .as_ref()
+1086 | |             .map_or(false, |cr| !cr.url.is_empty())
+     | |___________________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+     |
+1086 -             .map_or(false, |cr| !cr.url.is_empty())
+1086 +             .is_some_and(|cr| !cr.url.is_empty())
+     |
+
+warning: this `map_or` can be simplified
+    --> crates\proxy\src\handler.rs:1113:15
+     |
+1113 |       } else if cfg
+     |  _______________^
+1114 | |         .fast_route
+1115 | |         .as_ref()
+1116 | |         .map_or(false, |fr| !fr.url.is_empty())
+     | |_______________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+     |
+1116 -         .map_or(false, |fr| !fr.url.is_empty())
+1116 +         .is_some_and(|fr| !fr.url.is_empty())
+     |
+
+warning: this can be `std::io::Error::other(_)`
+   --> crates\proxy\src\main_state.rs:325:27
+    |
+325 |             Err(e) => Err(io::Error::new(io::ErrorKind::Other, e)),
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#io_other_error
+    = note: `#[warn(clippy::io_other_error)]` on by default
+help: use `std::io::Error::other`
+    |
+325 -             Err(e) => Err(io::Error::new(io::ErrorKind::Other, e)),
+325 +             Err(e) => Err(io::Error::other(e)),
+    |
+
+warning: this `let...else` may be rewritten with the `?` operator
+   --> crates\proxy\src\request.rs:796:5
+    |
+796 | /     let Some(ranges) = top_array_element_ranges(t) else {
+797 | |         return None;
+798 | |     };
+    | |______^ help: replace it with: `let ranges = top_array_element_ranges(t)?;`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#question_mark
+    = note: `#[warn(clippy::question_mark)]` on by default
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\request.rs:927:8
+    |
+927 |     if input.as_ref().map_or(false, |r| r.is_empty()) {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+927 -     if input.as_ref().map_or(false, |r| r.is_empty()) {
+927 +     if input.as_ref().is_some_and(|r| r.is_empty()) {
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\tray.rs:378:8
+    |
+378 |       if prev.map_or(true, |p| {
+    |  ________^
+379 | |         p.state != next.state
+380 | |             || p.active != next.active
+381 | |             || p.waiting != next.waiting
+382 | |             || p.cfg_key != next.cfg_key
+383 | |     }) {
+    | |______^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+378 -     if prev.map_or(true, |p| {
+378 +     if prev.is_none_or(|p| {
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\lib.rs:183:19
+    |
+183 |         let raw = f.map_or(false, |f| f.responses_raw());
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+183 -         let raw = f.map_or(false, |f| f.responses_raw());
+183 +         let raw = f.is_some_and(|f| f.responses_raw());
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\lib.rs:193:19
+    |
+193 |         let raw = f.map_or(false, |f| f.responses_raw());
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+193 -         let raw = f.map_or(false, |f| f.responses_raw());
+193 +         let raw = f.is_some_and(|f| f.responses_raw());
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\src\lib.rs:204:19
+    |
+204 |         let raw = f.map_or(false, |f| f.responses_raw());
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+204 -         let raw = f.map_or(false, |f| f.responses_raw());
+204 +         let raw = f.is_some_and(|f| f.responses_raw());
+    |
+
+warning: `p429-logview` (test "l_scripts") generated 3 warnings (3 duplicates)
+warning: `p429-logview` (test "l_page_grok_doc") generated 3 warnings (3 duplicates)
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+  --> crates\logview\tests\l_api_lang\lang_tests.rs:28:17
+   |
+28 |                 &state,
+   |                 ^^^^^^ help: change this to: `state`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrow
+
+warning: `p429-proxy` (lib) generated 19 warnings (run `cargo clippy --fix --lib -p p429-proxy -- ` to apply 15 suggestions)
+warning: `p429-proxy` (lib test) generated 19 warnings (19 duplicates)
+warning: `p429-logview` (test "l_api_lang") generated 4 warnings (3 duplicates) (run `cargo clippy --fix --test "l_api_lang" -p p429-logview -- ` to apply 1 suggestion)
+warning: this function has too many arguments (9/7)
+   --> crates\proxy\tests\support\fixtures.rs:430:1
+    |
+430 | / pub async fn runSearchGuardE2E(
+431 | |     rig: &ProxyRig,
+432 | |     rr: RouteRule,
+433 | |     sf: Option<SearchRoute>,
+...   |
+439 | |     lazy: Option<LazyApplyConfig>,
+440 | | ) -> SearchGuardE2EResult {
+    | |_________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_arguments
+    = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates\proxy\tests\support\mod.rs:137:23
+    |
+137 |     config_overrides: Vec<Box<dyn Fn(&mut Config) + Send>>,
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+    = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: if let can be simplified with `.unwrap_or_default()`
+   --> crates\proxy\tests\support\mod.rs:230:16
+    |
+230 |           } else if let Some(c) = self.options.cfg.clone() {
+    |  ________________^
+231 | |             c
+232 | |         } else {
+233 | |             Config::default()
+234 | |         };
+    | |_________^ help: replace it with: `self.options.cfg.clone().unwrap_or_default()`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_unwrap_or_default
+    = note: `#[warn(clippy::manual_unwrap_or_default)]` on by default
+
+warning: the borrowed expression implements the required traits
+    --> crates\proxy\tests\p_part3\main_part3.rs:1246:15
+     |
+1246 |         .post(&srv.endpoint("/v1/messages"))
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `srv.endpoint("/v1/messages")`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_borrows_for_generic_args
+     = note: `#[warn(clippy::needless_borrows_for_generic_args)]` on by default
+
+warning: `p429-proxy` (test "stress") generated 3 warnings (run `cargo clippy --fix --test "stress" -p p429-proxy -- ` to apply 1 suggestion)
+warning: `p429-proxy` (test "p_part3") generated 4 warnings (3 duplicates) (run `cargo clippy --fix --test "p_part3" -p p429-proxy -- ` to apply 1 suggestion)
+warning: used `assert_eq!` with a literal bool
+   --> crates\proxy\tests\support_smoke.rs:296:5
+    |
+296 |     assert_eq!(slot[3] as usize >= ureq.body.len(), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+    = note: `#[warn(clippy::bool_assert_comparison)]` on by default
+help: replace it with `assert!(..)`
+    |
+296 -     assert_eq!(slot[3] as usize >= ureq.body.len(), true);
+296 +     assert!(slot[3] as usize >= ureq.body.len());
+    |
+
+warning: used `assert_eq!` with a literal bool
+   --> crates\proxy\tests\support_smoke.rs:297:5
+    |
+297 |     assert_eq!(slot[4] as usize >= resp.body.len(), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+    |
+297 -     assert_eq!(slot[4] as usize >= resp.body.len(), true);
+297 +     assert!(slot[4] as usize >= resp.body.len());
+    |
+
+warning: accessing first element with `rig.app
+                     .recorder
+                     .heat
+                     .at(unix_secs_now()).get(0)`
+   --> crates\proxy\tests\support_smoke.rs:312:9
+    |
+312 | /         rig.app
+313 | |             .recorder
+314 | |             .heat
+315 | |             .at(unix_secs_now())
+316 | |             .get(0)
+    | |___________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#get_first
+    = note: `#[warn(clippy::get_first)]` on by default
+help: try
+    |
+312 ~         rig.app
+313 +             .recorder
+314 +             .heat
+315 +             .at(unix_secs_now()).first()
+    |
+
+warning: this `MutexGuard` is held across an await point
+   --> crates\proxy\tests\support_smoke.rs:525:9
+    |
+525 |     let sent = bodies.lock();
+    |         ^^^^
+    |
+    = help: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
+note: these are all the await points this lock is held through
+   --> crates\proxy\tests\support_smoke.rs:530:39
+    |
+530 |     let rows = wait_finished(&rig, 1).await;
+    |                                       ^^^^^
+...
+547 |     .await;
+    |      ^^^^^
+...
+561 |     let out2 = call_main_handler(&rig2.app, req).await;
+    |                                                  ^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#await_holding_lock
+    = note: `#[warn(clippy::await_holding_lock)]` on by default
+
+warning: used `assert_eq!` with a literal bool
+   --> crates\proxy\tests\support_smoke.rs:528:5
+    |
+528 |     assert_eq!(sent[1].as_str().contains("追问"), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+    |
+528 -     assert_eq!(sent[1].as_str().contains("追问"), true);
+528 +     assert!(sent[1].as_str().contains("追问"));
+    |
+
+warning: used `assert_eq!` with a literal bool
+   --> crates\proxy\tests\support_smoke.rs:566:5
+    |
+566 |     assert_eq!(s2[1].contains(r#""type":"disabled""#), true);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+    |
+566 -     assert_eq!(s2[1].contains(r#""type":"disabled""#), true);
+566 +     assert!(s2[1].contains(r#""type":"disabled""#));
+    |
+
+warning: unneeded `return` statement
+    --> crates\proxy\tests\support_smoke.rs:1105:21
+     |
+1105 |                     return MockResp::status(499);
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_return
+     = note: `#[warn(clippy::needless_return)]` on by default
+
+warning: unneeded `return` statement
+    --> crates\proxy\tests\support_smoke.rs:1108:21
+     |
+1108 |                     return MockResp::text(200, "too slow");
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_return
+
+warning: equality checks against false can be replaced by a negation
+    --> crates\proxy\tests\support_smoke.rs:1364:13
+     |
+1364 |     assert!(effective_search_guard(Some(&cfg), Some(&cfg.routes[0]), None) == false);
+     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `!effective_search_guard(Some(&cfg), Some(&cfg.routes[0]), None)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_comparison
+     = note: `#[warn(clippy::bool_comparison)]` on by default
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\proxy\tests\support_smoke.rs:1414:5
+     |
+1414 |     assert_eq!(f.with_inner(|i| i.gave_up), false);
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+1414 -     assert_eq!(f.with_inner(|i| i.gave_up), false);
+1414 +     assert!(!f.with_inner(|i| i.gave_up));
+     |
+
+warning: used `assert_eq!` with a literal bool
+    --> crates\proxy\tests\support_smoke.rs:1546:5
+     |
+1546 |     assert_eq!(ParseNonStreamUsage(b"not json").4, false);
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#bool_assert_comparison
+help: replace it with `assert!(..)`
+     |
+1546 -     assert_eq!(ParseNonStreamUsage(b"not json").4, false);
+1546 +     assert!(!ParseNonStreamUsage(b"not json").4);
+     |
+
+warning: this `map_or` can be simplified
+  --> crates\proxy\tests\p_part5\degraded_startup.rs:89:9
+   |
+89 | /         cur.as_ref()
+90 | |             .map_or(false, |c| c.listen == "127.0.0.1:19194"),
+   | |_____________________________________________________________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+   = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_some_and` instead
+   |
+90 -             .map_or(false, |c| c.listen == "127.0.0.1:19194"),
+90 +             .is_some_and(|c| c.listen == "127.0.0.1:19194"),
+   |
+
+warning: this let-binding has unit value
+    --> crates\proxy\tests\support_smoke.rs:1985:5
+     |
+1985 |     let _ = check_passthrough(&out_full);
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#let_unit_value
+     = note: `#[warn(clippy::let_unit_value)]` on by default
+help: omit the `let` binding
+     |
+1985 -     let _ = check_passthrough(&out_full);
+1985 +     check_passthrough(&out_full);
+     |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part5\dualside.rs:381:9
+    |
+381 | /         req_down
+382 | |             .as_deref()
+383 | |             .map_or(false, |s| s.contains(r#""claude-y1""#)),
+    | |____________________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+383 -             .map_or(false, |s| s.contains(r#""claude-y1""#)),
+383 +             .is_some_and(|s| s.contains(r#""claude-y1""#)),
+    |
+
+warning: this `map_or` can be simplified
+  --> crates\proxy\tests\p_part5\responses_raw.rs:85:9
+   |
+85 | /         got.map_or(false, |r| r.url_response_api
+86 | |             == "https://b.example.com/coding"),
+   | |______________________________________________^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+   |
+85 -         got.map_or(false, |r| r.url_response_api
+85 +         got.is_some_and(|r| r.url_response_api
+   |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part5\responses_raw.rs:111:9
+    |
+111 |         got.map_or(false, |r| r.url_response_api == "https://wide.example.com"),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+111 -         got.map_or(false, |r| r.url_response_api == "https://wide.example.com"),
+111 +         got.is_some_and(|r| r.url_response_api == "https://wide.example.com"),
+    |
+
+warning: this `map_or` can be simplified
+    --> crates\proxy\tests\p_part5\search_summary.rs:1163:9
+     |
+1163 | /         err.as_ref()
+1164 | |             .map_or(false, |e| e.to_string().contains("claudeSearchThinking")),
+     | |______________________________________________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+     |
+1164 -             .map_or(false, |e| e.to_string().contains("claudeSearchThinking")),
+1164 +             .is_some_and(|e| e.to_string().contains("claudeSearchThinking")),
+     |
+
+warning: this `map_or` can be simplified
+    --> crates\proxy\tests\p_part5\search_summary.rs:1179:9
+     |
+1179 | /         err.as_ref()
+1180 | |             .map_or(false, |e| e.to_string().contains("claudeSearchSummary")),
+     | |_____________________________________________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+     |
+1180 -             .map_or(false, |e| e.to_string().contains("claudeSearchSummary")),
+1180 +             .is_some_and(|e| e.to_string().contains("claudeSearchSummary")),
+     |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part4\lazy_apply.rs:589:13
+    |
+589 |             got_val.get("output_config").map_or(true, |v| v.is_null()),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_none_or` instead
+    |
+589 -             got_val.get("output_config").map_or(true, |v| v.is_null()),
+589 +             got_val.get("output_config").is_none_or(|v| v.is_null()),
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part6\cache_ttl.rs:816:9
+    |
+816 |         map["u|m"].alive_at.map_or(false, |t| t > stale),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+    = note: `#[warn(clippy::unnecessary_map_or)]` on by default
+help: use `is_some_and` instead
+    |
+816 -         map["u|m"].alive_at.map_or(false, |t| t > stale),
+816 +         map["u|m"].alive_at.is_some_and(|t| t > stale),
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part6\cache_ttl.rs:866:13
+    |
+866 |             e.alive_at.map_or(false, |t| t > stale),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+866 -             e.alive_at.map_or(false, |t| t > stale),
+866 +             e.alive_at.is_some_and(|t| t > stale),
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part6\cache_ttl.rs:906:13
+    |
+906 |             e.dead_at.map_or(false, |t| t > stale),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+906 -             e.dead_at.map_or(false, |t| t > stale),
+906 +             e.dead_at.is_some_and(|t| t > stale),
+    |
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part6\cache_ttl.rs:1012:38
+     |
+1012 |         got[2].dead_age == "1:30" && got[2].alive_age == "",
+     |                                      ^^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `got[2].alive_age.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+     = note: `#[warn(clippy::comparison_to_empty)]` on by default
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part6\cache_ttl.rs:1017:9
+     |
+1017 |         got[0].alive_age == ""
+     |         ^^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `got[0].alive_age.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part6\cache_ttl.rs:1018:16
+     |
+1018 |             && got[0].dead_age == ""
+     |                ^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `got[0].dead_age.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part6\cache_ttl.rs:1019:16
+     |
+1019 |             && got[1].alive_age == ""
+     |                ^^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `got[1].alive_age.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part6\cache_ttl.rs:1020:16
+     |
+1020 |             && got[1].dead_age == "",
+     |                ^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `got[1].dead_age.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part6\classifier_sources.rs:784:10
+    |
+784 |           !th.as_ref()
+    |  __________^
+785 | |             .map_or(false, |t| t.contains_key("budget_tokens")),
+    | |_______________________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_some_and` instead
+    |
+785 -             .map_or(false, |t| t.contains_key("budget_tokens")),
+785 +             .is_some_and(|t| t.contains_key("budget_tokens")),
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part6\none2low.rs:211:9
+    |
+211 |         second.get("output_config").map_or(true, |v| v.is_null()),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+211 -         second.get("output_config").map_or(true, |v| v.is_null()),
+211 +         second.get("output_config").is_none_or(|v| v.is_null()),
+    |
+
+warning: this `map_or` can be simplified
+   --> crates\proxy\tests\p_part6\none2low.rs:492:9
+    |
+492 |         got_body.get("thinking").map_or(true, |v| v.is_null()),
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#unnecessary_map_or
+help: use `is_none_or` instead
+    |
+492 -         got_body.get("thinking").map_or(true, |v| v.is_null()),
+492 +         got_body.get("thinking").is_none_or(|v| v.is_null()),
+    |
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part2\main_tests.rs:1214:16
+     |
+1214 |             && c.routes[1].pattern == ""
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `c.routes[1].pattern.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+     = note: `#[warn(clippy::comparison_to_empty)]` on by default
+
+warning: comparison to empty slice
+    --> crates\proxy\tests\p_part2\main_tests.rs:1215:16
+     |
+1215 |             && c.routes[2].pattern == "",
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `c.routes[2].pattern.is_empty()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#comparison_to_empty
+
+warning: `p429-proxy` (test "support_smoke") generated 15 warnings (3 duplicates) (run `cargo clippy --fix --test "support_smoke" -p p429-proxy -- ` to apply 11 suggestions)
+warning: `p429-proxy` (test "p_part5") generated 9 warnings (3 duplicates) (run `cargo clippy --fix --test "p_part5" -p p429-proxy -- ` to apply 6 suggestions)
+warning: `p429-proxy` (test "p_part4") generated 4 warnings (3 duplicates) (run `cargo clippy --fix --test "p_part4" -p p429-proxy -- ` to apply 1 suggestion)
+warning: `p429-proxy` (test "p_part6") generated 14 warnings (3 duplicates) (run `cargo clippy --fix --test "p_part6" -p p429-proxy -- ` to apply 11 suggestions)
+warning: `p429-proxy` (test "p_part2") generated 5 warnings (3 duplicates) (run `cargo clippy --fix --test "p_part2" -p p429-proxy -- ` to apply 2 suggestions)
+warning: `p429-proxy` (test "p_part1") generated 3 warnings (3 duplicates)
+warning: unused dependency `rand`
+  --> crates\translate\Cargo.toml:33:1
+   |
+33 | rand.workspace = true
+   | ^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `rand`
+warning: unused dependency `tokio-stream`
+  --> crates\translate\Cargo.toml:15:1
+   |
+15 | tokio-stream.workspace = true
+   | ^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `tokio-stream`
+warning: `p429-translate` (manifest) generated 2 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.21s
+
+EXIT_CODE=0

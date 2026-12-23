@@ -373,6 +373,7 @@ async fn test_log_data_flight_cache_age_freeze() {
             id: 1,
             conv_key: "s1|route:a".to_string(),
             start: t0 - Duration::from_secs(3 * 60),
+            stage: STAGE_FORWARD,
             ..Default::default()
         }]);
 
@@ -451,12 +452,14 @@ async fn test_log_data_flight_cache_age_lineage_parent() {
             id: 1,
             conv_key: "s1|route:a".to_string(),
             start: t0 - Duration::from_secs(3 * 60),
+            stage: STAGE_FORWARD,
             ..Default::default()
         },
         FinishedFlight {
             id: 2,
             conv_key: "s1|route:a".to_string(),
             title_refresh: true,
+            stage: STAGE_FORWARD,
             start: t0 - Duration::from_secs(60),
             ..Default::default()
         },
@@ -594,6 +597,109 @@ async fn test_recent_flights_sessionless_classifier_chain() {
         assert_eq!(rows[&id]["cacheAge"], json!("-"), "row #{id} must stay -");
         assert_eq!(rows[&id]["cacheAgeFinal"], json!(false));
     }
+
+    let a16 = rows[&16]["cacheAge"].as_str().unwrap_or("");
+    assert!(
+        is_ticking_min_sec(a16),
+        "classifier on a different upstream #16 must tick independently, got {a16:?}"
+    );
+    assert_eq!(rows[&16]["cacheAgeFinal"], json!(false));
+}
+
+#[tokio::test]
+async fn test_recent_flights_yellow_499_real_archive_and_non499_pre_forward() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![FinishedFlight {
+            id: 40,
+            conv_key: "s1|route:a".to_string(),
+            start: t0 - Duration::from_secs(50),
+            status: 200,
+            stage: STAGE_FORWARD,
+            ..Default::default()
+        }]);
+
+    let p499 = Flight::new(41, t0 - Duration::from_secs(30));
+    p499.set_conv_id("s1");
+    p499.set_conv_anchor("route:a");
+    p499.set_status(499);
+    p499.set_stage(STAGE_ATTEMPT);
+    rig.recorder.add_finished(&p499);
+
+    rig.recorder.finished.append_row_for_test(FinishedFlight {
+        id: 42,
+        conv_key: "s1|route:a".to_string(),
+        last_flight: 40,
+        start: t0 - Duration::from_secs(20),
+        status: 502,
+        stage: STAGE_ATTEMPT,
+        ..Default::default()
+    });
+
+    let rows = recent_list_by_id(&rig).await;
+    for id in [41, 42] {
+        assert_eq!(rows[&id]["cacheAge"], json!("-"), "pre-forward #{id}");
+        assert_eq!(rows[&id]["cacheAgeFinal"], json!(false));
+    }
+    let a40 = rows[&40]["cacheAge"].as_str().unwrap_or("");
+    assert!(
+        is_ticking_min_sec(a40),
+        "pre-forward interruptions must not freeze predecessor #40, got {a40:?}"
+    );
+    assert_eq!(rows[&40]["cacheAgeFinal"], json!(false));
+}
+
+#[tokio::test]
+async fn test_recent_flights_sessionless_classifier_tie_and_mixed_conv_key() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-up|k3.2-flash";
+
+    let with_key = FinishedFlight {
+        id: 52,
+        conv_key: "cid-abc|classifier".to_string(),
+        route_reason: p429_recorder::ROUTE_CLASSIFIER,
+        upstream_key: up.to_string(),
+        start: t0 - Duration::from_secs(15),
+        status: 200,
+        stage: STAGE_FORWARD,
+        ..Default::default()
+    };
+    rig.recorder.finished.replace_rows_for_test(vec![
+        cls_finished_row(50, up, t0 - Duration::from_secs(30)),
+        cls_finished_row(51, up, t0 - Duration::from_secs(20)),
+        with_key,
+        cls_finished_row(53, up, t0 - Duration::from_secs(10)),
+    ]);
+
+    let active_tie = Flight::new(55, t0 - Duration::from_secs(10));
+    active_tie
+        .route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    active_tie.set_upstream_key(up);
+    active_tie.stage.store(STAGE_FORWARD, Ordering::SeqCst);
+    rig.recorder.flights.register(active_tie);
+
+    let rows = recent_list_by_id(&rig).await;
+    assert_eq!(rows[&50]["cacheAge"], json!("[0:10]"));
+    assert_eq!(rows[&50]["cacheAgeFinal"], json!(true));
+    assert_eq!(
+        rows[&51]["cacheAge"],
+        json!("[0:10]"),
+        "#51 must not be frozen by session-less #53 or cross-linked by #52"
+    );
+    assert_eq!(rows[&51]["cacheAgeFinal"], json!(true));
+
+    let a52 = rows[&52]["cacheAge"].as_str().unwrap_or("");
+    assert!(
+        is_ticking_min_sec(a52),
+        "session-ful classifier #52 stays on its own lineage track (not frozen by session-less group), got {a52:?}"
+    );
+    assert_eq!(rows[&52]["cacheAgeFinal"], json!(false));
 }
 
 #[tokio::test]

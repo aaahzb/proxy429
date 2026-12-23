@@ -1,0 +1,33 @@
+Cache-age bug fix verification summary (Windows 11 x64, release binary built by build.ps1 -NoTray -Check)
+
+1. Red-first evidence (commit faf243c, before production fix)
+   - cargo test -p p429-logview --locked --test l_api_lang: EXIT_CODE=101, 4 failed
+     (test_log_data_flight_cache_age_freeze, test_recent_flights_sessionless_classifier_chain,
+      test_recent_flights_sessionless_classifier_inflight_successor,
+      test_recent_flights_sessionless_forwarded_timer_stays_unbracketed).
+     See red_l_api_lang.log.
+   - cargo test -p p429-logview --locked --test l_page_grok_doc test_cache_age_grey_and_tooltip_scope:
+     EXIT_CODE=101 (bare .active selector, unwrapped cacheAge). See red_l_page_grok_doc.log.
+   - Read-only headless Chrome on live v2026.12.23.1 at 127.0.0.1:8080:
+     pane #pane-status computed color rgb(78, 201, 176), classifier rows (#87, #85, #83, #80, #73, #71, #69, #67,
+     all hitRate 99.6-99.9%) cacheAge '-', counting finished tickers in rgb(78, 201, 176).
+     See cache-age-before-live-browser.json.
+
+2. Green verification after production fix + no-comments cleanup
+   - cargo fmt --all -- --check: exit 0
+   - cargo run -p p429-docgen --bin docgen -- -check: exit 0 (doc_generated.rs in sync)
+   - cargo clippy --workspace --all-targets --locked: exit 0 (fix_cache_age_clippy.log)
+   - cargo test --workspace --locked --no-fail-fast: exit 0 (fix_cache_age_test_workspace.log)
+   - cargo test -p p429-proxy --features tray --locked --no-fail-fast: exit 0 (fix_cache_age_test_tray.log)
+   - python -B tools/check_repo_rules.py: exit 0, REPO RULES PASS (fix_cache_age_repo_rules.log)
+   - python -B tools/coverage/verify_completeness.py: exit 0, 695/695 mapped, assets match (fix_cache_age_completeness.log)
+   - test/smoke/exe-watchdog.sh (via MinGit sh.exe on fresh release/proxy429.exe): exit 0, EXE TEST PASS (fix_cache_age_exe_watchdog.log)
+   - test/smoke/smoke.sh (via MinGit sh.exe + Windows curl.exe + PowerShell sleep fallback on fresh release/proxy429.exe): exit 0, SMOKE PASS (fix_cache_age_smoke.log)
+   - Headless Chrome CDP E2E against isolated fresh release/proxy429.exe + real HTTP mock upstream on ports 19101/18191/18192 (CDP 19647):
+     22 PASS, 0 FAIL, CACHE AGE BROWSER E2E PASS (fix_cache_age_browser_e2e.log).
+     Screenshots: cache-age-after-zh.png, cache-age-after-en.png (synthetic local test prompts only).
+
+3. Not run / unchanged external state
+   - GitHub Linguist language bar refresh and GitHub Actions matrix not run: main and tags intentionally not pushed.
+     Push of main on next user 'cicd' queues a fresh Linguist run and runs full 3-OS CI (including real bash smoke on GitHub runners).
+   - User's live proxy on 127.0.0.1:8080 (PID 68268, C:\RUN_Utility\Proxy429\Proxy429.exe) left running untouched.

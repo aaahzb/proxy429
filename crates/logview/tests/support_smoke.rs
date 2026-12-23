@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use p429_logview as lv;
-use p429_recorder::{ArchivedLineage, FinishedFlight};
+use p429_recorder::{ArchivedLineage, FinishedFlight, STAGE_FORWARD};
 use support::script_harness as sh;
 use support::*;
 
@@ -640,12 +640,12 @@ async fn smoke_status_flights_recent_lineage_and_hijack() {
     assert_eq!(list[2]["compactSavePct"], "88%");
     assert_eq!(list[2]["tokens"], "107k/-");
 
-    // In-flight tokens, total, cacheAge freeze, lineage cache fields (api_test.go)
     let t0 = SystemTime::now();
     let p = FinishedFlight {
         id: 100,
         conv_key: "s1|route:a".to_string(),
         start: t0 - Duration::from_secs(180),
+        stage: STAGE_FORWARD,
         real_model: "deepseek-flash".to_string(),
         cache_read: 900,
         cache_creation: 100,
@@ -659,8 +659,8 @@ async fn smoke_status_flights_recent_lineage_and_hijack() {
     fwd.set_conv_id("s1");
     fwd.set_conv_anchor("route:a");
     fwd.set_last_flight(100);
-    fwd.stage.store(3, Ordering::SeqCst); // STAGE_FORWARD
-    fwd.note_live_usage(10, 90, 5, 7, true); // total in = 105, miss = 10
+    fwd.stage.store(STAGE_FORWARD, Ordering::SeqCst);
+    fwd.note_live_usage(10, 90, 5, 7, true);
     rig.recorder.register(fwd);
 
     let blank = p429_recorder::Flight::new(102, UNIX_EPOCH);

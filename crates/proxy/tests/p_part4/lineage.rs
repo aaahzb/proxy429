@@ -870,7 +870,6 @@ async fn test_anonymous_lineage_end_to_end() {
         r2.cache_age
     );
 
-    // Negative control: the same two bodies without the harness User-Agent stay parentless and cacheAge-less.
     post_lineage_msg(
         &proxy,
         r#"{"model":"deepseek-flash","stream":true,"messages":[{"role":"user","content":"C"}]}"#,
@@ -892,8 +891,11 @@ async fn test_anonymous_lineage_end_to_end() {
         r4.last
     );
     assert!(
-        r3.cache_age == "-" && r4.cache_age == "-",
-        "非 DSH 无会话标识 cacheAge 应为 -：{:?}/{:?}",
+        r3.cache_age != "-"
+            && !r3.cache_age.starts_with('[')
+            && r4.cache_age != "-"
+            && !r4.cache_age.starts_with('['),
+        "非 DSH 无会话标识完成行应各自显示递增值缓存年龄（不互冻方括号、不显示 -）：{:?}/{:?}",
         r3.cache_age,
         r4.cache_age
     );

@@ -1,0 +1,358 @@
+work dir: /tmp/proxy429-smoke.8DL8xN
+listeners: 9099=1 18083=1 18084=1
+anthropic a1 -> HTTP 200
+anthropic a2 -> HTTP 200
+anthropic a3 -> HTTP 200
+anthropic b1 -> HTTP 200
+anthropic b2 -> HTTP 200
+anthropic c1 -> HTTP 200
+anthropic c2 -> HTTP 200
+responses r1 -> HTTP 200
+responses r2 -> HTTP 200
+responses g1 -> HTTP 200
+responses g2 -> HTTP 200
+anthropic k1 -> HTTP 200
+anthropic k2 -> HTTP 200
+responses g3 -> HTTP 200
+anthropic k3 -> HTTP 200
+responses g4 -> HTTP 200
+anthropic s1 -> HTTP 200
+anthropic s2 -> HTTP 200
+anthropic s3 -> HTTP 200
+anthropic h1 -> HTTP 200
+anthropic e1 -> HTTP 200
+anthropic e2 -> HTTP 200
+anthropic e3 -> HTTP 200
+anthropic e4 -> HTTP 200
+anthropic e5 -> HTTP 200
+--- /__recentflights id:last pairs:
+[2:1 5:4 7:6 9:8]
+--- page HTML markers (want >=1 each):
+4
+3
+--- resp bodies head:
+[a1] event: message_startdata: {"type":"message_start","message":{"model":"smoke","usage":{"input_tokens
+[a2] event: message_startdata: {"type":"message_start","message":{"model":"smoke","usage":{"input_tokens
+[b1] event: message_startdata: {"type":"message_start","message":{"model":"smoke","usage":{"input_tokens
+[b2] event: message_startdata: {"type":"message_start","message":{"model":"smoke","usage":{"input_tokens
+[c1] event: message_startdata: {"type":"message_start","message":{"model":"smoke","usage":{"input_tokens
+[c2] event: message_startdata: {"type":"message_start","message":{"model":"smoke","usage":{"input_tokens
+[r1] event: response.createddata: {"response":{"created_at":0,"id":"resp_p429","model":"gpt-5-codex","ob
+[r2] event: response.createddata: {"response":{"created_at":0,"id":"resp_p429","model":"gpt-5-codex","ob
+--- classifier counters (want classifiers=7 noThink=5, CC 3/2, Codex 4/3; k3/g4 are pass-through hits: counted but not rewritten):
+"classifiers":7
+"classifiersCC":3
+"classifiersCodex":4
+"classifiersGrok":0
+--- upstream traffic counters: bytesUp=7177 bytesDown=36512 (want both >0)
+mock mode=search POST count: 2 (want 2: one per request, no step2)
+[searchsum] single-request log lines: 2 (want 2)
+badge fields in recent.json: searchMarker=true x2, searchLevel=high x2, thinkTo=low x2 (want 2/2/2)
+SEARCH SMOKE PASS
+compaction=true rows in recent.json: 1 (want 1: only the e5 compact request)
+S3 marker occurrences upstream: 1 (want 1, the history quote only)
+HISTORY-QUOTE NEGATIVE SMOKE PASS
+effort badges: thinkTo=max x2, thinkFrom=high x2, thinkFrom=adaptive x1, log lines x3 (want 2/2/1/3)
+effort model column: smoke-effort [max] x3, smoke-noeff plain x1 (want 3/1)
+compact effort log lines: 1 (want 1)
+EFFORT SMOKE PASS
+seq r1: events=13 numbered=13 values=[0 1 2 3 4 5 6 7 8 9 10 11 12 ]
+seq r2: events=13 numbered=13 values=[0 1 2 3 4 5 6 7 8 9 10 11 12 ]
+SEQUENCE SMOKE PASS
+recent token cells: 25 / 25 rows (want equal, every row carries one)
+live in-flight token cell: "tokens":"18/-" (want "tokens":"18/-")
+TOKENS SMOKE PASS
+responses r3 -> HTTP 200
+GROK COMPAT SMOKE PASS
+responses r4 -> HTTP 200
+responses r5 -> HTTP 200
+GROK SEARCH EFFORT SMOKE PASS
+responses t1 -> HTTP 200
+responses t2 -> HTTP 200
+responses t3 -> HTTP 200
+GROK TITLE REFRESH SMOKE PASS
+models /v1/models -> HTTP 404
+models /models -> HTTP 404
+chat gc1 -> HTTP 200
+chat gc2 -> HTTP 200
+chat gc3 -> HTTP 200
+GROK CHAT LANE SMOKE PASS
+GROK SETUP UI SMOKE PASS
+GROK SETUP SCRIPT SMOKE PASS
+CLAUDE SETUP UI SMOKE PASS
+CLAUDE SCRIPT: symlink test skipped (no native symlink support here)
+CLAUDE SETUP SCRIPT SMOKE PASS
+CODEX SETUP SMOKE PASS
+page classifier(codex) log lines: 1
+CLS SMOKE PASS
+SMOKE PASS
+
+--- STDERR ---
+2026/12/23 13:56:13 proxy started beta faf243c-1355 -> forwarding to http://127.0.0.1:9099/ok (max retries 3, classifier thinking: cc=off codex=low grok=)
+2026/12/23 13:56:13 console: http://127.0.0.1:18083/__logs
+2026/12/23 13:56:13 [Responses] OpenAI Responses/Chat Completions API listening on http://127.0.0.1:18084 (requests translated to Anthropic via the main pipeline)
+2026/12/23 13:56:13 no-tray mode: system tray disabled; Ctrl+C to stop
+2026/12/23 13:56:14 [flight] keep-finished set to 60
+2026/12/23 13:56:14 [request] #1 POST /v1/messages model=smoke (body=150 bytes) from 127.0.0.1:59240
+2026/12/23 13:56:14 [attempt 1] upstream response status: 200
+2026/12/23 13:56:14 [response] passed through normally (1 attempts)
+2026/12/23 13:56:15 [done] #1 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:15 [flight] #1 TTFT 0.00s stream 0.54s 50 tok 92.3 tok/s
+2026/12/23 13:56:15 [flight] #1 archived 1438 bytes stage=3
+2026/12/23 13:56:15 [request] #2 POST /v1/messages model=smoke (body=216 bytes) from 127.0.0.1:59242
+2026/12/23 13:56:15 [attempt 1] upstream response status: 200
+2026/12/23 13:56:15 [response] passed through normally (1 attempts)
+2026/12/23 13:56:15 [done] #2 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:15 [flight] #2 TTFT 0.00s stream 0.56s 50 tok 89.9 tok/s
+2026/12/23 13:56:15 [flight] #2 archived 1438 bytes stage=3
+2026/12/23 13:56:15 [request] #3 POST /v1/messages model=smoke (body=91 bytes) from 127.0.0.1:59247
+2026/12/23 13:56:15 [attempt 1] upstream response status: 200
+2026/12/23 13:56:15 [response] passed through normally (1 attempts)
+2026/12/23 13:56:16 [done] #3 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:16 [flight] #3 TTFT 0.00s stream 0.54s 50 tok 92.8 tok/s
+2026/12/23 13:56:16 [flight] #3 archived 1438 bytes stage=3
+2026/12/23 13:56:16 [request] #4 POST /v1/messages model=smoke (body=213 bytes) from 127.0.0.1:59248
+2026/12/23 13:56:16 [attempt 1] upstream response status: 200
+2026/12/23 13:56:16 [response] passed through normally (1 attempts)
+2026/12/23 13:56:16 [done] #4 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:16 [flight] #4 TTFT 0.00s stream 0.54s 50 tok 93.1 tok/s
+2026/12/23 13:56:16 [flight] #4 archived 1438 bytes stage=3
+2026/12/23 13:56:16 [request] #5 POST /v1/messages model=smoke (body=243 bytes) from 127.0.0.1:59249
+2026/12/23 13:56:16 [attempt 1] upstream response status: 200
+2026/12/23 13:56:16 [response] passed through normally (1 attempts)
+2026/12/23 13:56:17 [done] #5 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:17 [flight] #5 TTFT 0.00s stream 0.54s 50 tok 92.6 tok/s
+2026/12/23 13:56:17 [flight] #5 archived 1438 bytes stage=3
+2026/12/23 13:56:17 [request] #6 POST /v1/messages model=smoke (body=275 bytes) from 127.0.0.1:59251
+2026/12/23 13:56:17 [attempt 1] upstream response status: 200
+2026/12/23 13:56:17 [response] passed through normally (1 attempts)
+2026/12/23 13:56:17 [done] #6 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:17 [flight] #6 TTFT 0.00s stream 0.54s 50 tok 92.8 tok/s
+2026/12/23 13:56:17 [flight] #6 archived 1438 bytes stage=3
+2026/12/23 13:56:18 [request] #7 POST /v1/messages model=smoke (body=304 bytes) from 127.0.0.1:59252
+2026/12/23 13:56:18 [attempt 1] upstream response status: 200
+2026/12/23 13:56:18 [response] passed through normally (1 attempts)
+2026/12/23 13:56:18 [done] #7 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:18 [flight] #7 TTFT 0.00s stream 0.54s 50 tok 92.4 tok/s
+2026/12/23 13:56:18 [flight] #7 archived 1438 bytes stage=3
+2026/12/23 13:56:18 [request] #8 POST /v1/messages model=gpt-5-codex [translate:responses] (body=124 bytes) from 127.0.0.1:59253
+2026/12/23 13:56:18 [attempt 1] upstream response status: 200
+2026/12/23 13:56:18 [response] passed through normally (1 attempts)
+2026/12/23 13:56:19 [done] #8 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:19 [flight] #8 TTFT 0.00s stream 0.55s 50 tok 91.4 tok/s
+2026/12/23 13:56:19 [flight] #8 archived 1444 bytes stage=3
+2026/12/23 13:56:19 [request] #9 POST /v1/messages model=gpt-5-codex [translate:responses] (body=240 bytes) from 127.0.0.1:59254
+2026/12/23 13:56:19 [attempt 1] upstream response status: 200
+2026/12/23 13:56:19 [response] passed through normally (1 attempts)
+2026/12/23 13:56:19 [done] #9 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:19 [flight] #9 TTFT 0.00s stream 0.54s 50 tok 92.6 tok/s
+2026/12/23 13:56:19 [flight] #9 archived 1444 bytes stage=3
+2026/12/23 13:56:19 [request] #10 POST /v1/messages model=claude-fable-5 [translate:responses] (body=271 bytes) from 127.0.0.1:59255
+2026/12/23 13:56:19 [rewrite] classifier(codex) signature hit; thinking disabled (body 271->297 bytes)
+2026/12/23 13:56:19 [route] #10 classifier(codex) claude-fable-5 -> http://127.0.0.1:9099/think (model claude-fable-5 -> )
+2026/12/23 13:56:19 [off->low] #10 thinking-off quietly upgraded to low thinking (body 297->295 bytes); thinking blocks stripped on return
+2026/12/23 13:56:19 [attempt 1] upstream response status: 200
+2026/12/23 13:56:19 [response] passed through normally (1 attempts)
+2026/12/23 13:56:20 [off->low] #10 stripped 1 thinking block(s) from the response (client sees thinking-off)
+2026/12/23 13:56:20 [done] #10 response status 200 size 1.1KB cache-hit 0.0%
+2026/12/23 13:56:20 [flight] #10 TTFT 0.00s stream 0.18s 30 tok 167.6 tok/s
+2026/12/23 13:56:20 [flight] #10 archived 1447 bytes stage=3
+2026/12/23 13:56:20 [request] #11 POST /v1/messages model=fable [translate:responses] (body=185 bytes) from 127.0.0.1:59256
+2026/12/23 13:56:20 [rewrite] classifier(codex) signature hit; thinking disabled (body 185->242 bytes)
+2026/12/23 13:56:20 [route] #11 classifier(codex) fable -> http://127.0.0.1:9099/think (model fable -> )
+2026/12/23 13:56:20 [off->low] #11 thinking-off quietly upgraded to low thinking (body 242->261 bytes); thinking blocks stripped on return
+2026/12/23 13:56:20 [attempt 1] upstream response status: 200
+2026/12/23 13:56:20 [response] passed through normally (1 attempts)
+2026/12/23 13:56:20 [off->low] #11 stripped 1 thinking block(s) from the response (client sees thinking-off)
+2026/12/23 13:56:20 [done] #11 response status 200 size 1.1KB cache-hit 0.0%
+2026/12/23 13:56:20 [flight] #11 TTFT 0.00s stream 0.18s 30 tok 167.6 tok/s
+2026/12/23 13:56:20 [flight] #11 archived 1438 bytes stage=3
+2026/12/23 13:56:20 [request] #12 POST /v1/messages model=smoke (body=207 bytes) from 127.0.0.1:59257
+2026/12/23 13:56:20 [rewrite] classifier signature hit; thinking disabled (body 207->233 bytes)
+2026/12/23 13:56:20 [route] #12 classifier smoke -> http://127.0.0.1:9099/think (model smoke -> )
+2026/12/23 13:56:20 [attempt 1] upstream response status: 200
+2026/12/23 13:56:20 [response] passed through normally (1 attempts)
+2026/12/23 13:56:20 [done] #12 response status 200 size 1.4KB cache-hit 0.0%
+2026/12/23 13:56:20 [flight] #12 TTFT 0.00s stream 0.18s 30 tok 168.5 tok/s
+2026/12/23 13:56:20 [flight] #12 archived 1438 bytes stage=3
+2026/12/23 13:56:20 [request] #13 POST /v1/messages model=smoke (body=193 bytes) from 127.0.0.1:59258
+2026/12/23 13:56:20 [rewrite] classifier signature hit; thinking disabled (body 193->199 bytes)
+2026/12/23 13:56:20 [route] #13 classifier smoke -> http://127.0.0.1:9099/think (model smoke -> )
+2026/12/23 13:56:20 [attempt 1] upstream response status: 200
+2026/12/23 13:56:20 [response] passed through normally (1 attempts)
+2026/12/23 13:56:20 [done] #13 response status 200 size 1.4KB cache-hit 0.0%
+2026/12/23 13:56:20 [flight] #13 TTFT 0.00s stream 0.19s 30 tok 161.3 tok/s
+2026/12/23 13:56:20 [flight] #13 archived 1438 bytes stage=3
+2026/12/23 13:56:20 [request] #14 POST /v1/messages model=fable [translate:responses] (body=182 bytes) from 127.0.0.1:59259
+2026/12/23 13:56:20 [rewrite] classifier(codex) signature hit; thinking disabled (body 182->239 bytes)
+2026/12/23 13:56:20 [route] #14 classifier(codex) fable -> http://127.0.0.1:9099/think (model fable -> )
+2026/12/23 13:56:20 [off->low] #14 upgrade abandoned: max_tokens too small for low thinking (client's ceiling left untouched); request stays thinking-off
+2026/12/23 13:56:20 [attempt 1] upstream response status: 200
+2026/12/23 13:56:20 [response] passed through normally (1 attempts)
+2026/12/23 13:56:20 [done] #14 response status 200 size 1.4KB cache-hit 0.0%
+2026/12/23 13:56:20 [flight] #14 TTFT 0.00s stream 0.18s 30 tok 164.8 tok/s
+2026/12/23 13:56:20 [flight] #14 archived 1438 bytes stage=3
+2026/12/23 13:56:21 [request] #15 POST /v1/messages model=smoke (body=173 bytes) from 127.0.0.1:59260
+2026/12/23 13:56:21 [route] #15 classifier smoke -> http://127.0.0.1:9099/think (model smoke -> )
+2026/12/23 13:56:21 [attempt 1] upstream response status: 200
+2026/12/23 13:56:21 [response] passed through normally (1 attempts)
+2026/12/23 13:56:21 [done] #15 response status 200 size 1.4KB cache-hit 0.0%
+2026/12/23 13:56:21 [flight] #15 TTFT 0.00s stream 0.18s 30 tok 168.5 tok/s
+2026/12/23 13:56:21 [flight] #15 archived 1438 bytes stage=3
+2026/12/23 13:56:21 [request] #16 POST /v1/messages model=fable [translate:responses] (body=236 bytes) from 127.0.0.1:59261
+2026/12/23 13:56:21 [route] #16 classifier(codex) fable -> http://127.0.0.1:9099/think (model fable -> )
+2026/12/23 13:56:21 [attempt 1] upstream response status: 200
+2026/12/23 13:56:21 [response] passed through normally (1 attempts)
+2026/12/23 13:56:21 [done] #16 response status 200 size 1.4KB cache-hit 0.0%
+2026/12/23 13:56:21 [flight] #16 TTFT 0.00s stream 0.19s 30 tok 160.4 tok/s
+2026/12/23 13:56:21 [flight] #16 archived 1438 bytes stage=3
+2026/12/23 13:56:21 [request] #17 POST /v1/messages model=smoke-sf (body=236 bytes) from 127.0.0.1:59263
+2026/12/23 13:56:21 [route] #17 search-fallback smoke-sf -> http://127.0.0.1:9099/search (model smoke-sf -> searchmodel)
+2026/12/23 13:56:21 [searchsum] #17 standalone search sub-agent request (marker): summary-level="high" thinking="low" (single-request)
+2026/12/23 13:56:21 [attempt 1] upstream response status: 200
+2026/12/23 13:56:21 [response] passed through normally (1 attempts)
+2026/12/23 13:56:21 [rewrite] #17 response stream model rewritten back searchmodel -> smoke-sf
+2026/12/23 13:56:21 [off->low] #17 stripped 1 thinking block(s) from the response (client sees thinking-off)
+2026/12/23 13:56:21 [done] #17 response status 200 size 1.3KB cache-hit 0.0%
+2026/12/23 13:56:21 [flight] #17 TTFT 0.00s stream 0.00s 10 tok 0.0 tok/s
+2026/12/23 13:56:21 [flight] #17 archived 1680 bytes stage=3
+2026/12/23 13:56:21 [request] #18 POST /v1/messages model=smoke-enh (body=271 bytes) from 127.0.0.1:59264
+2026/12/23 13:56:21 [route] #18 smoke-enh -> http://127.0.0.1:9099/search (model smoke-enh -> )
+2026/12/23 13:56:21 [route] #18 enhanced search smoke-enh -> http://127.0.0.1:9099/search (model )
+2026/12/23 13:56:21 [searchsum] #18 standalone search sub-agent request (marker): summary-level="high" thinking="low" (single-request)
+2026/12/23 13:56:21 [attempt 1] upstream response status: 200
+2026/12/23 13:56:21 [response] passed through normally (1 attempts)
+2026/12/23 13:56:21 [done] #18 response status 200 size 1.6KB cache-hit 0.0%
+2026/12/23 13:56:21 [flight] #18 TTFT 0.00s stream 0.00s 10 tok 0.0 tok/s
+2026/12/23 13:56:21 [flight] #18 archived 1678 bytes stage=3
+2026/12/23 13:56:21 [request] #19 POST /v1/messages model=smoke-hist-search (body=400 bytes) from 127.0.0.1:59265
+2026/12/23 13:56:21 [attempt 1] upstream response status: 200
+2026/12/23 13:56:21 [response] passed through normally (1 attempts)
+2026/12/23 13:56:22 [done] #19 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:22 [flight] #19 TTFT 0.00s stream 0.54s 50 tok 92.8 tok/s
+2026/12/23 13:56:22 [flight] #19 archived 1450 bytes stage=3
+2026/12/23 13:56:22 [request] #20 POST /v1/messages model=smoke-hist-compact (body=328 bytes) from 127.0.0.1:59266
+2026/12/23 13:56:22 [attempt 1] upstream response status: 200
+2026/12/23 13:56:22 [response] passed through normally (1 attempts)
+2026/12/23 13:56:22 [done] #20 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:22 [flight] #20 TTFT 0.00s stream 0.55s 50 tok 91.6 tok/s
+2026/12/23 13:56:22 [flight] #20 archived 1451 bytes stage=3
+2026/12/23 13:56:22 [request] #21 POST /v1/messages model=smoke-effort (body=163 bytes) from 127.0.0.1:59267
+2026/12/23 13:56:22 [route] #21 smoke-effort -> http://127.0.0.1:9099/ok (model smoke-effort -> )
+2026/12/23 13:56:22 [effort] #21 adaptive thinking effort forced "high" -> "max"
+2026/12/23 13:56:22 [attempt 1] upstream response status: 200
+2026/12/23 13:56:22 [response] passed through normally (1 attempts)
+2026/12/23 13:56:23 [done] #21 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:23 [flight] #21 TTFT 0.00s stream 0.54s 50 tok 91.9 tok/s
+2026/12/23 13:56:23 [flight] #21 archived 1445 bytes stage=3
+2026/12/23 13:56:23 [request] #22 POST /v1/messages model=smoke-effort (body=149 bytes) from 127.0.0.1:59268
+2026/12/23 13:56:23 [route] #22 smoke-effort -> http://127.0.0.1:9099/ok (model smoke-effort -> )
+2026/12/23 13:56:23 [attempt 1] upstream response status: 200
+2026/12/23 13:56:23 [response] passed through normally (1 attempts)
+2026/12/23 13:56:24 [done] #22 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:24 [flight] #22 TTFT 0.00s stream 0.55s 50 tok 91.2 tok/s
+2026/12/23 13:56:24 [flight] #22 archived 1445 bytes stage=3
+2026/12/23 13:56:24 [request] #23 POST /v1/messages model=smoke-effort (body=129 bytes) from 127.0.0.1:59269
+2026/12/23 13:56:24 [route] #23 smoke-effort -> http://127.0.0.1:9099/ok (model smoke-effort -> )
+2026/12/23 13:56:24 [effort] #23 adaptive thinking effort forced "adaptive" -> "max"
+2026/12/23 13:56:24 [attempt 1] upstream response status: 200
+2026/12/23 13:56:24 [response] passed through normally (1 attempts)
+2026/12/23 13:56:24 [done] #23 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:24 [flight] #23 TTFT 0.00s stream 0.54s 50 tok 92.8 tok/s
+2026/12/23 13:56:24 [flight] #23 archived 1445 bytes stage=3
+2026/12/23 13:56:24 [request] #24 POST /v1/messages model=smoke-noeff (body=162 bytes) from 127.0.0.1:59270
+2026/12/23 13:56:24 [route] #24 smoke-noeff -> http://127.0.0.1:9099/ok (model smoke-noeff -> )
+2026/12/23 13:56:24 [attempt 1] upstream response status: 200
+2026/12/23 13:56:24 [response] passed through normally (1 attempts)
+2026/12/23 13:56:25 [done] #24 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:25 [flight] #24 TTFT 0.00s stream 0.56s 50 tok 89.9 tok/s
+2026/12/23 13:56:25 [flight] #24 archived 1444 bytes stage=3
+2026/12/23 13:56:25 [request] #25 POST /v1/messages model=smoke-effort (body=287 bytes) from 127.0.0.1:59272
+2026/12/23 13:56:25 [route] #25 smoke-effort -> http://127.0.0.1:9099/ok (model smoke-effort -> )
+2026/12/23 13:56:25 [effort] #25 compact adaptive thinking effort forced "max" -> "medium" (compactEffort beats the route pin)
+2026/12/23 13:56:25 [attempt 1] upstream response status: 200
+2026/12/23 13:56:25 [response] passed through normally (1 attempts)
+2026/12/23 13:56:25 [done] #25 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:25 [flight] #25 TTFT 0.00s stream 0.56s 50 tok 89.9 tok/s
+2026/12/23 13:56:25 [flight] #25 archived 1445 bytes stage=3
+2026/12/23 13:56:32 [request] #26 POST /v1/messages model=smoke-slow (body=96 bytes) from 127.0.0.1:59309
+2026/12/23 13:56:32 [route] #26 smoke-slow -> http://127.0.0.1:9099/slow (model smoke-slow -> )
+2026/12/23 13:56:32 [attempt 1] upstream response status: 200
+2026/12/23 13:56:32 [response] passed through normally (1 attempts)
+2026/12/23 13:56:35 [done] #26 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:35 [flight] #26 TTFT 0.00s stream 2.06s 50 tok 24.3 tok/s
+2026/12/23 13:56:35 [flight] #26 archived 1443 bytes stage=3
+2026/12/23 13:56:35 [request] #27 POST /v1/messages model=smoke-slow (body=96 bytes) from 127.0.0.1:59312
+2026/12/23 13:56:35 [route] #27 smoke-slow -> http://127.0.0.1:9099/slow (model smoke-slow -> )
+2026/12/23 13:56:35 [attempt 1] upstream response status: 200
+2026/12/23 13:56:35 [response] passed through normally (1 attempts)
+2026/12/23 13:56:35 [interrupted] #27 response status 200 size 192B (stream incomplete; usage excluded from aggregates)
+2026/12/23 13:56:35 [flight] #27 TTFT 0.00s stream 0.06s 1 tok 16.1 tok/s
+2026/12/23 13:56:35 [flight] #27 archived 192 bytes stage=3
+2026/12/23 13:56:35 [request] #28 POST /v1/messages model=smoke-rs [translate:responses] (body=257 bytes) from 127.0.0.1:59315
+2026/12/23 13:56:35 [route] #28 smoke-rs -> http://127.0.0.1:9099/search (model smoke-rs -> )
+2026/12/23 13:56:35 [attempt 1] upstream response status: 200
+2026/12/23 13:56:35 [response] passed through normally (1 attempts)
+2026/12/23 13:56:35 [done] #28 response status 200 size 1.6KB cache-hit 0.0%
+2026/12/23 13:56:35 [flight] #28 TTFT 0.01s stream 0.00s 10 tok 0.0 tok/s
+2026/12/23 13:56:35 [flight] #28 archived 1677 bytes stage=3
+2026/12/23 13:56:35 [request] #29 POST /v1/messages model=smoke-grok-eff [translate:responses] (body=264 bytes) from 127.0.0.1:59320
+2026/12/23 13:56:35 [route] #29 smoke-grok-eff -> http://127.0.0.1:9099/search (model smoke-grok-eff -> )
+2026/12/23 13:56:35 [route] #29 enhanced search smoke-grok-eff -> http://127.0.0.1:9099/search (model )
+2026/12/23 13:56:35 [searchsum] #29 standalone search sub-agent request (structural): summary-level="" thinking="max" (single-request)
+2026/12/23 13:56:35 [attempt 1] upstream response status: 200
+2026/12/23 13:56:35 [response] passed through normally (1 attempts)
+2026/12/23 13:56:35 [off->low] #29 stripped 1 thinking block(s) from the response (client sees thinking-off)
+2026/12/23 13:56:35 [done] #29 response status 200 size 1.3KB cache-hit 0.0%
+2026/12/23 13:56:35 [flight] #29 TTFT 0.00s stream 0.00s 10 tok 0.0 tok/s
+2026/12/23 13:56:35 [flight] #29 archived 1683 bytes stage=3
+2026/12/23 13:56:36 [request] #30 POST /v1/messages model=smoke-grok-eff-neg [translate:responses] (body=325 bytes) from 127.0.0.1:59323
+2026/12/23 13:56:36 [route] #30 smoke-grok-eff-neg -> http://127.0.0.1:9099/search (model smoke-grok-eff-neg -> )
+2026/12/23 13:56:36 [route] #30 enhanced search smoke-grok-eff-neg -> http://127.0.0.1:9099/search (model )
+2026/12/23 13:56:36 [attempt 1] upstream response status: 200
+2026/12/23 13:56:36 [response] passed through normally (1 attempts)
+2026/12/23 13:56:36 [done] #30 response status 200 size 1.6KB cache-hit 0.0%
+2026/12/23 13:56:36 [flight] #30 TTFT 0.00s stream 0.00s 10 tok 0.0 tok/s
+2026/12/23 13:56:36 [flight] #30 archived 1687 bytes stage=3
+2026/12/23 13:56:36 [request] #31 POST /v1/messages model=smoke-title [translate:responses] (body=211 bytes) from 127.0.0.1:59329
+2026/12/23 13:56:36 [attempt 1] upstream response status: 200
+2026/12/23 13:56:36 [response] passed through normally (1 attempts)
+2026/12/23 13:56:37 [done] #31 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:37 [flight] #31 TTFT 0.00s stream 0.55s 50 tok 91.2 tok/s
+2026/12/23 13:56:37 [flight] #31 archived 1444 bytes stage=3
+2026/12/23 13:56:37 [request] #32 POST /v1/messages model=smoke-title [translate:responses] (body=392 bytes) from 127.0.0.1:59331
+2026/12/23 13:56:37 [titlefix] #32 title refresh restored 1 tools from parent #31 (body 392->472 bytes)
+2026/12/23 13:56:37 [attempt 1] upstream response status: 200
+2026/12/23 13:56:37 [response] passed through normally (1 attempts)
+2026/12/23 13:56:37 [done] #32 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:37 [flight] #32 TTFT 0.00s stream 0.55s 50 tok 90.3 tok/s
+2026/12/23 13:56:37 [flight] #32 archived 1444 bytes stage=3
+2026/12/23 13:56:38 [request] #33 POST /v1/messages model=smoke-title-neg [translate:responses] (body=403 bytes) from 127.0.0.1:59337
+2026/12/23 13:56:38 [attempt 1] upstream response status: 200
+2026/12/23 13:56:38 [response] passed through normally (1 attempts)
+2026/12/23 13:56:38 [done] #33 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:38 [flight] #33 TTFT 0.00s stream 0.54s 50 tok 92.3 tok/s
+2026/12/23 13:56:38 [flight] #33 archived 1448 bytes stage=3
+2026/12/23 13:56:39 [request] #34 POST /v1/messages model=smoke-noeff [translate:chat] (body=133 bytes) from 127.0.0.1:59342
+2026/12/23 13:56:39 [route] #34 smoke-noeff -> http://127.0.0.1:9099/ok (model smoke-noeff -> )
+2026/12/23 13:56:39 [attempt 1] upstream response status: 200
+2026/12/23 13:56:39 [response] passed through normally (1 attempts)
+2026/12/23 13:56:39 [done] #34 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:39 [flight] #34 TTFT 0.00s stream 0.55s 50 tok 90.9 tok/s
+2026/12/23 13:56:39 [flight] #34 archived 1444 bytes stage=3
+2026/12/23 13:56:40 [request] #35 POST /v1/messages model=smoke-noeff [translate:chat] (body=133 bytes) from 127.0.0.1:59343
+2026/12/23 13:56:40 [route] #35 smoke-noeff -> http://127.0.0.1:9099/ok (model smoke-noeff -> )
+2026/12/23 13:56:40 [attempt 1] upstream response status: 200
+2026/12/23 13:56:40 [response] passed through normally (1 attempts)
+2026/12/23 13:56:40 [done] #35 response status 200 size 1.4KB cache-hit 27.8%
+2026/12/23 13:56:40 [flight] #35 TTFT 0.00s stream 0.55s 50 tok 91.6 tok/s
+2026/12/23 13:56:40 [flight] #35 archived 1444 bytes stage=3
+2026/12/23 13:56:40 [request] #36 POST /v1/messages model=smoke-rs [translate:chat] (body=132 bytes) from 127.0.0.1:59344
+2026/12/23 13:56:40 [route] #36 smoke-rs -> http://127.0.0.1:9099/search (model smoke-rs -> )
+2026/12/23 13:56:40 [attempt 1] upstream response status: 200
+2026/12/23 13:56:40 [response] passed through normally (1 attempts)
+2026/12/23 13:56:40 [done] #36 response status 200 size 1.6KB cache-hit 0.0%
+2026/12/23 13:56:40 [flight] #36 TTFT 0.00s stream 0.00s 10 tok 0.0 tok/s
+2026/12/23 13:56:40 [flight] #36 archived 1677 bytes stage=3
+
+EXIT_CODE=0
