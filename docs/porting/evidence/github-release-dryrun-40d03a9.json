@@ -1,0 +1,50 @@
+{
+  "run_id": 51248831965,
+  "name": "Release",
+  "event": "workflow_dispatch",
+  "head_branch": "ci/rust-merge-verify",
+  "head_sha": "40d03a9237d9c9c8d9d1258d02dd7dd702a13258",
+  "status": "completed",
+  "conclusion": "success",
+  "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51248831965",
+  "jobs": [
+    {
+      "name": "build-windows (x64)",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51248831965/job/158302936928"
+    },
+    {
+      "name": "build-macos (Apple Silicon arm64)",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51248831965/job/158302937400"
+    },
+    {
+      "name": "build-linux (x64)",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51248831965/job/158302937454"
+    },
+    {
+      "name": "publish GitHub Release",
+      "status": "completed",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/51248831965/job/158305110776"
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "Proxy429-linux-x64.tar.gz",
+      "size_in_bytes_zip": 5268310
+    },
+    {
+      "name": "Proxy429-macOS-AppleSilicon-arm64.dmg",
+      "size_in_bytes_zip": 5549792
+    },
+    {
+      "name": "Proxy429-windows-x64.exe",
+      "size_in_bytes_zip": 4793795
+    }
+  ]
+}

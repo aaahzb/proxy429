@@ -1,0 +1,48 @@
+{
+  "run_id": 51248831965,
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "proxy429": [
+          15539848,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          91338,
+          "0o644",
+          true
+        ],
+        "config.example.json": [
+          2908,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "sha256_size": 5301731
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "ok": true,
+      "udif_magic": "koly",
+      "udif_version": 4,
+      "uncompressed_bytes": 5582777,
+      "artifact_zip_bytes": 5549792,
+      "xml_plist_valid": true,
+      "blkx_entries": 8,
+      "note": "GitHub API size_in_bytes is the zip-compressed artifact size, not the uncompressed DMG size; verified UDIF koly trailer, 512-byte header, embedded plist resource-fork, and sector geometry",
+      "data_fork_offset": 0,
+      "data_fork_length": 5573521,
+      "blkx_cfdata_lengths": []
+    },
+    "Proxy429-windows-x64.exe": {
+      "ok": true,
+      "cli_version": "proxy429 beta 40d03a9-0439",
+      "http_version": "beta 40d03a9-0439",
+      "http_200": true,
+      "size": 12130816
+    }
+  }
+}

@@ -28,10 +28,27 @@ Captured from the GitHub REST API (`api.github.com`, accessed through local prox
   - `ubuntu-latest (x64)`: success (all steps including clippy, `cargo test`, `check_repo_rules.py`, `verify_completeness.py`, `build.sh`, `smoke.sh`).
   - `windows-latest (x64)`: success (all steps including `cargo test`, tray-feature tests, `build.sh`, `smoke.sh`, `exe-watchdog.sh`).
   - `macos-latest (arm64)`: success (all steps including `cargo test`, tray-feature tests, `build.sh` building and ad-hoc signing `Proxy429.app`, `smoke.sh`, and `tray-launch-macos.sh` launching the real menu-bar tray app).
-- `Release` dry-run [51245255106](https://github.com/aaahzb/proxy429/actions/runs/51245255106) on temporary branch `ci/rust-merge-verify`:
+- `Release` dry-run [51245255106](https://github.com/aaahzb/proxy429/actions/runs/51245255106) on temporary branch `ci/rust-merge-verify` (earlier attempt):
   - `build-linux (x64)` and `build-windows (x64)`: success, uploading `Proxy429-linux-x64.tar.gz` and `Proxy429-windows-x64.exe`.
   - `publish GitHub Release`: skipped (safety gate confirmed on non-tag ref).
-  - `build-macos (Apple Silicon arm64)`: `cancelled` after exactly 15 minutes in queue without a runner (`04:15:42Z` to `04:30:42Z`), because multiple macOS jobs were queued concurrently and exceeded queue capacity. Follow-up serial `workflow_dispatch` runs (one macOS job at a time) verify the remaining DMG and full tree runs; their summaries are recorded in `github-runs-final.json` when completed.
+  - `build-macos (Apple Silicon arm64)`: `cancelled` after exactly 15 minutes in queue without a runner (`04:15:42Z` to `04:30:42Z`), because multiple macOS jobs were queued concurrently and exceeded queue capacity.
+
+## Serial `workflow_dispatch` Release dry-run on `40d03a9237d9c9c8d9d1258d02dd7dd702a13258`
+
+Run [51248831965](https://github.com/aaahzb/proxy429/actions/runs/51248831965) was triggered via `workflow_dispatch` on `ci/rust-merge-verify` at clean commit `40d03a9` (no trigger-hack commit), running only one macOS job so it received a runner immediately:
+
+- `build-windows (x64)`: success (all 16 steps: `build.sh`, `smoke.sh`, `exe-watchdog.sh`, rename, upload).
+- `build-linux (x64)`: success (all 15 steps: `build.sh`, `smoke.sh`, `tar`, upload).
+- `build-macos (Apple Silicon arm64)`: success (all steps: `build.sh` building and ad-hoc signing `Proxy429.app`, `smoke.sh` ending in `SMOKE PASS`, `tray-launch-macos.sh` printing `MACOS TRAY LAUNCH PASS`, `hdiutil create` printing `created: .../Proxy429-macOS-AppleSilicon-arm64.dmg`, upload). Excerpt in `macos-release-job-excerpt.log`.
+- `publish GitHub Release`: `skipped` (verified safety gate on non-tag ref).
+
+### Downloaded asset verification (`release-assets-verify.json`)
+
+The three uploaded artifacts were downloaded back from GitHub and inspected/run directly (`all_ok: true`):
+
+- `Proxy429-windows-x64.exe`: executed `--version` -> `proxy429 beta 40d03a9-0439`; launched on isolated ports `18095`/`18096` and served HTTP 200 on `/__logs/data` reporting `"version": "beta 40d03a9-0439"`.
+- `Proxy429-linux-x64.tar.gz`: `tarfile` listed exactly `proxy429` (mode `0o755`, `\x7fELF` binary), `usage.md`, and `config.example.json`.
+- `Proxy429-macOS-AppleSilicon-arm64.dmg`: UDIF trailer magic `koly`, version `4`, header size `512`, valid embedded XML plist (`resource-fork.blkx` with 8 entries), and `dataForkLength` (`5,573,521`) bounds consistent with file size (`5,582,777` uncompressed bytes).
 
 ## Additional verification not duplicated here
 
