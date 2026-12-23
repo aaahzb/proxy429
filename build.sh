@@ -48,12 +48,32 @@ if [ "$os_kind" = "linux" ] && [ "$tray" -eq 1 ]; then
   exit 1
 fi
 
-if command -v cygpath >/dev/null 2>&1 && [ -n "${CARGO_TARGET_DIR:-}" ]; then
+if [ -z "${CARGO_TARGET_DIR:-}" ]; then
+  TARGET_DIR="$PWD/target"
+elif command -v cygpath >/dev/null 2>&1; then
   TARGET_WIN="$(cygpath -w "$CARGO_TARGET_DIR")"
   TARGET_DIR="$(cygpath -u "$TARGET_WIN")"
   export CARGO_TARGET_DIR="$TARGET_WIN"
+elif [ "$os_kind" = "windows" ]; then
+  case "$CARGO_TARGET_DIR" in
+    [A-Za-z]:*)
+      d=$(printf '%s' "${CARGO_TARGET_DIR%%:*}" | tr 'A-Z' 'a-z')
+      r=${CARGO_TARGET_DIR#*:}
+      r=${r//\\//}
+      TARGET_DIR="/$d$r"
+      export CARGO_TARGET_DIR="${CARGO_TARGET_DIR%%:*}:$r"
+      ;;
+    /*)
+      d=$(printf '%s' "$CARGO_TARGET_DIR" | cut -c 2 | tr 'a-z' 'A-Z')
+      r=$(printf '%s' "$CARGO_TARGET_DIR" | cut -c 3-)
+      export CARGO_TARGET_DIR="$d:/$r"
+      ;;
+    *)
+      TARGET_DIR="$CARGO_TARGET_DIR"
+      ;;
+  esac
 else
-  TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+  TARGET_DIR="$CARGO_TARGET_DIR"
 fi
 mkdir -p "$TARGET_DIR" release
 
