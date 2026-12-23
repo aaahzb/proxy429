@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""Repository rule gate for pure-Rust main (runs offline in CI on every platform).
-
-Enforces:
-  1. Pure Rust tree: no tracked/source .go files, go.mod, or go.sum outside ignored build dirs.
-  2. Hard rule 1 (model names in coding-tool configs): CLAUDE.md keeps the verbatim rules,
-     all 6 setup script templates keep the prohibition comments and LF/no-BOM hygiene,
-     and console script generator/server .rs files keep the verbatim comment markers.
-     Non-comment script lines never assign a model pin, default model, or model catalog,
-     and contain no hardcoded model slugs (Grok's runtime `[model."$id"]` window tables
-     read from `grok models` are variable keys and pass).
-  3. Hard rule 2 (README facade): README has symmetric English/Chinese structure, matching
-     capability bullet counts with no internal identifiers or debug measurements, line
-     count does not grow past the facade budget, and all relative links resolve on disk.
-"""
+"""Offline gate for the pure-Rust tree, model-name prohibition rules, and README facade rules."""
 import pathlib
 import re
 import sys
@@ -29,7 +16,7 @@ EN_BAN_SCRIPT = "NEVER write any model name explicitly into a coding tool's conf
 MODEL_ASSIGN_RE = re.compile(r"(?<![\w.])model\s*=\s*['\"]", re.I)
 BANNED_KEY_RE = re.compile(r"(?:default_model|model_catalog_json)\s*=", re.I)
 MODEL_SLUG_RE = re.compile(
-    r"(?:\bgrok-\d+(?:\.\d+)?|\bclaude-(?:sonnet|opus|haiku|fable)-\d|\bgpt-\d+(?:\.\d+)?|\bdeepseek-(?:chat|reasoner|v\d))",
+    r"(?:\bgrok-\d+(?:\.\d+)?|\bclaude-(?:\d|sonnet|opus|haiku|fable)|\bgpt-\d+(?:\.\d+)?|\bdeepseek-(?:chat|reasoner|v\d))",
     re.I,
 )
 
@@ -39,7 +26,62 @@ README_FORBIDDEN_IN_CAPABILITY = [
 ]
 DEBUG_STAT_RE = re.compile(r"(?:实测|measured)\s*\d+(?:\.\d+)?%")
 
-README_MAX_LINES = 220  # Go facade at v2026.12.22.1 was 216 lines; CLAUDE.md forbids net growth.
+README_MAX_LINES = 216
+
+
+def strip_comment(s):
+    in_sq = False
+    in_dq = False
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+        elif in_dq:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == "`" and i + 1 < n and s[i + 1] == '"':
+                i += 2
+                continue
+            if ch == '"':
+                in_dq = False
+        else:
+            if ch == "'":
+                in_sq = True
+            elif ch == '"':
+                in_dq = True
+            elif ch == "#" and (i == 0 or s[i - 1].isspace()):
+                return s[:i].rstrip()
+        i += 1
+    return s
+
+
+def executable_lines(text, suffix):
+    if suffix == ".ps1":
+        text = re.sub(r"<#.*?#>", "", text, flags=re.S)
+    out = []
+    for raw in text.splitlines():
+        s = strip_comment(raw).strip()
+        if s:
+            out.append(s)
+    return out
+
+
+def self_check():
+    for bad in (
+        ('$x = "a # b"; model = "gpt-5"', ".ps1", MODEL_ASSIGN_RE),
+        ("model = 'claude-3-5-sonnet' # pin", ".sh", MODEL_SLUG_RE),
+        ("default_model = 'x'", ".sh", BANNED_KEY_RE),
+        ("$s = 'it''s # ok'; grok-4.6", ".ps1", MODEL_SLUG_RE),
+    ):
+        lines = executable_lines(bad[0], bad[1])
+        assert len(lines) == 1 and bad[2].search(lines[0]), f"self_check failed to detect: {bad[0]!r} -> {lines!r}"
+    clean = executable_lines('foo bar # model = "gpt-5"\n# model = "gpt-5"\n', ".sh")
+    assert clean == ["foo bar"], f"self_check failed to strip comments: {clean!r}"
+    assert not MODEL_SLUG_RE.search("grok-setup.ps1")
 
 
 def section_after(lines, heading, stop_prefix):
@@ -59,21 +101,8 @@ def subsection(lines, heading):
     return section_after(lines, heading, "### ")
 
 
-def executable_lines(text, suffix):
-    if suffix == ".ps1":
-        text = re.sub(r"<#.*?#>", "", text, flags=re.S)
-    out = []
-    for raw in text.splitlines():
-        s = raw.strip()
-        if not s or s.startswith("#"):
-            continue
-        # Drop trailing shell/PowerShell comments introduced after whitespace.
-        s = re.split(r"\s+#", s, maxsplit=1)[0]
-        out.append(s)
-    return out
-
-
 def main():
+    self_check()
     failures = []
 
     for p in sorted(ROOT.rglob("*")):
@@ -145,7 +174,7 @@ def main():
         raw_md = readme_p.read_text(encoding="utf-8-sig")
         lines = raw_md.splitlines()
         if len(lines) > README_MAX_LINES:
-            failures.append(f"README.md has {len(lines)} lines (facade budget <= {README_MAX_LINES}; CLAUDE.md forbids net growth)")
+            failures.append(f"README.md has {len(lines)} lines (exceeds fixed facade ceiling of {README_MAX_LINES} lines)")
         en_sec = section_after(lines, "## English", "## ")
         zh_sec = section_after(lines, "## 中文", "## ")
         if en_sec is None or zh_sec is None:

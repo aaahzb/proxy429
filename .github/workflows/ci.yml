@@ -1,7 +1,4 @@
 # CI: Rust verification on push to main, every PR, and manual workflow_dispatch.
-# Runs cargo fmt (ubuntu), clippy, workspace tests, tray-feature proxy tests (Windows/macOS),
-# repo hard-rule and coverage gates, build.sh, and end-to-end smoke / watchdog / tray-launch tests
-# on ubuntu-latest (x64), windows-latest (x64), and macos-latest (arm64).
 name: CI
 
 on:

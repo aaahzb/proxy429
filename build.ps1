@@ -42,8 +42,11 @@ if (-not $version) { $version = "dev" }
 $env:PROXY429_VERSION = $version
 New-Item -ItemType Directory -Force -Path release | Out-Null
 
-# Windows default: windowless tray app (GUI subsystem + tray feature), matching Go -H=windowsgui.
-$trayBuild = -not $NoTray
+if ($Tray -and $NoTray) {
+    [Console]::Error.WriteLine("cannot combine -Tray and -NoTray")
+    exit 2
+}
+$trayBuild = $Tray -or (-not $NoTray)
 if ($trayBuild) { $env:P429_GUI_SUBSYSTEM = "1" } else { $env:P429_GUI_SUBSYSTEM = "0" }
 
 $proxyArgs = @("build", "--release", "--locked", "-p", "p429-proxy", "--bin", "proxy429")

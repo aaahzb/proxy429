@@ -8,8 +8,8 @@ fresh scripted mock upstreams and comparing:
   - what the upstream actually received (paths, auth, rewritten model/body)
 
 Self-test mode (--self-test) runs:
-  - negative control: Go vs Go with identical configs -> expects 0 diffs
-  - positive control: Go vs Go with deliberately altered config -> expects >0 diffs
+  - negative control: reference vs reference with identical configs -> expects 0 diffs
+  - positive control: reference vs reference with deliberately altered config -> expects >0 diffs
 
 Usage:
   python tools/differential/diff_harness.py --reference /path/to/ref-proxy --target /path/to/new-proxy

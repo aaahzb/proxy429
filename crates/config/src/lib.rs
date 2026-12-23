@@ -1,6 +1,6 @@
 //! `p429-config`: faithful Rust port of Go `proxy429/internal/config`.
 //!
-//! Public API follows `docs/porting/contracts/03-config.md`. Contract notes for downstream crates:
+//! Contract notes for downstream crates:
 //!
 //! - `parse_config` / `load_config` return `Result<(Config, Vec<String>), ConfigError>`. Error
 //!   `Display` strings match Go `encoding/json` / `ParseConfig` messages verbatim.
@@ -18,12 +18,9 @@
 //! - `effective_direct_search_settings` and `effective_fallback_search_settings` return `SearchRoute`
 //!   by value (`SearchRoute::default()` corresponds to Go non-nil `&SearchRoute{}`).
 //! - `ClassifierSource` has variants `None`/`Cc`/`Codex`/`Grok` (`0..3`). `CLASSIFIER_NONE`,
-//!   `CLASSIFIER_CC`, `CLASSIFIER_CODEX`, `CLASSIFIER_GROK` are `i32` constants per `03-config.md`,
-//!   and typed `ClassifierNone`, `ClassifierCC`, `ClassifierCodex`, `ClassifierGrok` constants are
-//!   also provided for convenience.
-//! - `CONFIG_EXAMPLE_BYTES` (alias `ConfigExampleBytes`) embeds `assets/config.example.json`
-//!   (`crates/config/../../assets/config.example.json`), which is content-identical (line endings
-//!   aside) to Go `internal/config/config.example.json`.
+//!   `CLASSIFIER_CC`, `CLASSIFIER_CODEX`, `CLASSIFIER_GROK` are `i32` constants, and typed
+//!   `ClassifierNone`, `ClassifierCC`, `ClassifierCodex`, `ClassifierGrok` constants are also provided.
+//! - `CONFIG_EXAMPLE_BYTES` (alias `ConfigExampleBytes`) embeds `assets/config.example.json`.
 
 pub mod classifier;
 pub mod effective;
