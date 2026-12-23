@@ -47,3 +47,6 @@ __pycache__/
 !test/smoke/config.json
 test/smoke/out/
 test/smoke/heatmap.dat
+
+# Committed merge verification evidence logs
+!docs/porting/evidence/*.log

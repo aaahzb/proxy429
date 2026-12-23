@@ -1,0 +1,8 @@
+   Compiling p429-proxy v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\proxy)
+    Finished `release` profile [optimized] target(s) in 4.86s
+    Finished `release` profile [optimized] target(s) in 0.09s
+    Finished `release` profile [optimized] target(s) in 0.06s
+docgen: doc_generated.rs is in sync with assets/console-doc
+BUILD_OK version=beta 133adb9-1236 platform=windows/x86_64 -> release/proxy429.exe
+
+EXIT_CODE=0

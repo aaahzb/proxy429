@@ -1,0 +1,45 @@
+PASS: 4 real requests proxied (3 Anthropic chain + 1 Responses) — statuses=200,200,200,200
+PASS: running binary version stamp matches current HEAD — version=beta 133adb9-1236 HEAD=133adb9
+PASS: console loaded and rendered >= 3 streams from real traffic
+PASS: lineage pair #3<-#2 rendered in stream table — ["#4","#3<-2","#2<-1","#1"]
+PASS: lineage pair #2<-#1 rendered in stream table
+PASS: status tab active on load
+AGE CELLS {"ageIdx":7,"r1":{"text":"[0:00]","color":"rgb(119, 119, 119)","html":"<span style=\"color:#777\">[0:00]</span>"},"r3":{"text":"0:01","color":"rgb(78, 201, 176)","html":"0:01"}}
+PASS: superseded finished row #1 cache age is frozen grey bracket — {"text":"[0:00]","color":"rgb(119, 119, 119)","html":"<span style=\"color:#777\">[0:00]</span>"}
+PASS: chain leaf #3 cache age is counting age without brackets and not grey — {"text":"0:01","color":"rgb(78, 201, 176)","html":"0:01"}
+PASS: clicked #3 stream number via real mouse events
+PASS: lineage cache modal opens with chain title #1 → #2 → #3 — 缓存命中明细 · 流系列 #1 → #2 → #3
+PASS: lineage modal shows aggregated model rows with no partial note — ["smoke","27.8%","15","9","30","150"]
+PASS: clicking stream number stops propagation (selectedFlight unchanged) — 0 -> 0
+PASS: clicked modal close button
+PASS: modal closed
+PASS: clicked global cache-hit card
+PASS: global cache modal opens in all-models mode — 缓存命中明细（按真实上游模型）
+PASS: clicked Docs button
+PASS: embedded docs modal renders sections and nav — {"display":"flex","len":36094,"nav":6,"hasListen":true}
+PASS: language switched to English and page reloaded with streams
+PASS: top bar renders English labels after switch — Status
+  Logs
+  Config
+  Closing this tab only hides the console · the proxy kee
+PASS: lineage modal title is English in EN UI (no Han characters) — Cache-hit details · stream series #1 → #2 → #3
+PASS: language switched back to Chinese
+PASS: clicked Config tab
+PASS: Config pane active after click
+PASS: config editor matches running proxy config — {"listen":"127.0.0.1:18183","resp":"127.0.0.1:18184"}
+PASS: setup generator 'codex' shows only its panel with 2 commands and no model= param — urls=http://127.0.0.1:18183/__codexsetup.ps1?base=http%3A%2F%2F127.0.0.1%3A18184%2Fv1&ctx=262144&compact=95, http://127.0.0.1:18183/__codexsetup.sh?base=http%3A%2F%2F127.0.0.1%3A18184%2Fv1&ctx=262144&compact=95
+PASS: baked script from /__codexsetup.ps1 keeps prohibition and has no model pin — status=200
+PASS: setup generator 'grok' shows only its panel with 2 commands and no model= param — urls=http://127.0.0.1:18183/__groksetup.ps1?base=http%3A%2F%2F127.0.0.1%3A18184%2Fv1&ctx=500000&compact=95&cache=0, http://127.0.0.1:18183/__groksetup.sh?base=http%3A%2F%2F127.0.0.1%3A18184%2Fv1&ctx=500000&compact=95&cache=0
+PASS: baked script from /__groksetup.ps1 keeps prohibition and has no model pin — status=200
+PASS: setup generator 'claude' shows only its panel with 2 commands and no model= param — urls=http://127.0.0.1:18183/__claudesetup.ps1?base=http%3A%2F%2F127.0.0.1%3A18183&ctx=262144&compact=95, http://127.0.0.1:18183/__claudesetup.sh?base=http%3A%2F%2F127.0.0.1%3A18183&ctx=262144&compact=95
+PASS: baked script from /__claudesetup.ps1 keeps prohibition and has no model pin — status=200
+PASS: lazyApply preview renders valid JSON — {"vis":true,"ok":true}
+PASS: clicked Logs tab
+PASS: Logs tab renders live proxy log ring lines — len=2426
+PASS: console main thread and /__logs/data polls stay responsive (no poll freeze) — {"maxTimerDriftMs":14,"fetchMs":[6,3,3]}
+PASS: zero uncaught JS exceptions across all flows — []
+PASS: zero browser console.error entries (excluding favicon) — []
+PASS: zero HTTP >=400 console asset/API responses — []
+BROWSER E2E PASS
+
+EXIT_CODE=0
