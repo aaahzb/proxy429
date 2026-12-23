@@ -43,12 +43,11 @@
   #flightView .ss-placeholder { color:#777; }
   #flights tr.inflight > td { background:#22292a; }
   #flights tr.inflight:hover > td { background:#283132; }
-  #flights td { color:#d4d4d4; }
   #flights .numlink { cursor:pointer; }
   #flights .numlink:hover { text-decoration:underline; }
   .st { font-weight:bold; }
   #status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
-  .st.idle { color:#969696; } .st.wait { color:#d9b34a; } .st.active { color:#4ec9b0; } .st.dead { color:#c75; }
+  .idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }
   .cards { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
   .card { background:#252526; border:1px solid #333; border-radius:4px; padding:8px 12px; min-width:96px; }
   .card .k { color:#9a9a9a; font-size:11px; }
@@ -183,7 +182,7 @@
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
-    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条链，后一条开始转发后前一条冻结为 [m:ss]，最新一条持续计时。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
+    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条线性 #N<-M 前置链（旁路不入链，并发重叠也不分叉，# 列箭头与谱系弹窗沿这条链走），缓存年龄按各自首次到达上游转发的时刻排序：后一条转发刷新缓存时，前一条显示两者间隔的方括号 [m:ss]（后一条归档后 cacheAgeFinal=true 并永久冻结，后继被完成环裁剪也不改）；最新一条保持计时，在途的最新一条显示与它前一条相同的方括号（即即将冻结到前一条的值）。重试保留首次转发时刻，阶段回到尝试也不会离开时间线；未到上游转发的行（显示 -）不入时间线也不冻结别人。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -292,7 +291,7 @@
     <div class="cmdRow"><span class="os">Windows（PowerShell）</span><code id="codexCmdWin"></code><button id="codexCopyWin" class="ghost">复制</button></div>
     <div class="cmdRow"><span class="os">macOS / Linux（终端）</span><code id="codexCmdSh"></code><button id="codexCopySh" class="ghost">复制</button></div>
     <details class="setupHelp"><summary>说明与细节</summary>
-    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml，命令只有两个动作：写入代理配置与还原配置。「写入代理配置」把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = "api"）、共享的窗口设置（顶层 model_context_window = 上下文窗口，model_auto_compact_token_limit = floor(上下文窗口 × 压缩阈值 / 100)）以及联网开关（顶层 web_search = "live"，provider 段 supports_standalone_web_search = true）；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃——配置里不会留下旧模型名或旧 provider。脚本绝不写任何模型名，也不写 model_catalog_json：Codex 始终使用它自己版本内置的模型名与内置默认模型；联网由上述开关打开，Codex 的原生联网搜索会把自己的 web.run 工具交给模型，并把搜索请求发到本代理的 POST /v1/alpha/search。旧版本脚本写过的 proxy429-models.json 由脚本清理；用户自己的模型目录文件（含该路径上原有的文件）原样保留，重跑与还原都不碰，重跑改写前的 config.toml 另存为 backup-proxy429/config.toml.prev。聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。选「还原配置」得到的是首次安装前的完整还原（安装后的手动改动会一并丢弃）。上下文窗口与压缩阈值取上方的共享设置；改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
+    <div class="dim">命令从本代理拉取按当前配置烤好的脚本并直接执行（免交互、免官方登录、token 占位——真实 key 由上面路由的 api 注入）；脚本先备份再改写 ~/.codex/config.toml，命令只有两个动作：写入代理配置与还原配置。「写入代理配置」把 config.toml 当作全新安装重建：只保留权限类顶层键（approval_policy、approvals_reviewer、sandbox_mode、permission_profile）与权限/信任段（[projects.*]、[windows]、[sandbox_workspace_write]、[permissions.*]、[permission_profiles.*]），写入本代理的 provider 接法（含 forced_login_method = "api"）、共享的窗口设置（顶层 model_context_window = 上下文窗口，model_auto_compact_token_limit = floor(上下文窗口 × 压缩阈值 / 100)）以及联网开关（顶层 web_search = "live"、provider 段 supports_standalone_web_search = true、[features] 段 standalone_web_search = true）；model、model_catalog_json、其它 model_providers、[tui]/[mcp_servers] 等客户端状态段一律丢弃——配置里不会留下旧模型名或旧 provider。脚本绝不写任何模型名，也不写 model_catalog_json：Codex 始终使用它自己版本内置的模型名与内置默认模型；联网由上述开关打开，Codex 的原生联网搜索会把自己的 web.run 工具交给模型，并把搜索请求发到本代理的 POST /v1/alpha/search。旧版本脚本写过的 proxy429-models.json 由脚本清理；用户自己的模型目录文件（含该路径上原有的文件）原样保留，重跑与还原都不碰，重跑改写前的 config.toml 另存为 backup-proxy429/config.toml.prev。聊天记录在 sessions/ 与 sqlite 状态文件里不受影响。选「还原配置」得到的是首次安装前的完整还原（安装后的手动改动会一并丢弃）。上下文窗口与压缩阈值取上方的共享设置；改了 responses_listen 点「保存并重载」后监听口即按新地址生效，命令跟着变。</div>
     </details>
     </div>
   </div>
@@ -1186,7 +1185,7 @@ function streamRow(f, live){
       + (f.noStop?'<span style="color:#f48771">[无stop]</span>':'')
       + (f.searchGuard?'<span style="color:#f48771">[空搜]</span>':'')+'</td>';
     cells += '<td>'+(f.hitRate||'-')+(f.stripped>0?'<span style="color:#f48771">[剥'+f.stripped+']</span>':'')+'</td>';
-    cells += '<td>'+(f.cacheAge && f.cacheAge !== '-' ? (f.cacheAgeFinal || f.cacheAge.charAt(0)==='[' ? '<span style="color:#777">' : '<span style="color:#969696">') + f.cacheAge + '</span>' : '-')+'</td>';
+    cells += '<td>'+(f.cacheAge ? (f.cacheAge.charAt(0)==='[' ? '<span style="color:#777">'+f.cacheAge+'</span>' : f.cacheAge) : '-')+'</td>';
     cells += '<td>'+(f.firstByte||'-')+'</td>';
     cells += '<td>'+(f.tps||'-')+'</td>';
     cells += '<td>'+f.ended+'</td>';

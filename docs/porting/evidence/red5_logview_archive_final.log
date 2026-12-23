@@ -1,0 +1,14 @@
+
+running 2 tests
+test api_tests::test_recent_flights_cache_age_skips_trimmed_intermediate_via_archive ... ok
+test api_tests::test_recent_flights_cache_age_finalized_freeze_does_not_revert ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 49 filtered out; finished in 0.00s
+
+
+--- STDERR ---
+   Compiling p429-logview v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\logview)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.01s
+     Running tests\l_api_lang.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-logview/d831d0e83aac7190\out\l_api_lang-d831d0e83aac7190.exe)
+
+EXIT_CODE=0

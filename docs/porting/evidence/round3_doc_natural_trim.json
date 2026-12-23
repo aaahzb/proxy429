@@ -1,0 +1,40 @@
+{
+  "D1_stage3_snapshot": {
+    "fin_1": [
+      0,
+      "[0:01]",
+      true
+    ],
+    "live_2": [
+      1,
+      3,
+      "[0:04]"
+    ],
+    "fin_3": [
+      2,
+      "[0:04]",
+      false
+    ]
+  },
+  "D1_lineage_id2_ids": [
+    1,
+    2
+  ],
+  "D2_P_before_natural_trim": [
+    "[0:01]",
+    true
+  ],
+  "D2_M_still_present": false,
+  "D2_P_still_present": true,
+  "D2_P_after_natural_trim": [
+    "[0:01]",
+    true
+  ],
+  "D2_P_later_unique": [
+    [
+      "[0:01]",
+      true
+    ]
+  ],
+  "D2_finished_count": 15
+}

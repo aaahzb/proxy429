@@ -50,7 +50,8 @@
 # isolated HOME (marked rc block + window export + manifest, idempotent rerun, restore); and a functional
 # Codex sh run in an isolated CODEX_HOME (config.toml rebuilt as a fresh Codex install: permission/trust
 # settings only plus the provider wiring, the model_context_window / model_auto_compact_token_limit pair and
-# configuration-only web access - web_search = "live" with supports_standalone_web_search = true; no model
+# configuration-only web access - web_search = "live" with supports_standalone_web_search = true and
+# [features] standalone_web_search = true; no model
 # pin, no model catalog and no model name, so Codex keeps its own built-in model names), window refresh
 # reruns via config.toml.prev, the user models.json and proxy429-models.json left byte-exact through
 # install/rerun/restore, deletion of the leftover catalog an older script version wrote (only when its
@@ -301,7 +302,9 @@ curl -s --max-time 10 "http://127.0.0.1:18083/__logs" > "$OUT/page.html"
 echo "--- /__recentflights id:last pairs:"
 pairs=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | sed -n 's/.*"id":\([0-9]*\).*"last":\([0-9]*\).*/\1:\2/p' | grep -v ':0$' | sort -n | tr '\n' ' ' | sed 's/ $//')
 echo "[$pairs]"
-want="2:1 5:4 7:6 9:8"
+# Session chains 2:1, 5:4, 7:6, 9:8 plus session-less classifier chains per upstream model:
+# model smoke chain root-to-leaf #12 -> #13 -> #15 (13:12, 15:13) and model fable chain #11 -> #14 -> #16 (14:11, 16:14); #10 claude-fable-5 is a group root.
+want="2:1 5:4 7:6 9:8 13:12 14:11 15:13 16:14"
 echo "--- page HTML markers (want >=1 each):"
 grep -c '&lt;-' "$OUT/page.html"; grep -c 'lastTag' "$OUT/page.html"
 echo "--- resp bodies head:"
@@ -1071,8 +1074,8 @@ fi
 # dropdown (no default-model chooser, no keep/pin sentinels); both endpoints bake base/ctx/compact, ignore
 # legacy model/catalog parameters and bake only the literal restore action. A functional sh run in an isolated
 # CODEX_HOME covers the fresh-rebuild install (permission/trust settings survive; the provider wiring,
-# model_context_window, model_auto_compact_token_limit, web_search = "live" and the provider capability
-# supports_standalone_web_search = true are written; NO model name, model pin or model catalog is ever
+# model_context_window, model_auto_compact_token_limit, web_search = "live", the provider capability
+# supports_standalone_web_search = true and [features] standalone_web_search = true are written; NO model name, model pin or model catalog is ever
 # written - 严禁把模型名字显式写到编程工具的配置里), the window refresh on rerun (config.toml.prev
 # snapshot), user catalogs (models.json, proxy429-models.json) left byte-exact through install/rerun/restore,
 # a legacy script-owned catalog deleted on rerun, the interactive menu's option 1 (BOM and inline-comment
@@ -1148,6 +1151,7 @@ grep -qF 'model_context_window = 131072' "$cfg" || { echo "CODEX SCRIPT: model_c
 grep -qF 'model_auto_compact_token_limit = 117964' "$cfg" || { echo "CODEX SCRIPT: model_auto_compact_token_limit not written (floor(131072*90/100))"; codexset=0; }
 grep -qF 'web_search = "live"' "$cfg" || { echo "CODEX SCRIPT: web_search mode not written"; codexset=0; }
 grep -qF 'supports_standalone_web_search = true' "$cfg" || { echo "CODEX SCRIPT: provider search capability not written"; codexset=0; }
+grep -qF 'standalone_web_search = true' "$cfg" || { echo "CODEX SCRIPT: features.standalone_web_search not written"; codexset=0; }
 grep -qF 'approval_policy = "never"' "$cfg" || { echo "CODEX SCRIPT: user permission key lost"; codexset=0; }
 grep -q '^model = ' "$cfg" && { echo "CODEX SCRIPT: install left a model pin"; codexset=0; }
 grep -qF 'model_reasoning_effort' "$cfg" && { echo "CODEX SCRIPT: install kept a non-permission top-level key"; codexset=0; }
@@ -1175,6 +1179,9 @@ base_url = "http://127.0.0.1:18083/v1"
 wire_api = "responses"
 supports_standalone_web_search = true
 experimental_bearer_token = "proxy429"
+
+[features]
+standalone_web_search = true
 EOF
 cmp -s "$OUT/codex-state.toml" "$cfg" || { echo "CODEX SCRIPT: install is not the expected fresh-install shape"; codexset=0; }
 grep -qF "Rebuilt config.toml from scratch (fresh Codex install + this script's provider wiring)" "$OUT/codex-install.log" || { echo "CODEX SCRIPT: install did not report the rebuild"; codexset=0; }
@@ -1218,6 +1225,9 @@ base_url = "http://127.0.0.1:18083/v1"
 wire_api = "responses"
 supports_standalone_web_search = true
 experimental_bearer_token = "proxy429"
+
+[features]
+standalone_web_search = true
 EOF
 cmp -s "$OUT/codex-state2.toml" "$cfg" || { echo "CODEX SCRIPT: rerun is not the expected fresh-install shape"; codexset=0; }
 # Restore: piped stdin answers the confirmation; config bytes return to the pre-install fixture, the backup

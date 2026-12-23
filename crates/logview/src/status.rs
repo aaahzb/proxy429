@@ -9,7 +9,7 @@ use p429_pipeline::{http_plain_error, ProxyRequest, ProxyResponse};
 use p429_platform::is_local_remote;
 use p429_recorder::{
     cache_hit_rate, compact_result, fmt_cache_age, fmt_first_byte, fmt_ms, fmt_tokens, fmt_tps,
-    FinishedFlight, Flight, FlightInner, ROUTE_CLASSIFIER, STAGE_FORWARD,
+    ArchivedLineage, FinishedFlight, Flight, FlightInner, STAGE_FORWARD,
 };
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
@@ -324,8 +324,130 @@ fn cache_age_tracked_row(ff: &FinishedFlight) -> bool {
     ff.stage >= STAGE_FORWARD && !time_is_zero(ff.start) && !is_cache_side_row(ff)
 }
 
-fn sessionless_classifier_row(conv_key: &str, route_reason: i32) -> bool {
-    conv_key.is_empty() && route_reason == ROUTE_CLASSIFIER
+struct ClsRefreshRow {
+    id: u64,
+    t_ns: i64,
+    archived: bool,
+    frozen: i64,
+}
+
+fn ns_from_system_time(t: SystemTime) -> i64 {
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos().min(i64::MAX as u128) as i64,
+        Err(e) => -(e.duration().as_nanos().min(i64::MAX as u128) as i64),
+    }
+}
+
+fn cls_finished_t_ns(ff: &FinishedFlight) -> Option<i64> {
+    if ff.forward_ns > 0 {
+        Some(ff.forward_ns)
+    } else if ff.stage >= STAGE_FORWARD && !time_is_zero(ff.start) {
+        Some(ns_from_system_time(ff.start))
+    } else {
+        None
+    }
+}
+
+fn compute_cls_chain_cache_ages(
+    active: &[std::sync::Arc<Flight>],
+    finished: &[FinishedFlight],
+    archive: &[ArchivedLineage],
+    now: SystemTime,
+) -> HashMap<u64, (String, bool)> {
+    let now_ns = ns_from_system_time(now);
+    let mut groups: HashMap<String, Vec<ClsRefreshRow>> = HashMap::new();
+    let mut seen: HashSet<u64> = HashSet::new();
+    for ff in finished {
+        if !ff
+            .conv_key
+            .starts_with(p429_recorder::CLS_CHAIN_CONV_PREFIX)
+            || is_cache_side_row(ff)
+        {
+            continue;
+        }
+        let Some(t_ns) = cls_finished_t_ns(ff) else {
+            continue;
+        };
+        seen.insert(ff.id);
+        groups
+            .entry(ff.conv_key.clone())
+            .or_default()
+            .push(ClsRefreshRow {
+                id: ff.id,
+                t_ns,
+                archived: true,
+                frozen: ff.cls_frozen_gap_ns,
+            });
+    }
+    for a in archive {
+        if seen.contains(&a.id)
+            || !a.conv_key.starts_with(p429_recorder::CLS_CHAIN_CONV_PREFIX)
+            || a.forward_ns <= 0
+        {
+            continue;
+        }
+        seen.insert(a.id);
+        groups
+            .entry(a.conv_key.clone())
+            .or_default()
+            .push(ClsRefreshRow {
+                id: a.id,
+                t_ns: a.forward_ns,
+                archived: true,
+                frozen: p429_recorder::CLS_CACHE_AGE_UNFROZEN,
+            });
+    }
+    for f in active {
+        if seen.contains(&f.id) || is_cache_side_flight(f) || time_is_zero(f.start) {
+            continue;
+        }
+        let ck = f.conv_key();
+        if !ck.starts_with(p429_recorder::CLS_CHAIN_CONV_PREFIX) {
+            continue;
+        }
+        let fwd = f.forward_ns.load(Ordering::SeqCst);
+        let t_ns = if fwd > 0 {
+            fwd
+        } else if f.stage.load(Ordering::SeqCst) == STAGE_FORWARD {
+            ns_from_system_time(f.start)
+        } else {
+            continue;
+        };
+        seen.insert(f.id);
+        groups.entry(ck).or_default().push(ClsRefreshRow {
+            id: f.id,
+            t_ns,
+            archived: false,
+            frozen: f.cls_frozen_gap_ns.load(Ordering::SeqCst),
+        });
+    }
+
+    let mut out: HashMap<u64, (String, bool)> = HashMap::new();
+    for (_ck, mut r) in groups {
+        r.sort_by_key(|x| (x.t_ns, x.id));
+        let n = r.len();
+        for i in 0..n {
+            if r[i].frozen >= 0 {
+                out.insert(r[i].id, (format!("[{}]", fmt_cache_age(r[i].frozen)), true));
+            } else if i + 1 < n {
+                let gap = (r[i + 1].t_ns - r[i].t_ns).max(0);
+                out.insert(
+                    r[i].id,
+                    (format!("[{}]", fmt_cache_age(gap)), r[i + 1].archived),
+                );
+            } else if r[i].archived {
+                let age = (now_ns - r[i].t_ns).max(0);
+                out.insert(r[i].id, (fmt_cache_age(age), false));
+            } else if i > 0 {
+                let gap = (r[i].t_ns - r[i - 1].t_ns).max(0);
+                out.insert(r[i].id, (format!("[{}]", fmt_cache_age(gap)), false));
+            } else {
+                let age = (now_ns - r[i].t_ns).max(0);
+                out.insert(r[i].id, (fmt_cache_age(age), false));
+            }
+        }
+    }
+    out
 }
 
 pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
@@ -385,18 +507,27 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
     d.avg_first_byte = avg_fb;
     d.tps = tps;
 
+    let now = SystemTime::now();
+    state.recorder.sync_cls_cache_freeze();
     let flights = state.recorder.flights.snapshot();
     let mut active_by_id: HashMap<u64, &Flight> = HashMap::with_capacity(flights.len());
     for f in &flights {
         active_by_id.insert(f.id, f.as_ref());
     }
-    let finished_by_id: HashMap<u64, (String, SystemTime)> =
-        state.recorder.finished.with_rows(|rows| {
-            rows.iter()
+    let (cls_ages, finished_by_id): (
+        HashMap<u64, (String, bool)>,
+        HashMap<u64, (String, SystemTime)>,
+    ) = state
+        .recorder
+        .finished
+        .with_rows_and_archive(|rows, archive| {
+            let ages = compute_cls_chain_cache_ages(&flights, rows, archive, now);
+            let by_id = rows
+                .iter()
                 .map(|ff| (ff.id, (ff.conv_key.clone(), ff.start)))
-                .collect()
+                .collect();
+            (ages, by_id)
         });
-    let now = SystemTime::now();
     for f in &flights {
         let ls = f.light_snapshot();
         let model = ls.model.clone();
@@ -422,7 +553,9 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
             || f.compaction.load(Ordering::SeqCst)
             || ls.count_tokens
             || ls.search_marker;
-        if !cache_side && !time_is_zero(f.start) {
+        if let Some((age, _)) = cls_ages.get(&f.id) {
+            cache_age = age.clone();
+        } else if !cache_side && !time_is_zero(f.start) {
             let mut frozen_start: Option<SystemTime> = None;
             if stage == STAGE_FORWARD && ls.last_flight != 0 {
                 let k = &ls.conv_key;
@@ -645,10 +778,10 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
         return http_plain_error(403, "forbidden (local only)");
     }
     let active = state.recorder.flights.snapshot();
+    state.recorder.sync_cls_cache_freeze();
     let now = SystemTime::now();
 
     let mut active_cands: Vec<(u64, String, SystemTime)> = Vec::new();
-    let mut active_cls_cands: Vec<(String, SystemTime)> = Vec::new();
     for f in &active {
         if f.stage.load(Ordering::SeqCst) != STAGE_FORWARD
             || is_cache_side_flight(f)
@@ -657,8 +790,8 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
             continue;
         }
         let ck = f.conv_key();
-        if sessionless_classifier_row(&ck, f.route_reason.load(Ordering::SeqCst)) {
-            active_cls_cands.push((f.with_inner(|i| i.upstream_key.clone()), f.start));
+        if ck.starts_with(p429_recorder::CLS_CHAIN_CONV_PREFIX) {
+            continue;
         }
         let last_flight = f.last_flight();
         if last_flight != 0 && !ck.is_empty() {
@@ -666,271 +799,256 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
         }
     }
 
-    let out: Vec<serde_json::Value> = state.recorder.finished.with_rows(|finished| {
-        let mut by_id: HashMap<u64, usize> = HashMap::with_capacity(finished.len());
-        for (i, ff) in finished.iter().enumerate() {
-            if !ff.conv_key.is_empty() && cache_age_tracked_row(ff) {
-                by_id.insert(ff.id, i);
-            }
-        }
-        let mut successor: HashMap<u64, CacheAgeChild> = HashMap::new();
-        let consider = |successor: &mut HashMap<u64, CacheAgeChild>,
-                        parent_idx: usize,
-                        child_start: SystemTime,
-                        finalized: bool| {
-            let p = &finished[parent_idx];
-            if !cache_age_tracked_row(p) || time_is_zero(child_start) || child_start <= p.start {
-                return;
-            }
-            match successor.get(&p.id) {
-                Some(cur) if child_start >= cur.start => {}
-                _ => {
-                    successor.insert(
-                        p.id,
-                        CacheAgeChild {
-                            start: child_start,
-                            finalized,
-                        },
+    let out: Vec<serde_json::Value> =
+        state
+            .recorder
+            .finished
+            .with_rows_and_archive(|finished, archive| {
+                let cls_ages = compute_cls_chain_cache_ages(&active, finished, archive, now);
+                let mut by_id: HashMap<u64, usize> = HashMap::with_capacity(finished.len());
+                for (i, ff) in finished.iter().enumerate() {
+                    if !ff.conv_key.is_empty() && cache_age_tracked_row(ff) {
+                        by_id.insert(ff.id, i);
+                    }
+                }
+                let mut successor: HashMap<u64, CacheAgeChild> = HashMap::new();
+                let consider = |successor: &mut HashMap<u64, CacheAgeChild>,
+                                parent_idx: usize,
+                                child_start: SystemTime,
+                                finalized: bool| {
+                    let p = &finished[parent_idx];
+                    if !cache_age_tracked_row(p)
+                        || time_is_zero(child_start)
+                        || child_start <= p.start
+                    {
+                        return;
+                    }
+                    match successor.get(&p.id) {
+                        Some(cur) if child_start >= cur.start => {}
+                        _ => {
+                            successor.insert(
+                                p.id,
+                                CacheAgeChild {
+                                    start: child_start,
+                                    finalized,
+                                },
+                            );
+                        }
+                    }
+                };
+
+                for c in finished {
+                    if c.conv_key.starts_with(p429_recorder::CLS_CHAIN_CONV_PREFIX) {
+                        continue;
+                    }
+                    if c.last_flight == 0 || c.conv_key.is_empty() || !cache_age_tracked_row(c) {
+                        continue;
+                    }
+                    if let Some(&p_idx) = by_id.get(&c.last_flight) {
+                        if finished[p_idx].conv_key == c.conv_key {
+                            consider(&mut successor, p_idx, c.start, true);
+                        }
+                    }
+                }
+                for (last_flight, ck, start) in &active_cands {
+                    if let Some(&p_idx) = by_id.get(last_flight) {
+                        if finished[p_idx].conv_key == *ck {
+                            consider(&mut successor, p_idx, *start, false);
+                        }
+                    }
+                }
+
+                let mut out: Vec<serde_json::Value> = Vec::with_capacity(finished.len());
+                for i in (0..finished.len()).rev() {
+                    let ff = &finished[i];
+                    let mut cache_age = "-".to_string();
+                    let mut cache_age_final = false;
+                    if ff
+                        .conv_key
+                        .starts_with(p429_recorder::CLS_CHAIN_CONV_PREFIX)
+                    {
+                        if let Some((age, fin_flag)) = cls_ages.get(&ff.id) {
+                            cache_age = age.clone();
+                            cache_age_final = *fin_flag;
+                        }
+                    } else if cache_age_tracked_row(ff) {
+                        if let Some(succ) = successor.get(&ff.id) {
+                            cache_age = format!(
+                                "[{}]",
+                                fmt_cache_age(system_time_diff_ns(succ.start, ff.start).max(0))
+                            );
+                            cache_age_final = succ.finalized;
+                        } else {
+                            cache_age = fmt_cache_age(system_time_diff_ns(now, ff.start).max(0));
+                        }
+                    }
+                    let (mut compact_pct, mut compact_save) = (String::new(), String::new());
+                    if ff.compaction {
+                        let (pct, save) = compact_result(
+                            ff.in_tokens,
+                            ff.cache_read,
+                            ff.cache_creation,
+                            ff.out_tokens,
+                        );
+                        compact_pct = pct;
+                        compact_save = save;
+                    }
+                    let mut m = serde_json::Map::with_capacity(44);
+                    m.insert("id".into(), serde_json::to_value(ff.id).unwrap());
+                    m.insert("model".into(), serde_json::to_value(&ff.model).unwrap());
+                    m.insert(
+                        "routeReason".into(),
+                        serde_json::to_value(ff.route_reason).unwrap(),
                     );
-                }
-            }
-        };
-
-        for c in finished {
-            if c.last_flight == 0 || c.conv_key.is_empty() || !cache_age_tracked_row(c) {
-                continue;
-            }
-            if let Some(&p_idx) = by_id.get(&c.last_flight) {
-                if finished[p_idx].conv_key == c.conv_key {
-                    consider(&mut successor, p_idx, c.start, true);
-                }
-            }
-        }
-        for (last_flight, ck, start) in &active_cands {
-            if let Some(&p_idx) = by_id.get(last_flight) {
-                if finished[p_idx].conv_key == *ck {
-                    consider(&mut successor, p_idx, *start, false);
-                }
-            }
-        }
-
-        let mut cls_cands: HashMap<String, Vec<(SystemTime, bool)>> = HashMap::new();
-        for ff in finished.iter() {
-            if cache_age_tracked_row(ff)
-                && sessionless_classifier_row(&ff.conv_key, ff.route_reason)
-            {
-                cls_cands
-                    .entry(ff.upstream_key.clone())
-                    .or_default()
-                    .push((ff.start, true));
-            }
-        }
-        for (uk, start) in &active_cls_cands {
-            cls_cands
-                .entry(uk.clone())
-                .or_default()
-                .push((*start, false));
-        }
-        for (i, ff) in finished.iter().enumerate() {
-            if !cache_age_tracked_row(ff)
-                || !sessionless_classifier_row(&ff.conv_key, ff.route_reason)
-            {
-                continue;
-            }
-            if let Some(cands) = cls_cands.get(&ff.upstream_key) {
-                let best = cands
-                    .iter()
-                    .filter(|(s, _)| *s > ff.start)
-                    .min_by_key(|(s, fin)| (*s, !*fin));
-                if let Some(&(start, finalized)) = best {
-                    consider(&mut successor, i, start, finalized);
-                }
-            }
-        }
-
-        let mut out: Vec<serde_json::Value> = Vec::with_capacity(finished.len());
-        for i in (0..finished.len()).rev() {
-            let ff = &finished[i];
-            let mut cache_age = "-".to_string();
-            let mut cache_age_final = false;
-            if cache_age_tracked_row(ff) {
-                if let Some(succ) = successor.get(&ff.id) {
-                    cache_age = format!(
-                        "[{}]",
-                        fmt_cache_age(system_time_diff_ns(succ.start, ff.start).max(0))
+                    m.insert(
+                        "translated".into(),
+                        serde_json::to_value(&ff.translated).unwrap(),
                     );
-                    cache_age_final = succ.finalized;
-                } else {
-                    cache_age = fmt_cache_age(system_time_diff_ns(now, ff.start).max(0));
+                    m.insert(
+                        "countTokens".into(),
+                        serde_json::to_value(ff.count_tokens).unwrap(),
+                    );
+                    m.insert("think".into(), serde_json::to_value(&ff.think).unwrap());
+                    m.insert("last".into(), serde_json::to_value(ff.last_flight).unwrap());
+                    m.insert("status".into(), serde_json::to_value(ff.status).unwrap());
+                    m.insert("gaveUp".into(), serde_json::to_value(ff.gave_up).unwrap());
+                    m.insert("noStop".into(), serde_json::to_value(ff.no_stop).unwrap());
+                    m.insert(
+                        "searchGuard".into(),
+                        serde_json::to_value(ff.search_guard).unwrap(),
+                    );
+                    m.insert(
+                        "attempts".into(),
+                        serde_json::to_value(ff.attempts).unwrap(),
+                    );
+                    m.insert("bytes".into(), serde_json::to_value(ff.bytes).unwrap());
+                    m.insert(
+                        "tokens".into(),
+                        serde_json::to_value(fmt_tokens(
+                            ff.tok_in,
+                            ff.tok_in_seen,
+                            ff.tok_out,
+                            ff.tok_out_seen,
+                        ))
+                        .unwrap(),
+                    );
+                    m.insert(
+                        "total".into(),
+                        serde_json::to_value(fmt_ms(ff.total_ms)).unwrap(),
+                    );
+                    m.insert("stage".into(), serde_json::to_value(ff.stage).unwrap());
+                    m.insert(
+                        "ended".into(),
+                        serde_json::to_value(format_hms_local(ff.ended)).unwrap(),
+                    );
+                    m.insert(
+                        "hitRate".into(),
+                        serde_json::to_value(cache_hit_rate(
+                            ff.cache_read,
+                            ff.in_tokens,
+                            ff.cache_creation,
+                        ))
+                        .unwrap(),
+                    );
+                    m.insert("cacheAge".into(), serde_json::to_value(&cache_age).unwrap());
+                    m.insert(
+                        "cacheAgeFinal".into(),
+                        serde_json::to_value(cache_age_final).unwrap(),
+                    );
+                    m.insert(
+                        "cacheRead".into(),
+                        serde_json::to_value(ff.cache_read).unwrap(),
+                    );
+                    m.insert(
+                        "cacheCreation".into(),
+                        serde_json::to_value(ff.cache_creation).unwrap(),
+                    );
+                    m.insert(
+                        "inTokens".into(),
+                        serde_json::to_value(ff.in_tokens).unwrap(),
+                    );
+                    m.insert(
+                        "outTokens".into(),
+                        serde_json::to_value(ff.out_tokens).unwrap(),
+                    );
+                    m.insert(
+                        "realModel".into(),
+                        serde_json::to_value(&ff.real_model).unwrap(),
+                    );
+                    m.insert(
+                        "firstByte".into(),
+                        serde_json::to_value(fmt_first_byte(ff.first_byte_ms)).unwrap(),
+                    );
+                    m.insert("tps".into(), serde_json::to_value(fmt_tps(ff.tps)).unwrap());
+                    m.insert(
+                        "searchPrompt".into(),
+                        serde_json::to_value(&ff.search_prompt).unwrap(),
+                    );
+                    m.insert(
+                        "searchMarker".into(),
+                        serde_json::to_value(ff.search_marker).unwrap(),
+                    );
+                    m.insert(
+                        "compaction".into(),
+                        serde_json::to_value(ff.compaction).unwrap(),
+                    );
+                    m.insert(
+                        "titleRefresh".into(),
+                        serde_json::to_value(ff.title_refresh).unwrap(),
+                    );
+                    m.insert(
+                        "compactSave".into(),
+                        serde_json::to_value(&compact_save).unwrap(),
+                    );
+                    m.insert(
+                        "compactSavePct".into(),
+                        serde_json::to_value(&compact_pct).unwrap(),
+                    );
+                    m.insert(
+                        "searchLevel".into(),
+                        serde_json::to_value(&ff.search_level).unwrap(),
+                    );
+                    m.insert(
+                        "thinkFrom".into(),
+                        serde_json::to_value(&ff.think_from).unwrap(),
+                    );
+                    m.insert(
+                        "thinkTo".into(),
+                        serde_json::to_value(&ff.think_to).unwrap(),
+                    );
+                    m.insert("tools".into(), serde_json::to_value(&ff.tools).unwrap());
+                    m.insert(
+                        "stripped".into(),
+                        serde_json::to_value(ff.search_stripped).unwrap(),
+                    );
+                    m.insert(
+                        "reqTrunc".into(),
+                        serde_json::to_value(ff.req_truncated).unwrap(),
+                    );
+                    m.insert(
+                        "hasFull".into(),
+                        serde_json::to_value(ff.full_content.is_some()).unwrap(),
+                    );
+                    m.insert(
+                        "reqDown".into(),
+                        serde_json::to_value(ff.req_down.is_some()).unwrap(),
+                    );
+                    m.insert(
+                        "respDown".into(),
+                        serde_json::to_value(!ff.content_down.is_empty()).unwrap(),
+                    );
+                    m.insert(
+                        "reqDownTrunc".into(),
+                        serde_json::to_value(ff.req_down_truncated).unwrap(),
+                    );
+                    m.insert(
+                        "hasFullDown".into(),
+                        serde_json::to_value(ff.full_content_down.is_some()).unwrap(),
+                    );
+                    out.push(serde_json::Value::Object(m));
                 }
-            }
-            let (mut compact_pct, mut compact_save) = (String::new(), String::new());
-            if ff.compaction {
-                let (pct, save) = compact_result(
-                    ff.in_tokens,
-                    ff.cache_read,
-                    ff.cache_creation,
-                    ff.out_tokens,
-                );
-                compact_pct = pct;
-                compact_save = save;
-            }
-            let mut m = serde_json::Map::with_capacity(44);
-            m.insert("id".into(), serde_json::to_value(ff.id).unwrap());
-            m.insert("model".into(), serde_json::to_value(&ff.model).unwrap());
-            m.insert(
-                "routeReason".into(),
-                serde_json::to_value(ff.route_reason).unwrap(),
-            );
-            m.insert(
-                "translated".into(),
-                serde_json::to_value(&ff.translated).unwrap(),
-            );
-            m.insert(
-                "countTokens".into(),
-                serde_json::to_value(ff.count_tokens).unwrap(),
-            );
-            m.insert("think".into(), serde_json::to_value(&ff.think).unwrap());
-            m.insert("last".into(), serde_json::to_value(ff.last_flight).unwrap());
-            m.insert("status".into(), serde_json::to_value(ff.status).unwrap());
-            m.insert("gaveUp".into(), serde_json::to_value(ff.gave_up).unwrap());
-            m.insert("noStop".into(), serde_json::to_value(ff.no_stop).unwrap());
-            m.insert(
-                "searchGuard".into(),
-                serde_json::to_value(ff.search_guard).unwrap(),
-            );
-            m.insert(
-                "attempts".into(),
-                serde_json::to_value(ff.attempts).unwrap(),
-            );
-            m.insert("bytes".into(), serde_json::to_value(ff.bytes).unwrap());
-            m.insert(
-                "tokens".into(),
-                serde_json::to_value(fmt_tokens(
-                    ff.tok_in,
-                    ff.tok_in_seen,
-                    ff.tok_out,
-                    ff.tok_out_seen,
-                ))
-                .unwrap(),
-            );
-            m.insert(
-                "total".into(),
-                serde_json::to_value(fmt_ms(ff.total_ms)).unwrap(),
-            );
-            m.insert("stage".into(), serde_json::to_value(ff.stage).unwrap());
-            m.insert(
-                "ended".into(),
-                serde_json::to_value(format_hms_local(ff.ended)).unwrap(),
-            );
-            m.insert(
-                "hitRate".into(),
-                serde_json::to_value(cache_hit_rate(
-                    ff.cache_read,
-                    ff.in_tokens,
-                    ff.cache_creation,
-                ))
-                .unwrap(),
-            );
-            m.insert("cacheAge".into(), serde_json::to_value(&cache_age).unwrap());
-            m.insert(
-                "cacheAgeFinal".into(),
-                serde_json::to_value(cache_age_final).unwrap(),
-            );
-            m.insert(
-                "cacheRead".into(),
-                serde_json::to_value(ff.cache_read).unwrap(),
-            );
-            m.insert(
-                "cacheCreation".into(),
-                serde_json::to_value(ff.cache_creation).unwrap(),
-            );
-            m.insert(
-                "inTokens".into(),
-                serde_json::to_value(ff.in_tokens).unwrap(),
-            );
-            m.insert(
-                "outTokens".into(),
-                serde_json::to_value(ff.out_tokens).unwrap(),
-            );
-            m.insert(
-                "realModel".into(),
-                serde_json::to_value(&ff.real_model).unwrap(),
-            );
-            m.insert(
-                "firstByte".into(),
-                serde_json::to_value(fmt_first_byte(ff.first_byte_ms)).unwrap(),
-            );
-            m.insert("tps".into(), serde_json::to_value(fmt_tps(ff.tps)).unwrap());
-            m.insert(
-                "searchPrompt".into(),
-                serde_json::to_value(&ff.search_prompt).unwrap(),
-            );
-            m.insert(
-                "searchMarker".into(),
-                serde_json::to_value(ff.search_marker).unwrap(),
-            );
-            m.insert(
-                "compaction".into(),
-                serde_json::to_value(ff.compaction).unwrap(),
-            );
-            m.insert(
-                "titleRefresh".into(),
-                serde_json::to_value(ff.title_refresh).unwrap(),
-            );
-            m.insert(
-                "compactSave".into(),
-                serde_json::to_value(&compact_save).unwrap(),
-            );
-            m.insert(
-                "compactSavePct".into(),
-                serde_json::to_value(&compact_pct).unwrap(),
-            );
-            m.insert(
-                "searchLevel".into(),
-                serde_json::to_value(&ff.search_level).unwrap(),
-            );
-            m.insert(
-                "thinkFrom".into(),
-                serde_json::to_value(&ff.think_from).unwrap(),
-            );
-            m.insert(
-                "thinkTo".into(),
-                serde_json::to_value(&ff.think_to).unwrap(),
-            );
-            m.insert("tools".into(), serde_json::to_value(&ff.tools).unwrap());
-            m.insert(
-                "stripped".into(),
-                serde_json::to_value(ff.search_stripped).unwrap(),
-            );
-            m.insert(
-                "reqTrunc".into(),
-                serde_json::to_value(ff.req_truncated).unwrap(),
-            );
-            m.insert(
-                "hasFull".into(),
-                serde_json::to_value(ff.full_content.is_some()).unwrap(),
-            );
-            m.insert(
-                "reqDown".into(),
-                serde_json::to_value(ff.req_down.is_some()).unwrap(),
-            );
-            m.insert(
-                "respDown".into(),
-                serde_json::to_value(!ff.content_down.is_empty()).unwrap(),
-            );
-            m.insert(
-                "reqDownTrunc".into(),
-                serde_json::to_value(ff.req_down_truncated).unwrap(),
-            );
-            m.insert(
-                "hasFullDown".into(),
-                serde_json::to_value(ff.full_content_down.is_some()).unwrap(),
-            );
-            out.push(serde_json::Value::Object(m));
-        }
-        out
-    });
+                out
+            });
     let mut root = serde_json::Map::new();
     root.insert("list".to_string(), serde_json::Value::Array(out));
     json_response(go_json_encode(&serde_json::Value::Object(root)), true)

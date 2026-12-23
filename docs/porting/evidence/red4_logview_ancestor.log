@@ -1,0 +1,31 @@
+
+running 4 tests
+test api_tests::test_recent_flights_sessionless_classifier_skips_untracked_ancestors_for_cache_age ... FAILED
+test api_tests::test_log_data_flight_cache_age_freeze ... ok
+test api_tests::test_log_data_flight_cache_age_lineage_parent ... ok
+test api_tests::test_log_data_cache_age_skips_stageless_finished_parent ... FAILED
+
+failures:
+
+failures:
+    api_tests::test_log_data_cache_age_skips_stageless_finished_parent
+    api_tests::test_recent_flights_sessionless_classifier_skips_untracked_ancestors_for_cache_age
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+
+
+--- STDERR ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running tests\l_api_lang.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-logview/d831d0e83aac7190\out\l_api_lang-d831d0e83aac7190.exe)
+
+thread 'api_tests::test_recent_flights_sessionless_classifier_skips_untracked_ancestors_for_cache_age' (13336) panicked at crates\logview\tests\l_api_lang\api_tests.rs:688:5:
+assertion `left == right` failed
+  left: String("0:40")
+ right: String("[0:30]")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'api_tests::test_log_data_cache_age_skips_stageless_finished_parent' (60388) panicked at crates\logview\tests\l_api_lang\api_tests.rs:783:5:
+in-flight row must not freeze against a finished parent that never reached forwarding, got Some(String("[0:25]"))
+error: test failed, to rerun pass `-p p429-logview --test l_api_lang`
+
+EXIT_CODE=101

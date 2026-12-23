@@ -1,0 +1,19 @@
+=== clippy_workspace ===
+EXIT_CODE=0
+
+=== test_workspace ===
+suites ok=61, total passed=1155, total failed=0, any FAILED line=False
+EXIT_CODE=0
+
+=== test_tray ===
+suites ok=12, total passed=439, total failed=0, any FAILED line=False
+EXIT_CODE=0
+
+=== repo_rules ===
+REPO RULES PASS (pure Rust, model-name prohibition intact, README facade symmetric and linked)
+EXIT_CODE=0
+
+=== completeness ===
+[manifest] 695/695 entries mapped to existing Rust tests (0 pending)
+PASS: completeness and asset gates satisfied
+EXIT_CODE=0

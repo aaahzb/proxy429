@@ -1,0 +1,177 @@
+[
+  {
+    "cap": 200,
+    "graph_nodes_count": 120,
+    "roots_last_eq_0_count": 1,
+    "roots_sample": [
+      1
+    ],
+    "forks_count": 0,
+    "forks_sample": [],
+    "last_ge_id_count": 0,
+    "last_ge_id_sample": [],
+    "chain_from_120_len": 120,
+    "chain_from_120_first_last": [
+      [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      [
+        116,
+        117,
+        118,
+        119,
+        120
+      ]
+    ],
+    "lineage_120_ids_count": 120,
+    "lineage_120_partial": false,
+    "partial_any": false
+  },
+  {
+    "cap": 15,
+    "graph_nodes_count": 120,
+    "roots_last_eq_0_count": 1,
+    "roots_sample": [
+      1
+    ],
+    "forks_count": 0,
+    "forks_sample": [],
+    "last_ge_id_count": 0,
+    "last_ge_id_sample": [],
+    "chain_from_120_len": 120,
+    "chain_from_120_first_last": [
+      [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      [
+        116,
+        117,
+        118,
+        119,
+        120
+      ]
+    ],
+    "lineage_120_ids_count": 120,
+    "lineage_120_partial": false,
+    "partial_any": false
+  },
+  {
+    "cap": 5,
+    "graph_nodes_count": 120,
+    "roots_last_eq_0_count": 1,
+    "roots_sample": [
+      1
+    ],
+    "forks_count": 0,
+    "forks_sample": [],
+    "last_ge_id_count": 0,
+    "last_ge_id_sample": [],
+    "chain_from_120_len": 120,
+    "chain_from_120_first_last": [
+      [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      [
+        116,
+        117,
+        118,
+        119,
+        120
+      ]
+    ],
+    "lineage_120_ids_count": 120,
+    "lineage_120_partial": false,
+    "partial_any": false
+  },
+  {
+    "cap": 1,
+    "graph_nodes_count": 120,
+    "roots_last_eq_0_count": 1,
+    "roots_sample": [
+      1
+    ],
+    "forks_count": 0,
+    "forks_sample": [],
+    "last_ge_id_count": 0,
+    "last_ge_id_sample": [],
+    "chain_from_120_len": 120,
+    "chain_from_120_first_last": [
+      [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      [
+        116,
+        117,
+        118,
+        119,
+        120
+      ]
+    ],
+    "lineage_120_ids_count": 120,
+    "lineage_120_partial": false,
+    "partial_any": false
+  },
+  {
+    "cap": 1,
+    "graph_nodes_count": 120,
+    "roots_last_eq_0_count": 1,
+    "roots_sample": [
+      1
+    ],
+    "forks_count": 0,
+    "forks_sample": [],
+    "last_ge_id_count": 0,
+    "last_ge_id_sample": [],
+    "chain_from_120_len": 120,
+    "chain_from_120_first_last": [
+      [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      [
+        116,
+        117,
+        118,
+        119,
+        120
+      ]
+    ],
+    "lineage_120_ids_count": 120,
+    "lineage_120_partial": false,
+    "partial_any": false
+  }
+]

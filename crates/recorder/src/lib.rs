@@ -22,10 +22,11 @@ pub use cacheobs::{
 };
 pub use flight::{
     find_req_body, mark_client_gone, stage_color, ArchivedLineage, FinishedFlight, FinishedStore,
-    Flight, FlightInner, FlightLightSnapshot, FlightRegistry, FlightSnapshot, COUNT_TOKENS_PATH,
-    DEFAULT_CACHE_TTL_SECS, FLIGHT_CONTENT_CAP, LINEAGE_ARCHIVE_CAP, ROUTE_CLASSIFIER, ROUTE_FAST,
-    ROUTE_MULTIMODAL, ROUTE_PASSTHROUGH, ROUTE_PATTERN, ROUTE_SEARCH, STAGE_ATTEMPT, STAGE_FORWARD,
-    STAGE_REQUEST, STAGE_ROUTE,
+    Flight, FlightInner, FlightLightSnapshot, FlightRegistry, FlightSnapshot,
+    CLS_CACHE_AGE_UNFROZEN, CLS_CHAIN_CONV_PREFIX, COUNT_TOKENS_PATH, DEFAULT_CACHE_TTL_SECS,
+    FLIGHT_CONTENT_CAP, LINEAGE_ARCHIVE_CAP, ROUTE_CLASSIFIER, ROUTE_FAST, ROUTE_MULTIMODAL,
+    ROUTE_PASSTHROUGH, ROUTE_PATTERN, ROUTE_SEARCH, STAGE_ATTEMPT, STAGE_FORWARD, STAGE_REQUEST,
+    STAGE_ROUTE,
 };
 pub use heat::{HeatMap, HeatSlot, HEAT_SLOTS, HEAT_SLOT_SECS};
 pub use lineage::{
@@ -47,14 +48,25 @@ pub use stats::{
 };
 
 use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use stats::unix_secs_of;
+
+fn cls_timeline_t_ns(forward_ns: i64, stage: i32, start: SystemTime) -> Option<i64> {
+    if forward_ns > 0 {
+        return Some(forward_ns);
+    }
+    if stage >= STAGE_FORWARD && start != UNIX_EPOCH {
+        return Some(stats::unix_nanos_of(start));
+    }
+    None
+}
 
 /// Top-level recorder aggregate shared by `proxy` (`AppState.recorder`) and `logview`.
 ///
@@ -73,6 +85,7 @@ pub struct RecorderState {
     pub log_file: Mutex<Option<File>>,
     pub default_cache_ttl_secs: i64,
     cache_obs_clock: Mutex<Option<SystemTime>>,
+    cls_chain: Mutex<HashMap<String, VecDeque<u64>>>,
 }
 
 impl Default for RecorderState {
@@ -96,6 +109,7 @@ impl RecorderState {
             log_file: Mutex::new(None),
             default_cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
             cache_obs_clock: Mutex::new(None),
+            cls_chain: Mutex::new(HashMap::new()),
         }
     }
 
@@ -123,9 +137,101 @@ impl RecorderState {
         self.flights.register(f);
     }
 
-    /// Full Go `AddFinished` (`flight.go:723`): store pairing/lineage archive/trim PLUS
-    /// heatmap activity (skipped for `count_tokens`) and `[flight] #N archived ...` log line.
-    pub fn add_finished(&self, f: &Flight) {
+    pub fn link_classifier_chain(&self, f: &Flight, upstream_key: &str) {
+        if f.title_refresh.load(Ordering::SeqCst)
+            || f.compaction.load(Ordering::SeqCst)
+            || f.with_inner(|i| i.count_tokens || i.search_marker)
+        {
+            return;
+        }
+        let cid = format!("{CLS_CHAIN_CONV_PREFIX}{upstream_key}");
+        let ck = conv_key_of(&cid, "classifier");
+
+        let mut chains = self.cls_chain.lock();
+        f.set_conv_id(&cid);
+        f.set_conv_anchor("classifier");
+        let active_snap = self.flights.snapshot();
+        let mut fin = self.finished.inner.lock();
+        let mut present: HashSet<u64> = HashSet::new();
+        for ff in &fin.finished {
+            if ff.conv_key == ck {
+                present.insert(ff.id);
+            }
+        }
+        for af in &active_snap {
+            if af.conv_key() == ck {
+                present.insert(af.id);
+            }
+        }
+        let archive_ids: HashSet<u64> = fin.archive.iter().map(|a| a.id).collect();
+        let prev_id = {
+            let hist = chains.entry(ck.clone()).or_default();
+            hist.retain(|id| present.contains(id) || archive_ids.contains(id));
+            for &id in &present {
+                if id != f.id && !hist.contains(&id) {
+                    hist.push_back(id);
+                }
+            }
+            hist.iter()
+                .filter(|&&id| id < f.id)
+                .max()
+                .copied()
+                .unwrap_or(0)
+        };
+        f.set_last_flight(prev_id);
+
+        let hist_ids: HashSet<u64> = chains
+            .get(&ck)
+            .map(|h| h.iter().copied().collect())
+            .unwrap_or_default();
+        for ff in fin.finished.iter_mut() {
+            if ff.id > f.id
+                && (ff.conv_key == ck || hist_ids.contains(&ff.id))
+                && ff.last_flight == prev_id
+            {
+                ff.last_flight = f.id;
+            }
+        }
+        for a in fin.archive.iter_mut() {
+            if a.id > f.id && a.last_flight == prev_id && hist_ids.contains(&a.id) {
+                a.last_flight = f.id;
+            }
+        }
+        drop(fin);
+        for af in active_snap {
+            if af.id > f.id
+                && (af.conv_key() == ck || hist_ids.contains(&af.id))
+                && af.last_flight() == prev_id
+            {
+                af.set_last_flight(f.id);
+            }
+        }
+
+        let hist = chains.entry(ck.clone()).or_default();
+        if !hist.contains(&f.id) {
+            hist.push_back(f.id);
+        }
+        while hist.len() > 4096 {
+            hist.pop_front();
+        }
+    }
+
+    pub fn finalize_flight(&self, f: &Flight) {
+        if f.conv_id().starts_with(CLS_CHAIN_CONV_PREFIX) {
+            let msg = {
+                let _guard = self.cls_chain.lock();
+                let msg = self.add_finished_core(f);
+                self.flights.unregister(f.id);
+                msg
+            };
+            self.log_line(&msg);
+        } else {
+            self.flights.unregister(f.id);
+            self.add_finished(f);
+        }
+    }
+
+    fn add_finished_core(&self, f: &Flight) -> String {
         let now = self.cache_obs_now();
         let (id, content_len, stage, count_tokens, out_tokens, in_tokens) = self
             .finished
@@ -134,9 +240,140 @@ impl RecorderState {
             self.heat
                 .add(unix_secs_of(now), 1, out_tokens, in_tokens, 0, 0);
         }
-        self.log_line(&format!(
-            "[flight] #{id} archived {content_len} bytes stage={stage}"
-        ));
+        if f.conv_id().starts_with(CLS_CHAIN_CONV_PREFIX) {
+            self.sync_cls_cache_freeze();
+        }
+        format!("[flight] #{id} archived {content_len} bytes stage={stage}")
+    }
+
+    /// Freezes the bracket of every classifier timeline row whose immediate refresh successor
+    /// has already archived. Once frozen, the gap is persisted on the row itself so later
+    /// `finishedCap` trimming or archive eviction can never change it.
+    pub fn sync_cls_cache_freeze(&self) {
+        enum Loc {
+            Fin(usize),
+            Active(Arc<Flight>),
+            ArchiveOnly,
+        }
+        struct Entry {
+            ck: String,
+            t_ns: i64,
+            id: u64,
+            archived: bool,
+            frozen: i64,
+            loc: Loc,
+        }
+        let active = self.flights.snapshot();
+        let mut inner = self.finished.inner.lock();
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut fin_ids: HashSet<u64> = HashSet::new();
+        for (idx, ff) in inner.finished.iter().enumerate() {
+            fin_ids.insert(ff.id);
+            if !ff.conv_key.starts_with(CLS_CHAIN_CONV_PREFIX)
+                || ff.title_refresh
+                || ff.compaction
+                || ff.count_tokens
+                || ff.search_marker
+            {
+                continue;
+            }
+            let Some(t_ns) = cls_timeline_t_ns(ff.forward_ns, ff.stage, ff.start) else {
+                continue;
+            };
+            entries.push(Entry {
+                ck: ff.conv_key.clone(),
+                t_ns,
+                id: ff.id,
+                archived: true,
+                frozen: ff.cls_frozen_gap_ns,
+                loc: Loc::Fin(idx),
+            });
+        }
+        let mut seen_ids = fin_ids;
+        for a in &inner.archive {
+            if seen_ids.contains(&a.id) {
+                continue;
+            }
+            if !a.conv_key.starts_with(CLS_CHAIN_CONV_PREFIX) || a.forward_ns <= 0 {
+                continue;
+            }
+            seen_ids.insert(a.id);
+            entries.push(Entry {
+                ck: a.conv_key.clone(),
+                t_ns: a.forward_ns,
+                id: a.id,
+                archived: true,
+                frozen: CLS_CACHE_AGE_UNFROZEN,
+                loc: Loc::ArchiveOnly,
+            });
+        }
+        for f in &active {
+            if seen_ids.contains(&f.id) {
+                continue;
+            }
+            seen_ids.insert(f.id);
+            let (ct, sm) = f.with_inner(|i| (i.count_tokens, i.search_marker));
+            if f.title_refresh.load(Ordering::SeqCst)
+                || f.compaction.load(Ordering::SeqCst)
+                || ct
+                || sm
+            {
+                continue;
+            }
+            let ck = f.conv_key();
+            if !ck.starts_with(CLS_CHAIN_CONV_PREFIX) {
+                continue;
+            }
+            let Some(t_ns) = cls_timeline_t_ns(
+                f.forward_ns.load(Ordering::SeqCst),
+                f.stage.load(Ordering::SeqCst),
+                f.start,
+            ) else {
+                continue;
+            };
+            let frozen = f.cls_frozen_gap_ns.load(Ordering::SeqCst);
+            entries.push(Entry {
+                ck,
+                t_ns,
+                id: f.id,
+                archived: false,
+                frozen,
+                loc: Loc::Active(f.clone()),
+            });
+        }
+        entries.sort_by(|a, b| {
+            a.ck.cmp(&b.ck)
+                .then(a.t_ns.cmp(&b.t_ns))
+                .then(a.id.cmp(&b.id))
+        });
+        for i in 0..entries.len().saturating_sub(1) {
+            if entries[i].ck != entries[i + 1].ck
+                || !entries[i + 1].archived
+                || entries[i].frozen != CLS_CACHE_AGE_UNFROZEN
+            {
+                continue;
+            }
+            let gap = (entries[i + 1].t_ns - entries[i].t_ns).max(0);
+            match &entries[i].loc {
+                Loc::Fin(idx) => inner.finished[*idx].cls_frozen_gap_ns = gap,
+                Loc::Active(f) => {
+                    let _ = f.cls_frozen_gap_ns.compare_exchange(
+                        CLS_CACHE_AGE_UNFROZEN,
+                        gap,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
+                }
+                Loc::ArchiveOnly => {}
+            }
+        }
+    }
+
+    /// Full Go `AddFinished` (`flight.go:723`): store pairing/lineage archive/trim PLUS
+    /// heatmap activity (skipped for `count_tokens`) and `[flight] #N archived ...` log line.
+    pub fn add_finished(&self, f: &Flight) {
+        let msg = self.add_finished_core(f);
+        self.log_line(&msg);
     }
 
     pub fn refresh_archived_down(&self, f: &Flight) {
@@ -214,7 +451,11 @@ impl RecorderState {
             0
         };
         self.stats.reset_counters(window);
-        self.finished.clear_stats_data();
+        {
+            let mut chains = self.cls_chain.lock();
+            self.finished.clear_stats_data();
+            chains.clear();
+        }
         self.heat.clear();
         let _ = self.heat.save();
     }
@@ -280,10 +521,13 @@ impl RecorderState {
     /// log ring, heat slots/dirty, cap 15, and clock override reset). Keeps configured
     /// `log_file` and `heat` file path bindings.
     pub fn reset_all_for_test(&self) {
+        let mut chains = self.cls_chain.lock();
         self.stats.zero_all_for_test();
         self.flights.clear_and_reset_ids();
         self.logs.clear();
         self.finished.clear_stats_data();
+        chains.clear();
+        drop(chains);
         self.finished.cap.store(15, Ordering::SeqCst);
         self.finished
             .default_cache_ttl_secs

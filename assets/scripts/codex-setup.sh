@@ -18,14 +18,14 @@
 #     trust sections ([projects.*]) and the Windows sandbox mode survive;
 #   - model pins, model catalogs, other model providers (deepseek, ...) and
 #     client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
-#     [marketplaces.*], [features], ...) are dropped;
+#     [marketplaces.*], source [features], ...) are dropped;
 #   - NO model name is ever written: Codex keeps its own built-in model names
 #     (standing user requirement; see the FORBIDDEN block below);
-#   - internet access is configuration-only: the provider declares
-#     supports_standalone_web_search = true and this file sets
-#     web_search = "live". Codex then exposes its own web search tool and calls
-#     this proxy's /alpha/search endpoint. No catalog, no model list, no model
-#     name is written anywhere;
+#   - internet access is configuration-only: this file sets top-level
+#     web_search = "live", provider supports_standalone_web_search = true and
+#     [features] standalone_web_search = true. Codex then exposes its own
+#     web.run tool and calls this proxy's /alpha/search endpoint. No catalog,
+#     no model list, no model name is written anywhere;
 #   - model_context_window and model_auto_compact_token_limit come from the
 #     console's shared context-window / compact-threshold row (defaults 262144
 #     tokens and 95% -> floor(262144 * 95 / 100) = 249036).
@@ -505,7 +505,7 @@ build_keep_config() {
         hdr="$t"; hdr="${hdr%%]*}"; hdr="${hdr#[}"; hdr=$(_trim "$hdr"); hdr=$(printf '%s' "$hdr" | tr -d '"'"'")
         in_sec=1; capture=0
         case "$hdr" in
-          "model_providers.$PROVIDER_ID"|"model_providers.$PROVIDER_ID".*)
+          "model_providers.$PROVIDER_ID"|"model_providers.$PROVIDER_ID".*|features)
             nrewritten=$((nrewritten+1))
             ;;
           *)
@@ -565,10 +565,10 @@ build_keep_config() {
   KR_OUT[$n]="model_context_window = $CTX_WINDOW"; n=$((n+1))
   KR_OUT[$n]="model_auto_compact_token_limit = $AUTO_COMPACT_LIMIT"; n=$((n+1))
   # 严禁把模型名字显式写到编程工具的配置里！
-  # Forbidden: no model name / pin / catalog is written below. web_search is
-  # a mode only; Codex keeps its own built-in model names and (because the
-  # provider declares supports_standalone_web_search) exposes its own search
-  # tool, which calls this proxy's /alpha/search endpoint.
+  # Forbidden: no model name / pin / catalog is written below. web_search and
+  # features.standalone_web_search are capability switches only; Codex keeps
+  # its own built-in model names and exposes its own web.run tool, which
+  # calls this proxy's /alpha/search endpoint.
   KR_OUT[$n]='web_search = "live"'; n=$((n+1))
   KR_OUT[$n]=''; n=$((n+1))
   KR_OUT[$n]="[model_providers.$PROVIDER_ID]"; n=$((n+1))
@@ -577,6 +577,9 @@ build_keep_config() {
   KR_OUT[$n]='wire_api = "responses"'; n=$((n+1))
   KR_OUT[$n]='supports_standalone_web_search = true'; n=$((n+1))
   KR_OUT[$n]="experimental_bearer_token = \"$BEARER_TOKEN\""; n=$((n+1))
+  KR_OUT[$n]=''; n=$((n+1))
+  KR_OUT[$n]='[features]'; n=$((n+1))
+  KR_OUT[$n]='standalone_web_search = true'; n=$((n+1))
   if [ "$nsec" -gt 0 ]; then KR_OUT[$n]=''; n=$((n+1)); fi
   i=0; while [ "$i" -lt "$nsec" ]; do KR_OUT[$n]="${kept_sec[$i]}"; n=$((n+1)); i=$((i+1)); done
   KR_N=$n
@@ -670,6 +673,7 @@ assert not c.get('model'), 'a model pin must not survive a rebuild'
 assert not c.get('model_catalog_json'), 'model_catalog_json must never be written'
 assert c.get('web_search')=='live', 'web_search must be live'
 assert c.get('model_providers',{}).get('proxy429',{}).get('supports_standalone_web_search') is True, 'supports_standalone_web_search missing'
+assert c.get('features',{}).get('standalone_web_search') is True, 'features.standalone_web_search must be true'
 PYTOML
     then
       :
@@ -739,8 +743,12 @@ PYTOML
   base_url  = "$BASE_URL"
   wire_api  = "responses"
   supports_standalone_web_search = true
-  (the provider capability above lets Codex expose its own native web search
-   tool; that tool calls this proxy's /alpha/search endpoint)
+
+  [features]
+  standalone_web_search = true
+  (web_search = "live", supports_standalone_web_search = true and
+   standalone_web_search = true together let Codex expose its web.run tool;
+   that tool calls this proxy's /alpha/search endpoint)
 EOF
   check_proxy_for_loopback
 

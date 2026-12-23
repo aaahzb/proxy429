@@ -82,6 +82,7 @@ async fn test_codex_setup_ps1_markers() {
     for want in [
         r#"web_search = "live""#,
         "supports_standalone_web_search = true",
+        "standalone_web_search = true",
         "$LEGACY_CATALOG_FILENAME = 'proxy429-models.json'",
     ] {
         assert!(
@@ -406,6 +407,10 @@ async fn test_codex_setup_writes_no_model_name() {
         assert!(
             src.contains("supports_standalone_web_search = true"),
             "{name}: supports_standalone_web_search must be written"
+        );
+        assert!(
+            src.contains("standalone_web_search = true"),
+            "{name}: features.standalone_web_search = true must be written so Codex actually exposes web.run"
         );
     }
 }
@@ -998,5 +1003,98 @@ async fn test_codex_script_never_touches_user_models_ps1() {
         helpers::read_text(&user_models),
         second,
         "restore modified user models.json"
+    );
+}
+
+#[tokio::test]
+async fn test_codex_scripts_write_features_standalone_web_search() {
+    let work = tempfile::tempdir().unwrap();
+    let rig = new_rig();
+
+    let seed = "approval_policy = \"never\"\n\n[features]\nstandalone_web_search = false\nother_experiment = true\n";
+    let home_ps1 = work.path().join("ps1-home");
+    std::fs::create_dir_all(&home_ps1).unwrap();
+    let cfg_ps1 = home_ps1.join("config.toml");
+    helpers::write_text(&cfg_ps1, seed);
+    if !sh::skip_no_powershell("test_codex_scripts_write_features_standalone_web_search ps1") {
+        let install = bake_codex(&rig, sh::CODEX_INSTALL_Q).await;
+        sh::must_run_codex_ps1(&install, &home_ps1, "").await;
+        let cfg = helpers::read_text(&cfg_ps1);
+        assert!(
+            cfg.contains("\n[features]\nstandalone_web_search = true\n"),
+            "ps1 must write features.standalone_web_search:\n{cfg}"
+        );
+        assert!(
+            cfg.contains("approval_policy = \"never\""),
+            "permission key must survive:\n{cfg}"
+        );
+        assert!(
+            sh::assert_valid_toml_file(&cfg_ps1).await.is_ok(),
+            "ps1 rebuilt TOML must parse"
+        );
+        sh::must_run_codex_ps1(&install, &home_ps1, "").await;
+        assert_eq!(
+            helpers::read_text(&cfg_ps1),
+            cfg,
+            "ps1 rerun must be byte-identical and not report features as dropped"
+        );
+        assert!(
+            !cfg.contains("other_experiment"),
+            "source feature flags must be dropped on rebuild: {cfg}"
+        );
+    }
+
+    let home_sh = work.path().join("sh-home");
+    std::fs::create_dir_all(&home_sh).unwrap();
+    let cfg_sh = home_sh.join("config.toml");
+    helpers::write_text(&cfg_sh, seed);
+    let install_sh = helpers::bake_body(
+        &rig.state,
+        &format!("/__codexsetup.sh{}", sh::CODEX_INSTALL_Q),
+    )
+    .await;
+    let home_s = home_sh.to_string_lossy().to_string();
+    let overrides = [
+        ("CODEX_HOME", home_s.as_str()),
+        ("PROXY429_SKIP_PROXY_FIX", "1"),
+    ];
+    let (out1, ok1) = sh::run_sh_script(
+        &install_sh,
+        "codex-install.sh",
+        &home_sh,
+        &[],
+        &overrides,
+        "",
+        120,
+    )
+    .await;
+    assert!(ok1, "codex sh install failed:\n{out1}");
+    let cfg1 = helpers::read_text(&cfg_sh);
+    assert!(
+        cfg1.contains("\n[features]\nstandalone_web_search = true\n"),
+        "sh must write features.standalone_web_search:\n{cfg1}"
+    );
+    assert!(
+        !cfg1.contains("other_experiment"),
+        "sh source feature flags must be dropped on rebuild: {cfg1}"
+    );
+    sh::assert_valid_toml_file(&cfg_sh)
+        .await
+        .expect("sh rebuilt TOML must parse via tomllib");
+    let (out2, ok2) = sh::run_sh_script(
+        &install_sh,
+        "codex-install.sh",
+        &home_sh,
+        &[],
+        &overrides,
+        "",
+        120,
+    )
+    .await;
+    assert!(ok2, "codex sh rerun failed:\n{out2}");
+    assert_eq!(
+        helpers::read_text(&cfg_sh),
+        cfg1,
+        "sh rerun must be byte-identical\nout1={out1}\nout2={out2}"
     );
 }

@@ -1834,12 +1834,18 @@ async fn endpoint_post_delconfig_contract() {
 #[test]
 fn test_cache_age_grey_and_tooltip_scope() {
     let html = lv::LOG_VIEWER_HTML;
-    assert!(html.contains(".st.idle { color:#969696; } .st.wait { color:#d9b34a; } .st.active { color:#4ec9b0; } .st.dead { color:#c75; }"));
     assert!(
-        !html.contains("} .active { color:"),
-        "bare .active leaks accent green into the status pane"
+        html.contains(".idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }"),
+        "original pane teal main text CSS must be restored verbatim"
     );
-    assert!(html.contains("#flights td { color:#d4d4d4; }"));
+    assert!(
+        !html.contains("#flights td {"),
+        "table cells must not override the inherited main text color"
+    );
+    assert!(
+        html.contains("f.cacheAge.charAt(0)==='['"),
+        "only finished rows' bracketed cacheAge must get the grey span"
+    );
     assert!(!html.contains("没有会话标识的请求显示 -"));
     assert!(html.contains("无会话标识的分类器"));
     let en = lv::render_log_viewer_en(html);
@@ -1851,7 +1857,7 @@ fn test_cache_age_grey_and_tooltip_scope() {
         .expect("cache age tooltip pair");
     assert!(
         !pair[1].contains('"'),
-        "EN tooltip sits inside title=\"...\" so it must not contain double quotes"
+        "EN tooltip sits inside title=... so it must not contain double quotes"
     );
     assert_eq!(lv::render_log_viewer_en(&pair[0]), pair[1]);
 }

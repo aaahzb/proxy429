@@ -1,0 +1,42 @@
+
+running 1 test
+test classifier_sources::test_sessionless_classifier_chain_excludes_search_marker_side_call ... FAILED
+
+failures:
+
+failures:
+    classifier_sources::test_sessionless_classifier_chain_excludes_search_marker_side_call
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.03s
+
+
+--- STDERR ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\p_part6.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-proxy/1c86f14ffe86dfae\out\p_part6-1c86f14ffe86dfae.exe)
+2026/12/23 16:00:47 [request] #1 POST /v1/messages model=grok-4.6 (body=209 bytes) from 127.0.0.1:12345
+2026/12/23 16:00:47 [route] #1 classifier(grok) grok-4.6 -> http://127.0.0.1:8664 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:00:47 [attempt 1] upstream response status: 200
+2026/12/23 16:00:47 [response] passed through normally (1 attempts)
+2026/12/23 16:00:48 [flight] #1 TTFT 0.03s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:00:48 [flight] #1 archived 660 bytes stage=3
+2026/12/23 16:00:48 [request] #2 POST /v1/messages model=grok-4.6 (body=308 bytes) from 127.0.0.1:12345
+2026/12/23 16:00:48 [route] #2 classifier(grok) grok-4.6 -> http://127.0.0.1:8664 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:00:48 [attempt 1] upstream response status: 200
+2026/12/23 16:00:48 [response] passed through normally (1 attempts)
+2026/12/23 16:00:48 [flight] #2 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:00:48 [flight] #2 archived 660 bytes stage=3
+2026/12/23 16:00:48 [request] #3 POST /v1/messages model=grok-4.6 (body=213 bytes) from 127.0.0.1:12345
+2026/12/23 16:00:48 [route] #3 classifier(grok) grok-4.6 -> http://127.0.0.1:8664 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:00:48 [attempt 1] upstream response status: 200
+2026/12/23 16:00:48 [response] passed through normally (1 attempts)
+2026/12/23 16:00:48 [flight] #3 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:00:48 [flight] #3 archived 660 bytes stage=3
+
+thread 'classifier_sources::test_sessionless_classifier_chain_excludes_search_marker_side_call' (79656) panicked at crates\proxy\tests\p_part6\classifier_sources.rs:1296:5:
+assertion `left == right` failed: search side row (#2) must not join the classifier cache chain, got last=1
+  left: Number(1)
+ right: Number(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-proxy --test p_part6`
+
+EXIT_CODE=101

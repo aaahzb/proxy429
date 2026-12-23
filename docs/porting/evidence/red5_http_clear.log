@@ -1,0 +1,52 @@
+
+running 1 test
+test classifier_sources::test_sessionless_classifier_chain_clear_stats_and_oversized_overshoot ... FAILED
+
+failures:
+
+failures:
+    classifier_sources::test_sessionless_classifier_chain_clear_stats_and_oversized_overshoot
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.02s
+
+
+--- STDERR ---
+   Compiling p429-recorder v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\recorder)
+   Compiling p429-logview v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\logview)
+   Compiling p429-proxy v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\proxy)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.40s
+     Running tests\p_part6.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-proxy/1c86f14ffe86dfae\out\p_part6-1c86f14ffe86dfae.exe)
+2026/12/23 16:46:28 [request] #1 POST /v1/responses model=grok-4.6 (body=247 bytes) from 127.0.0.1:12345
+2026/12/23 16:46:28 [route] #1 grok-4.6 -> http://127.0.0.1:44503 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:46:28 [attempt 1] upstream response status: 200
+2026/12/23 16:46:28 [response] passed through normally (1 attempts)
+2026/12/23 16:46:28 [flight] #1 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:46:28 [flight] #1 archived 681 bytes stage=3
+2026/12/23 16:46:28 [request] #2 POST /v1/responses model=grok-4.6 (body=247 bytes) from 127.0.0.1:12345
+2026/12/23 16:46:28 [route] #2 grok-4.6 -> http://127.0.0.1:44503 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:46:28 [attempt 1] upstream response status: 200
+2026/12/23 16:46:28 [response] passed through normally (1 attempts)
+2026/12/23 16:46:28 [flight] #2 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:46:28 [flight] #2 archived 681 bytes stage=3
+2026/12/23 16:46:28 [stats] cleared
+2026/12/23 16:46:28 [request] #3 POST /v1/responses model=grok-4.6 (body=252 bytes) from 127.0.0.1:12345
+2026/12/23 16:46:28 [route] #3 grok-4.6 -> http://127.0.0.1:44503 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:46:28 [attempt 1] upstream response status: 200
+2026/12/23 16:46:28 [response] passed through normally (1 attempts)
+2026/12/23 16:46:28 [flight] #3 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:46:28 [flight] #3 archived 681 bytes stage=3
+2026/12/23 16:46:28 [request] #4 POST /v1/responses model=grok-4.6 (body=252 bytes) from 127.0.0.1:12345
+2026/12/23 16:46:28 [route] #4 grok-4.6 -> http://127.0.0.1:44503 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:46:28 [attempt 1] upstream response status: 200
+2026/12/23 16:46:28 [response] passed through normally (1 attempts)
+2026/12/23 16:46:28 [flight] #4 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:46:28 [flight] #4 archived 681 bytes stage=3
+
+thread 'classifier_sources::test_sessionless_classifier_chain_clear_stats_and_oversized_overshoot' (36988) panicked at crates\proxy\tests\p_part6\classifier_sources.rs:1624:5:
+assertion `left == right` failed: second classifier after Clear Stats chains to new root
+  left: 0
+ right: 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-proxy --test p_part6`
+
+EXIT_CODE=101

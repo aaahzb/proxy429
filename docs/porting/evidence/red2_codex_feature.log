@@ -1,0 +1,97 @@
+
+running 18 tests
+test codex_scripts::test_codex_script_handler_local_only ... ok
+test codex_scripts::test_codex_script_handler_validation ... ok
+test codex_scripts::test_codex_script_handler_bake ... ok
+test codex_scripts::test_codex_setup_writes_no_model_name ... ok
+test codex_scripts::test_log_viewer_shared_window_row ... ok
+test endpoints::endpoint_get_codex_setup_ps1_contract ... ok
+test endpoints::endpoint_get_codex_setup_sh_contract ... ok
+test codex_scripts::test_codex_setup_ps1_markers ... ok
+test codex_scripts::test_codex_setup_sh_markers ... ok
+test codex_scripts::test_codex_scripts_write_features_standalone_web_search ... FAILED
+test codex_scripts::test_codex_script_duplicate_key_ps1 ... ok
+test codex_scripts::test_codex_script_window_lifecycle_ps1 ... FAILED
+test codex_scripts::test_codex_script_menu_bom_and_comment_ps1_double_quoted ... ok
+test codex_scripts::test_codex_script_menu_bom_and_comment_ps1_single_quoted ... ok
+test codex_scripts::test_codex_script_legacy_catalog_cleanup_ps1 ... ok
+test codex_scripts::test_codex_script_fresh_machine_ps1 ... ok
+test codex_scripts::test_codex_script_leaves_user_catalog_ps1 ... ok
+test codex_scripts::test_codex_script_never_touches_user_models_ps1 ... ok
+
+failures:
+
+failures:
+    codex_scripts::test_codex_script_window_lifecycle_ps1
+    codex_scripts::test_codex_scripts_write_features_standalone_web_search
+
+test result: FAILED. 16 passed; 2 failed; 0 ignored; 0 measured; 45 filtered out; finished in 1.80s
+
+
+--- STDERR ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests\l_scripts.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-logview/be55f0296fc1ad6d\out\l_scripts-be55f0296fc1ad6d.exe)
+
+thread 'codex_scripts::test_codex_scripts_write_features_standalone_web_search' (23180) panicked at crates\logview\tests\l_scripts\codex_scripts.rs:1023:9:
+ps1 must write features.standalone_web_search:
+approval_policy = "never"
+model_provider = "proxy429"
+forced_login_method = "api"
+model_context_window = 131072
+model_auto_compact_token_limit = 117964
+web_search = "live"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:8081/v1"
+wire_api = "responses"
+supports_standalone_web_search = true
+experimental_bearer_token = "proxy429"
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'codex_scripts::test_codex_script_window_lifecycle_ps1' (65288) panicked at crates\logview\tests\support\script_harness.rs:764:5:
+assert_keep_rebuilt failed:
+rebuilt config.toml missing "[features]"
+config:
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+model_provider = "proxy429"
+forced_login_method = "api"
+model_context_window = 131072
+model_auto_compact_token_limit = 117964
+web_search = "live"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:8081/v1"
+wire_api = "responses"
+supports_standalone_web_search = true
+experimental_bearer_token = "proxy429"
+
+[projects.'d:\work\demo']
+trust_level = "trusted"
+
+expected exactly one [features] with one standalone_web_search = true, got 1
+config:
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+model_provider = "proxy429"
+forced_login_method = "api"
+model_context_window = 131072
+model_auto_compact_token_limit = 117964
+web_search = "live"
+
+[model_providers.proxy429]
+name = "Proxy429 Local Proxy"
+base_url = "http://127.0.0.1:8081/v1"
+wire_api = "responses"
+supports_standalone_web_search = true
+experimental_bearer_token = "proxy429"
+
+[projects.'d:\work\demo']
+trust_level = "trusted"
+
+error: test failed, to rerun pass `-p p429-logview --test l_scripts`
+
+EXIT_CODE=101

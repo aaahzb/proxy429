@@ -1,0 +1,25 @@
+
+running 1 test
+test api_tests::test_cls_cache_age_slow_yellow_sibling_never_unfreezes_parent ... FAILED
+
+failures:
+
+failures:
+    api_tests::test_cls_cache_age_slow_yellow_sibling_never_unfreezes_parent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 51 filtered out; finished in 0.00s
+
+
+--- STDERR ---
+   Compiling p429-logview v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\logview)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.75s
+     Running tests\l_api_lang.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-logview/d831d0e83aac7190\out\l_api_lang-d831d0e83aac7190.exe)
+
+thread 'api_tests::test_cls_cache_age_slow_yellow_sibling_never_unfreezes_parent' (30268) panicked at crates\logview\tests\l_api_lang\api_tests.rs:1301:5:
+assertion `left == right` failed: P bracket is C_fwd - P_fwd = 7s, got [0:02]
+  left: "[0:02]"
+ right: "[0:07]"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-logview --test l_api_lang`
+
+EXIT_CODE=101

@@ -1,0 +1,28 @@
+PASS: isolated fresh proxy listening on 18231 (version=beta 52e9598-1849)
+PASS: exact user command irm ... | iex exited 0 (isolated CODEX_HOME) 
+PASS: generated config has web_search = "live"
+PASS: generated config has provider supports_standalone_web_search = true
+PASS: generated config has [features] standalone_web_search = true
+PASS: generated config has no model pin (script rebuild rule)
+PASS: pre-install backup equals original config bytes
+PASS: second irm | iex rerun is byte-identical
+PASS: macOS/Linux .sh downloaded from /__codexsetup.sh also writes features.standalone_web_search = true 
+PASS: Codex search actually hit /alpha/search and armed guard (guarded flights: [2]) 
+PASS: 下游-代理 (side=down) recording of flight #2 contains FIXED guard text and NOT hallucinated prose
+PASS: Codex received guard fixed sentence via web.run (no fabricated answer delivered) y. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\Users\aaahzb\AppData\Local\Temp\p429-irm-codex-e2e-tzdbpd92\codex-home-ps1\config.toml.
+web search: 
+web search: test query 42
+codex
+CODEX_FINAL_REPORT -> [{"text": "Script completed\nWall time 0.0 seconds\nOutput:\n", "type": "text"}, {"text": "No results were found for this search query. Retry with different or broader keywords; do not fabricate an answer from prior knowledge.", "type": "text"}]
+tokens used
+135
+
+PASS: non-empty search does NOT trigger empty-search guard
+PASS: non-empty search returns real search results through to Codex normally arch. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\Users\aaahzb\AppData\Local\Temp\p429-irm-codex-e2e-tzdbpd92\codex-home-ps1\config.toml.
+web search: 
+web search: test query 42
+codex
+CODEX_FINAL_REPORT -> [{"text": "Script completed\nWall time 0.0 seconds\nOutput:\n", "type": "text"}, {"text": "REAL_SEARCH_SUMMARY_42 found at https://example.com/found-42", "type": "text"}]
+tokens used
+135
+

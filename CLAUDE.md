@@ -14,11 +14,11 @@ NEVER write any model name explicitly into a coding tool's configuration.
 - Setup scripts (web console downloads and the standalone variants in
   `assets/scripts/`) may configure connectivity only: provider id,
   `base_url`, `wire_api`, auth placeholder, context-window / auto-compact keys,
-  and capability flags such as `supports_standalone_web_search = true` plus
-  `web_search = "live"`.
+  and capability flags such as `supports_standalone_web_search = true`,
+  `web_search = "live"`, and `standalone_web_search = true` under `[features]`.
 - Internet access is enabled through configuration, never by naming models.
-  For Codex this means the provider capability above; the client then exposes
-  its own web search tool, which calls this proxy's `/alpha/search` endpoint.
+  For Codex this means those capability switches above; the client then exposes
+  its own `web.run` tool, which calls this proxy's `/alpha/search` endpoint.
 - This prohibition is also written verbatim into every setup script and into
   the console code that generates or serves those scripts. Keep it there.
 - Grok Build's `[model."<id>"]` context-window tables are the only exception:

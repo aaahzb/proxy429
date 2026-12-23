@@ -505,10 +505,15 @@ async fn test_log_data_flight_cache_age_lineage_parent() {
     assert_eq!(got.get(&4).map(String::as_str), Some(""));
 }
 
+fn cls_conv_key(upstream_key: &str) -> String {
+    format!("\u{0}cls|{upstream_key}|classifier")
+}
+
 fn cls_finished_row(id: u64, upstream_key: &str, start: SystemTime) -> FinishedFlight {
     FinishedFlight {
         id,
         route_reason: p429_recorder::ROUTE_CLASSIFIER,
+        conv_key: cls_conv_key(upstream_key),
         upstream_key: upstream_key.to_string(),
         start,
         status: 200,
@@ -564,9 +569,15 @@ async fn test_recent_flights_sessionless_classifier_chain() {
     rig.recorder.finished.replace_rows_for_test(vec![
         cls_finished_row(10, up, t0 - Duration::from_secs(60)),
         side,
-        cls_finished_row(12, up, t0 - Duration::from_secs(40)),
+        FinishedFlight {
+            last_flight: 10,
+            ..cls_finished_row(12, up, t0 - Duration::from_secs(40))
+        },
         pre_forward,
-        cls_finished_row(14, up, t0 - Duration::from_secs(15)),
+        FinishedFlight {
+            last_flight: 12,
+            ..cls_finished_row(14, up, t0 - Duration::from_secs(15))
+        },
         other_up,
     ]);
 
@@ -653,53 +664,142 @@ async fn test_recent_flights_yellow_499_real_archive_and_non499_pre_forward() {
 }
 
 #[tokio::test]
-async fn test_recent_flights_sessionless_classifier_tie_and_mixed_conv_key() {
+async fn test_recent_flights_sessionless_classifier_skips_untracked_ancestors_for_cache_age() {
     let rig = new_rig();
     reset_stats(&rig);
     let t0 = SystemTime::now();
     let up = "http://cls-up|k3.2-flash";
 
-    let with_key = FinishedFlight {
-        id: 52,
-        conv_key: "cid-abc|classifier".to_string(),
-        route_reason: p429_recorder::ROUTE_CLASSIFIER,
-        upstream_key: up.to_string(),
-        start: t0 - Duration::from_secs(15),
-        status: 200,
-        stage: STAGE_FORWARD,
-        ..Default::default()
-    };
+    let mut pre_forward = cls_finished_row(51, up, t0 - Duration::from_secs(20));
+    pre_forward.stage = STAGE_ATTEMPT;
+    pre_forward.status = 503;
+    pre_forward.last_flight = 50;
+
     rig.recorder.finished.replace_rows_for_test(vec![
-        cls_finished_row(50, up, t0 - Duration::from_secs(30)),
-        cls_finished_row(51, up, t0 - Duration::from_secs(20)),
-        with_key,
-        cls_finished_row(53, up, t0 - Duration::from_secs(10)),
+        cls_finished_row(50, up, t0 - Duration::from_secs(40)),
+        pre_forward,
+        FinishedFlight {
+            last_flight: 51,
+            ..cls_finished_row(52, up, t0 - Duration::from_secs(10))
+        },
     ]);
 
-    let active_tie = Flight::new(55, t0 - Duration::from_secs(10));
-    active_tie
-        .route_reason
-        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
-    active_tie.set_upstream_key(up);
-    active_tie.stage.store(STAGE_FORWARD, Ordering::SeqCst);
-    rig.recorder.flights.register(active_tie);
-
     let rows = recent_list_by_id(&rig).await;
-    assert_eq!(rows[&50]["cacheAge"], json!("[0:10]"));
+    assert_eq!(rows[&50]["cacheAge"], json!("[0:30]"));
     assert_eq!(rows[&50]["cacheAgeFinal"], json!(true));
     assert_eq!(
         rows[&51]["cacheAge"],
-        json!("[0:10]"),
-        "#51 must not be frozen by session-less #53 or cross-linked by #52"
+        json!("-"),
+        "pre-forward #51 stays '-'"
     );
-    assert_eq!(rows[&51]["cacheAgeFinal"], json!(true));
+    assert_eq!(rows[&51]["cacheAgeFinal"], json!(false));
+    assert!(is_ticking_min_sec(
+        rows[&52]["cacheAge"].as_str().unwrap_or("")
+    ));
 
-    let a52 = rows[&52]["cacheAge"].as_str().unwrap_or("");
-    assert!(
-        is_ticking_min_sec(a52),
-        "session-ful classifier #52 stays on its own lineage track (not frozen by session-less group), got {a52:?}"
+    let side = FinishedFlight {
+        id: 53,
+        title_refresh: true,
+        last_flight: 52,
+        ..cls_finished_row(53, up, t0 - Duration::from_secs(8))
+    };
+    rig.recorder.finished.append_row_for_test(side);
+    let fwd53_active = Flight::new(54, t0 - Duration::from_secs(5));
+    fwd53_active.set_conv_id("\u{0}cls|http://cls-up|k3.2-flash");
+    fwd53_active.set_conv_anchor("classifier");
+    fwd53_active.set_last_flight(53);
+    fwd53_active.stage.store(STAGE_FORWARD, Ordering::SeqCst);
+    rig.recorder.flights.register(fwd53_active);
+
+    let after = recent_list_by_id(&rig).await;
+    assert_eq!(
+        after[&52]["cacheAge"],
+        json!("[0:05]"),
+        "#52 is frozen by forwarding active descendant #54 even though side row #53 sits between them"
     );
-    assert_eq!(rows[&52]["cacheAgeFinal"], json!(false));
+    assert_eq!(after[&52]["cacheAgeFinal"], json!(false));
+    assert_eq!(after[&53]["cacheAge"], json!("-"));
+
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
+    let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
+    let live54 = d["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == 54)
+        .expect("in-flight #54");
+    assert_eq!(
+        live54["cacheAge"], after[&52]["cacheAge"],
+        "handle_log_data and handle_recent_flights must show identical frozen bracket for the same chain"
+    );
+}
+
+#[tokio::test]
+async fn test_log_data_cache_age_skips_stageless_finished_parent() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let cls_ck = cls_conv_key("up|m");
+    let t_ref = SystemTime::now();
+    let t_p = t_ref.duration_since(UNIX_EPOCH).unwrap().as_nanos() as i64 - 30_000_000_000i64;
+    rig.recorder.finished.replace_rows_for_test(vec![
+        FinishedFlight {
+            id: 60,
+            route_reason: p429_recorder::ROUTE_CLASSIFIER,
+            conv_key: cls_ck,
+            stage: STAGE_ATTEMPT,
+            status: 503,
+            start: t0 - Duration::from_secs(30),
+            forward_ns: 0,
+            ..Default::default()
+        },
+        FinishedFlight {
+            id: 58,
+            route_reason: p429_recorder::ROUTE_CLASSIFIER,
+            conv_key: cls_conv_key("up|m"),
+            stage: STAGE_FORWARD,
+            status: 200,
+            start: t0 - Duration::from_secs(45),
+            forward_ns: t_p,
+            ..Default::default()
+        },
+    ]);
+    let child = Flight::new(61, t0 - Duration::from_secs(5));
+    child.set_conv_id("\u{0}cls|up|m");
+    child.set_conv_anchor("classifier");
+    child.set_last_flight(60);
+    child.set_stage(STAGE_FORWARD);
+    rig.recorder.flights.register(child);
+
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
+    let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
+    let f61 = d["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == 61)
+        .unwrap();
+    assert!(
+        f61["cacheAge"].as_str().unwrap_or("").starts_with('['),
+        "classifier child refreshes and brackets its nearest actual cache-refreshing ancestor #58, skipping stageless #60, got {:?}",
+        f61.get("cacheAge")
+    );
 }
 
 #[tokio::test]
@@ -718,6 +818,9 @@ async fn test_recent_flights_sessionless_classifier_inflight_successor() {
         .route_reason
         .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
     yellow.set_upstream_key(up);
+    yellow.set_conv_id("\u{0}cls|http://cls-up|k3.2-flash");
+    yellow.set_conv_anchor("classifier");
+    yellow.set_last_flight(20);
     yellow.stage.store(STAGE_ATTEMPT, Ordering::SeqCst);
     rig.recorder.flights.register(yellow);
 
@@ -732,22 +835,17 @@ async fn test_recent_flights_sessionless_classifier_inflight_successor() {
     fwd.route_reason
         .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
     fwd.set_upstream_key(up);
+    fwd.set_conv_id("\u{0}cls|http://cls-up|k3.2-flash");
+    fwd.set_conv_anchor("classifier");
+    fwd.set_last_flight(20);
     fwd.stage.store(STAGE_FORWARD, Ordering::SeqCst);
     rig.recorder.flights.register(fwd);
-
-    let later = Flight::new(24, t0 - Duration::from_secs(4));
-    later
-        .route_reason
-        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
-    later.set_upstream_key(up);
-    later.stage.store(STAGE_FORWARD, Ordering::SeqCst);
-    rig.recorder.flights.register(later);
 
     let after = recent_list_by_id(&rig).await;
     assert_eq!(
         after[&20]["cacheAge"],
         json!("[0:22]"),
-        "earliest forwarding successor wins: {:?}",
+        "forwarding successor via last_flight freezes predecessor: {:?}",
         after[&20]
     );
     assert_eq!(after[&20]["cacheAgeFinal"], json!(false));
@@ -768,9 +866,10 @@ async fn test_recent_flights_sessionless_classifier_inflight_successor() {
         .iter()
         .find(|f| f["id"] == 21)
         .expect("in-flight #21");
-    assert!(
-        is_ticking_min_sec(live21["cacheAge"].as_str().unwrap_or("")),
-        "in-flight session-less classifier must show a ticking timer, got {:?}",
+    assert_eq!(
+        live21["cacheAge"],
+        json!("[0:22]"),
+        "in-flight classifier successor shows the same bracket as its predecessor, got {:?}",
         live21.get("cacheAge")
     );
 }
@@ -894,6 +993,7 @@ async fn test_lineage_handler_sums_whole_series() {
             cache_creation: 1,
             in_tokens: 2,
             out_tokens: 3,
+            ..Default::default()
         });
     }
     rig.recorder
@@ -1049,4 +1149,546 @@ async fn test_hijack_dismiss_handler_refuses_without_risk() {
     assert_eq!(code, 200, "armed local POST={code} want 200 ({body})");
     assert_eq!(body, "{\"ok\":true}\n");
     assert!(rig.platform.proxy_hijack_dismissed());
+}
+
+#[tokio::test]
+async fn test_recent_flights_cache_age_timeline_uses_forwarding_active_row() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    rig.recorder.finished.set_cap_only(3);
+    let t0 = SystemTime::now();
+
+    let cls_ck = cls_conv_key("up|m");
+    let mk_row = |id: u64, stage: i32, secs: u64, last: u64, ck: String| FinishedFlight {
+        id,
+        conv_key: ck,
+        last_flight: last,
+        stage,
+        status: 200,
+        start: t0 - Duration::from_secs(secs),
+        ..Default::default()
+    };
+
+    // #1 is a classifier row; an unrelated filler and a pre-forward classifier row (#2) sit around it.
+    rig.recorder.finished.replace_rows_for_test(vec![
+        mk_row(4, 3, 20, 0, "other|s".to_string()),
+        mk_row(2, 2, 40, 1, cls_ck.clone()),
+        mk_row(6, 3, 10, 0, "other|s".to_string()),
+        mk_row(1, 3, 50, 0, cls_ck.clone()),
+    ]);
+
+    let live = Flight::new(9, t0 - Duration::from_secs(2));
+    live.set_conv_id("\u{0}cls|up|m");
+    live.set_conv_anchor("classifier");
+    live.set_last_flight(2);
+    live.stage.store(STAGE_FORWARD, Ordering::SeqCst);
+    rig.recorder.flights.register(live);
+
+    let rows = recent_list_by_id(&rig).await;
+    assert_eq!(
+        rows[&1]["cacheAge"],
+        json!("[0:48]"),
+        "#1 brackets the forwarding active classifier #9; stageless #2 never enters the timeline"
+    );
+    assert_eq!(rows[&1]["cacheAgeFinal"], json!(false));
+    assert_eq!(rows[&2]["cacheAge"], json!("-"));
+}
+
+#[tokio::test]
+async fn test_recent_flights_cache_age_finalized_freeze_does_not_revert() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-up|k3.2-flash";
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    rig.recorder.finished.replace_rows_for_test(vec![
+        FinishedFlight {
+            forward_ns: now_ns - 100_000_000_000,
+            ..cls_finished_row(1, up, t0 - Duration::from_secs(100))
+        },
+        FinishedFlight {
+            last_flight: 1,
+            forward_ns: now_ns - 40_000_000_000,
+            ..cls_finished_row(3, up, t0 - Duration::from_secs(50))
+        },
+    ]);
+
+    let r1 = recent_list_by_id(&rig).await;
+    assert_eq!(r1[&1]["cacheAge"], json!("[1:00]"));
+    assert_eq!(r1[&1]["cacheAgeFinal"], json!(true));
+
+    let mid_active = Flight::new(2, t0 - Duration::from_secs(60));
+    mid_active.set_conv_id("\u{0}cls|http://cls-up|k3.2-flash");
+    mid_active.set_conv_anchor("classifier");
+    mid_active.set_last_flight(1);
+    mid_active
+        .forward_ns
+        .store(now_ns - 5_000_000_000, Ordering::SeqCst);
+    mid_active.set_stage(STAGE_FORWARD);
+    mid_active
+        .forward_ns
+        .store(now_ns - 5_000_000_000, Ordering::SeqCst);
+    rig.recorder.flights.register(mid_active);
+
+    let r2 = recent_list_by_id(&rig).await;
+    assert_eq!(
+        r2[&1]["cacheAge"],
+        json!("[1:00]"),
+        "already finalized [1:00] bracket must never change, got {}",
+        r2[&1]["cacheAge"]
+    );
+    assert_eq!(r2[&1]["cacheAgeFinal"], json!(true));
+}
+
+#[tokio::test]
+async fn test_cls_cache_age_slow_yellow_sibling_never_unfreezes_parent() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-up|k3.2-flash";
+    let ck = cls_conv_key(up);
+
+    let mk = |id: u64, secs_ago: i64, last: u64, stage: i32, fwd_ns: i64| FinishedFlight {
+        id,
+        route_reason: p429_recorder::ROUTE_CLASSIFIER,
+        conv_key: ck.clone(),
+        upstream_key: up.to_string(),
+        start: t0 - Duration::from_secs(secs_ago.unsigned_abs()),
+        last_flight: last,
+        stage,
+        forward_ns: fwd_ns,
+        status: 200,
+        ..Default::default()
+    };
+
+    // P (#1) started at t-10s and reached forward at T=100 (t-9s); M (#2) started at t-9s (last=1), still yellow (no forward);
+    // C (#3) started at t-8s (last=2) and already forwarded at T=200 and archived.
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    let t_p = now_ns - 9_000_000_000i64;
+    let t_c = now_ns - 2_000_000_000i64;
+
+    rig.recorder.finished.replace_rows_for_test(vec![
+        mk(1, 10, 0, STAGE_FORWARD, t_p),
+        mk(3, 8, 2, STAGE_FORWARD, t_c),
+    ]);
+    let m = Flight::new(2, t0 - Duration::from_secs(9));
+    m.set_conv_id("\u{0}cls|http://cls-up|k3.2-flash");
+    m.set_conv_anchor("classifier");
+    m.set_last_flight(1);
+    m.stage.store(STAGE_ATTEMPT, Ordering::SeqCst);
+    rig.recorder.flights.register(m);
+
+    let r1 = recent_list_by_id(&rig).await;
+    let p_age1 = r1[&1]["cacheAge"].as_str().unwrap().to_string();
+    assert_eq!(
+        r1[&1]["cacheAgeFinal"],
+        json!(true),
+        "P frozen by C, cacheAgeFinal=true initially, got {p_age1}"
+    );
+    assert_eq!(
+        p_age1, "[0:07]",
+        "P bracket is C_fwd - P_fwd = 7s, got {p_age1}"
+    );
+
+    // Now M turns green (reaches forward 3s AFTER C): P's freeze must NEVER change, C freezes under M, live M shows C's bracket.
+    let m_f = rig.recorder.flights.get(2).unwrap();
+    m_f.set_stage(STAGE_FORWARD);
+    m_f.forward_ns
+        .store(t_c + 1_500_000_000i64, Ordering::SeqCst);
+
+    for _ in 0..4 {
+        let r2 = recent_list_by_id(&rig).await;
+        assert_eq!(
+            r2[&1]["cacheAge"],
+            json!(p_age1),
+            "P's bracket value must NEVER change once frozen, got {}",
+            r2[&1]["cacheAge"]
+        );
+        assert_eq!(
+            r2[&1]["cacheAgeFinal"],
+            json!(true),
+            "P's cacheAgeFinal must NEVER regress to false"
+        );
+
+        let rec = call_handle(
+            &rig.state,
+            "GET",
+            "/__logs/data",
+            &[],
+            &[],
+            "127.0.0.1:1234",
+        )
+        .await;
+        let d: Value = serde_json::from_slice(&rec.body).unwrap();
+        let live_m = d["flights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == 2)
+            .unwrap();
+        assert_eq!(
+            live_m["cacheAge"], r2[&3]["cacheAge"],
+            "in-flight latest refresher M must show the exact bracket it freezes onto its predecessor C"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // M finishes and archives: P unchanged, C's value unchanged and final flips to true.
+    let before_m_fin = recent_list_by_id(&rig).await;
+    let c_bracket_before = before_m_fin[&3]["cacheAge"].as_str().unwrap().to_string();
+    assert!(c_bracket_before.starts_with('['));
+    let m_ref = rig.recorder.flights.get(2).unwrap();
+    m_ref.set_stage(STAGE_FORWARD);
+    m_ref
+        .forward_ns
+        .store(t_c + 1_500_000_000i64, Ordering::SeqCst);
+    rig.recorder.finalize_flight(&m_ref);
+
+    let r3 = recent_list_by_id(&rig).await;
+    assert_eq!(r3[&1]["cacheAge"], json!(p_age1));
+    assert_eq!(r3[&1]["cacheAgeFinal"], json!(true));
+    assert_eq!(
+        r3[&3]["cacheAge"],
+        json!(c_bracket_before),
+        "C's frozen bracket value stays identical after M archives"
+    );
+    assert_eq!(
+        r3[&3]["cacheAgeFinal"],
+        json!(true),
+        "C becomes finalized once M archives"
+    );
+}
+
+#[tokio::test]
+async fn test_cls_cache_age_retry_stage_regression_keeps_timeline_position() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-retry|m";
+    let ck = cls_conv_key(up);
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    let t_p = now_ns - 100_000_000_000i64;
+    let t_x = now_ns - 80_000_000_000i64;
+    let t_c = now_ns - 50_000_000_000i64;
+    let mk = |id: u64, last: u64, start_secs: u64, fwd_ns: i64| FinishedFlight {
+        id,
+        route_reason: p429_recorder::ROUTE_CLASSIFIER,
+        conv_key: ck.clone(),
+        upstream_key: up.to_string(),
+        start: t0 - Duration::from_secs(start_secs),
+        last_flight: last,
+        stage: STAGE_FORWARD,
+        forward_ns: fwd_ns,
+        status: 200,
+        ..Default::default()
+    };
+    rig.recorder
+        .finished
+        .replace_rows_for_test(vec![mk(1, 0, 110, t_p), mk(3, 2, 60, t_c)]);
+
+    let x = Flight::new(2, t0 - Duration::from_secs(90));
+    x.set_conv_id("\u{0}cls|http://cls-retry|m");
+    x.set_conv_anchor("classifier");
+    x.set_last_flight(1);
+    x.forward_ns.store(t_x, Ordering::SeqCst);
+    x.stage.store(STAGE_ATTEMPT, Ordering::SeqCst);
+    rig.recorder.flights.register(x.clone());
+
+    let r1 = recent_list_by_id(&rig).await;
+    assert_eq!(
+        r1[&1]["cacheAge"],
+        json!("[0:20]"),
+        "retrying successor #2 with forward_ns must stay in the refresh timeline"
+    );
+    assert_eq!(r1[&1]["cacheAgeFinal"], json!(false));
+
+    x.set_stage(STAGE_FORWARD);
+    let r2 = recent_list_by_id(&rig).await;
+    assert_eq!(r2[&1]["cacheAge"], json!("[0:20]"));
+    assert_eq!(r2[&1]["cacheAgeFinal"], json!(false));
+
+    rig.recorder.finalize_flight(&x);
+    let r3 = recent_list_by_id(&rig).await;
+    assert_eq!(r3[&1]["cacheAge"], json!("[0:20]"));
+    assert_eq!(r3[&1]["cacheAgeFinal"], json!(true));
+}
+
+#[tokio::test]
+async fn test_cls_cache_age_trimming_successor_preserves_frozen_bracket() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-trim|m";
+    let ck = cls_conv_key(up);
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    let t_p = now_ns - 90_000_000_000i64;
+    let t_m = now_ns - 60_000_000_000i64;
+    let mk = |id: u64, last: u64, start_secs: u64, fwd_ns: i64| FinishedFlight {
+        id,
+        route_reason: p429_recorder::ROUTE_CLASSIFIER,
+        conv_key: ck.clone(),
+        upstream_key: up.to_string(),
+        start: t0 - Duration::from_secs(start_secs),
+        last_flight: last,
+        stage: STAGE_FORWARD,
+        forward_ns: fwd_ns,
+        status: 200,
+        ..Default::default()
+    };
+    // Archival order is #2 then #1 while refresh order is #1 then #2.
+    rig.recorder
+        .finished
+        .replace_all_for_test(vec![mk(2, 1, 70, t_m), mk(1, 0, 100, t_p)], Vec::new());
+
+    let r1 = recent_list_by_id(&rig).await;
+    assert_eq!(r1[&1]["cacheAge"], json!("[0:30]"));
+    assert_eq!(r1[&1]["cacheAgeFinal"], json!(true));
+
+    rig.recorder.set_finished_cap(1);
+    let ids: Vec<u64> = rig
+        .recorder
+        .finished
+        .snapshot()
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ids, vec![1], "cap=1 must evict successor #2 and keep #1");
+
+    let r2 = recent_list_by_id(&rig).await;
+    assert_eq!(
+        r2[&1]["cacheAge"],
+        json!("[0:30]"),
+        "trimming an archived successor must never change a frozen bracket"
+    );
+    assert_eq!(r2[&1]["cacheAgeFinal"], json!(true));
+}
+
+#[tokio::test]
+async fn test_lineage_late_link_after_trim_stays_single_linear_chain() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let up = "http://cls-late|m";
+    let b = rig.recorder.new_flight();
+    b.route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    rig.recorder.register(b.clone());
+
+    let c = rig.recorder.new_flight();
+    c.route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    c.set_stage(STAGE_FORWARD);
+    c.set_status(200);
+    rig.recorder.register(c.clone());
+    rig.recorder.link_classifier_chain(&c, up);
+    rig.recorder.finalize_flight(&c);
+
+    let d = rig.recorder.new_flight();
+    d.route_reason
+        .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    d.set_stage(STAGE_FORWARD);
+    d.set_status(200);
+    rig.recorder.register(d.clone());
+    rig.recorder.link_classifier_chain(&d, up);
+    rig.recorder.finalize_flight(&d);
+
+    rig.recorder.set_finished_cap(1);
+    rig.recorder.set_finished_cap(15);
+
+    b.set_stage(STAGE_FORWARD);
+    b.set_status(200);
+    rig.recorder.link_classifier_chain(&b, up);
+
+    for id in 1u64..=3 {
+        let rec = call_handle(
+            &rig.state,
+            "GET",
+            &format!("/__lineage?id={id}"),
+            &[],
+            &[],
+            "127.0.0.1:1234",
+        )
+        .await;
+        let v: Value = serde_json::from_slice(&rec.body).expect("lineage JSON");
+        let ids: Vec<u64> = v["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            (1u64..=id).collect::<Vec<_>>(),
+            "late link after trimming #2 must keep one linear chain for id {id}: {v}"
+        );
+        assert_eq!(v["partial"], json!(false));
+    }
+}
+
+#[tokio::test]
+async fn test_lineage_pre_forward_499_late_link_is_trim_independent() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    rig.recorder.finished.set_cap_only(15);
+    let up = "http://cls-499-trim|m";
+    let cls = |f: &Flight| {
+        f.route_reason
+            .store(p429_recorder::ROUTE_CLASSIFIER, Ordering::SeqCst);
+    };
+
+    let f = rig.recorder.new_flight();
+    cls(&f);
+    rig.recorder.register(f.clone());
+
+    let c = rig.recorder.new_flight();
+    cls(&c);
+    rig.recorder.register(c.clone());
+    c.set_stage(STAGE_ATTEMPT);
+    c.set_status(499);
+    rig.recorder.link_classifier_chain(&c, up);
+    rig.recorder.finalize_flight(&c);
+
+    let q = rig.recorder.new_flight();
+    cls(&q);
+    rig.recorder.register(q.clone());
+    q.set_stage(STAGE_FORWARD);
+    q.set_status(200);
+    rig.recorder.link_classifier_chain(&q, up);
+    rig.recorder.finalize_flight(&q);
+
+    f.set_stage(STAGE_FORWARD);
+    f.set_status(200);
+    rig.recorder.link_classifier_chain(&f, up);
+    rig.recorder.finalize_flight(&f);
+
+    let lineage_ids = |id: u64| {
+        let state = rig.state.clone();
+        async move {
+            let rec = call_handle(
+                &state,
+                "GET",
+                &format!("/__lineage?id={id}"),
+                &[],
+                &[],
+                "127.0.0.1:1234",
+            )
+            .await;
+            let v: Value = serde_json::from_slice(&rec.body).expect("lineage JSON");
+            let ids: Vec<u64> = v["ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_u64().unwrap())
+                .collect();
+            (ids, v)
+        }
+    };
+
+    for (id, want) in [(1u64, vec![1u64]), (2, vec![1, 2]), (3, vec![1, 2, 3])] {
+        let (ids, v) = lineage_ids(id).await;
+        assert_eq!(ids, want, "before trim lineage {id}: {v}");
+        assert_eq!(v["partial"], json!(false));
+    }
+    let rf = recent_list_by_id(&rig).await;
+    assert_eq!(
+        rf[&2]["last"],
+        json!(1),
+        "cleared 499 row last: {:?}",
+        rf[&2]
+    );
+    assert_eq!(rf[&2]["cacheAge"], json!("-"));
+    assert_eq!(rf[&3]["last"], json!(2));
+    assert_eq!(rf[&1]["last"], json!(0));
+
+    rig.recorder.set_finished_cap(1);
+    assert_eq!(
+        rig.recorder
+            .finished
+            .snapshot()
+            .iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>(),
+        vec![f.id],
+        "cap=1 trims C and Q from the finished ring while the archive keeps them"
+    );
+    for (id, want) in [(1u64, vec![1u64]), (2, vec![1, 2]), (3, vec![1, 2, 3])] {
+        let (ids, v) = lineage_ids(id).await;
+        assert_eq!(ids, want, "after trim lineage {id}: {v}");
+        assert_eq!(v["partial"], json!(false));
+    }
+}
+
+#[tokio::test]
+async fn test_cls_cache_age_duplicate_active_finished_row_deduplicated() {
+    let rig = new_rig();
+    reset_stats(&rig);
+    let t0 = SystemTime::now();
+    let up = "http://cls-dup|m";
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as i64;
+    let t_p = now_ns - 10_000_000_000i64;
+    let t_x = now_ns - 2_000_000_000i64;
+    rig.recorder.finished.replace_rows_for_test(vec![
+        FinishedFlight {
+            forward_ns: t_p,
+            ..cls_finished_row(1, up, t0 - Duration::from_secs(20))
+        },
+        FinishedFlight {
+            last_flight: 1,
+            forward_ns: t_x,
+            ..cls_finished_row(2, up, t0 - Duration::from_secs(5))
+        },
+    ]);
+
+    let dup = Flight::new(2, t0 - Duration::from_secs(5));
+    dup.set_conv_id("\u{0}cls|http://cls-dup|m");
+    dup.set_conv_anchor("classifier");
+    dup.set_last_flight(1);
+    dup.forward_ns.store(t_x, Ordering::SeqCst);
+    dup.set_stage(STAGE_FORWARD);
+    rig.recorder.flights.register(dup);
+
+    let rows = recent_list_by_id(&rig).await;
+    assert_eq!(rows[&1]["cacheAge"], json!("[0:08]"));
+    assert_eq!(rows[&1]["cacheAgeFinal"], json!(true));
+    let x_age = rows[&2]["cacheAge"].as_str().unwrap_or("");
+    assert!(
+        !x_age.starts_with('[') && is_ticking_min_sec(x_age),
+        "duplicate active+finished #2 must not produce a [0:00] bracket, got {x_age:?}"
+    );
+
+    let rec = call_handle(
+        &rig.state,
+        "GET",
+        "/__logs/data",
+        &[],
+        &[],
+        "127.0.0.1:1234",
+    )
+    .await;
+    let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
+    let live = d["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == 2)
+        .expect("active #2");
+    assert_eq!(
+        live["cacheAge"].as_str().unwrap_or(""),
+        x_age,
+        "active duplicate must not show a different bracket than the finished row"
+    );
 }

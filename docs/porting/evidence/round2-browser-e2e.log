@@ -1,0 +1,21 @@
+PASS: classifier #1 completed 200 — 200
+PASS: interleaved main turn #2 completed 200 — 200
+PASS: classifiers #3, #4, #5 all completed 200
+PASS: rows #1,#3,#4,#5 are classifier routeReason=2
+PASS: classifier last_flight chain is #1 <- #3 <- #4 <- #5 (skipping main turn #2) — [{"id":1,"last":0},{"id":3,"last":1},{"id":4,"last":3},{"id":5,"last":4}]
+PASS: interleaved main turn #2 keeps its own identity (last=0)
+PASS: status pane main text computed color is original teal rgb(78, 201, 176) — rgb(78, 201, 176)
+PASS: table model cell and cache-age td inherit original teal rgb(78, 201, 176) — rgb(78, 201, 176) / rgb(78, 201, 176)
+PASS: latest finished classifier #5 cacheAge is unbracketed counting m:ss in original teal — 0:00 color=rgb(78, 201, 176)
+PASS: superseded classifier #1 [m:ss] bracket is grey rgb(119, 119, 119) — [0:01] spanColor=rgb(119, 119, 119) tdColor=rgb(78, 201, 176)
+PASS: superseded classifier #3 [m:ss] bracket is grey rgb(119, 119, 119) — [0:01] spanColor=rgb(119, 119, 119) tdColor=rgb(78, 201, 176)
+PASS: superseded classifier #4 [m:ss] bracket is grey rgb(119, 119, 119) — [0:01] spanColor=rgb(119, 119, 119) tdColor=rgb(78, 201, 176)
+PASS: # column shows #5<-4, #4<-3, #3<-1 arrows from last_flight — ["#3<-1","#4<-3","#5<-4"]
+PASS: ZH cache-age tooltip mentions classifier chain and bracket grey rule
+PASS: lineage modal title lists exactly the classifier series #1 → #3 → #4 → #5 — 缓存命中明细 · 流系列 #1 → #3 → #4 → #5
+PASS: EN tooltip fully translated (zero leftover Chinese) — zhFrags=[]
+PASS: EN page keeps teal counting timer and grey bracket colors — er5=rgb(78, 201, 176) er4=rgb(119, 119, 119)
+PASS: zero uncaught JS exceptions during E2E
+
+SUMMARY: pass=18 fail=0
+BROWSER E2E PASS

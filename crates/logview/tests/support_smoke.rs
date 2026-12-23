@@ -706,6 +706,7 @@ async fn smoke_status_flights_recent_lineage_and_hijack() {
             cache_creation: 1,
             in_tokens: 2,
             out_tokens: 3,
+            ..Default::default()
         });
     }
     let live = p429_recorder::Flight::new(31, SystemTime::now());

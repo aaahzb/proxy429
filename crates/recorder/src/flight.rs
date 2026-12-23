@@ -18,6 +18,7 @@ pub const STAGE_REQUEST: i32 = 0;
 pub const STAGE_ROUTE: i32 = 1;
 pub const STAGE_ATTEMPT: i32 = 2;
 pub const STAGE_FORWARD: i32 = 3;
+pub const CLS_CHAIN_CONV_PREFIX: &str = "\u{0}cls|";
 
 pub const ROUTE_PASSTHROUGH: i32 = 0;
 pub const ROUTE_PATTERN: i32 = 1;
@@ -29,6 +30,8 @@ pub const ROUTE_SEARCH: i32 = 5;
 pub const LINEAGE_ARCHIVE_CAP: usize = 4096;
 pub const DEFAULT_CACHE_TTL_SECS: i64 = 300;
 pub const COUNT_TOKENS_PATH: &str = "/v1/messages/count_tokens";
+/// Sentinel for a classifier cache-age bracket that has not frozen yet.
+pub const CLS_CACHE_AGE_UNFROZEN: i64 = -1;
 
 pub fn stage_color(s: i32) -> i32 {
     if s >= STAGE_FORWARD {
@@ -345,6 +348,8 @@ pub struct Flight {
     pub model_logged: AtomicBool,
     pub stage: AtomicI32,
     pub stage_start: AtomicI64,
+    pub forward_ns: AtomicI64,
+    pub cls_frozen_gap_ns: AtomicI64,
     pub attempt: AtomicI32,
     pub attempt_start: AtomicI64,
     pub route_reason: AtomicI32,
@@ -379,6 +384,8 @@ impl Flight {
             model_logged: AtomicBool::new(false),
             stage: AtomicI32::new(STAGE_REQUEST),
             stage_start: AtomicI64::new(unix_nanos_of(start)),
+            forward_ns: AtomicI64::new(0),
+            cls_frozen_gap_ns: AtomicI64::new(CLS_CACHE_AGE_UNFROZEN),
             attempt: AtomicI32::new(0),
             attempt_start: AtomicI64::new(0),
             route_reason: AtomicI32::new(ROUTE_PASSTHROUGH),
@@ -608,7 +615,14 @@ impl Flight {
     }
 
     pub fn set_stage(&self, s: i32) {
-        if stage_color(s) != stage_color(self.stage.load(Ordering::SeqCst)) {
+        let prev = self.stage.load(Ordering::SeqCst);
+        if s == STAGE_FORWARD && prev != STAGE_FORWARD {
+            let now_ns = now_unix_nanos();
+            let _ = self
+                .forward_ns
+                .compare_exchange(0, now_ns, Ordering::SeqCst, Ordering::SeqCst);
+        }
+        if stage_color(s) != stage_color(prev) {
             self.stage_start.store(now_unix_nanos(), Ordering::SeqCst);
         }
         self.stage.store(s, Ordering::SeqCst);
@@ -1108,6 +1122,8 @@ pub struct FinishedFlight {
     pub reply_sigs: Vec<String>,
     pub msg_tail: Vec<u8>,
     pub last_flight: u64,
+    pub forward_ns: i64,
+    pub cls_frozen_gap_ns: i64,
 }
 
 impl Default for FinishedFlight {
@@ -1166,6 +1182,8 @@ impl Default for FinishedFlight {
             reply_sigs: Default::default(),
             msg_tail: Default::default(),
             last_flight: Default::default(),
+            forward_ns: Default::default(),
+            cls_frozen_gap_ns: CLS_CACHE_AGE_UNFROZEN,
         }
     }
 }
@@ -1179,6 +1197,8 @@ pub struct ArchivedLineage {
     pub cache_creation: i64,
     pub in_tokens: i64,
     pub out_tokens: i64,
+    pub forward_ns: i64,
+    pub conv_key: String,
 }
 
 #[derive(Default)]
@@ -1224,7 +1244,7 @@ pub(crate) fn trim_finished_inner(
     }
     let mut latest: HashMap<&str, usize> = HashMap::new();
     for (i, row) in inner.finished.iter().enumerate() {
-        if !row.conv_key.is_empty() {
+        if !row.conv_key.is_empty() && !row.conv_key.starts_with(CLS_CHAIN_CONV_PREFIX) {
             latest.insert(row.conv_key.as_str(), i);
         }
     }
@@ -1315,7 +1335,11 @@ impl FinishedStore {
         let real_model =
             real_model_from(&snap.upstream_model, &snap.target_model, &snap.orig_model);
         let mut conv_key = conv_key_of(&snap.conv_id, &snap.conv_anchor);
-        let mut obs_key = obs_key_of(&snap.conv_id, &snap.upstream_key);
+        let mut obs_key = if snap.conv_id.starts_with(CLS_CHAIN_CONV_PREFIX) {
+            String::new()
+        } else {
+            obs_key_of(&snap.conv_id, &snap.upstream_key)
+        };
         let full_content = snap.full_content.clone();
         let full_content_bytes = full_content.as_deref().unwrap_or(&[]);
         let reply_sigs = if snap.conv_id.starts_with(crate::lineage::ANON_CONV_PREFIX) {
@@ -1328,7 +1352,8 @@ impl FinishedStore {
         } else {
             Vec::new()
         };
-        if snap.status == 499 && snap.stage < 3 {
+        let forward_ns = f.forward_ns.load(Ordering::SeqCst);
+        if snap.status == 499 && snap.stage < 3 && forward_ns == 0 {
             conv_key.clear();
             obs_key.clear();
         }
@@ -1392,6 +1417,8 @@ impl FinishedStore {
             reply_sigs,
             msg_tail: snap.msg_tail,
             last_flight: snap.last_flight,
+            forward_ns,
+            cls_frozen_gap_ns: f.cls_frozen_gap_ns.load(Ordering::SeqCst),
         };
 
         let side_effects = (
@@ -1437,6 +1464,8 @@ impl FinishedStore {
                 cache_creation: ff.cache_creation,
                 in_tokens: ff.in_tokens,
                 out_tokens: ff.out_tokens,
+                forward_ns: ff.forward_ns,
+                conv_key: ff.conv_key.clone(),
             },
         );
         inner.finished.push(ff);
@@ -1481,6 +1510,16 @@ impl FinishedStore {
     pub fn with_archive<R>(&self, f: impl FnOnce(&[ArchivedLineage]) -> R) -> R {
         let inner = self.inner.lock();
         f(&inner.archive)
+    }
+
+    /// Borrows finished rows and the lineage archive together under one lock without cloning
+    /// payloads, so a status poll derives cache ages and output from the same snapshot.
+    pub fn with_rows_and_archive<R>(
+        &self,
+        f: impl FnOnce(&[FinishedFlight], &[ArchivedLineage]) -> R,
+    ) -> R {
+        let inner = self.inner.lock();
+        f(&inner.finished, &inner.archive)
     }
 
     pub fn len(&self) -> usize {

@@ -1,0 +1,17 @@
+
+running 1 test
+test cls_chain_permutations_all_converge_to_single_linear_chain ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+
+--- STDERR ---
+   Compiling p429-recorder v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\recorder)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.20s
+     Running tests\flight_trim_cache_tests.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-recorder/132a14d1ffb65eae\out\flight_trim_cache_tests-132a14d1ffb65eae.exe)
+2026/12/23 16:46:22 [flight] #1 archived 0 bytes stage=3
+2026/12/23 16:46:22 [flight] #2 archived 0 bytes stage=3
+2026/12/23 16:46:22 [flight] #3 archived 0 bytes stage=3
+2026/12/23 16:46:22 [flight] #4 archived 0 bytes stage=3
+
+EXIT_CODE=0

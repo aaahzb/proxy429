@@ -63,8 +63,7 @@ impl FlightFinalizer {
         }
         let client_cancelled = self.client_ctx.is_cancelled() || self.meta_cancel.is_cancelled();
         p429_recorder::mark_client_gone(&self.f, client_cancelled);
-        self.app.recorder.flights.unregister(self.f.id);
-        self.app.recorder.add_finished(&self.f);
+        self.app.recorder.finalize_flight(&self.f);
         self.done_token.cancel();
         self.up_cancel.cancel();
         self.client_ctx.cancel();
@@ -1412,6 +1411,10 @@ pub async fn main_pipeline(
             orig_model.as_str()
         };
         f.set_upstream_key(&format!("{upstream}|{m}"));
+        if f.route_reason.load(Ordering::SeqCst) == ROUTE_CLASSIFIER && f.conv_id().is_empty() {
+            app.recorder
+                .link_classifier_chain(&f, &format!("{upstream}|{m}"));
+        }
         if let Some(c) = &ctrl {
             let eff_key = if !auth_token.is_empty() {
                 auth_token.as_str()

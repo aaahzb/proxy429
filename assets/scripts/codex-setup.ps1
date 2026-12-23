@@ -18,14 +18,14 @@ script's provider wiring:
     trust sections ([projects.*]) and the Windows sandbox mode survive;
   - model pins, model catalogs, other model providers (deepseek, ...) and
     client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
-    [marketplaces.*], [features], ...) are dropped;
+    [marketplaces.*], source [features], ...) are dropped;
   - NO model name is ever written: Codex keeps its own built-in model names
     (standing user requirement; see the FORBIDDEN block below);
-  - internet access is configuration-only: the provider declares
-    supports_standalone_web_search = true and this file sets
-    web_search = "live". Codex then exposes its own web search tool and calls
-    this proxy's /alpha/search endpoint. No catalog, no model list, no model
-    name is written anywhere;
+  - internet access is configuration-only: this file sets top-level
+    web_search = "live", provider supports_standalone_web_search = true and
+    [features] standalone_web_search = true. Codex then exposes its own
+    web.run tool and calls this proxy's /alpha/search endpoint. No catalog,
+    no model list, no model name is written anywhere;
   - model_context_window and model_auto_compact_token_limit come from the
     console's shared context-window / compact-threshold row (defaults 262144
     tokens and 95% -> floor(262144 * 95 / 100) = 249036).
@@ -266,7 +266,7 @@ function Build-KeepConfig {
             if ($c2 -gt 0) { $h = $h.Substring(0, $c2 + 1) }
             $h = $h.TrimStart('[').TrimEnd(']').Trim().Replace('"','').Replace("'",'')
             $inSec = $true; $capture = $false
-            if ($h -eq "model_providers.$PROVIDER_ID" -or $h -like "model_providers.$PROVIDER_ID.*") {
+            if ($h -eq "model_providers.$PROVIDER_ID" -or $h -like "model_providers.$PROVIDER_ID.*" -or $h -eq 'features') {
                 $nrewritten++
             } elseif (Test-KeepSection $h) {
                 $capture = $true
@@ -308,10 +308,10 @@ function Build-KeepConfig {
     $script:KeepOut.Add("model_context_window = $($script:CtxWindow)")
     $script:KeepOut.Add("model_auto_compact_token_limit = $($script:AutoCompactLimit)")
     # 严禁把模型名字显式写到编程工具的配置里！
-    # Forbidden: no model name / pin / catalog is written below. web_search is
-    # a mode only; Codex keeps its own built-in model names and (because the
-    # provider declares supports_standalone_web_search) exposes its own search
-    # tool, which calls this proxy's /alpha/search endpoint.
+    # Forbidden: no model name / pin / catalog is written below. web_search and
+    # features.standalone_web_search are capability switches only; Codex keeps
+    # its own built-in model names and exposes its own web.run tool, which
+    # calls this proxy's /alpha/search endpoint.
     $script:KeepOut.Add('web_search = "live"')
     $script:KeepOut.Add('')
     $script:KeepOut.Add("[model_providers.$PROVIDER_ID]")
@@ -320,6 +320,9 @@ function Build-KeepConfig {
     $script:KeepOut.Add('wire_api = "responses"')
     $script:KeepOut.Add('supports_standalone_web_search = true')
     $script:KeepOut.Add("experimental_bearer_token = `"$BEARER_TOKEN`"")
+    $script:KeepOut.Add('')
+    $script:KeepOut.Add('[features]')
+    $script:KeepOut.Add('standalone_web_search = true')
     if ($keptSec.Count -gt 0) { $script:KeepOut.Add('') }
     foreach ($l in $keptSec) { $script:KeepOut.Add($l) }
 
@@ -479,8 +482,12 @@ function Invoke-Proxy429Rebuild {
   base_url  = "$($script:BaseUrl)"
   wire_api  = "responses"
   supports_standalone_web_search = true
-  (the provider capability above lets Codex expose its own native web search
-   tool; that tool calls this proxy's /alpha/search endpoint)
+
+  [features]
+  standalone_web_search = true
+  (web_search = "live", supports_standalone_web_search = true and
+   standalone_web_search = true together let Codex expose its web.run tool;
+   that tool calls this proxy's /alpha/search endpoint)
 "@
     Ensure-NoProxyForLoopback $script:BaseUrl
     Write-Host ''

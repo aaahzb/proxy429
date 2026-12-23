@@ -1,0 +1,161 @@
+{
+  "c1": {
+    "pool_lasts_after_reset_with_inflight": {
+      "3": 2,
+      "1": 0,
+      "2": 1
+    },
+    "roots_last_eq_0": [
+      1
+    ],
+    "lineage_max_ids": [
+      1,
+      2,
+      3
+    ],
+    "lineage_max_partial": false,
+    "lineage_min_ids": [
+      1
+    ],
+    "lineage_min_partial": false,
+    "final_pool_lasts": {
+      "2": 1,
+      "1": 0,
+      "3": 2
+    },
+    "final_lineage_max_ids": [
+      1,
+      2,
+      3
+    ]
+  },
+  "b3": {
+    "both_pool_event_samples": 0,
+    "both_pool_distinct_(id,rfAge,rfFinal,ldAge,ldStage)": [],
+    "both_pool_distinct_count": 0,
+    "rf_zero_bracket_final_false_samples": 1528,
+    "rf_zero_bracket_distinct_(id,age,final,status)": [
+      [
+        2,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        4,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        6,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        8,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        10,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        12,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        14,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        16,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        18,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        20,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        22,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        24,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        26,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        28,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        30,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        32,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        34,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        36,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        38,
+        "[0:00]",
+        false,
+        200
+      ],
+      [
+        40,
+        "[0:00]",
+        false,
+        200
+      ]
+    ],
+    "rf_zero_bracket_distinct_count": 39
+  }
+}

@@ -1,0 +1,16 @@
+proxy version: {"lines":["2026/12/23 18:31:36 proxy started beta 52e9598-1825 -\u003e forwardin
+=== Scenario 1 (3 overlapping 250/230/210ms, stagger 30ms) ===
+  #1: last=0 status=200 cacheAge='[0:00]' final=True
+  #2: last=1 status=200 cacheAge='[0:00]' final=True
+  #3: last=2 status=200 cacheAge='0:00' final=False
+  lineage id=3 ids=[1, 2, 3]
+=== Scenario 2 MID (while #5 slow 450ms and #6 fast 100ms overlap) ===
+  finished #4: last=3 cacheAge='[0:00]' final=True
+  inflight #5: last=4 cacheAge='0:00'
+  finished #6: last=5 cacheAge='0:00' final=False
+=== Scenario 2 FINAL ===
+  #4: last=3 cacheAge='[0:00]' final=True
+  #5: last=4 cacheAge='0:00' final=False
+  #6: last=5 cacheAge='[0:00]' final=True
+  lineage id=5 ids=[1, 2, 3, 4, 5]
+  lineage id=6 ids=[1, 2, 3, 4, 5, 6]

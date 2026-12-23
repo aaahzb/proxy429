@@ -1,0 +1,8 @@
+T1 (C archived, M still yellow): P.cacheAge='[0:01]' final=True, C.cacheAge='0:00'
+  sample 0: P=('[0:01]', final=True) C=('[0:02]', final=False) M=('live', 3, '[0:02]')
+  sample 10: P=('[0:01]', final=True) C=('[0:02]', final=False) M=('live', 3, '[0:02]')
+  sample 24: P=('[0:01]', final=True) C=('[0:02]', final=False) M=('live', 3, '[0:02]')
+FINAL (M archived): P=('[0:01]', final=True), C=('[0:02]', final=True), M.cacheAge='0:04'
+SUMMARY: samples=25 P_regressions=0 in-flight-vs-predecessor mismatches=0
+P final frozen bracket preserved verbatim: True
+STICKY BRACKET E2E PASS

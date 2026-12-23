@@ -1,0 +1,49 @@
+
+running 1 test
+test classifier_sources::test_sessionless_classifier_chain_parallel_http_consistent ... FAILED
+
+failures:
+
+failures:
+    classifier_sources::test_sessionless_classifier_chain_parallel_http_consistent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 66 filtered out; finished in 0.11s
+
+
+--- STDERR ---
+   Compiling p429-proxy v0.1.0 (D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源\crates\proxy)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.86s
+     Running tests\p_part6.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-proxy/1c86f14ffe86dfae\out\p_part6-1c86f14ffe86dfae.exe)
+2026/12/23 16:19:51 [request] #1 POST /v1/messages model=grok-4.6 (body=235 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:51 [route] #1 classifier(grok) grok-4.6 -> http://127.0.0.1:15414 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:51 [request] #2 POST /v1/messages model=grok-4.6 (body=235 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:51 [route] #2 classifier(grok) grok-4.6 -> http://127.0.0.1:15414 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:51 [request] #3 POST /v1/messages model=grok-4.6 (body=235 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:51 [route] #3 classifier(grok) grok-4.6 -> http://127.0.0.1:15414 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:51 [request] #4 POST /v1/messages model=grok-4.6 (body=235 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:51 [route] #4 classifier(grok) grok-4.6 -> http://127.0.0.1:15414 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:51 [attempt 1] upstream response status: 200
+2026/12/23 16:19:51 [attempt 1] upstream response status: 200
+2026/12/23 16:19:51 [response] passed through normally (1 attempts)
+2026/12/23 16:19:51 [attempt 1] upstream response status: 200
+2026/12/23 16:19:51 [attempt 1] upstream response status: 200
+2026/12/23 16:19:51 [response] passed through normally (1 attempts)
+2026/12/23 16:19:51 [response] passed through normally (1 attempts)
+2026/12/23 16:19:51 [response] passed through normally (1 attempts)
+2026/12/23 16:19:51 [flight] #2 TTFT 0.08s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:19:51 [flight] #2 archived 681 bytes stage=3
+2026/12/23 16:19:51 [flight] #4 TTFT 0.05s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:19:51 [flight] #4 archived 681 bytes stage=3
+2026/12/23 16:19:51 [flight] #3 TTFT 0.06s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:19:51 [flight] #3 archived 681 bytes stage=3
+2026/12/23 16:19:51 [flight] #1 TTFT 0.09s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:19:51 [flight] #1 archived 681 bytes stage=3
+
+thread 'classifier_sources::test_sessionless_classifier_chain_parallel_http_consistent' (25804) panicked at crates\proxy\tests\p_part6\classifier_sources.rs:1426:9:
+assertion `left == right` failed: overlapping yellow classifier #2 must still chain to arrival predecessor #1, got last=0
+  left: Number(0)
+ right: Number(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-proxy --test p_part6`
+
+EXIT_CODE=101

@@ -1,0 +1,48 @@
+
+running 1 test
+test classifier_sources::test_sessionless_classifier_chain_last_and_lineage ... FAILED
+
+failures:
+
+failures:
+    classifier_sources::test_sessionless_classifier_chain_last_and_lineage
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 63 filtered out; finished in 0.02s
+
+
+--- STDERR ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running tests\p_part6.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-proxy/1c86f14ffe86dfae\out\p_part6-1c86f14ffe86dfae.exe)
+2026/12/23 15:24:34 [request] #1 POST /v1/messages model=grok-4.6 [translate:responses] (body=262 bytes) from 127.0.0.1:65319
+2026/12/23 15:24:34 [route] #1 classifier(grok) grok-4.6 -> http://127.0.0.1:65317 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 15:24:34 [attempt 1] upstream response status: 200
+2026/12/23 15:24:34 [response] passed through normally (1 attempts)
+2026/12/23 15:24:34 [flight] #1 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 15:24:34 [flight] #1 archived 681 bytes stage=3
+2026/12/23 15:24:34 [request] #2 POST /v1/messages model=grok-4.6 [translate:responses] (body=140 bytes) from 127.0.0.1:65321
+2026/12/23 15:24:34 [route] #2 grok-4.6 -> http://127.0.0.1:65317 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 15:24:34 [attempt 1] upstream response status: 200
+2026/12/23 15:24:34 [response] passed through normally (1 attempts)
+2026/12/23 15:24:34 [flight] #2 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 15:24:34 [flight] #2 archived 681 bytes stage=3
+2026/12/23 15:24:34 [request] #3 POST /v1/messages model=grok-4.6 [translate:responses] (body=263 bytes) from 127.0.0.1:65322
+2026/12/23 15:24:34 [route] #3 classifier(grok) grok-4.6 -> http://127.0.0.1:65317 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 15:24:34 [attempt 1] upstream response status: 200
+2026/12/23 15:24:34 [response] passed through normally (1 attempts)
+2026/12/23 15:24:34 [flight] #3 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 15:24:34 [flight] #3 archived 681 bytes stage=3
+2026/12/23 15:24:34 [request] #4 POST /v1/messages model=grok-4.6 [translate:responses] (body=262 bytes) from 127.0.0.1:65323
+2026/12/23 15:24:34 [route] #4 classifier(grok) grok-4.6 -> http://127.0.0.1:65317 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 15:24:34 [attempt 1] upstream response status: 200
+2026/12/23 15:24:34 [response] passed through normally (1 attempts)
+2026/12/23 15:24:34 [flight] #4 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 15:24:34 [flight] #4 archived 681 bytes stage=3
+
+thread 'classifier_sources::test_sessionless_classifier_chain_last_and_lineage' (26604) panicked at crates\proxy\tests\p_part6\classifier_sources.rs:982:5:
+assertion `left == right` failed: #3 must chain to previous classifier #1 (not #2 main turn), got last=0
+  left: Number(0)
+ right: Number(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-proxy --test p_part6`
+
+EXIT_CODE=101

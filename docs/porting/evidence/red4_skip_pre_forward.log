@@ -1,0 +1,41 @@
+
+running 1 test
+test classifier_sources::test_sessionless_classifier_chain_skips_pre_forward_failure ... FAILED
+
+failures:
+
+failures:
+    classifier_sources::test_sessionless_classifier_chain_skips_pre_forward_failure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 66 filtered out; finished in 0.32s
+
+
+--- STDERR ---
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running tests\p_part6.rs (D:\SVN_Cursor\Proxy429-Rust\target\debug\build\p429-proxy/1c86f14ffe86dfae\out\p_part6-1c86f14ffe86dfae.exe)
+2026/12/23 16:19:52 [request] #1 POST /v1/messages model=grok-4.6 (body=229 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:52 [route] #1 classifier(grok) grok-4.6 -> http://127.0.0.1:15419 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:52 [attempt 1] upstream response status: 200
+2026/12/23 16:19:52 [response] passed through normally (1 attempts)
+2026/12/23 16:19:52 [flight] #1 TTFT 0.00s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:19:52 [flight] #1 archived 681 bytes stage=3
+2026/12/23 16:19:52 [request] #2 POST /v1/messages model=grok-4.6 (body=239 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:52 [route] #2 classifier(grok) grok-4.6 -> http://127.0.0.1:15419 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:52 [attempt 1] #2 request error: upstream response header timeout
+2026/12/23 16:19:52 [passthrough] timed out or retries exhausted; passing 503 through to the client: upstream response header timeout
+2026/12/23 16:19:52 [flight] #2 archived 0 bytes stage=2
+2026/12/23 16:19:52 [request] #3 POST /v1/messages model=grok-4.6 (body=229 bytes) from 127.0.0.1:12345
+2026/12/23 16:19:52 [route] #3 classifier(grok) grok-4.6 -> http://127.0.0.1:15419 (model grok-4.6 -> cls-upstream-model)
+2026/12/23 16:19:52 [attempt 1] upstream response status: 200
+2026/12/23 16:19:52 [response] passed through normally (1 attempts)
+2026/12/23 16:19:52 [flight] #3 TTFT 0.01s stream 0.00s 5 tok 0.0 tok/s
+2026/12/23 16:19:52 [flight] #3 archived 681 bytes stage=3
+
+thread 'classifier_sources::test_sessionless_classifier_chain_skips_pre_forward_failure' (51964) panicked at crates\proxy\tests\p_part6\classifier_sources.rs:1175:5:
+assertion `left == right` failed: arrival chain links #3 to immediate predecessor #2 (never forks), got last=1
+  left: Number(1)
+ right: Number(2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p p429-proxy --test p_part6`
+
+EXIT_CODE=101

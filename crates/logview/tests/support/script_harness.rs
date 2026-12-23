@@ -718,6 +718,8 @@ pub fn keep_rebuilt_errors(cfg: &str, ctx_win: i64, limit: i64) -> Vec<String> {
         "wire_api = \"responses\"".to_string(),
         "supports_standalone_web_search = true".to_string(),
         "experimental_bearer_token = \"proxy429\"".to_string(),
+        "[features]".to_string(),
+        "standalone_web_search = true".to_string(),
     ];
     for w in wants {
         if !cfg.contains(&w) {
@@ -746,6 +748,12 @@ pub fn keep_rebuilt_errors(cfg: &str, ctx_win: i64, limit: i64) -> Vec<String> {
     if forced_count != 1 {
         errs.push(format!(
             "forced_login_method expected 1 occurrence, got {forced_count}\nconfig:\n{cfg}"
+        ));
+    }
+    let feat_count = cfg.matches("\nstandalone_web_search = true").count();
+    if feat_count != 1 || cfg.matches("\n[features]\n").count() != 1 {
+        errs.push(format!(
+            "expected exactly one [features] with one standalone_web_search = true, got {feat_count}\nconfig:\n{cfg}"
         ));
     }
     errs
