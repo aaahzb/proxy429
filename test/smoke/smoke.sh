@@ -828,7 +828,8 @@ grep -qF "\$BAKED_ACTION = 'restore'" "$OUT/groksetup-restore.ps1" || { echo "GR
 # The file is rewritten as a whole (UTF-8 no BOM, LF), so content survives, not bytes.
 grokscript=1
 GH="$OUT/grokh"
-rm -rf "$GH"; mkdir -p "$GH" "$OUT/grokbin"
+GROK_RC_HOME="$OUT/grokshome"
+rm -rf "$GH" "$GROK_RC_HOME"; mkdir -p "$GH" "$OUT/grokbin" "$GROK_RC_HOME"
 cat > "$GH/config.toml" <<'EOF'
 # user-level settings kept across setups
 [endpoints]
@@ -890,7 +891,7 @@ printf '  * grok-4.6 (default)\n  - grok-4.5\n'
 EOF
 chmod +x "$OUT/grokbin/grok" 2>/dev/null || true
 GROKBIN=$(cd "$OUT/grokbin" && pwd)
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GH" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-install.sh" >"$OUT/grok-install.log" 2>&1 || { echo "GROK SCRIPT INSTALL FAILED"; tail -5 "$OUT/grok-install.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GH" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-install.sh" >"$OUT/grok-install.log" 2>&1 || { echo "GROK SCRIPT INSTALL FAILED"; tail -5 "$OUT/grok-install.log"; grokscript=0; }
 cfg="$GH/config.toml"
 # Address-only install: xai_api_base_url points at the proxy, the fixture's stale models_base_url is
 # deleted (its presence empties Grok's built-in model catalog), the user's other endpoint keys survive
@@ -935,7 +936,7 @@ grep -q $'\r' "$cfg" && { echo "GROK SCRIPT: output carries CR"; grokscript=0; }
 grep -qxF 'managed_models=' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest not emptied after cleanup"; grokscript=0; }
 # Idempotent rerun: no duplicates, user content still there (the emptied manifest must not remove the user's
 # unquoted [model.grok-4.6], and the window tables are rewritten in place).
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GH" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-install.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; tail -5 "$OUT/grok-install2.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GH" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-install.sh" >"$OUT/grok-install2.log" 2>&1 || { echo "GROK SCRIPT RERUN FAILED"; tail -5 "$OUT/grok-install2.log"; grokscript=0; }
 [ "$(grep -cF '[model."grok-4.6"]' "$cfg")" = 1 ] && [ "$(grep -cF '[model."grok-4.5"]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: window tables duplicated on rerun"; grokscript=0; }
 [ "$(grep -cF '[model.grok-4.6]' "$cfg")" = 1 ] && [ "$(grep -cF '[model.fake]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: rerun not idempotent"; grokscript=0; }
 [ "$(grep -cF 'context_window = 131072' "$cfg")" = 2 ] || { echo "GROK SCRIPT: window values duplicated or lost on rerun"; grokscript=0; }
@@ -945,13 +946,22 @@ PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GH" XAI_API_KEY=proxy42
 [ "$(grep -cF '[features]' "$cfg")" = 1 ] || { echo "GROK SCRIPT: [features] duplicated on rerun"; grokscript=0; }
 grep -qxF 'managed_models=' "$GH/backup-proxy429/manifest.txt" || { echo "GROK SCRIPT: manifest changed on rerun"; grokscript=0; }
 grep -qF 'sk-user-manual' "$cfg" || { echo "GROK SCRIPT: user's unquoted dotted table lost on rerun"; grokscript=0; }
+# Auto-review prompt block: written regardless of cache-friendly, idempotent, never 'full'.
+GRC="$GROK_RC_HOME/.bashrc"
+PB_OPEN='# >>> proxy429 grok auto-review prompt type >>>'
+PB_LINE="export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'"
+[ -f "$GRC" ] || { echo "GROK SCRIPT: auto-review prompt block rc file missing"; grokscript=0; }
+[ "$(grep -cF "$PB_OPEN" "$GRC")" = 1 ] || { echo "GROK SCRIPT: auto-review prompt block not single/idempotent"; grokscript=0; }
+grep -qF "$PB_LINE" "$GRC" || { echo "GROK SCRIPT: bare_instructions export missing"; grokscript=0; }
+grep -qF 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=bare_instructions' "$GH/backup-proxy429/auto-review-prompt-type" && { echo "GROK SCRIPT: prompt marker format unexpected"; grokscript=0; }
+grep -qxF "rc_file=$GROK_RC_HOME/.bashrc" "$GH/backup-proxy429/auto-review-prompt-type" || { echo "GROK SCRIPT: auto-review prompt marker rc_file missing"; grokscript=0; }
 
 # Enumeration failure: `grok models` missing from PATH must not abort the install; only the per-model windows
 # are skipped (the session-wide threshold is still written) and the warning names the reason.
 GD="$OUT/grokh-noenum"
 rm -rf "$GD"; mkdir -p "$GD"
 printf '[ui]\ntheme = "dark"\n' > "$GD/config.toml"
-PATH="/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GD" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-install.sh" >"$OUT/grok-noenum.log" 2>&1 || { echo "GROK SCRIPT NO-ENUM INSTALL FAILED"; tail -5 "$OUT/grok-noenum.log"; grokscript=0; }
+PATH="/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GD" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-install.sh" >"$OUT/grok-noenum.log" 2>&1 || { echo "GROK SCRIPT NO-ENUM INSTALL FAILED"; tail -5 "$OUT/grok-noenum.log"; grokscript=0; }
 grep -qF "Could not list Grok's built-in models" "$OUT/grok-noenum.log" || { echo "GROK SCRIPT: enumeration-failure warning missing"; grokscript=0; }
 [ "$(grep -cF 'auto_compact_threshold_percent = 90' "$GD/config.toml")" = 1 ] || { echo "GROK SCRIPT: session threshold not written on enumeration failure"; grokscript=0; }
 grep -qF 'context_window = ' "$GD/config.toml" && { echo "GROK SCRIPT: per-model window written without enumeration"; grokscript=0; }
@@ -962,34 +972,36 @@ grep -qF 'theme = "dark"' "$GD/config.toml" || { echo "GROK SCRIPT: user content
 GC="$OUT/grokh-cache"
 rm -rf "$GC"; mkdir -p "$GC"
 printf '[models]\ndefault = "old"\n\n[compaction.pruning]\nenabled = true\nretained = "every_prompt"\n' > "$GC/config.toml"
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cache-install.log" 2>&1 || { echo "GROK SCRIPT CACHE INSTALL FAILED"; tail -5 "$OUT/grok-cache-install.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cache-install.log" 2>&1 || { echo "GROK SCRIPT CACHE INSTALL FAILED"; tail -5 "$OUT/grok-cache-install.log"; grokscript=0; }
 grep -qF 'retained = "after_request"' "$GC/config.toml" || { echo "GROK SCRIPT: cache option did not rewrite retained"; grokscript=0; }
 grep -qF 'enabled = true' "$GC/config.toml" || { echo "GROK SCRIPT: cache option dropped sibling keys"; grokscript=0; }
 grep -qF 'every_prompt' "$GC/config.toml" && { echo "GROK SCRIPT: old retained value survived"; grokscript=0; }
 [ "$(grep -cF 'auto_compact_threshold_percent = 90' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache variant lost the session threshold"; grokscript=0; }
 [ "$(grep -cF 'context_window = 131072' "$GC/config.toml")" = 2 ] || { echo "GROK SCRIPT: cache variant lost the per-model windows"; grokscript=0; }
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; tail -5 "$OUT/grok-cache-install2.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cache-install2.log" 2>&1 || { echo "GROK SCRIPT CACHE RERUN FAILED"; tail -5 "$OUT/grok-cache-install2.log"; grokscript=0; }
 [ "$(grep -cF '[compaction.pruning]' "$GC/config.toml")" = 1 ] && [ "$(grep -cF 'retained = "after_request"' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache edit not idempotent"; grokscript=0; }
 [ "$(grep -cF 'context_window = 131072' "$GC/config.toml")" = 2 ] || { echo "GROK SCRIPT: cache rerun changed the window tables"; grokscript=0; }
 # Unchecking (cache=0) removes the retained the checked run wrote: the table stays for its other keys.
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cacheoff.sh" >"$OUT/grok-cacheoff.log" 2>&1 || { echo "GROK SCRIPT CACHE-OFF RUN FAILED"; tail -5 "$OUT/grok-cacheoff.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GC" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cacheoff.sh" >"$OUT/grok-cacheoff.log" 2>&1 || { echo "GROK SCRIPT CACHE-OFF RUN FAILED"; tail -5 "$OUT/grok-cacheoff.log"; grokscript=0; }
 grep -qF 'retained = "after_request"' "$GC/config.toml" && { echo "GROK SCRIPT: cache=0 left the retained behind"; grokscript=0; }
 [ "$(grep -cF 'enabled = true' "$GC/config.toml")" = 1 ] || { echo "GROK SCRIPT: cache=0 dropped the table's other keys"; grokscript=0; }
 grep -qF 'cache-friendly off' "$OUT/grok-cacheoff.log" || { echo "GROK SCRIPT: cache=0 did not report the removal"; grokscript=0; }
+grep -qF "$PB_LINE" "$GRC" || { echo "GROK SCRIPT: cache=0 variant did not write bare_instructions"; grokscript=0; }
 # A pruning-only table disappears with its header (no empty table left behind).
 GO="$OUT/grokh-cacheoff"; rm -rf "$GO"; mkdir -p "$GO"
 printf '[features]\nremote_fetch = false\n' > "$GO/config.toml"
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GO" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cacheon.log" 2>&1 || { echo "GROK SCRIPT CACHE ON (pruning-only) FAILED"; tail -5 "$OUT/grok-cacheon.log"; grokscript=0; }
-PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GO" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cacheoff.sh" >"$OUT/grok-cacheoff2.log" 2>&1 || { echo "GROK SCRIPT CACHE OFF (pruning-only) FAILED"; tail -5 "$OUT/grok-cacheoff2.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GO" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cache.sh" >"$OUT/grok-cacheon.log" 2>&1 || { echo "GROK SCRIPT CACHE ON (pruning-only) FAILED"; tail -5 "$OUT/grok-cacheon.log"; grokscript=0; }
+PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GO" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-cacheoff.sh" >"$OUT/grok-cacheoff2.log" 2>&1 || { echo "GROK SCRIPT CACHE OFF (pruning-only) FAILED"; tail -5 "$OUT/grok-cacheoff2.log"; grokscript=0; }
 grep -qF '[compaction.pruning]' "$GO/config.toml" && { echo "GROK SCRIPT: cache=0 left an empty pruning table"; grokscript=0; }
 grep -qF 'remote_fetch = false' "$GO/config.toml" || { echo "GROK SCRIPT: cache=0 lost the features table"; grokscript=0; }
 
 # The restore action (piped stdin answers the confirmation - no pty in CI) brings the backup bytes back and
 # removes the backup directory.
-printf 'y\n' | PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" GROK_HOME="$GH" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-restore.sh" >"$OUT/grok-restore.log" 2>&1 || { echo "GROK SCRIPT RESTORE FAILED"; tail -5 "$OUT/grok-restore.log"; grokscript=0; }
+printf 'y\n' | PATH="$GROKBIN:/usr/local/bin:/usr/bin:/bin" HOME="$GROK_RC_HOME" SHELL=/bin/bash GROK_HOME="$GH" XAI_API_KEY=proxy429 "$SHBIN" "$OUT/groksetup-restore.sh" >"$OUT/grok-restore.log" 2>&1 || { echo "GROK SCRIPT RESTORE FAILED"; tail -5 "$OUT/grok-restore.log"; grokscript=0; }
 cmp -s "$OUT/grok-backup-orig.toml" "$GH/config.toml" || { echo "GROK SCRIPT: restore did not bring back the backup config bytes"; grokscript=0; }
 [ -d "$GH/backup-proxy429" ] && { echo "GROK SCRIPT: restore left the backup directory"; grokscript=0; }
 grep -qF 'config.toml restored' "$OUT/grok-restore.log" || { echo "GROK SCRIPT: restore did not report the config restore"; grokscript=0; }
+grep -qF 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE' "$GRC" && { echo "GROK SCRIPT: restore left auto-review prompt block in rc"; grokscript=0; }
 [ "$grokscript" = 1 ] && echo "GROK SETUP SCRIPT SMOKE PASS" || { echo "GROK SETUP SCRIPT SMOKE FAIL"; exit 1; }
 
 # --- Claude Code one-click setup: the served page carries the shared window row and the Claude panel's

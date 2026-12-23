@@ -293,6 +293,7 @@ pub fn ps_child_env(
         "ANTHROPIC_MODEL",
         "ANTHROPIC_BASE_URL",
         "XAI_API_KEY",
+        "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE",
         "GROK_HOME",
         "CODEX_HOME",
         "CLAUDE_CONFIG_DIR",
@@ -346,6 +347,10 @@ pub fn sh_child_env(
         ("ANTHROPIC_BASE_URL".into(), String::new()),
         ("CLAUDE_CONFIG_DIR".into(), String::new()),
         ("XAI_API_KEY".into(), String::new()),
+        (
+            "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE".into(),
+            String::new(),
+        ),
         ("GROK_HOME".into(), String::new()),
         ("CODEX_HOME".into(), String::new()),
     ];
@@ -603,6 +608,68 @@ pub async fn must_run_claude_ps1(
     let (out, ok) = run_claude_ps1(script, home, env_dir, stdin).await;
     assert!(ok, "claude ps1 script failed:\n{out}");
     out
+}
+
+/// Runs `irm` against a real loopback router inside PowerShell and executes the fetched
+/// script via `iex` (`Invoke-Expression`), replacing `[Environment]::` with the
+/// `CLAUDE_ENV_SHIM` type before `iex` (never touches real HKCU). Returns (combined output,
+/// exit ok, process env after `Invoke-Expression`).
+pub async fn run_grok_ps1_irm(
+    state: std::sync::Arc<LogviewState>,
+    profile_root: &Path,
+    stub_dirs: &[&Path],
+    grok_home: &Path,
+    env_dir: &Path,
+    path_and_query: &str,
+    proc_prompt_type: Option<&str>,
+    stdin: &str,
+) -> (String, bool, Option<String>) {
+    let (base, handle) = start_script_server(state).await;
+    let url = format!("{base}{path_and_query}");
+    let url_esc = url.replace('\'', "''");
+    let cmd = format!(
+        "{shim}$ProgressPreference = 'SilentlyContinue'\n\
+         try {{\n  $__src = (irm '{url_esc}')\n  $__src = $__src -replace '\\[Environment\\]::', '[Proxy429Test.Env]::'\n  Invoke-Expression $__src\n}} catch {{\n  \
+         Write-Host (\"IEX_ERROR: \" + $_.Exception.Message)\n  exit 9\n}}\n\
+         Write-Host ('__PROXY429_SESSION_PROMPT_TYPE__=[' + [string]$env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE + ']')\n",
+        shim = CLAUDE_ENV_SHIM,
+    );
+    let ps = powershell();
+    let args = [
+        OsString::from("-NoProfile"),
+        OsString::from("-ExecutionPolicy"),
+        OsString::from("Bypass"),
+        OsString::from("-Command"),
+        OsString::from(cmd),
+    ];
+    let home_s = grok_home.to_string_lossy().into_owned();
+    let env_s = env_dir.to_string_lossy().into_owned();
+    let mut overrides: Vec<(&str, &str)> = vec![
+        ("GROK_HOME", home_s.as_str()),
+        ("PROXY429_TEST_ENV_DIR", env_s.as_str()),
+        ("XAI_API_KEY", "proxy429"),
+    ];
+    if let Some(v) = proc_prompt_type {
+        overrides.push(("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE", v));
+    }
+    let env = ps_child_env(profile_root, stub_dirs, &overrides);
+    let res = run_command_output(ps.as_os_str(), &args, &env, None, stdin.as_bytes(), 120).await;
+    handle.abort();
+    match res {
+        Ok(out) => {
+            let ok = out.status.success();
+            let text = combined_output(&out);
+            let session_env = text.lines().find_map(|l| {
+                let marker = "__PROXY429_SESSION_PROMPT_TYPE__=[";
+                let start = l.find(marker)? + marker.len();
+                let rest = &l[start..];
+                let end = rest.find(']')?;
+                Some(rest[..end].to_string())
+            });
+            (text, ok, session_env)
+        }
+        Err(e) => (format!("failed to run grok ps1 irm: {e}"), false, None),
+    }
 }
 
 pub async fn run_codex_ps1(script: &[u8], home: &Path, stdin: &str) -> (String, bool) {
@@ -1325,6 +1392,9 @@ pub async fn run_grok_script_case(state: &LogviewState, v: &GrokScriptVariant, c
     }
     let mut all_out = String::new();
     let script_path = dir.path().join(v.file);
+    let shim_env_dir = dir.path().join("shim-user-env");
+    std::fs::create_dir_all(&shim_env_dir).expect("create shim env dir");
+    let shim_env_s = shim_env_dir.to_string_lossy().into_owned();
     for i in 0..runs {
         let mut query = c.query.clone();
         if !c.queries.is_empty() {
@@ -1342,14 +1412,23 @@ pub async fn run_grok_script_case(state: &LogviewState, v: &GrokScriptVariant, c
             v.file,
             String::from_utf8_lossy(&body)
         );
-        std::fs::write(&script_path, &body).expect("write baked grok script");
+        if v.ps1 {
+            std::fs::write(&script_path, apply_env_shim(&body))
+                .expect("write shimmed baked grok ps1");
+        } else {
+            std::fs::write(&script_path, &body).expect("write baked grok script");
+        }
 
         let run_out = if v.ps1 {
             let home_s = home.to_string_lossy().into_owned();
             let env = ps_child_env(
                 dir.path(),
                 &[&stub_native],
-                &[("GROK_HOME", home_s.as_str()), ("XAI_API_KEY", "proxy429")],
+                &[
+                    ("GROK_HOME", home_s.as_str()),
+                    ("XAI_API_KEY", "proxy429"),
+                    ("PROXY429_TEST_ENV_DIR", shim_env_s.as_str()),
+                ],
             );
             run_ps1_with_stdin(&script_path, &[], &env, None, b"", 120).await
         } else {

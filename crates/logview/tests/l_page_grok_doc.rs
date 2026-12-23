@@ -214,6 +214,11 @@ fn test_grok_setup_ps1_markers() {
         r#"$Out.Add("[model.`"$id`"]")"#,
         "$Out.Add(\"context_window = $($script:CtxWindow)\")",
         "-ceq 'context_window'",
+        "$AUTO_PROMPT_TYPE = 'bare_instructions'",
+        "function Write-AutoReviewPromptType {",
+        "function Restore-AutoReviewPromptType {",
+        "Write-AutoReviewPromptType",
+        "Restore-AutoReviewPromptType",
     ];
     for marker in markers {
         assert!(
@@ -231,6 +236,7 @@ fn test_grok_setup_ps1_markers() {
         "reasoning_efforts",
         "api_backend",
         "supports_backend_search",
+        "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', 'full'",
     ];
     for b in banned {
         assert!(
@@ -278,6 +284,10 @@ fn test_grok_setup_sh_markers() {
         "out_add \"auto_compact_threshold_percent = $COMPACT_PERCENT\"",
         "out_add \"[model.\\\"$id\\\"]\"",
         "out_add \"context_window = $CTX_WINDOW\"",
+        "AUTO_PROMPT_TYPE='bare_instructions'",
+        "persist_auto_review_prompt_type()",
+        "restore_auto_review_prompt_block()",
+        "PROMPT_MARKER=\"$BACKUP_DIR/auto-review-prompt-type\"",
     ];
     for marker in markers {
         assert!(
@@ -295,6 +305,8 @@ fn test_grok_setup_sh_markers() {
         "reasoning_efforts",
         "api_backend",
         "supports_backend_search",
+        "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='full'",
+        r#"export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE="full""#,
     ];
     for b in banned {
         assert!(
@@ -1860,4 +1872,29 @@ fn test_cache_age_grey_and_tooltip_scope() {
         "EN tooltip sits inside title=... so it must not contain double quotes"
     );
     assert_eq!(lv::render_log_viewer_en(&pair[0]), pair[1]);
+}
+
+#[test]
+fn test_lineage_modal_two_line_title_without_total() {
+    let html = lv::LOG_VIEWER_HTML;
+    assert!(
+        html.contains("function lineageTitle(ids){")
+            && html.contains("return '#' + cur + ' → … → #' + first;")
+            && !html.contains("ids.length <= 8"),
+        "lineageTitle must show current id then first id without an id-count summary"
+    );
+    let line = "    titleEl.innerHTML = '缓存命中明细<br><span style=\"font-size:13px;color:#b8b8b8\">流系列 ' + lineageTitle(res.ids) + '</span>';\n    document.getElementById('cacheModalTotal').textContent = '';";
+    assert!(
+        html.contains(line),
+        "lineage modal must set a two-line title and clear cacheModalTotal"
+    );
+    let en_line = lv::render_log_viewer_en(line);
+    assert!(
+        en_line.contains("'Cache-hit details<br>")
+            && en_line.contains(">Stream series '")
+            && !en_line
+                .chars()
+                .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+        "EN rendering of lineage modal title must have no leftover Chinese: {en_line}"
+    );
 }

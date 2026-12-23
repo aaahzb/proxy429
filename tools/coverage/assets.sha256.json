@@ -1,13 +1,13 @@
 {
   "assets/config.example.json": "4ff493abfc07f129cda94cb9aa6e7bf8b6a0058af24c018db4746bd13e9d360b",
-  "assets/console/en_html_repl.json": "b9c484debbe68893fdb7984b61a691d3a55093be7520d4de7318d199b518fe6b",
-  "assets/console/page.html": "9142945aae076d86eccc643550a9860f829b89628ec53a1609990f541e3956d4",
-  "assets/console-doc/doc-en.html": "723900e422a3d30d1655ea7a9e884564a22ffa10ece8b3d93387bf627e5e4c2b",
-  "assets/console-doc/doc-zh.html": "1313f862127a7b715f4a556d2b686f4ef932322dc8bb487dad7579d2651d4020",
+  "assets/console/en_html_repl.json": "e34d424d7164ef7453edaeae5a9393c0fe10f4163befcf975f7a1b467d2248fd",
+  "assets/console/page.html": "e891bdb8bb2dfb67676ea8e28bef57684adc30a6069c00b473b4c0828c855e90",
+  "assets/console-doc/doc-en.html": "0360c0af15989990ba6d421028b7c8ce1d8c7206b6369db4f0377868ded33594",
+  "assets/console-doc/doc-zh.html": "5b046af99c3c87b98575885886a418f8c38cd7bb7d063dd22d63732cc4e4f55a",
   "assets/scripts/claude-setup.ps1": "dc3031e42ef537d5c18725ca1ec40aeedd2aa4586cde20d2a796ddafddb4eb9a",
   "assets/scripts/claude-setup.sh": "58c29fa12dc189044e3350c8be800746a6da48cdd41883884d26546e80bc0188",
   "assets/scripts/codex-setup.ps1": "a48b414e7349726bb2508d9020271ffc0fa44ee0a5ea8e19f19f1aea6d36db88",
   "assets/scripts/codex-setup.sh": "b34a471f24a976b748338c1cf82ce7484e6e91e48bb0458fb78cc96204468563",
-  "assets/scripts/grok-setup.ps1": "08942e76d8a50dd155539fdf7a07ad2d23a1ad3086375ef34874533f71bd36ea",
-  "assets/scripts/grok-setup.sh": "eb58a3c5932d330e15961907064614dc93b6f228ba8cc2c3f6d46e6e91fe771f"
+  "assets/scripts/grok-setup.ps1": "283492107bfc3945af17cd286caf1061442733d59e01d2262b01327eabdca0ad",
+  "assets/scripts/grok-setup.sh": "aa8b5b3d923d8ce2072a6611bd0de569e768774d8449949356dba3163f11b244"
 }

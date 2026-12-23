@@ -1,4 +1,4 @@
-PASS: isolated fresh proxy listening on 18231 (version=beta 52e9598-1849)
+PASS: isolated fresh proxy listening on 18231 (version=beta b6f48a7-2056)
 PASS: exact user command irm ... | iex exited 0 (isolated CODEX_HOME) 
 PASS: generated config has web_search = "live"
 PASS: generated config has provider supports_standalone_web_search = true
@@ -9,7 +9,7 @@ PASS: second irm | iex rerun is byte-identical
 PASS: macOS/Linux .sh downloaded from /__codexsetup.sh also writes features.standalone_web_search = true 
 PASS: Codex search actually hit /alpha/search and armed guard (guarded flights: [2]) 
 PASS: 下游-代理 (side=down) recording of flight #2 contains FIXED guard text and NOT hallucinated prose
-PASS: Codex received guard fixed sentence via web.run (no fabricated answer delivered) y. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\Users\aaahzb\AppData\Local\Temp\p429-irm-codex-e2e-tzdbpd92\codex-home-ps1\config.toml.
+PASS: Codex received guard fixed sentence via web.run (no fabricated answer delivered) y. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\Users\aaahzb\AppData\Local\Temp\p429-irm-codex-e2e-ofp1ywfa\codex-home-ps1\config.toml.
 web search: 
 web search: test query 42
 codex
@@ -18,7 +18,7 @@ tokens used
 135
 
 PASS: non-empty search does NOT trigger empty-search guard
-PASS: non-empty search returns real search results through to Codex normally arch. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\Users\aaahzb\AppData\Local\Temp\p429-irm-codex-e2e-tzdbpd92\codex-home-ps1\config.toml.
+PASS: non-empty search returns real search results through to Codex normally arch. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in C:\Users\aaahzb\AppData\Local\Temp\p429-irm-codex-e2e-ofp1ywfa\codex-home-ps1\config.toml.
 web search: 
 web search: test query 42
 codex

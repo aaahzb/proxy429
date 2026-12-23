@@ -12,10 +12,21 @@ PASS: superseded classifier #3 [m:ss] bracket is grey rgb(119, 119, 119) — [0:
 PASS: superseded classifier #4 [m:ss] bracket is grey rgb(119, 119, 119) — [0:01] spanColor=rgb(119, 119, 119) tdColor=rgb(78, 201, 176)
 PASS: # column shows #5<-4, #4<-3, #3<-1 arrows from last_flight — ["#3<-1","#4<-3","#5<-4"]
 PASS: ZH cache-age tooltip mentions classifier chain and bracket grey rule
-PASS: lineage modal title lists exactly the classifier series #1 → #3 → #4 → #5 — 缓存命中明细 · 流系列 #1 → #3 → #4 → #5
+PASS: ZH lineage modal title is two lines: 缓存命中明细 / 流系列 #当前流 → … → #首个流 (#5 → … → #1) — 缓存命中明细<br><span style="font-size:13px;color:#b8b8b8">流系列 #5 → … → #1</span>
+PASS: ZH lineage modal title omits intermediate series ids (#2, #3, #4) — 缓存命中明细流系列 #5 → … → #1
+PASS: ZH lineage modal shows NO total (cacheModalTotal empty) — total=[]
+PASS: ZH lineage modal body still renders series cache stats — bodyHtmlLen=879
+PASS: single-stream lineage title shows only #2 without arrow and without total — 缓存命中明细流系列 #2
+PASS: global cache modal still shows 总计 percentage — title=[缓存命中明细（按真实上游模型）] total=[总计 99.9%]
 PASS: EN tooltip fully translated (zero leftover Chinese) — zhFrags=[]
 PASS: EN page keeps teal counting timer and grey bracket colors — er5=rgb(78, 201, 176) er4=rgb(119, 119, 119)
+PASS: EN lineage modal title is Cache-hit details / Stream series #5 → … → #1 with zero Han and no Total — title=[Cache-hit detailsStream series #5 → … → #1] total=[]
+PASS: EN Grok setup tooltip documents bare_instructions env var with zero leftover Chinese — len=5064 zh=0
+PASS: Grok generated Windows command is irm ... | iex (cache=0) — irm 'http://127.0.0.1:18195/__groksetup.ps1?base=http%3A%2F%2F127.0.0.1%3A18196%2Fv1&ctx=500000&compact=95&cache=0' | iex
+PASS: baked __groksetup.ps1 from console URL (cache=0) sets bare_instructions, base URL and prohibition — status=200
+PASS: Grok generated Windows command is irm ... | iex (cache=1) — irm 'http://127.0.0.1:18195/__groksetup.ps1?base=http%3A%2F%2F127.0.0.1%3A18196%2Fv1&ctx=500000&compact=95&cache=1' | iex
+PASS: baked __groksetup.ps1 from console URL (cache=1) sets bare_instructions, base URL and prohibition — status=200
 PASS: zero uncaught JS exceptions during E2E
 
-SUMMARY: pass=18 fail=0
+SUMMARY: pass=29 fail=0
 BROWSER E2E PASS

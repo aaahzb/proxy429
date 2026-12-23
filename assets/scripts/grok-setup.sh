@@ -61,6 +61,28 @@
 # in xai-api-key-created; restore removes the block again, but only while it
 # still carries the placeholder line - a block the user edited stays.
 #
+# Auto-review prompt type (environment, independent of cache-friendly):
+# On every install - with cache-friendly on, off, or unset - the script also
+# writes this marked block into the shell startup file (even when
+# GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE or XAI_API_KEY is already set):
+#
+#   # >>> proxy429 grok auto-review prompt type >>>
+#   export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'
+#   # <<< proxy429 grok auto-review prompt type <<<
+#
+# Grok's default review prompt (full) appends the whole recent conversation
+# and past permission decisions to every permission-check request, which can
+# grow to hundreds of thousands of tokens; bare_instructions sends only Grok's
+# review rules (plus any custom review prompt) and the proposed action, so
+# review requests stay small. AGENTS.md project instructions and past
+# decisions are not sent in this mode either, so a destructive command that is
+# only justified by an earlier user message is more likely to ask you instead
+# of being auto-allowed (a review failure also falls back to asking). The
+# backup directory records the rc file in auto-review-prompt-type; restore
+# removes the block again while it still carries exactly this export line (an
+# edited block is left alone). Open a new terminal and fully quit/restart Grok
+# so its background review process inherits the variable.
+#
 # Any [endpoints] models_base_url (including one left behind by earlier versions
 # of this script, or one written by hand) is removed: its mere presence makes
 # Grok skip its built-in model catalog (field test with Grok Build 1.0.100 - with
@@ -109,12 +131,13 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='2.2.0'
+SCRIPT_VERSION='2.3.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 DEFAULT_CTX='500000'
 DEFAULT_COMPACT='95'
 BACKUP_DIRNAME='backup-proxy429'
 BEARER_TOKEN='proxy429'   # placeholder; the proxy does not verify it
+AUTO_PROMPT_TYPE='bare_instructions'
 
 # The command shown on the web console fetches a baked variant from this proxy:
 # these empty strings get replaced with real values (replacement anchors, do not
@@ -397,6 +420,149 @@ restore_api_key_block() {
   fi
 }
 
+# ---------------------------------------------------------------- shell rc block (auto-review prompt type)
+
+PROMPT_BLOCK_OPEN='# >>> proxy429 grok auto-review prompt type >>>'
+PROMPT_BLOCK_CLOSE='# <<< proxy429 grok auto-review prompt type <<<'
+PROMPT_EXPORT_LINE="export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='$AUTO_PROMPT_TYPE'"
+PROMPT_MARKER="$BACKUP_DIR/auto-review-prompt-type"
+
+_has_prompt_block() {
+  [ -f "$1" ] && grep -qF "$PROMPT_BLOCK_OPEN" "$1"
+}
+
+_prompt_block_pristine() {
+  [ -f "$1" ] || return 1
+  awk -v bo="$PROMPT_BLOCK_OPEN" -v bc="$PROMPT_BLOCK_CLOSE" -v want="$PROMPT_EXPORT_LINE" '
+    $0 == bo { skip = 1; lines = 0; ok = 1; next }
+    $0 == bc { if (skip) { skip = 0; if (ok && lines == 1) found = 1 } ; next }
+    skip     { lines++; if ($0 != want) ok = 0; next }
+    END      { exit(found ? 0 : 1) }
+  ' "$1"
+}
+
+_strip_prompt_block() {
+  awk -v bo="$PROMPT_BLOCK_OPEN" -v bc="$PROMPT_BLOCK_CLOSE" '
+    $0 == bo { skip = 1; buf = ""; next }
+    $0 == bc { if (skip) { skip = 0; buf = ""; next } }
+    skip     { buf = buf $0 "\n"; next }
+             { print }
+    END      { if (skip && buf != "") printf "%s", buf }
+  ' "$1"
+}
+
+_write_prompt_block() {
+  local rc="$1" rw tmp
+  rw=$(_resolve_path "$rc")
+  tmp="$rw.proxy429-tmp.$$"
+  if [ -f "$rc" ]; then
+    _strip_prompt_block "$rc" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  else
+    : > "$tmp" || return 1
+  fi
+  if [ -s "$tmp" ] && [ -n "$(tail -c 1 "$tmp" 2>/dev/null)" ]; then
+    printf '\n' >> "$tmp" || { rm -f "$tmp"; return 1; }
+  fi
+  {
+    printf '%s\n' "$PROMPT_BLOCK_OPEN"
+    printf '%s\n' "$PROMPT_EXPORT_LINE"
+    printf '%s\n' "$PROMPT_BLOCK_CLOSE"
+  } >> "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$rw" || { rm -f "$tmp"; return 1; }
+  [ "$(grep -cF "$PROMPT_BLOCK_OPEN" "$rc" 2>/dev/null)" = '1' ]
+}
+
+# Always writes bare_instructions, even when the variable is already set in
+# the environment and regardless of the cache-friendly option. The rc path is
+# recorded for restore. Only an rc block the user edited by hand is left alone.
+persist_auto_review_prompt_type() {
+  export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE="$AUTO_PROMPT_TYPE"
+
+  if [ -z "${HOME:-}" ]; then
+    warn 'HOME is not set; cannot persist GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE to a shell startup file.'
+    dim "  export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE"
+    return 0
+  fi
+
+  local rc='' old_rc=''
+  rc=$(_rc_file)
+  mkdir -p "$(dirname "$rc")" 2>/dev/null
+
+  if [ -f "$PROMPT_MARKER" ]; then
+    old_rc=$(sed -n 's/^rc_file=//p' "$PROMPT_MARKER" | head -n 1)
+    if [ -n "$old_rc" ] && [ "$old_rc" != "$rc" ] && _has_prompt_block "$old_rc" && _prompt_block_pristine "$old_rc"; then
+      local orw='' otmp=''
+      orw=$(_resolve_path "$old_rc")
+      otmp="$orw.proxy429-tmp.$$"
+      if _strip_prompt_block "$old_rc" > "$otmp" 2>/dev/null && mv -f "$otmp" "$orw"; then
+        ok "Removed the previous GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $old_rc (shell changed)"
+      else
+        rm -f "$otmp"
+        warn "Could not remove the previous GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $old_rc; leaving it alone."
+      fi
+    fi
+  fi
+
+  if _has_prompt_block "$rc" && ! _prompt_block_pristine "$rc"; then
+    warn "The proxy429 GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block in $rc has been edited since installation; left in place."
+    dim "  Set it yourself in $rc: export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE"
+    return 0
+  fi
+
+  if ! _write_prompt_block "$rc"; then
+    warn "Could not write GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE to $rc; set it before starting Grok:"
+    dim "  export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE"
+    return 0
+  fi
+
+  local marker_tmp="$PROMPT_MARKER.tmp.$$"
+  if printf 'rc_file=%s\n' "$rc" > "$marker_tmp" && mv -f "$marker_tmp" "$PROMPT_MARKER"; then
+    ok "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE written to $rc (auto-review omits the recent conversation)"
+  else
+    rm -f "$marker_tmp"
+    warn "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE was written to $rc but the restore marker could not be saved; remove the marked block by hand if you restore."
+  fi
+  dim "  New terminals pick it up automatically; fully quit and restart Grok for its background review to see it."
+}
+
+restore_auto_review_prompt_block() {
+  local rc="$1" cand='' found='' rw='' tmp=''
+  if [ -n "$rc" ] && _has_prompt_block "$rc"; then
+    found="$rc"
+  else
+    for cand in "$rc" "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+      [ -n "$cand" ] || continue
+      [ -f "$cand" ] || continue
+      if _has_prompt_block "$cand"; then
+        if [ -n "$found" ] && [ "$found" != "$cand" ]; then
+          warn "The proxy429 GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block appears in more than one startup file ($found, $cand); left in place."
+          return 0
+        fi
+        found="$cand"
+      fi
+    done
+  fi
+  if [ -z "$found" ]; then
+    dim 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block is no longer in a startup file; nothing to remove.'
+    return 0
+  fi
+  if ! _prompt_block_pristine "$found"; then
+    warn "The proxy429 GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block in $found has been edited since installation; left in place."
+    return 0
+  fi
+  rw=$(_resolve_path "$found")
+  tmp="$rw.proxy429-tmp.$$"
+  if _strip_prompt_block "$found" > "$tmp" 2>/dev/null && mv -f "$tmp" "$rw"; then
+    if [ "${GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE:-}" = "$AUTO_PROMPT_TYPE" ]; then
+      unset GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE
+    fi
+    ok "Removed the GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $found (auto-review returns to Grok's default prompt)"
+  else
+    rm -f "$tmp"
+    die "Failed to remove the GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $found; remove the marked block by hand and re-run restore."
+  fi
+}
+
 # ---------------------------------------------------------------- TOML scanner
 
 # Character-by-character state machine: track bracket depth and multi-line
@@ -605,6 +771,11 @@ Nothing to restore - this script was probably never run, or was already restored
   if [ -f "$KEY_MARKER" ]; then
     key_rc=$(sed -n 's/^rc_file=//p' "$KEY_MARKER" | head -n 1)
   fi
+  local prompt_rc='' had_prompt_marker=0
+  if [ -f "$PROMPT_MARKER" ]; then
+    had_prompt_marker=1
+    prompt_rc=$(sed -n 's/^rc_file=//p' "$PROMPT_MARKER" | head -n 1)
+  fi
 
   local n=1
   info ''
@@ -620,6 +791,11 @@ Nothing to restore - this script was probably never run, or was already restored
   fi
   if [ -n "$key_rc" ]; then
     info "  $n. Remove the XAI_API_KEY placeholder block from $key_rc (only while it still carries the placeholder)"; n=$((n+1))
+  fi
+  if [ "$had_prompt_marker" -eq 1 ]; then
+    local prompt_label="$prompt_rc"
+    [ -n "$prompt_label" ] || prompt_label='the shell startup file'
+    info "  $n. Remove the GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $prompt_label (only while it still carries $AUTO_PROMPT_TYPE)"; n=$((n+1))
   fi
   info "  $n. Delete backup directory $BACKUP_DIR"
   info ''
@@ -650,17 +826,20 @@ Nothing to restore - this script was probably never run, or was already restored
   if [ -n "$key_rc" ]; then
     restore_api_key_block "$key_rc"
   fi
+  if [ "$had_prompt_marker" -eq 1 ]; then
+    restore_auto_review_prompt_block "$prompt_rc"
+  fi
 
   rm -rf "$BACKUP_DIR"
   ok 'backup directory cleaned up'
 
   info ''
   ok 'Restore complete; Grok config is back to its pre-install state.'
-  if [ -n "$key_rc" ]; then
-    dim 'Open a new terminal (or source the rc file) for the XAI_API_KEY change to take effect.'
+  if [ -n "$key_rc" ] || [ "$had_prompt_marker" -eq 1 ]; then
+    dim 'Open a new terminal (or source the rc file) for shell environment changes to take effect.'
   fi
   info ''
-  warn 'Restart Grok for this to take effect (config.toml is only read at session start)'
+  warn 'Fully quit and restart Grok for this to take effect (config.toml and shell environment are read at startup)'
   exit 0
 }
 
@@ -1421,8 +1600,12 @@ do_install() {
   info ''
   persist_api_key
 
+  # Auto-review prompt type: always bare_instructions, with cache=1, cache=0 or no cache parameter.
   info ''
-  warn 'Restart Grok / start a new session for this to take effect (config.toml is only read at session start)'
+  persist_auto_review_prompt_type
+
+  info ''
+  warn 'Fully quit and restart Grok for this to take effect (config.toml and shell environment are read at startup)'
 }
 
 # ---------------------------------------------------------------- menu + entry

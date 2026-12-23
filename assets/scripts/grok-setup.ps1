@@ -70,6 +70,25 @@ user's own, other keys and comments keep the table. With no baked value at all
 already defines compaction.pruning implicitly (a top-level dotted key naming
 the table itself, or an inline table) cannot take an explicit table header; the
 script warns and skips that one edit instead of writing invalid TOML.
+
+Auto-review prompt type (environment, independent of cache-friendly):
+On every install - with cache-friendly on, off, or unset - the script sets the
+User environment variable GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE to
+bare_instructions (and sets it in the current PowerShell process too). Grok's
+default review prompt (full) appends the whole recent conversation and past
+permission decisions to every permission-check request, which can grow to
+hundreds of thousands of tokens; bare_instructions sends only Grok's review
+rules (plus any custom review prompt) and the proposed action, so review
+requests stay small. AGENTS.md project instructions and past decisions are
+not sent in this mode either, so a destructive command that is only justified
+by an earlier user message is more likely to ask you instead of being
+auto-allowed (a review failure also falls back to asking). The User value
+from before the first install is recorded in auto-review-prompt-type inside
+the backup directory; restore puts it back (or removes the variable when none
+was set) only while the current User value is still bare_instructions - a
+value you changed yourself afterwards is left alone. Fully quit and restart
+Grok after installing or restoring so its background review process inherits
+the variable.
 #>
 
 # ============================================================================
@@ -91,12 +110,13 @@ script warns and skips that one edit instead of writing invalid TOML.
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '2.1.0'
+$SCRIPT_VERSION   = '2.3.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $DEFAULT_CTX      = 500000
 $DEFAULT_COMPACT  = 95
 $BACKUP_DIRNAME   = 'backup-proxy429'
 $BEARER_TOKEN     = 'proxy429'   # placeholder; the proxy does not verify it
+$AUTO_PROMPT_TYPE = 'bare_instructions'
 
 # The web-console generated variant replaces these empty strings with real
 # values (replacement anchors, do not change the format); a non-empty base or
@@ -219,6 +239,7 @@ $ConfigPath  = Join-Path $GrokHomeDir 'config.toml'
 $BackupDir   = Join-Path $GrokHomeDir $BACKUP_DIRNAME
 $BackupConfig = Join-Path $BackupDir 'config.toml'
 $Manifest    = Join-Path $BackupDir 'manifest.txt'
+$PromptTypeMarker = Join-Path $BackupDir 'auto-review-prompt-type'
 
 # ---------------------------------------------------------------- TOML scanner
 
@@ -380,6 +401,66 @@ function Read-BackupModelsKeys {
     return $vals
 }
 
+# ---------------------------------------------------------------- auto-review prompt type
+
+# Sets GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=bare_instructions at User scope
+# (and in this process) on every install, regardless of cache-friendly or
+# XAI_API_KEY. The first run records the prior User value in $PromptTypeMarker
+# so restore can put it back; reruns keep that first record.
+function Write-AutoReviewPromptType {
+    try {
+        if (-not (Test-Path -LiteralPath $PromptTypeMarker)) {
+            $prev = [Environment]::GetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', 'User')
+            $hadPrev = if ($null -ne $prev -and $prev -ne '') { '1' } else { '0' }
+            $prevLine = if ($hadPrev -eq '1') { ($prev -replace "[`r`n]", '') } else { '' }
+            $utf8 = New-Object System.Text.UTF8Encoding($false)
+            $content = "had_previous=$hadPrev`nprevious=$prevLine`nwrote=$AUTO_PROMPT_TYPE`n"
+            $tmp = Join-Path $BackupDir ('auto-review-prompt-type.tmp.' + $PID)
+            [System.IO.File]::WriteAllText($tmp, $content, $utf8)
+            Move-Item -LiteralPath $tmp -Destination $PromptTypeMarker -Force
+        }
+        [Environment]::SetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', $AUTO_PROMPT_TYPE, 'User')
+        $env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE = $AUTO_PROMPT_TYPE
+        Write-Ok "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) set to '$AUTO_PROMPT_TYPE' (auto-review omits the recent conversation)"
+    } catch {
+        Write-Warn2 "Could not persist GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE; set it before starting Grok: `$env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='$AUTO_PROMPT_TYPE'"
+    }
+}
+
+# Undoes Write-AutoReviewPromptType when the marker exists: restores the
+# pre-install User value (or removes the variable) only while the current User
+# value is still the bare_instructions value this script wrote. A value the
+# user changed afterwards is left alone.
+function Restore-AutoReviewPromptType {
+    if (-not (Test-Path -LiteralPath $PromptTypeMarker)) { return }
+    $hadPrev = '0'
+    $prevVal = ''
+    foreach ($line in (Get-Content -LiteralPath $PromptTypeMarker -Encoding UTF8)) {
+        if ($line -like 'had_previous=*') { $hadPrev = $line.Substring('had_previous='.Length) }
+        elseif ($line -like 'previous=*') { $prevVal = $line.Substring('previous='.Length) }
+    }
+    $current = [Environment]::GetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', 'User')
+    if ($current -ne $AUTO_PROMPT_TYPE) {
+        if ($null -ne $current -and $current -ne '') {
+            Write-Dim 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) changed since installation; left in place'
+        } else {
+            Write-Dim 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) already unset; nothing to restore'
+        }
+        return
+    }
+    if ($hadPrev -eq '1' -and $prevVal -ne '') {
+        [Environment]::SetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', $prevVal, 'User')
+        $env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE = $prevVal
+        Write-Ok "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) restored to its pre-install value '$prevVal'"
+    } else {
+        [Environment]::SetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', $null, 'User')
+        if ($env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE -eq $AUTO_PROMPT_TYPE) {
+            Remove-Item Env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE -ErrorAction SilentlyContinue
+        }
+        Write-Ok 'GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) removed again (it was not set before installation)'
+    }
+}
+
 # ---------------------------------------------------------------- restore (menu 2)
 
 function Invoke-Proxy429Restore {
@@ -450,12 +531,20 @@ function Invoke-Proxy429Restore {
         }
     }
 
+    # Put GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE back to its pre-install User
+    # value (only while unchanged); older backups without the marker are left as is.
+    try {
+        Restore-AutoReviewPromptType
+    } catch {
+        Write-Warn2 "Could not restore GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE: $_"
+    }
+
     Remove-Item -LiteralPath $BackupDir -Recurse -Force
     Write-Ok 'backup directory cleaned up'
     Write-Host ''
     Write-Ok 'Restore complete; Grok config is back to its pre-install state.'
     Write-Host ''
-    Write-Warn2 'Restart Grok for this to take effect (config.toml is only read at session start)'
+    Write-Warn2 'Fully quit and restart Grok for this to take effect (config.toml and environment variables are read at startup)'
 }
 
 # ---------------------------------------------------------------- install / update
@@ -1101,8 +1190,12 @@ function Invoke-Proxy429Install {
     } else {
         Write-Dim 'XAI_API_KEY already set; left unchanged'
     }
+
+    # ---- auto-review prompt type: always bare_instructions, with cache=0, cache=1 or no cache parameter
     Write-Host ''
-    Write-Warn2 'Restart Grok / start a new session for this to take effect (config.toml is only read at session start)'
+    Write-AutoReviewPromptType
+    Write-Host ''
+    Write-Warn2 'Fully quit and restart Grok for this to take effect (config.toml and environment variables are read at startup)'
 }
 
 # ---------------------------------------------------------------- menu + entry

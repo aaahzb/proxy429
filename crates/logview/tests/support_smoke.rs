@@ -1454,6 +1454,15 @@ async fn smoke_grok_sh_xai_api_key_full_lifecycle() {
     let out2 = run_one(&home2, &gh2, q, b"").await;
     assert!(!read_file_str(&rc2).contains(block_open));
     assert!(out2.contains("already exported by"), "{out2}");
+    assert_eq!(
+        read_file_str(&rc2)
+            .matches("# >>> proxy429 grok auto-review prompt type >>>")
+            .count(),
+        1,
+        "bare_instructions block must still be written when XAI_API_KEY is preset"
+    );
+    assert!(read_file_str(&rc2)
+        .contains("export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'"));
 
     // 3) user-edited block is left in place by rerun and restore
     let (_dir3, home3, gh3) = new_home();
