@@ -1,0 +1,36 @@
+
+===== MAX ROWS E2E [zh] =====
+PASS: [zh] fresh pool grows naturally (4 completed -> 4 rows, not pre-allocated) — count=4
+PASS: [zh] grows up to 15 and STOPS at 15 (server pool also capped at 15) — count=15 pool=15
+PASS: zh label is 最多显示: — 最多显示:
+PASS: [zh] 3 in-flight + 12 finished = 15 rows (was 18 before fix) — header="· 在途 3 · 完成 12 · 共 15 行"
+PASS: [zh] bottom live finishes: total stays 15 AND all 12 finished + 2 remaining live rows keep 0px position shift — count=15 doneShift=0 liveShift=0 header="· 在途 2 · 完成 13 · 共 15 行"
+PASS: [zh] all completions keep exactly 15 rows — after2=15 after3=15
+PASS: [zh] lowering N to 10 immediately trims server pool (10 rows in memory) and renders 10 rows — pool=10 rendered=10
+PASS: [zh] at N=10 with 2 running: renders 2 running + 8 finished = 10 rows — count=10 header="· 在途 2 · 完成 8 · 共 10 行"
+PASS: [zh] raising N back to 15 does NOT restore deleted rows (still 10 retained / 10 shown) — pool=10 shown=10
+PASS: [zh] new completions grow row count 10 -> 13 — count=13
+PASS: [zh] once back at 15 it stops and never grows past 15 (server pool also stays 15) — shown=15 pool=15
+PASS: [zh] 6 running streams exceed N=4: all 6 running shown — count=6
+PASS: [zh] after 4 finish, list returns to exactly N=4 (2 live + 2 done) — count=4
+PASS: [zh] zero uncaught JS exceptions
+
+===== MAX ROWS E2E [en] =====
+PASS: [en] fresh pool grows naturally (4 completed -> 4 rows, not pre-allocated) — count=4
+PASS: [en] grows up to 15 and STOPS at 15 (server pool also capped at 15) — count=15 pool=15
+PASS: en label Show at most: and HTTP header translated — {"text":"Show at most:","th5":"HTTP"}
+PASS: [en] 3 in-flight + 12 finished = 15 rows (was 18 before fix) — header="· running 3 · finished 12 · 15 rows"
+PASS: [en] bottom live finishes: total stays 15 AND all 12 finished + 2 remaining live rows keep 0px position shift — count=15 doneShift=0 liveShift=0 header="· running 2 · finished 13 · 15 rows"
+PASS: [en] all completions keep exactly 15 rows — after2=15 after3=15
+PASS: [en] lowering N to 10 immediately trims server pool (10 rows in memory) and renders 10 rows — pool=10 rendered=10
+PASS: [en] at N=10 with 2 running: renders 2 running + 8 finished = 10 rows — count=10 header="· running 2 · finished 8 · 10 rows"
+PASS: [en] raising N back to 15 does NOT restore deleted rows (still 10 retained / 10 shown) — pool=10 shown=10
+PASS: [en] new completions grow row count 10 -> 13 — count=13
+PASS: [en] once back at 15 it stops and never grows past 15 (server pool also stays 15) — shown=15 pool=15
+PASS: [en] 6 running streams exceed N=4: all 6 running shown — count=6
+PASS: [en] after 4 finish, list returns to exactly N=4 (2 live + 2 done) — count=4
+PASS: [en] zero uncaught JS exceptions
+PASS: user real program-settings.txt untouched (sha256+mtime identical)
+
+SUMMARY: pass=29 fail=0
+MAX ROWS E2E PASS

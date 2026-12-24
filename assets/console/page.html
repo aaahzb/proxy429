@@ -22,10 +22,29 @@
   .secHead { line-height:20px; min-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #viewerBox { display:flex; flex-direction:column; flex:0 0 auto; height:calc(38px + var(--viewerH, 200px)); margin-bottom:8px; min-height:110px; }
   /* 工具栏式标题行：里面的按钮是 32px 高，行高固定 38px（32 + 6px 下间距），内容框因此与按钮留出间隔。
-     min-height 就取 38px，所以「选中某条流」（按钮出现）与「未选中」（按钮隐藏）两种状态下高度完全一样，
-     下方内容既不会贴住按钮，也不会随选中/取消跳 4px。窗口太窄时按钮换行，该行会变高、内容区相应变矮，
-     但查看区总高不变，所以下面的流表格依然不动。 */
-  #flightViewHead { display:flex; align-items:center; flex-wrap:wrap; gap:2px 4px; min-height:38px; padding:0 0 6px; overflow:visible; }
+     固定 38px 高且不换行（nowrap）：「选中某条流」时按钮显隐/文案切换只在各自的固定 min-width 槽位内发生，
+     右侧「自动跟踪最新 / 预览最多」绝对定位在右上角、sideNote 排在按钮区之后，任何状态切换都不推动相邻控件。 */
+  #flightViewHead { position:relative; display:flex; align-items:center; flex-wrap:nowrap; gap:2px 4px; height:38px; min-height:38px; max-height:38px; padding:0 232px 6px 0; overflow:hidden; white-space:nowrap; }
+  html[lang="en"] #flightViewHead { padding-right:308px; }
+  #flightViewTitle { display:inline-block; flex:0 0 auto; width:72px; overflow:hidden; text-overflow:ellipsis; }
+  #flightViewId { display:inline-block; flex:0 0 auto; width:76px; overflow:hidden; text-overflow:ellipsis; }
+  #flightViewKind { display:inline-block; flex:0 0 auto; width:176px; overflow:hidden; text-overflow:ellipsis; }
+  html[lang="en"] #flightViewTitle { width:120px; }
+  html[lang="en"] #flightViewId { width:144px; }
+  html[lang="en"] #flightViewKind { width:236px; }
+  #flightViewWhatBtn { flex:0 0 auto; min-width:154px; }
+  #flightViewSideBtn { flex:0 0 auto; min-width:174px; }
+  #flightViewRawBtn { flex:0 0 auto; min-width:80px; }
+  #flightViewDlBtn { flex:0 0 auto; min-width:134px; }
+  #flightViewDlOutBtn { flex:0 0 auto; min-width:127px; }
+  #flightViewTreeBtn { flex:0 0 auto; min-width:134px; }
+  #flightViewClose { flex:0 0 auto; min-width:60px; }
+  #flightViewSideNote { order:1; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; padding-left:4px; }
+  #flightViewHead > span:last-of-type { position:absolute; right:0; top:4px; margin-left:0 !important; flex:0 0 auto; white-space:nowrap; }
+  #curCfg { display:inline-block; width:230px; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+  #finishedCapMsg { display:inline-block; width:92px; max-width:92px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+  #finishedCapLabel { display:inline-block; margin-left:12px; color:#9a9a9a; width:168px; white-space:nowrap; }
+  html[lang="en"] #finishedCapLabel { width:176px; }
   /* 外框只是布局槽位：边框和内边距在这里，但它自己永远不滚动（overflow:hidden）。
      这里没有「整个框滚动」这个概念——滚动只发生在内容上：单流时是 #flightView，
      多流时是每一格里的 .cellPre。流号那一行（单流在 #flightViewHead，多流在每格顶部）
@@ -38,8 +57,30 @@
   #flightView.gridMode > div { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
   #flightView.gridMode .cellPre { flex:1 1 auto; min-height:0; overflow:auto; margin:0; background:#1a1a1a; border:1px solid #333; padding:6px; white-space:pre-wrap; word-break:break-all; font:inherit; }
   #streamsBox { display:flex; flex-direction:column; flex:1 1 auto; min-height:100px; }
-  #streamsScroll { flex:1 1 auto; min-height:0; overflow:auto; }
+  #streamsScroll { flex:1 1 auto; min-height:0; overflow:auto; scrollbar-gutter:stable; }
   #flights thead th { position:sticky; top:0; background:#1e1e1e; z-index:1; }
+  /* 固定列宽：除 model 列（吸收窗口剩余宽度）外，其余 10 列在 <colgroup> 中钉死像素宽度（中英文分别适配）。
+     配合单元格 nowrap + overflow:hidden，文本长短、Waiting->200、徽标增减、emoji 灯有无都不会改变列宽和行高；
+     截断处由 labelFlightCells 写入 title 供悬停查看完整内容。 */
+  #flights { table-layout:fixed; width:100%; }
+  #flights td, #flights th { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #flights tr { height:26px; }
+  #flights td:first-child > span:first-child { height:16px; line-height:16px; overflow:hidden; vertical-align:middle; }
+  #flights col.flc0 { width:108px; }
+  #flights col.flc1 { width:auto; }
+  #flights col.flc2 { width:170px; }
+  #flights col.flc3 { width:168px; }
+  #flights col.flc4 { width:72px; }
+  #flights col.flc5 { width:124px; }
+  #flights col.flc6 { width:86px; }
+  #flights col.flc7 { width:88px; }
+  #flights col.flc8 { width:60px; }
+  #flights col.flc9 { width:64px; }
+  #flights col.flc10 { width:76px; }
+  html[lang="en"] #flights col.flc5 { width:148px; }
+  html[lang="en"] #flights col.flc6 { width:110px; }
+  html[lang="en"] #flights col.flc7 { width:96px; }
+  html[lang="en"] #flights col.flc10 { width:100px; }
   #flightView .ss-placeholder { color:#777; }
   #flights tr.inflight > td { background:#22292a; }
   #flights tr.inflight:hover > td { background:#283132; }
@@ -49,12 +90,18 @@
   #status { display:inline-block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
   .idle { color:#969696; } .wait { color:#d9b34a; } .active { color:#4ec9b0; } .dead { color:#c75; }
   .cards { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
-  .card { background:#252526; border:1px solid #333; border-radius:4px; padding:8px 12px; min-width:96px; }
-  .card .k { color:#9a9a9a; font-size:11px; }
-  .card .v { color:#d4d4d4; font-size:16px; margin-top:2px; }
+  .card { background:#252526; border:1px solid #333; border-radius:4px; padding:8px 12px; flex:0 0 128px; width:128px; height:54px; min-width:0; overflow:hidden; }
+  .card .k { color:#9a9a9a; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:14px; }
+  .card .v { color:#d4d4d4; font-size:16px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:20px; font-variant-numeric:tabular-nums; }
   table { border-collapse:collapse; width:100%; }
   th,td { text-align:left; padding:4px 8px; border-bottom:1px solid #2a2a2a; }
   th { color:#9a9a9a; font-weight:normal; }
+  .fxT { table-layout:fixed; border-collapse:collapse; width:100%; }
+  .fxT th { white-space:normal; vertical-align:bottom; }
+  .fxT td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #cacheTip { width:540px; }
+  #retryTip { width:260px; }
+  #clsTip { width:540px; }
   .thq { display:inline-block; width:13px; height:13px; line-height:12px; margin-left:3px; border:1px solid #6a6a6a; border-radius:50%; color:#9a9a9a; font-size:10px; text-align:center; cursor:help; vertical-align:1px; }
   #log { white-space:pre-wrap; word-break:break-word; line-height:1.45; }
   #cfg { width:100%; min-height:60vh; background:#1e1e1e; color:#d4d4d4; border:1px solid #333; border-radius:4px; padding:8px; font:inherit; }
@@ -168,7 +215,7 @@
 <div class="pane active" id="pane-status">
   <div style="margin-bottom:8px"><span class="st idle" id="status">⚪ 连接中</span> <span id="curCfg" style="margin-left:10px;color:#888"></span>
     <button id="resetStatsBtn" class="ghost" style="margin-left:16px;padding:2px 8px">清空统计</button>
-    <label style="margin-left:12px;color:#9a9a9a">保留完成流: <input id="finishedCapInput" type="number" min="0" max="200" value="15" style="width:50px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"></label>
+    <label id="finishedCapLabel">最多显示: <input id="finishedCapInput" type="number" min="0" max="200" value="15" style="width:50px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"></label>
     <button id="finishedCapBtn" class="ghost" style="padding:2px 8px">设置</button>
     <span id="finishedCapMsg"></span>
     <button id="heatBtn" class="ghost" style="margin-left:12px;padding:2px 8px" onclick="document.getElementById('heatModalBody').innerHTML=heatHTML();document.getElementById('heatModal').style.display='flex'">活跃度</button>
@@ -182,7 +229,7 @@
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
-    <div id="streamsScroll"><table id="flights"><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条线性 #N<-M 前置链（旁路不入链，并发重叠也不分叉，# 列箭头与谱系弹窗沿这条链走），缓存年龄按各自首次到达上游转发的时刻排序：后一条转发刷新缓存时，前一条显示两者间隔的方括号 [m:ss]（后一条归档后 cacheAgeFinal=true 并永久冻结，后继被完成环裁剪也不改）；最新一条保持计时，在途的最新一条显示与它前一条相同的方括号（即即将冻结到前一条的值）。重试保留首次转发时刻，阶段回到尝试也不会离开时间线；未到上游转发的行（显示 -）不入时间线也不冻结别人。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
+    <div id="streamsScroll"><table id="flights"><colgroup><col class="flc0"><col class="flc1"><col class="flc2"><col class="flc3"><col class="flc4"><col class="flc5"><col class="flc6"><col class="flc7"><col class="flc8"><col class="flc9"><col class="flc10"></colgroup><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条线性 #N<-M 前置链（旁路不入链，并发重叠也不分叉，# 列箭头与谱系弹窗沿这条链走），缓存年龄按各自首次到达上游转发的时刻排序：后一条转发刷新缓存时，前一条显示两者间隔的方括号 [m:ss]（后一条归档后 cacheAgeFinal=true 并永久冻结，后继被完成环裁剪也不改）；最新一条保持计时，在途的最新一条显示与它前一条相同的方括号（即即将冻结到前一条的值）。重试保留首次转发时刻，阶段回到尝试也不会离开时间线；未到上游转发的行（显示 -）不入时间线也不冻结别人。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -194,7 +241,7 @@
 
 <div id="cacheTip" style="display:none;position:fixed;z-index:35;background:#1a1a1a;border:1px solid #555;border-radius:6px;padding:8px 10px;max-width:540px;box-shadow:0 4px 12px rgba(0,0,0,0.5);font-size:12px"></div>
 <div id="cacheModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:40;align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
-  <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;max-width:720px;max-height:80vh;overflow:auto;position:relative">
+  <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;width:700px;max-width:94vw;max-height:80vh;overflow:auto;scrollbar-gutter:stable;position:relative">
     <button class="ghost" style="position:absolute;top:10px;right:12px" onclick="document.getElementById('cacheModal').style.display='none'">关闭</button>
     <div style="font-size:15px;margin-bottom:12px;color:#d4d4d4"><span id="cacheModalTitle">缓存命中明细（按真实上游模型）</span> <span id="cacheModalTotal" style="color:#888;font-size:12px;margin-left:8px"></span></div>
     <div id="cacheModalBody"></div>
@@ -214,7 +261,7 @@
 </div>
 <div id="retryTip" style="display:none;position:fixed;z-index:35;background:#1a1a1a;border:1px solid #555;border-radius:6px;padding:8px 10px;max-width:540px;box-shadow:0 4px 12px rgba(0,0,0,0.5);font-size:12px"></div>
 <div id="retryModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:40;align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
-  <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;max-width:720px;max-height:80vh;overflow:auto;position:relative">
+  <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;width:700px;max-width:94vw;max-height:80vh;overflow:auto;scrollbar-gutter:stable;position:relative">
     <button class="ghost" style="position:absolute;top:10px;right:12px" onclick="document.getElementById('retryModal').style.display='none'">关闭</button>
     <div style="font-size:15px;margin-bottom:12px;color:#d4d4d4">重试明细（按路由目标模型） <span id="retryModalTotal" style="color:#888;font-size:12px;margin-left:8px"></span></div>
     <div id="retryModalBody"></div>
@@ -222,7 +269,7 @@
 </div>
 <div id="clsTip" style="display:none;position:fixed;z-index:35;background:#1a1a1a;border:1px solid #555;border-radius:6px;padding:8px 10px;max-width:540px;box-shadow:0 4px 12px rgba(0,0,0,0.5);font-size:12px"></div>
 <div id="clsModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:40;align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
-  <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;max-width:720px;max-height:80vh;overflow:auto;position:relative">
+  <div style="background:#1a1a1a;border:1px solid #555;border-radius:8px;padding:20px 24px;width:700px;max-width:94vw;max-height:80vh;overflow:auto;scrollbar-gutter:stable;position:relative">
     <button class="ghost" style="position:absolute;top:10px;right:12px" onclick="document.getElementById('clsModal').style.display='none'">关闭</button>
     <div style="font-size:15px;margin-bottom:12px;color:#d4d4d4">分类器明细 <span id="clsModalTotal" style="color:#888;font-size:12px;margin-left:8px"></span></div>
     <div id="clsModalBody"></div>
@@ -394,6 +441,7 @@ let lastCfgFiles = null; // 上次配置列表签名，未变化跳过重绘避�
 let selectedFlight = 0; // 当前查看的在途流 id（0=未查看）
 let autoTrack = true; // 勾选时 poll 自动跟踪最新在途流（id 最大=最新），不勾选则用户手选
 let maxFlights = 8; // 自动跟踪多流模式下最多并排显示多少个在途流（最新 N 个），防止太多太细
+var maxShowRows = 15; // 「最多显示」行数 N：在途全显，完成流最多显示 min(现有完成, N − 在途数)（0=只显示在途）
 let flightViewRaw = false; // 查看区显示模式：false=解析文本，true=原始 SSE
 let flightEnded = false; // 选中的流是否已结束（结束后停止拉取，保留最后内容）
 let flightViewWhat = 'resp'; // 手选单流查看内容四态：'req'=请求体，'resp'=输出[渲染]（SSE 解析成可读文本，默认），'raw'=输出[流式原始]（SSE 原文），'asm'=输出[非流式]（事件流组装成最终 JSON）（仅手选单流可切，「看…」按钮按 请求体→输出[渲染]→输出[流式原始]→输出[非流式] 循环）
@@ -1153,8 +1201,17 @@ function flightStatus(f){
 // 合并「流」表的一行。live=true 是还没结束的在途流：状态灯折进 # 列、token 与字节实时，
 // 「总时间」是到现在的累计耗时，结束列显示 [尝试N]（还没有字节返回）或琥珀色 [在途]；
 // live=false 是已完成流：各列就是原来的完成表。
-// 两态共用同一套 11 列，所以行在两种形态之间切换时列宽不会跳动。
+// 两态共用同一套 11 列且列宽由 colgroup 固定，所以行在两种形态之间切换时列宽不会跳动。
 // 状态灯用固定 16px 的槽位，所以在途行的灯和完成行的空位都占同样宽度，# 数字始终左对齐。
+// 固定列宽下超长内容以省略号截断；给没有自带 title 的单元格写入纯文本完整值供悬停查看（中英文自动跟随当前渲染语言）。
+function labelFlightCells(html){
+  return html.replace(/<td(\s[^>]*)?>([\s\S]*?)<\/td>/g, function(full, attrs, inner){
+    if(attrs && attrs.indexOf('title=') !== -1) return full;
+    var txt = inner.replace(/<[^>]*>/g, '').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&').trim();
+    if(!txt) return full;
+    return '<td'+(attrs||'')+' title="'+escAttr(txt)+'">'+inner+'</td>';
+  });
+}
 function lampCell(f, live){
   var slot = '<span style="display:inline-block;width:16px">' + (live ? flightDot(f) : '') + '</span>';
   var num = '<span class="numlink" title="点击查看该流系列（含所有前置流）的缓存命中明细" onclick="event.stopPropagation();showLineageModal('+f.id+')">#' + f.id + lastTag(f) + '</span>';
@@ -1190,20 +1247,25 @@ function streamRow(f, live){
     cells += '<td>'+(f.tps||'-')+'</td>';
     cells += '<td>'+f.ended+'</td>';
   }
-  return '<tr class="'+(live?'inflight':'finished')+'" style="cursor:pointer" onclick="selectFlight('+f.id+')">'+cells+'</tr>';
+  return '<tr class="'+(live?'inflight':'finished')+'" style="cursor:pointer" onclick="selectFlight('+f.id+')">'+labelFlightCells(cells)+'</tr>';
 }
-// 合并表的渲染入口：在途行按 id 升序在前、完成行按 id 降序接在后面。
-// 服务端两个列表各自已是「最新在前」的语义，这里按 id 倒序统一排序，保证在途行永远浮在最上面
-// （在途流的 id 一定比已完成的大），流一结束就滑到完成区的位置，行不会突然消失。
+// 合并表的渲染入口：在途行与完成行各自按 id 降序，在途行在前、完成行接在后面。
+// 服务端两个列表各自已是「最新在前」的语义，这里按 id 倒序统一排序，保证在途行永远浮在最上面。
+// 「最多显示 N」语义：在途流全部显示，完成流只显示最新 min(现有, N − 在途数) 条。
+// 后端完成保留池大小就是 N，池里有 N 条时：一条在途完成落入 done 顶部、窗口多出一条名额补进池里下一条，
+// 因此总行数保持 N 且已显示完成行下标不变；不够 N 时（如刚调大 N 或刚清空）按现有完成流自然涨满到 N。
 function renderStreams(live, done){
+  var liveShow = live.slice().sort(function(a,b){ return b.id-a.id; });
+  var n = (typeof maxShowRows === 'number' && isFinite(maxShowRows) && maxShowRows >= 0) ? Math.floor(maxShowRows) : 15;
+  var keepDone = Math.max(0, n - liveShow.length);
+  var doneShow = done.slice().sort(function(a,b){ return b.id-a.id; }).slice(0, keepDone);
   var rows = [];
-  live.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, true)); });
-  done.slice().sort(function(a,b){ return b.id-a.id; }).forEach(function(f){ rows.push(streamRow(f, false)); });
+  liveShow.forEach(function(f){ rows.push(streamRow(f, true)); });
+  doneShow.forEach(function(f){ rows.push(streamRow(f, false)); });
   flightsBody.innerHTML = rows.join('');
   var sc = document.getElementById('streamsCount');
-  // 计数写在表格标题上（标题在滚动区外，永远可见）：分别给出在途/完成，再给出合计，
-  // 避免只看得到一屏行数时误以为「保留完成流 N」把在途也算进了额度。
-  if(sc) sc.textContent = '· 在途 ' + live.length + ' · 完成 ' + done.length + ' · 共 ' + (live.length + done.length) + ' 行';
+  // 计数按实际渲染行数给出（在途 + 补满后的完成数 = 实际行数），中英文按 en_html_repl 自动替换。
+  if(sc) sc.textContent = '· 在途 ' + liveShow.length + ' · 完成 ' + doneShow.length + ' · 共 ' + (liveShow.length + doneShow.length) + ' 行';
 }
 // 路由原因的中文标签已不再用于「状态码」列（只保留 model 列的 [Pattern] 等前缀，见 routeTag）。
 function fmtNum(n){
@@ -1212,6 +1274,15 @@ function fmtNum(n){
   return (n/1000000).toFixed(2)+'M';
 }
 function card(k,v,t){ return '<div class="card"'+(t?' title="'+escAttr(t)+'"':'')+'><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'; }
+function renderCards(d){
+    cardsEl.innerHTML =
+      card('活跃/等待', d.active + ' / ' + d.waiting) +
+      card('发给上游', fmtBytes(d.bytesUp)) + card('上游返回', fmtBytes(d.bytesDown)) +
+      '<div class="card" id="cacheCard" style="cursor:pointer"><div class="k">缓存命中</div><div class="v">'+cacheHitPct(d.cacheRead, d.inputTokens, d.cacheCreation)+'</div></div>' + card('输入（未命中）', fmtNum(d.inputTokens), '未命中缓存的新鲜输入 token（中断的流不计入）；总输入 = 未命中 + 缓存读取 + 缓存写入，与各流 token 列「入」同构成') +
+      card('输出', fmtNum(d.outputTokens)) + '<div class="card" id="retryCard" style="cursor:pointer"><div class="k">重试</div><div class="v">'+d.retries+'</div></div>' +
+      '<div class="card" id="clsCard" style="cursor:pointer"><div class="k">分类器</div><div class="v">'+d.classifiers+'</div></div>' + card('首字', (d.avgFirstByte/1000).toFixed(2)+'s') +
+      card('tok/s', d.tps.toFixed(1));
+}
 
 // 系统代理提示的「×」：立刻隐藏，并让服务端记住本次运行不再显示（重启后重新检测）
 function dismissProxyNote(){
@@ -1234,6 +1305,7 @@ async function poll(){
     stEl.style.width = statusSlot;
     stEl.textContent = d.active>0?'🟢 流式中':d.waiting>0?'🟡 等待首字节':'⚪ 空闲';
     document.getElementById('curCfg').textContent = d.currentCfg ? ('配置: '+d.currentCfg) : '';
+    document.getElementById('curCfg').title = d.currentCfg || '';
     // 配置未生效：红色横幅常驻（不可关闭），并给出跳到配置页修复的入口
     const cfgNote = document.getElementById('cfgErrorNote');
     if(d.configError){
@@ -1251,13 +1323,7 @@ async function poll(){
       proxyNote.style.display = 'none';
     }
     // 统计卡片
-    cardsEl.innerHTML =
-      card('活跃/等待', d.active + ' / ' + d.waiting) +
-      card('发给上游', fmtBytes(d.bytesUp)) + card('上游返回', fmtBytes(d.bytesDown)) +
-      '<div class="card" id="cacheCard" style="cursor:pointer"><div class="k">缓存命中</div><div class="v">'+cacheHitPct(d.cacheRead, d.inputTokens, d.cacheCreation)+'</div></div>' + card('输入（未命中）', fmtNum(d.inputTokens), '未命中缓存的新鲜输入 token（中断的流不计入）；总输入 = 未命中 + 缓存读取 + 缓存写入，与各流 token 列「入」同构成') +
-      card('输出', fmtNum(d.outputTokens)) + '<div class="card" id="retryCard" style="cursor:pointer"><div class="k">重试</div><div class="v">'+d.retries+'</div></div>' +
-      '<div class="card" id="clsCard" style="cursor:pointer"><div class="k">分类器</div><div class="v">'+d.classifiers+'</div></div>' + card('首字', (d.avgFirstByte/1000).toFixed(2)+'s') +
-      card('tok/s', d.tps.toFixed(1));
+    renderCards(d);
     // 缓存命中明细：缓存最新 modelStats / cacheObs / 分类器双计数，tooltip/modal 打开时实时刷新
     latestModelStats = d.modelStats || [];
     latestCacheObs = d.cacheObs || [];
@@ -1391,7 +1457,8 @@ async function poll(){
     }
     // 回填保留个数（用户正在输入时不覆盖）
     var fcInp = document.getElementById('finishedCapInput');
-    if(document.activeElement !== fcInp) fcInp.value = d.finishedCap;
+    if(fcPendingCap !== null){ maxShowRows = fcPendingCap; }
+    else { maxShowRows = d.finishedCap; if(document.activeElement !== fcInp) fcInp.value = d.finishedCap; }
     // 日志
     logEl.textContent = (d.lines||[]).join('\n');
     document.getElementById('count').textContent = d.lines?d.lines.length:0;
@@ -1843,11 +1910,12 @@ document.getElementById('resetStatsBtn').onclick = async () => {
   }catch(e){ alert('失败: '+e); }
 };
 
-// ---- 设置保留完成流个数 N ----
+// ---- 设置「最多显示」行数 N ----
 // 轮询每 0.5s 用服务端值回填输入框（输入框无焦点时）。点「设置」会先触发 mousedown 把焦点
 // 移出输入框，若轮询恰好插在 mousedown 与 click 之间，输入框被刷回旧值、click 读到旧值——
 // 所以 mousedown 时先把值存下，click 用存下的值，杜绝这个竞态。
 var fcCapPending = null;
+var fcPendingCap = null;
 document.getElementById('finishedCapBtn').onmousedown = function(){
   fcCapPending = document.getElementById('finishedCapInput').value;
 };
@@ -1857,13 +1925,17 @@ document.getElementById('finishedCapBtn').onclick = async () => {
   if(isNaN(n) || n < 0) n = 0;
   if(n > 200) n = 200;
   document.getElementById('finishedCapInput').value = n;
+  maxShowRows = n;
+  fcPendingCap = n;
   var msg = document.getElementById('finishedCapMsg');
   msg.innerHTML = '<span style="color:#9a9a9a">设置中…</span>';
+  msg.title = msg.textContent || '';
   try{
     const r = await fetch('/__finishedcap',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({n:n})});
-    if(r.ok){ const d = await r.json(); msg.innerHTML = '<span class="ok">已设为 '+d.n+'</span>'; }
-    else { msg.innerHTML = '<span class="err">失败: '+await r.text()+'</span>'; }
-  }catch(e){ msg.innerHTML = '<span class="err">失败: '+e+'</span>'; }
+    if(r.ok){ const d = await r.json(); maxShowRows = d.n; fcPendingCap = null; msg.innerHTML = '<span class="ok">已设为 '+d.n+'</span>'; }
+    else { fcPendingCap = null; msg.innerHTML = '<span class="err">失败: '+await r.text()+'</span>'; }
+  }catch(e){ fcPendingCap = null; msg.innerHTML = '<span class="err">失败: '+e+'</span>'; }
+  msg.title = msg.textContent || '';
 };
 
 // ---- 清空日志（仅内存缓冲，不影响 log_file）----
@@ -2112,7 +2184,7 @@ function cacheHitPct(cr, input, cc){ const d=input+cr+(cc||0); return d>0 ? (cr*
 function cacheTableHTML(rows, big){
   if(!rows.length) return '<div style="color:#888">暂无数据</div>';
   var fs = big ? '14px' : '12px';
-  var h = '<table style="border-collapse:collapse;width:100%;font-size:'+fs+'"><thead><tr style="color:#9a9a9a;text-align:left">'+
+  var h = '<table class="fxT" style="font-size:'+fs+'"><colgroup><col style="width:30%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup><thead><tr style="color:#9a9a9a;text-align:left">'+
     '<th style="padding:3px 12px 3px 0">模型</th><th style="padding:3px 12px 3px 0;text-align:right">命中率</th>'+
     '<th style="padding:3px 12px 3px 0;text-align:right">命中token</th><th style="padding:3px 12px 3px 0;text-align:right">写入token</th>'+
     '<th style="padding:3px 12px 3px 0;text-align:right">未命中token</th><th style="padding:3px 0;text-align:right">输出token</th></tr></thead><tbody>';
@@ -2129,7 +2201,7 @@ function cacheTableHTML(rows, big){
 function cacheRowsHTML(big){ return cacheTableHTML(latestModelStats, big); }
 function refreshCacheTip(){ document.getElementById('cacheTip').innerHTML = '<div style="color:#9a9a9a;margin-bottom:4px">缓存命中明细（按上游模型）</div>' + cacheRowsHTML(false); }
 // 流系列缓存命中弹窗：点击「流」表的流编号打开；服务端 /__lineage?id=N 沿前置链（last）把整条系列按真实上游
-// 模型汇总。服务端另有独立于「保留完成流」的轻量归档（ArchivedLineage，4096 条），系列几百个也能完整求和；
+// 模型汇总。服务端另有独立于「最多显示」保留行数的轻量归档（ArchivedLineage，4096 条），系列几百个也能完整求和；
 // 万一归档也滚过去了，响应带 partial/missing 注明缺失的前置未计入。标题两行：缓存命中明细 / 流系列 #当前流号 → … → #系列首个流号，不显示总计。
 var cacheModalMode = 'all'; // 'all' = 点击缓存命中卡片（全局）；'lineage' = 点击流编号（该流及其所有前置流）
 var cacheModalLineageId = 0;
@@ -2247,7 +2319,7 @@ function heatHTML(){
 function cacheObsHTML(){
   if(!latestCacheObs.length) return '';
   var h = '<div style="color:#9a9a9a;margin:14px 0 4px">实测缓存时间（按上游 URL+模型）</div>'+
-    '<table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr style="color:#9a9a9a;text-align:left">'+
+    '<table class="fxT" style="font-size:14px"><colgroup><col style="width:17%"><col style="width:29%"><col style="width:10%"><col style="width:12%"><col style="width:10%"><col style="width:12%"><col style="width:10%"></colgroup><thead><tr style="color:#9a9a9a;text-align:left">'+
     '<th style="padding:3px 12px 3px 0">模型</th><th style="padding:3px 12px 3px 0">URL</th>'+
     '<th style="padding:3px 12px 3px 0;text-align:right">缓存时间 ≥</th>'+
     '<th style="padding:3px 12px 3px 0;text-align:right">≥形成<span class="thq" title="下界数值形成至今的时长（m:ss 递增）。下界数值发生变化才重新起算；只新增支撑观测、数值不变时不重置；无下界观测时为 -">?</span></th>'+
@@ -2283,7 +2355,7 @@ function retryRowsHTML(big){
   var rows = latestModelStats.filter(function(m){ return m.retries>0; });
   if(!rows.length) return '<div style="color:#888">暂无重试</div>';
   var fs = big ? '14px' : '12px';
-  var h = '<table style="border-collapse:collapse;width:100%;font-size:'+fs+'"><thead><tr style="color:#9a9a9a;text-align:left">'+
+  var h = '<table class="fxT" style="font-size:'+fs+'"><colgroup><col style="width:78%"><col style="width:22%"></colgroup><thead><tr style="color:#9a9a9a;text-align:left">'+
     '<th style="padding:3px 12px 3px 0">模型</th><th style="padding:3px 0;text-align:right">重试次数</th></tr></thead><tbody>';
   rows.forEach(function(m){
     h += '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">'+esc(m.model)+'</td><td style="padding:3px 0;text-align:right">'+m.retries+'</td></tr>';
@@ -2303,7 +2375,7 @@ cardsEl.addEventListener('click', function(e){ if(e.target.closest('#retryCard')
 // ---- 分类器明细：hover tooltip + 点击放大弹窗（仿重试）----
 function clsRowsHTML(big){
   var fs = big ? '14px' : '12px';
-  return '<table style="border-collapse:collapse;width:100%;font-size:'+fs+'">'+
+  return '<table class="fxT" style="font-size:'+fs+'"><colgroup><col style="width:28%"><col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:18%"></colgroup>'+
     '<thead><tr style="color:#9a9a9a;text-align:left"><th style="padding:3px 12px 3px 0"></th><th style="padding:3px 12px 3px 0;text-align:right">Claude Code</th><th style="padding:3px 12px 3px 0;text-align:right">Codex</th><th style="padding:3px 12px 3px 0;text-align:right">Grok Build</th><th style="padding:3px 0;text-align:right">合计</th></tr></thead><tbody>'+
     '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">命中</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsCC+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsCodex+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsHitsGrok+'</td><td style="padding:3px 0;text-align:right">'+latestClsHits+'</td></tr>'+
     '<tr style="color:#d4d4d4"><td style="padding:3px 12px 3px 0">思考改写</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwCC+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwCodex+'</td><td style="padding:3px 12px 3px 0;text-align:right">'+latestClsRwGrok+'</td><td style="padding:3px 0;text-align:right">'+latestClsNoThink+'</td></tr>'+

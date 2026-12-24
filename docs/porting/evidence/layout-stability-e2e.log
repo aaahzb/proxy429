@@ -1,0 +1,70 @@
+
+===== LANGUAGE: zh (page lang=zh) =====
+REAL LIFECYCLE (zh): {"sawWaiting":true,"sawForward200":true,"finishedAll":true,"waitingHttpText":"等待","maxDelta_wait_vs_forward":0,"maxDelta_forward_vs_finished":0,"maxDelta_init_vs_finished":0}
+TOOLBAR / STATUS BAR (zh): {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+PRESSURE TABLE (zh, vp=1680): {"baseHeaders":11,"perScene":[{"name":"empty table","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage2 waiting","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage1 routing","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage0 request","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"inflight after bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"wide tools and chain","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"badges all on model","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"status col worst","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"think badges","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long tokens and bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long durations","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"searchPrompt title attr","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"12 attempt in-flight","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"big hitRate and byte","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"mixed live and done 25 rows scrollbar","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0}],"scrollbarThMaxX":0,"scrollbarThMaxW":0,"cardMaxX":0,"cardMaxW":0,"cardMaxH":0,"cardBoxMaxH":0,"cardLabelClipped":0,"cardCount":10,"modalTip":{"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}}
+PASS: zh: zero uncaught JS exceptions
+
+===== LANGUAGE: en (page lang=en) =====
+REAL LIFECYCLE (en): {"sawWaiting":true,"sawForward200":true,"finishedAll":true,"waitingHttpText":"Waiting","maxDelta_wait_vs_forward":0,"maxDelta_forward_vs_finished":0,"maxDelta_init_vs_finished":0}
+TOOLBAR / STATUS BAR (en): {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+PRESSURE TABLE (en, vp=1680): {"baseHeaders":11,"perScene":[{"name":"empty table","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage2 waiting","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage1 routing","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage0 request","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"inflight after bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"wide tools and chain","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"badges all on model","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"status col worst","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"think badges","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long tokens and bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long durations","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"searchPrompt title attr","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"12 attempt in-flight","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"big hitRate and byte","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"mixed live and done 25 rows scrollbar","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0}],"scrollbarThMaxX":0,"scrollbarThMaxW":0,"cardMaxX":0,"cardMaxW":0,"cardMaxH":0,"cardBoxMaxH":0,"cardLabelClipped":0,"cardCount":10,"modalTip":{"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}}
+PASS: en: zero uncaught JS exceptions
+METRICS [zh vp=1680] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
+PASS: zh @1680px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
+PASS: zh @1680px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
+PASS: zh @1680px: vertical scrollbar appearing does NOT move any column — dx=0
+PASS: zh @1680px: 10 stat cards have fixed x/width/height and fixed container height — x=0 w=0 h=0
+PASS: zh @1680px: no card label or value is clipped — clipped=0
+PASS: zh @1680px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
+METRICS [zh vp=1366] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
+PASS: zh @1366px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
+PASS: zh @1366px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
+PASS: zh @1366px: vertical scrollbar appearing does NOT move any column — dx=0
+PASS: zh @1366px: 10 stat cards have fixed x/width/height and fixed container height — x=0 w=0 h=0
+PASS: zh @1366px: no card label or value is clipped — clipped=0
+PASS: zh @1366px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
+METRICS [zh vp=1920] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
+PASS: zh @1920px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
+PASS: zh @1920px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
+PASS: zh @1920px: vertical scrollbar appearing does NOT move any column — dx=0
+PASS: zh @1920px: 10 stat cards have fixed x/width/height and fixed container height — x=0 w=0 h=0
+PASS: zh @1920px: no card label or value is clipped — clipped=0
+PASS: zh @1920px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
+PASS: zh: real lifecycle traversed Waiting -> 200 in-flight -> finished
+PASS: zh: 11 column positions/widths unchanged through real Waiting -> 200 -> finished lifecycle
+PASS: zh: auto-track / preview-max group stays pinned and visible (selected vs closed, all button cycles) — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+PASS: zh: viewer buttons keep fixed positions/widths with zero label clipping — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+PASS: zh: status bar buttons stay put when config name or save message changes — shift=0
+PASS: zh: table still has exactly 11 headers
+METRICS [en vp=1680] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
+PASS: en @1680px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
+PASS: en @1680px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
+PASS: en @1680px: vertical scrollbar appearing does NOT move any column — dx=0
+PASS: en @1680px: 10 stat cards have fixed x/width/height and fixed container height — x=0 w=0 h=0
+PASS: en @1680px: no card label or value is clipped — clipped=0
+PASS: en @1680px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
+METRICS [en vp=1366] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
+PASS: en @1366px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
+PASS: en @1366px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
+PASS: en @1366px: vertical scrollbar appearing does NOT move any column — dx=0
+PASS: en @1366px: 10 stat cards have fixed x/width/height and fixed container height — x=0 w=0 h=0
+PASS: en @1366px: no card label or value is clipped — clipped=0
+PASS: en @1366px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
+METRICS [en vp=1920] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
+PASS: en @1920px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
+PASS: en @1920px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
+PASS: en @1920px: vertical scrollbar appearing does NOT move any column — dx=0
+PASS: en @1920px: 10 stat cards have fixed x/width/height and fixed container height — x=0 w=0 h=0
+PASS: en @1920px: no card label or value is clipped — clipped=0
+PASS: en @1920px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
+PASS: en: real lifecycle traversed Waiting -> 200 in-flight -> finished
+PASS: en: 11 column positions/widths unchanged through real Waiting -> 200 -> finished lifecycle
+PASS: en: auto-track / preview-max group stays pinned and visible (selected vs closed, all button cycles) — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+PASS: en: viewer buttons keep fixed positions/widths with zero label clipping — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+PASS: en: status bar buttons stay put when config name or save message changes — shift=0
+PASS: en: table still has exactly 11 headers
+PASS: user real program-settings.txt untouched (sha256+mtime identical)
+
+SUMMARY [final]: pass=51 fail=0
+LAYOUT STABILITY E2E PASS

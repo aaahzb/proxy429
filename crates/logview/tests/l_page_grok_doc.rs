@@ -936,6 +936,116 @@ fn test_max_flights_default_eight() {
     );
 }
 
+#[test]
+fn test_stream_table_and_chrome_fixed_slots() {
+    let html = lv::LOG_VIEWER_HTML;
+    for want in [
+        "#flights { table-layout:fixed; width:100%; }",
+        "#flights td, #flights th { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+        "#flights tr { height:26px; }",
+        "scrollbar-gutter:stable;",
+        "+labelFlightCells(cells)+",
+        "flex:0 0 128px; width:128px; height:54px;",
+        "function renderCards(d){",
+        "    renderCards(d);",
+        "#curCfg { display:inline-block; width:230px;",
+        "#finishedCapMsg { display:inline-block; width:92px;",
+        "#flightViewSideNote { order:1;",
+        "#flightViewHead > span:last-of-type { position:absolute; right:0;",
+        ".fxT { table-layout:fixed;",
+    ] {
+        assert!(html.contains(want), "fixed-layout wiring missing: {want:?}");
+    }
+
+    let tpos = html.find(r#"<table id="flights">"#).expect("flights table");
+    let c0 = html[tpos..]
+        .find("<colgroup>")
+        .map(|i| i + tpos)
+        .expect("colgroup open");
+    let c1 = html[tpos..]
+        .find("</colgroup>")
+        .map(|i| i + tpos)
+        .expect("colgroup close");
+    let th = html[tpos..]
+        .find("<thead>")
+        .map(|i| i + tpos)
+        .expect("thead");
+    assert!(
+        tpos < c0 && c0 < c1 && c1 < th,
+        "colgroup must sit between <table> and <thead>"
+    );
+    assert_eq!(
+        html[c0..c1].matches("<col ").count(),
+        11,
+        "11 cols expected"
+    );
+    assert!(
+        html.contains("#flights col.flc1 { width:auto; }"),
+        "model column flexes"
+    );
+    for cls in [
+        "flc0", "flc2", "flc3", "flc4", "flc5", "flc6", "flc7", "flc8", "flc9", "flc10",
+    ] {
+        assert!(
+            html.contains(&format!("#flights col.{cls} {{ width:")),
+            "fixed pixel width rule missing for {cls}"
+        );
+    }
+
+    let en = lv::render_log_viewer_en(html);
+    assert!(en.contains(r#"<html lang="en">"#));
+    assert!(en.contains(r#"<colgroup><col class="flc0">"#));
+    assert!(en.contains("html[lang=\"en\"] #flights col.flc5 { width:148px; }"));
+    for h in [
+        "<th>#</th>",
+        "<th>HTTP</th>",
+        "<th>Cache hit</th>",
+        "<th>TTFT</th>",
+    ] {
+        assert!(en.contains(h), "EN header translation broken for {h}");
+    }
+    assert!(
+        !en.contains("<th>状态码</th>"),
+        "ZH status header must be translated in EN"
+    );
+}
+
+#[test]
+fn test_max_show_rows_backfills_finished() {
+    let html = lv::LOG_VIEWER_HTML;
+    assert!(
+        !html.contains("保留完成流: "),
+        "old keep-finished label must be gone"
+    );
+    assert!(
+        html.contains(r#"最多显示: <input id="finishedCapInput""#),
+        "new label wired to finishedCapInput"
+    );
+    assert!(html.contains("var maxShowRows = 15;"));
+    assert!(html.contains("function renderStreams(live, done){"));
+    assert!(html.contains("var keepDone = Math.max(0, n - liveShow.length);"));
+    assert!(html.contains(".slice(0, keepDone)"));
+    assert!(html.contains(
+        "'· 在途 ' + liveShow.length + ' · 完成 ' + doneShow.length + ' · 共 ' + (liveShow.length + doneShow.length) + ' 行'"
+    ));
+    assert!(html.contains("maxShowRows = d.finishedCap;"));
+    assert!(html.contains("if(fcPendingCap !== null){ maxShowRows = fcPendingCap; }"));
+
+    let en = lv::render_log_viewer_en(html);
+    assert!(
+        en.contains(r#"Show at most: <input id="finishedCapInput""#),
+        "EN label must be translated"
+    );
+    assert!(
+        !en.contains("保留完成流"),
+        "no leftover ZH label in EN page"
+    );
+    assert!(
+        !en.contains("Keep finished"),
+        "old EN Keep finished label gone"
+    );
+}
+
 // internal/logview/page_test.go:226-258
 #[test]
 fn test_compaction_console_badge() {
