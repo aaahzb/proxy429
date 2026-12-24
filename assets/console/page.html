@@ -177,7 +177,7 @@
   <div id="proxyNote" style="display:none;margin:-2px 0 8px;color:#d7ba7d;font-size:12px">⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响 <button class="ghost" style="padding:0 6px;font-size:11px" title="本次运行不再显示" onclick="dismissProxyNote()">×</button></div>
   <div class="cards" id="cards"></div>
   <div id="viewerBox">
-    <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="3" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
+    <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="8" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
     <div id="flightViewFrame"><div id="flightView"></div></div>
   </div>
   <div id="streamsBox">
@@ -393,7 +393,7 @@ let cfgPollTimer = null; // 配置页激活时定时轮询配置文件列表，�
 let lastCfgFiles = null; // 上次配置列表签名，未变化跳过重绘避免下拉闪烁
 let selectedFlight = 0; // 当前查看的在途流 id（0=未查看）
 let autoTrack = true; // 勾选时 poll 自动跟踪最新在途流（id 最大=最新），不勾选则用户手选
-let maxFlights = 3; // 自动跟踪多流模式下最多并排显示多少个在途流（最新 N 个），防止太多太细
+let maxFlights = 8; // 自动跟踪多流模式下最多并排显示多少个在途流（最新 N 个），防止太多太细
 let flightViewRaw = false; // 查看区显示模式：false=解析文本，true=原始 SSE
 let flightEnded = false; // 选中的流是否已结束（结束后停止拉取，保留最后内容）
 let flightViewWhat = 'resp'; // 手选单流查看内容四态：'req'=请求体，'resp'=输出[渲染]（SSE 解析成可读文本，默认），'raw'=输出[流式原始]（SSE 原文），'asm'=输出[非流式]（事件流组装成最终 JSON）（仅手选单流可切，「看…」按钮按 请求体→输出[渲染]→输出[流式原始]→输出[非流式] 循环）

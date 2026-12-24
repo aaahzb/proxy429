@@ -1,0 +1,15 @@
+PASS: fresh load default 预览最多 input value and JS maxFlights are both 8 — input=8 js=8
+PASS: ZH label reads 预览最多 N 个 — 预览最多 个
+PASS: with 9 concurrent in-flight streams, default max=8 previews exactly the newest 8 (#2..#9), oldest #1 omitted — cells=[2,3,4,5,6,7,8,9] idText=8 个在途流
+PASS: header count text reports 8 in-flight streams shown — 8 个在途流
+PASS: changing input to 4 immediately limits preview to 4 streams (#6..#9) — [6,7,8,9]
+PASS: lower bound clamps 0 to 1
+PASS: upper bound clamps 99 to 20
+PASS: EN switch reloads page, translates label to Preview at most and defaults to 8 — Preview at most
+PASS: manual override to 3 still works in EN (latest 3 streams #7..#9) — [7,8,9]
+PASS: after page reload default is back to 8 — input=8 js=8
+PASS: zero uncaught JS exceptions during E2E
+PASS: all 9 mock-backed in-flight streams completed with HTTP 200 — [200,200,200,200,200,200,200,200,200]
+
+SUMMARY: pass=12 fail=0
+BROWSER E2E PASS

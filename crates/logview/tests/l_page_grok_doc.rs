@@ -920,6 +920,22 @@ fn test_single_scroll_region() {
     );
 }
 
+#[test]
+fn test_max_flights_default_eight() {
+    assert!(
+        lv::LOG_VIEWER_HTML.contains(r#"id="maxFlightsInput" min="1" max="20" value="8""#),
+        "maxFlightsInput default value must be 8"
+    );
+    assert!(
+        lv::LOG_VIEWER_HTML.contains("let maxFlights = 8;"),
+        "maxFlights JS default must be 8"
+    );
+    assert!(
+        !lv::LOG_VIEWER_HTML.contains("let maxFlights = 3;"),
+        "old default maxFlights = 3 must be gone"
+    );
+}
+
 // internal/logview/page_test.go:226-258
 #[test]
 fn test_compaction_console_badge() {
