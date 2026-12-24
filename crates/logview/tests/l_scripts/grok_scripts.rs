@@ -57,7 +57,6 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     let rc_name = sh::bash_rc_name();
     let block_open = "# >>> proxy429 grok build setup >>>";
     let prompt_open = "# >>> proxy429 grok auto-review prompt type >>>";
-    let prompt_export = "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'";
     let q = "?base=http://127.0.0.1:8081/v1";
 
     let rig = support::new_rig();
@@ -176,12 +175,15 @@ async fn test_grok_script_sh_xai_api_key_lifecycle() {
     );
     assert!(rc2_text.contains("export XAI_API_KEY='sk-real'"));
     assert!(!rc2_text.contains("export XAI_API_KEY='proxy429'"));
-    assert_eq!(
-        rc2_text.matches(prompt_open).count(),
-        1,
-        "auto-review prompt block must be written even when XAI_API_KEY is preset:\n{rc2_text}"
+    assert!(
+        !rc2_text.contains(prompt_open),
+        "install must no longer write prompt-type rc blocks:\n{rc2_text}"
     );
-    assert!(rc2_text.contains(prompt_export));
+    let cfg2 = helpers::read_text(&gh2.join("config.toml"));
+    assert!(
+        cfg2.contains("[auto_mode]") && cfg2.contains(r#"prompt_type = "bare_instructions""#),
+        "install must write [auto_mode] prompt_type into config.toml:\n{cfg2}"
+    );
 
     // 3) user-edited block is left in place by rerun and restore
     let dir3 = tempfile::tempdir().unwrap();
@@ -224,26 +226,19 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
     let stub_holder = tempfile::tempdir().unwrap();
     let (stub_native, _stub_msys) = sh::write_grok_stub(stub_holder.path(), false);
 
-    let prompt_open = "# >>> proxy429 grok auto-review prompt type >>>";
-    let prompt_close = "# <<< proxy429 grok auto-review prompt type <<<";
-    let prompt_export = "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'";
     let base_q = "?base=http%3A%2F%2F127.0.0.1%3A8081%2Fv1&ctx=500000&compact=95";
-    let bash_rc_name = sh::bash_rc_name();
+    let pt_line = r#"prompt_type = "bare_instructions""#;
+    let legacy_open = "# >>> proxy429 grok auto-review prompt type >>>";
+    let legacy_export = "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'";
 
     let rig = support::new_rig();
-    let run = |home: &Path,
-               grok_home: &Path,
-               shell: &str,
-               query: &str,
-               stdin: &[u8],
-               proc_prompt: &str| {
+    let run = |home: &Path, grok_home: &Path, shell: &str, query: &str, stdin: &[u8]| {
         let state = rig.state.clone();
         let home = home.to_path_buf();
         let grok_home = grok_home.to_path_buf();
         let shell = shell.to_string();
         let query = query.to_string();
         let stdin = stdin.to_vec();
-        let proc_prompt = proc_prompt.to_string();
         let stub_native = stub_native.clone();
         async move {
             let body = helpers::bake_body(&state, &format!("/__groksetup.sh{query}")).await;
@@ -261,10 +256,7 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
                     ("GROK_HOME", gh_msys.as_str()),
                     ("SHELL", shell.as_str()),
                     ("XAI_API_KEY", ""),
-                    (
-                        "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE",
-                        proc_prompt.as_str(),
-                    ),
+                    ("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE", "full"),
                 ],
             );
             let out = sh::run_sh_with_stdin(&script_path, &[], &env, None, &stdin, 120)
@@ -280,137 +272,238 @@ async fn test_grok_script_sh_auto_review_prompt_type_lifecycle() {
         }
     };
 
-    // 1) bare_instructions written for cache omitted, cache=0, and cache=1, even when the
-    //    shell already exports full (both in process env and earlier in the rc file).
-    for (idx, (cache_suffix, proc_val)) in [
-        ("", "full"),
-        ("&cache=0", "full"),
-        ("&cache=1", "just_command"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let rc_name = sh::bash_rc_name();
+    let seeds: Vec<(&str, Option<&str>)> = vec![
+        ("fresh-no-config-file", None),
+        ("append-table", Some("[ui]\npermission_mode = \"auto\"\ntheme = \"dark\"\n")),
+        (
+            "rewrite-full-keep-siblings",
+            Some("[auto_mode]\nprompt_type = \"full\"\nclassify_timeout_ms = 45000\n\n[ui]\ntheme = \"dark\"\n"),
+        ),
+        (
+            "insert-into-existing-table-keep-enabled",
+            Some("[auto_mode]\nenabled = false\nreasoning_effort = \"low\"\n\n[ui]\ntheme = \"dark\"\n"),
+        ),
+        (
+            "quoted-prompt-type-key",
+            Some("[auto_mode]\n\"prompt_type\" = 'full'\n"),
+        ),
+        (
+            "top-level-dotted-conflict",
+            Some("auto_mode.prompt_type = \"full\"\n\n[ui]\ntheme = \"dark\"\n"),
+        ),
+    ];
+
+    for (cache_suffix, shell) in [
+        ("", "/bin/bash"),
+        ("&cache=0", "/bin/bash"),
+        ("&cache=1", "/bin/zsh"),
+    ] {
+        for (case_name, seed) in &seeds {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().join("home");
+            let gh = home.join("grokhome");
+            std::fs::create_dir_all(&gh).unwrap();
+            let cfg_path = gh.join("config.toml");
+            if let Some(s) = seed {
+                helpers::write_text(&cfg_path, s);
+            }
+            let rc_path = home.join(rc_name);
+            helpers::write_text(&rc_path, "# user shell line\nexport FOO=1\n");
+
+            let out = run(&home, &gh, shell, &format!("{base_q}{cache_suffix}"), b"").await;
+            let cfg = helpers::read_text(&cfg_path);
+            sh::assert_valid_toml_file(&cfg_path)
+                .await
+                .unwrap_or_else(|e| {
+                    panic!("invalid TOML for {case_name} {cache_suffix}: {e}\n{cfg}")
+                });
+
+            // Install never writes prompt-type env vars or rc blocks, and never creates the legacy marker.
+            assert!(
+                !cfg.contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE"),
+                "env var name leaked into config.toml:\n{cfg}"
+            );
+            assert!(
+                !helpers::read_text(&rc_path).contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE"),
+                "rc file must not get prompt-type export:\n{}",
+                helpers::read_text(&rc_path)
+            );
+            assert!(
+                helpers::read_text(&rc_path).starts_with("# user shell line\nexport FOO=1\n"),
+                "install lost user rc lines"
+            );
+            assert!(
+                !helpers::read_text(&rc_path).contains("proxy429 grok auto-review prompt type"),
+                "rc file must not get prompt-type block"
+            );
+            assert!(
+                !gh.join("backup-proxy429")
+                    .join("auto-review-prompt-type")
+                    .exists(),
+                "install must not write the legacy prompt-type env marker"
+            );
+            assert!(
+                !out.contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) set to"),
+                "install reported setting User env var:\n{out}"
+            );
+
+            if *case_name == "top-level-dotted-conflict" {
+                assert!(
+                    out.contains("Auto-review prompt-type edit skipped"),
+                    "conflict case must warn about skipped prompt-type edit:\n{out}"
+                );
+                assert!(cfg.contains("auto_mode.prompt_type = \"full\""));
+                assert_eq!(
+                    cfg.matches("\n[auto_mode]").count(),
+                    0,
+                    "conflict must not append [auto_mode]:\n{cfg}"
+                );
+                assert!(cfg.contains(r#"xai_api_base_url = "http://127.0.0.1:8081/v1""#));
+            } else {
+                assert_eq!(
+                    cfg.matches("[auto_mode]").count(),
+                    1,
+                    "expected single [auto_mode]:\n{cfg}"
+                );
+                assert_eq!(
+                    cfg.matches(pt_line).count(),
+                    1,
+                    "expected single prompt_type:\n{cfg}"
+                );
+                assert!(
+                    !cfg.contains("prompt_type = \"full\""),
+                    "full prompt_type survived:\n{cfg}"
+                );
+                assert!(cfg.contains("auto_compact_threshold_percent = 95"));
+
+                if *case_name == "rewrite-full-keep-siblings" {
+                    assert!(
+                        out.contains("Rewrote auto_mode.prompt_type"),
+                        "missing rewrite report:\n{out}"
+                    );
+                    assert!(
+                        cfg.contains("classify_timeout_ms = 45000"),
+                        "sibling key lost:\n{cfg}"
+                    );
+                    assert!(
+                        !cfg.contains("enabled = "),
+                        "must not add enabled key:\n{cfg}"
+                    );
+                }
+                if *case_name == "insert-into-existing-table-keep-enabled" {
+                    assert!(
+                        cfg.contains("enabled = false"),
+                        "enabled=false must stay untouched:\n{cfg}"
+                    );
+                    assert!(
+                        cfg.contains("reasoning_effort = \"low\""),
+                        "reasoning_effort lost:\n{cfg}"
+                    );
+                    // prompt_type must belong to [auto_mode], i.e. appear before the [ui] header.
+                    let ia = cfg.find("[auto_mode]").unwrap();
+                    let ip = cfg.find(pt_line).unwrap();
+                    let iu = cfg.find("[ui]").unwrap();
+                    assert!(
+                        ia < ip && ip < iu,
+                        "prompt_type inserted outside [auto_mode]:\n{cfg}"
+                    );
+                }
+                if *case_name == "quoted-prompt-type-key" {
+                    assert!(
+                        !cfg.contains("\"prompt_type\""),
+                        "old quoted key left duplicated:\n{cfg}"
+                    );
+                }
+            }
+
+            // Idempotent rerun (opposite cache flag also keeps bare_instructions).
+            run(&home, &gh, shell, &format!("{base_q}&cache=1"), b"").await;
+            let cfg2 = helpers::read_text(&cfg_path);
+            if *case_name != "top-level-dotted-conflict" {
+                assert_eq!(
+                    cfg2.matches(pt_line).count(),
+                    1,
+                    "rerun duplicated prompt_type:\n{cfg2}"
+                );
+                assert_eq!(
+                    cfg2.matches("[auto_mode]").count(),
+                    1,
+                    "rerun duplicated [auto_mode]:\n{cfg2}"
+                );
+            }
+
+            // Restore returns exact pre-install config bytes (or removes the file when absent).
+            run(&home, &gh, shell, "?action=restore", b"y\n").await;
+            assert!(!gh.join("backup-proxy429").exists());
+            match seed {
+                Some(s) => {
+                    assert_eq!(
+                        helpers::read_text(&cfg_path),
+                        *s,
+                        "restore config bytes mismatch for {case_name}"
+                    );
+                    assert!(!helpers::read_text(&cfg_path).contains("bare_instructions"));
+                }
+                None => {
+                    assert!(
+                        !cfg_path.exists(),
+                        "restore must delete config.toml that did not exist pre-install"
+                    );
+                }
+            }
+            assert_eq!(
+                helpers::read_text(&rc_path),
+                "# user shell line\nexport FOO=1\n",
+                "restore touched user rc lines"
+            );
+        }
+    }
+
+    // Legacy 2.3.0 rc block marker cleanup on restore (pristine removed, edited left alone).
+    for edited_block in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         let gh = home.join("grokhome");
         std::fs::create_dir_all(&gh).unwrap();
-        let rc_path = home.join(bash_rc_name);
-        let seed = "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='full'
-# user line
-";
-        helpers::write_text(&rc_path, seed);
+        run(&home, &gh, "/bin/bash", base_q, b"").await;
 
-        let out = run(
-            &home,
-            &gh,
-            "/bin/bash",
-            &format!("{base_q}{cache_suffix}"),
-            b"",
-            proc_val,
-        )
-        .await;
-        assert!(
-            out.contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=bare_instructions written to"),
-            "install must report bare_instructions write (cache_suffix={cache_suffix}):\n{out}"
+        let rc_path = home.join(".bashrc");
+        let export_line = if edited_block {
+            "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='just_command'"
+        } else {
+            legacy_export
+        };
+        let legacy_block = format!(
+            "{legacy_open}\n{export_line}\n# <<< proxy429 grok auto-review prompt type <<<\n"
         );
-        let rc_text = helpers::read_text(&rc_path);
-        assert_eq!(rc_text.matches(prompt_open).count(), 1, "{rc_text}");
-        assert_eq!(rc_text.matches(prompt_close).count(), 1, "{rc_text}");
-        assert_eq!(rc_text.matches(prompt_export).count(), 1, "{rc_text}");
-        assert!(!rc_text.contains(
-            "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='full'
-# >>> proxy429 grok auto-review"
-        ));
-
-        // Sourcing the rc must leave bare_instructions as the effective value even though
-        // an earlier user line exported 'full'.
-        let rc_msys = sh::msys_forward_path(&rc_path);
-        let eff_env = sh::sh_child_env(&home, &[&stub_native], &[]);
-        let eff = sh::run_sh_c(
-            &format!(". '{rc_msys}' >/dev/null 2>&1; printf '%s' \"$GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE\""),
-            &eff_env,
-            &home,
-            15,
-        )
-        .await;
-        assert_eq!(
-            String::from_utf8_lossy(&eff.stdout),
-            "bare_instructions",
-            "sourced rc must export bare_instructions (case {idx})"
+        helpers::write_text(
+            &rc_path,
+            &format!("# user line\nexport FOO=1\n{legacy_block}"),
         );
-
         let marker = gh.join("backup-proxy429").join("auto-review-prompt-type");
-        assert_eq!(
-            helpers::read_text(&marker),
-            format!("rc_file={}/{bash_rc_name}\n", sh::msys_forward_path(&home))
+        helpers::write_text(
+            &marker,
+            &format!("rc_file={}\n", sh::msys_forward_path(&rc_path)),
         );
 
-        // Rerun is idempotent and still exactly one block.
-        run(
-            &home,
-            &gh,
-            "/bin/bash",
-            &format!("{base_q}{cache_suffix}"),
-            b"",
-            "bare_instructions",
-        )
-        .await;
-        assert_eq!(helpers::read_text(&rc_path).matches(prompt_open).count(), 1);
-
-        // Config itself never receives the env var or a model name from it.
-        let cfg = helpers::read_text(&gh.join("config.toml"));
-        assert!(!cfg.contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE"));
-        assert!(!cfg.contains("bare_instructions"));
-
-        // Restore removes the block cleanly and keeps user lines untouched.
-        run(
-            &home,
-            &gh,
-            "/bin/bash",
-            "?action=restore",
-            b"y\n",
-            "bare_instructions",
-        )
-        .await;
-        assert_eq!(
-            helpers::read_text(&rc_path),
-            seed,
-            "restore must return rc to seed"
-        );
+        run(&home, &gh, "/bin/bash", "?action=restore", b"y\n").await;
+        let rc_after = helpers::read_text(&rc_path);
+        assert!(rc_after.contains("# user line\nexport FOO=1"));
         assert!(!gh.join("backup-proxy429").exists());
+        if edited_block {
+            assert!(
+                rc_after.contains("export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='just_command'"),
+                "edited legacy block must be left alone:\n{rc_after}"
+            );
+        } else {
+            assert!(
+                !rc_after.contains(legacy_open)
+                    && !rc_after.contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE"),
+                "pristine legacy block must be removed:\n{rc_after}"
+            );
+        }
     }
-
-    // 2) Switching shells between runs cleans the pristine block from the old rc.
-    let dir_sw = tempfile::tempdir().unwrap();
-    let home_sw = dir_sw.path().join("home");
-    let gh_sw = home_sw.join("grokhome");
-    std::fs::create_dir_all(&gh_sw).unwrap();
-    run(&home_sw, &gh_sw, "/bin/bash", base_q, b"", "").await;
-    let bashrc = home_sw.join(bash_rc_name);
-    assert!(helpers::read_text(&bashrc).contains(prompt_open));
-    run(&home_sw, &gh_sw, "/bin/zsh", base_q, b"", "").await;
-    assert!(!helpers::read_text(&bashrc).contains(prompt_open));
-    let zshrc = home_sw.join(".zshrc");
-    assert_eq!(helpers::read_text(&zshrc).matches(prompt_open).count(), 1);
-
-    // 3) A user-edited prompt block is left in place on rerun and restore.
-    let dir_ed = tempfile::tempdir().unwrap();
-    let home_ed = dir_ed.path().join("home");
-    let gh_ed = home_ed.join("grokhome");
-    std::fs::create_dir_all(&gh_ed).unwrap();
-    run(&home_ed, &gh_ed, "/bin/bash", base_q, b"", "").await;
-    let rc_ed = home_ed.join(bash_rc_name);
-    let edited = helpers::read_text(&rc_ed).replacen(
-        prompt_export,
-        "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='just_command'",
-        1,
-    );
-    helpers::write_text(&rc_ed, &edited);
-    let out_ed = run(&home_ed, &gh_ed, "/bin/bash", base_q, b"", "").await;
-    assert!(out_ed.contains("edited since installation"), "{out_ed}");
-    run(&home_ed, &gh_ed, "/bin/bash", "?action=restore", b"y\n", "").await;
-    assert!(helpers::read_text(&rc_ed)
-        .contains("export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='just_command'"));
 }
 
 #[tokio::test]
@@ -422,17 +515,22 @@ async fn test_grok_script_ps1_auto_review_prompt_type_irm_lifecycle() {
     let (stub_native, _stub_msys) = sh::write_grok_stub(stub_holder.path(), false);
     let env_name = "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE";
     let base_q = "base=http%3A%2F%2F127.0.0.1%3A8081%2Fv1&ctx=500000&compact=95";
+    let pt_line = r#"prompt_type = "bare_instructions""#;
 
     let rig = support::new_rig();
 
-    // 1) cache=0, cache=1 and omitted cache all persist bare_instructions at User scope via
-    //    the exact `irm ... | iex` flow, and also set it in the running PowerShell session.
+    // 1) cache=0, cache=1 and omitted cache all write [auto_mode] prompt_type in config.toml
+    //    and NEVER touch the User or process environment variable on install.
     for (idx, cache_part) in ["&cache=0", "&cache=1", ""].iter().enumerate() {
         let work = tempfile::tempdir().unwrap();
         let gh = work.path().join("grokhome");
         let env_dir = work.path().join("shim-env");
         std::fs::create_dir_all(&gh).unwrap();
         std::fs::create_dir_all(&env_dir).unwrap();
+        helpers::write_text(
+            &gh.join("config.toml"),
+            "[ui]\npermission_mode = \"auto\"\n",
+        );
 
         let q = format!("/__groksetup.ps1?{base_q}{cache_part}");
         let (out, ok, sess_env) = sh::run_grok_ps1_irm(
@@ -447,27 +545,28 @@ async fn test_grok_script_ps1_auto_review_prompt_type_irm_lifecycle() {
         )
         .await;
         assert!(ok, "ps1 irm install failed (case {idx}):\n{out}");
-        assert_eq!(
-            sh::read_user_env(&env_dir, env_name).as_deref(),
-            Some("bare_instructions"),
-            "{out}"
-        );
+        sh::assert_user_env_unset(&env_dir, env_name);
         assert_eq!(
             sess_env.as_deref(),
-            Some("bare_instructions"),
-            "current session must see bare_instructions immediately: {out}"
-        );
-        assert!(out.contains(
-            "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) set to 'bare_instructions'"
-        ));
-
-        let marker = gh.join("backup-proxy429").join("auto-review-prompt-type");
-        assert_eq!(
-            helpers::read_text(&marker),
-            "had_previous=0\nprevious=\nwrote=bare_instructions\n"
+            Some("full"),
+            "install must not modify current session env var: {out}"
         );
 
-        // Rerun with a different cache flag keeps had_previous=0 (not bare_instructions).
+        let cfg_path = gh.join("config.toml");
+        let cfg = helpers::read_text(&cfg_path);
+        assert_eq!(cfg.matches("[auto_mode]").count(), 1, "{cfg}");
+        assert_eq!(cfg.matches(pt_line).count(), 1, "{cfg}");
+        assert!(cfg.contains("permission_mode = \"auto\""));
+        assert!(
+            out.contains(r#"[auto_mode] prompt_type = "bare_instructions""#),
+            "install report missing [auto_mode] line:\n{out}"
+        );
+        assert!(!gh
+            .join("backup-proxy429")
+            .join("auto-review-prompt-type")
+            .exists());
+
+        // Rerun with another cache flag stays idempotent.
         let q2 = if cache_part.is_empty() {
             format!("/__groksetup.ps1?{base_q}&cache=1")
         } else {
@@ -485,10 +584,15 @@ async fn test_grok_script_ps1_auto_review_prompt_type_irm_lifecycle() {
         )
         .await;
         assert!(ok2, "ps1 rerun failed:\n{out2}");
-        assert!(helpers::read_text(&marker).starts_with("had_previous=0\nprevious=\n"));
+        let cfg2 = helpers::read_text(&cfg_path);
+        assert_eq!(cfg2.matches(pt_line).count(), 1);
+        assert_eq!(cfg2.matches("[auto_mode]").count(), 1);
+        sh::assert_valid_toml_file(&cfg_path)
+            .await
+            .expect("valid TOML after ps1 rerun");
 
-        // Restore removes the User value again.
-        let (out3, _, _) = sh::run_grok_ps1_irm(
+        // Restore puts back exact pre-install config bytes.
+        let (out3, ok3, _) = sh::run_grok_ps1_irm(
             rig.state.clone(),
             work.path(),
             &[&stub_native],
@@ -499,46 +603,24 @@ async fn test_grok_script_ps1_auto_review_prompt_type_irm_lifecycle() {
             "y\n",
         )
         .await;
-        sh::assert_user_env_unset(&env_dir, env_name);
-        assert!(
-            out3.contains("GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) removed again"),
-            "restore output:\n{out3}"
+        assert!(ok3, "restore failed:\n{out3}");
+        assert_eq!(
+            helpers::read_text(&cfg_path),
+            "[ui]\npermission_mode = \"auto\"\n"
         );
         assert!(!gh.join("backup-proxy429").exists());
     }
 
-    // 2) A pre-existing User value is recorded once and restored on restore.
+    // 2) Existing [auto_mode] with prompt_type='full' and sibling keys: rewrite prompt_type only.
     let work2 = tempfile::tempdir().unwrap();
     let gh2 = work2.path().join("grokhome");
     let env_dir2 = work2.path().join("shim-env");
     std::fs::create_dir_all(&gh2).unwrap();
     std::fs::create_dir_all(&env_dir2).unwrap();
-    sh::seed_user_env(&env_dir2, env_name, "no_user_tool_prefix");
+    let seed2 = "[auto_mode]\nenabled = false\nprompt_type = 'full'\nclassify_timeout_ms = 12000\n";
+    helpers::write_text(&gh2.join("config.toml"), seed2);
 
-    let (out_b, ok_b, sess_b) = sh::run_grok_ps1_irm(
-        rig.state.clone(),
-        work2.path(),
-        &[&stub_native],
-        &gh2,
-        &env_dir2,
-        &format!("/__groksetup.ps1?{base_q}&cache=1"),
-        None,
-        "",
-    )
-    .await;
-    assert!(ok_b, "{out_b}");
-    assert_eq!(
-        sh::read_user_env(&env_dir2, env_name).as_deref(),
-        Some("bare_instructions")
-    );
-    assert_eq!(sess_b.as_deref(), Some("bare_instructions"));
-    assert!(
-        helpers::read_text(&gh2.join("backup-proxy429").join("auto-review-prompt-type"))
-            .contains("had_previous=1\nprevious=no_user_tool_prefix\n")
-    );
-
-    // Rerun keeps the first prior value, then restore brings it back.
-    let (_, ok_b2, _) = sh::run_grok_ps1_irm(
+    let (out_b, ok_b, _) = sh::run_grok_ps1_irm(
         rig.state.clone(),
         work2.path(),
         &[&stub_native],
@@ -549,58 +631,77 @@ async fn test_grok_script_ps1_auto_review_prompt_type_irm_lifecycle() {
         "",
     )
     .await;
-    assert!(ok_b2);
-    sh::assert_user_env(&env_dir2, env_name, "bare_instructions");
+    assert!(ok_b, "{out_b}");
+    assert!(out_b.contains("Rewrote auto_mode.prompt_type"), "{out_b}");
+    let cfg_b = helpers::read_text(&gh2.join("config.toml"));
+    assert!(cfg_b.contains("enabled = false") && cfg_b.contains("classify_timeout_ms = 12000"));
+    assert_eq!(cfg_b.matches(pt_line).count(), 1);
+    sh::assert_valid_toml_file(&gh2.join("config.toml"))
+        .await
+        .expect("valid TOML");
 
-    let (out_b3, _, sess_b3) = sh::run_grok_ps1_irm(
-        rig.state.clone(),
-        work2.path(),
-        &[&stub_native],
-        &gh2,
-        &env_dir2,
-        "/__groksetup.ps1?action=restore",
-        None,
-        "y\n",
-    )
-    .await;
-    sh::assert_user_env(&env_dir2, env_name, "no_user_tool_prefix");
-    assert_eq!(sess_b3.as_deref(), Some("no_user_tool_prefix"));
-    assert!(
-        out_b3.contains("restored to its pre-install value 'no_user_tool_prefix'"),
-        "{out_b3}"
-    );
+    // 3) Legacy 2.3.0 User env marker cleanup on restore (had_previous=0 -> removed;
+    //    had_previous=1 -> restored prior value; changed value -> left alone).
+    for (marker_body, prior_user, expected_after) in [
+        (
+            "had_previous=0\nprevious=\nwrote=bare_instructions\n",
+            Some("bare_instructions"),
+            None,
+        ),
+        (
+            "had_previous=1\nprevious=no_user_tool_prefix\nwrote=bare_instructions\n",
+            Some("bare_instructions"),
+            Some("no_user_tool_prefix"),
+        ),
+        (
+            "had_previous=0\nprevious=\nwrote=bare_instructions\n",
+            Some("just_command"),
+            Some("just_command"),
+        ),
+    ] {
+        // Fresh backup directory from a new install, then plant the legacy marker + User env.
+        let work3 = tempfile::tempdir().unwrap();
+        let gh3 = work3.path().join("grokhome");
+        let env_dir3 = work3.path().join("shim-env");
+        std::fs::create_dir_all(&gh3).unwrap();
+        std::fs::create_dir_all(&env_dir3).unwrap();
+        let (_, ok3i, _) = sh::run_grok_ps1_irm(
+            rig.state.clone(),
+            work3.path(),
+            &[&stub_native],
+            &gh3,
+            &env_dir3,
+            &format!("/__groksetup.ps1?{base_q}"),
+            None,
+            "",
+        )
+        .await;
+        assert!(ok3i);
+        if let Some(pu) = prior_user {
+            sh::seed_user_env(&env_dir3, env_name, pu);
+        }
+        helpers::write_text(
+            &gh3.join("backup-proxy429").join("auto-review-prompt-type"),
+            marker_body,
+        );
 
-    // 3) A value the user changes after installation is left alone by restore.
-    sh::seed_user_env(&env_dir2, env_name, "just_command");
-    // Reinstall fresh backup dir first so restore has a marker.
-    let _ = sh::run_grok_ps1_irm(
-        rig.state.clone(),
-        work2.path(),
-        &[&stub_native],
-        &gh2,
-        &env_dir2,
-        &format!("/__groksetup.ps1?{base_q}"),
-        None,
-        "",
-    )
-    .await;
-    sh::seed_user_env(&env_dir2, env_name, "just_command");
-    let (out_c, _, _) = sh::run_grok_ps1_irm(
-        rig.state.clone(),
-        work2.path(),
-        &[&stub_native],
-        &gh2,
-        &env_dir2,
-        "/__groksetup.ps1?action=restore",
-        None,
-        "y\n",
-    )
-    .await;
-    sh::assert_user_env(&env_dir2, env_name, "just_command");
-    assert!(
-        out_c.contains("changed since installation; left in place"),
-        "{out_c}"
-    );
+        let (out_r, ok_r, _) = sh::run_grok_ps1_irm(
+            rig.state.clone(),
+            work3.path(),
+            &[&stub_native],
+            &gh3,
+            &env_dir3,
+            "/__groksetup.ps1?action=restore",
+            None,
+            "y\n",
+        )
+        .await;
+        assert!(ok_r, "legacy cleanup restore failed:\n{out_r}");
+        match expected_after {
+            None => sh::assert_user_env_unset(&env_dir3, env_name),
+            Some(want) => sh::assert_user_env(&env_dir3, env_name, want),
+        }
+    }
 }
 
 #[tokio::test]

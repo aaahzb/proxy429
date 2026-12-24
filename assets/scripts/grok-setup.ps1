@@ -71,24 +71,28 @@ already defines compaction.pruning implicitly (a top-level dotted key naming
 the table itself, or an inline table) cannot take an explicit table header; the
 script warns and skips that one edit instead of writing invalid TOML.
 
-Auto-review prompt type (environment, independent of cache-friendly):
-On every install - with cache-friendly on, off, or unset - the script sets the
-User environment variable GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE to
-bare_instructions (and sets it in the current PowerShell process too). Grok's
+Auto-review prompt type ([auto_mode] prompt_type, independent of cache-friendly):
+On every install - with cache-friendly on, off, or unset - the script writes
+[auto_mode] prompt_type = "bare_instructions" into config.toml (an existing
+prompt_type key is rewritten in place; an existing [auto_mode] table without
+it gains the key; sibling keys such as enabled are left untouched). Grok's
 default review prompt (full) appends the whole recent conversation and past
 permission decisions to every permission-check request, which can grow to
-hundreds of thousands of tokens; bare_instructions sends only Grok's review
-rules (plus any custom review prompt) and the proposed action, so review
-requests stay small. AGENTS.md project instructions and past decisions are
-not sent in this mode either, so a destructive command that is only justified
-by an earlier user message is more likely to ask you instead of being
-auto-allowed (a review failure also falls back to asking). The User value
-from before the first install is recorded in auto-review-prompt-type inside
-the backup directory; restore puts it back (or removes the variable when none
-was set) only while the current User value is still bare_instructions - a
-value you changed yourself afterwards is left alone. Fully quit and restart
-Grok after installing or restoring so its background review process inherits
-the variable.
+hundreds of thousands of tokens and trip Grok's local context-window check;
+bare_instructions sends only Grok's review rules (plus any custom review
+prompt) and the proposed action, so review requests stay small. AGENTS.md
+project instructions and past decisions are not sent in this mode either, so
+a destructive command justified only by an earlier user message is more
+likely to ask you instead of being auto-allowed (a review failure also falls
+back to asking). Because prompt_type lives in config.toml, restore undoes it
+together with the config.toml backup restore. Earlier 2.3.0 script versions
+wrote the User environment variable GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE
+instead; Grok's launcher overrides that variable from config.toml, so this
+version no longer writes it on install. Restore still cleans up a User
+environment value recorded by an older version's auto-review-prompt-type
+marker when the current value is unchanged. Fully quit Grok and its
+background service, then start Grok again for this to take effect
+(prompt_type applies when Grok's background review service starts).
 #>
 
 # ============================================================================
@@ -110,7 +114,7 @@ the variable.
 # swallowed by the try/catch at the entry point; ErrorActionPreference / StrictMode
 # are only set inside entry functions, to avoid polluting the user session.
 
-$SCRIPT_VERSION   = '2.3.0'
+$SCRIPT_VERSION   = '2.4.0'
 $DEFAULT_BASE_URL = 'http://127.0.0.1:8081/v1'
 $DEFAULT_CTX      = 500000
 $DEFAULT_COMPACT  = 95
@@ -401,36 +405,13 @@ function Read-BackupModelsKeys {
     return $vals
 }
 
-# ---------------------------------------------------------------- auto-review prompt type
+# ---------------------------------------------------------------- legacy prompt-type env cleanup
 
-# Sets GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=bare_instructions at User scope
-# (and in this process) on every install, regardless of cache-friendly or
-# XAI_API_KEY. The first run records the prior User value in $PromptTypeMarker
-# so restore can put it back; reruns keep that first record.
-function Write-AutoReviewPromptType {
-    try {
-        if (-not (Test-Path -LiteralPath $PromptTypeMarker)) {
-            $prev = [Environment]::GetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', 'User')
-            $hadPrev = if ($null -ne $prev -and $prev -ne '') { '1' } else { '0' }
-            $prevLine = if ($hadPrev -eq '1') { ($prev -replace "[`r`n]", '') } else { '' }
-            $utf8 = New-Object System.Text.UTF8Encoding($false)
-            $content = "had_previous=$hadPrev`nprevious=$prevLine`nwrote=$AUTO_PROMPT_TYPE`n"
-            $tmp = Join-Path $BackupDir ('auto-review-prompt-type.tmp.' + $PID)
-            [System.IO.File]::WriteAllText($tmp, $content, $utf8)
-            Move-Item -LiteralPath $tmp -Destination $PromptTypeMarker -Force
-        }
-        [Environment]::SetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', $AUTO_PROMPT_TYPE, 'User')
-        $env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE = $AUTO_PROMPT_TYPE
-        Write-Ok "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE (User environment) set to '$AUTO_PROMPT_TYPE' (auto-review omits the recent conversation)"
-    } catch {
-        Write-Warn2 "Could not persist GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE; set it before starting Grok: `$env:GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='$AUTO_PROMPT_TYPE'"
-    }
-}
-
-# Undoes Write-AutoReviewPromptType when the marker exists: restores the
+# Legacy cleanup for backups made by script version 2.3.0, which persisted
+# GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE in the User environment instead of
+# config.toml. When auto-review-prompt-type is present, restores the recorded
 # pre-install User value (or removes the variable) only while the current User
-# value is still the bare_instructions value this script wrote. A value the
-# user changed afterwards is left alone.
+# value is still bare_instructions. A value the user changed is left alone.
 function Restore-AutoReviewPromptType {
     if (-not (Test-Path -LiteralPath $PromptTypeMarker)) { return }
     $hadPrev = '0'
@@ -531,8 +512,9 @@ function Invoke-Proxy429Restore {
         }
     }
 
-    # Put GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE back to its pre-install User
-    # value (only while unchanged); older backups without the marker are left as is.
+    # config.toml (including [auto_mode].prompt_type) was already restored above.
+    # Also clean up a legacy 2.3.0 User environment value only when its marker exists
+    # and the value was not changed afterwards.
     try {
         Restore-AutoReviewPromptType
     } catch {
@@ -544,7 +526,7 @@ function Invoke-Proxy429Restore {
     Write-Host ''
     Write-Ok 'Restore complete; Grok config is back to its pre-install state.'
     Write-Host ''
-    Write-Warn2 'Fully quit and restart Grok for this to take effect (config.toml and environment variables are read at startup)'
+    Write-Warn2 'Fully quit Grok and its background service, then start Grok again for this to take effect (config.toml is read at startup)'
 }
 
 # ---------------------------------------------------------------- install / update
@@ -690,6 +672,11 @@ function Invoke-Proxy429Install {
     $sessionFound = $false
     $seenAutoCompact = $false
     $sessionConflict = ''   # non-empty: the config defines session implicitly; appending would be invalid TOML
+    # auto-review prompt type: [auto_mode] prompt_type = "bare_instructions"
+    $inAutoMode = $false
+    $autoModeFound = $false
+    $seenPromptType = $false
+    $autoModeConflict = ''   # non-empty: the config defines auto_mode implicitly; appending would be invalid TOML
     # per-model context windows: [model."<id>"] context_window for each enumerated id
     $inModelTable = $false
     $inModelWindow = ''     # enumerated id of the [model."<id>"] table being scanned
@@ -726,6 +713,13 @@ function Invoke-Proxy429Install {
                 $Report.Add("Added session.auto_compact_threshold_percent = $($script:CompactPercent)")
             }
         }
+        if ($inAutoMode) {
+            if (-not $seenPromptType) {
+                $Out.Add('prompt_type = "bare_instructions"')
+                $seenPromptType = $true
+                $Report.Add('Added auto_mode.prompt_type = "bare_instructions"')
+            }
+        }
         if ($inModelWindow -ne '') {
             if (-not $seenContextWindow) {
                 $Out.Add("context_window = $($script:CtxWindow)")
@@ -750,6 +744,7 @@ function Invoke-Proxy429Install {
             $inCompaction = $false
             $inPruning = $false
             $inSession = $false
+            $inAutoMode = $false
             $inModelTable = $false
             $inModelWindow = ''
             $rawHdr = $trimmed
@@ -798,6 +793,10 @@ function Invoke-Proxy429Install {
                 $inSession = $true
                 $sessionFound = $true
                 $seenAutoCompact = $false
+            } elseif ($hdr -ceq 'auto_mode') {
+                $inAutoMode = $true
+                $autoModeFound = $true
+                $seenPromptType = $false
             } elseif ($hdr -ceq 'model') {
                 $inModelTable = $true
             }
@@ -839,6 +838,9 @@ function Invoke-Proxy429Install {
             $topPath = Get-TomlKeyPath $trimmed
             if ($topPath -cmatch '^session(\.|$)') {
                 $sessionConflict = "config.toml defines '$trimmed' before any table header, which makes an explicit [session] table invalid TOML"
+            }
+            if ($topPath -cmatch '^auto_mode(\.|$)') {
+                $autoModeConflict = "config.toml defines '$trimmed' before any table header, which makes an explicit [auto_mode] table invalid TOML"
             }
             if ($topPath -ceq 'model') {
                 foreach ($id in $ModelIds) {
@@ -968,6 +970,19 @@ function Invoke-Proxy429Install {
                 continue
             }
         }
+        if ($inAutoMode -and -not $script:MlState -and $script:Depth -eq 0) {
+            $k = Get-TomlKey $line
+            if ($k -ceq 'prompt_type') {
+                $oldv = Get-TomlValue $trimmed
+                $newv = '"bare_instructions"'
+                Consume-Block
+                $Out.Add("prompt_type = $newv")
+                $seenPromptType = $true
+                if ($oldv -ne $newv) { $Report.Add("Rewrote auto_mode.prompt_type: $(Format-Val $oldv) -> $newv") }
+                else { $Report.Add("Kept auto_mode.prompt_type = $newv") }
+                continue
+            }
+        }
 
         if ($inModelWindow -ne '' -and -not $script:MlState -and $script:Depth -eq 0) {
             $k = Get-TomlKey $line
@@ -988,7 +1003,7 @@ function Invoke-Proxy429Install {
         $script:idx++
     }
 
-    if ($inEndpoints -or $inFeatures -or $inPruning -or $inSession -or $inModelWindow -ne '') { Flush-SectionKeys }
+    if ($inEndpoints -or $inFeatures -or $inPruning -or $inSession -or $inAutoMode -or $inModelWindow -ne '') { Flush-SectionKeys }
 
     # cache=0: undo the cache-friendly edit a previous run made. Only the value this script writes is
     # touched (a user's own retained survives), and the header goes only when the table would be left
@@ -1094,6 +1109,20 @@ function Invoke-Proxy429Install {
         }
     }
 
+    # Auto-review prompt type: [auto_mode] prompt_type = "bare_instructions".
+    # Written on every install, independent of cache-friendly. Restore reverts it
+    # together with config.toml from the pre-install backup.
+    if (-not $autoModeFound) {
+        if ($autoModeConflict -ne '') {
+            Write-Warn2 "Auto-review prompt-type edit skipped: $autoModeConflict. Fix the config and re-run if you want it."
+        } else {
+            $Out.Add('')
+            $Out.Add('[auto_mode]')
+            $Out.Add('prompt_type = "bare_instructions"')
+            $Report.Add('Added [auto_mode] prompt_type = "bare_instructions" (auto-review omits the recent conversation)')
+        }
+    }
+
     # Per-model context windows for every enumerated built-in id: existing
     # [model."<id>"] tables were rewritten in the scan; missing ones are appended
     # as explicit quoted headers (a bare model.grok-4.6 would be a nested table,
@@ -1151,6 +1180,9 @@ function Invoke-Proxy429Install {
     if ($sessionFound -or $sessionConflict -eq '') {
         Write-Dim  "  [session] auto_compact_threshold_percent = $($script:CompactPercent) (compact at this percentage of a model's context window)"
     }
+    if ($autoModeFound -or $autoModeConflict -eq '') {
+        Write-Dim  '  [auto_mode] prompt_type = "bare_instructions" (Auto permission review omits the recent conversation)'
+    }
     if ($CacheRemoved -eq 'table') {
         Write-Dim  '  [compaction.pruning] removed (cache-friendly off; the table held only retained)'
     } elseif ($CacheRemoved -eq 'key') {
@@ -1191,11 +1223,9 @@ function Invoke-Proxy429Install {
         Write-Dim 'XAI_API_KEY already set; left unchanged'
     }
 
-    # ---- auto-review prompt type: always bare_instructions, with cache=0, cache=1 or no cache parameter
+    # [auto_mode] prompt_type was written into config.toml above; no environment variable is needed.
     Write-Host ''
-    Write-AutoReviewPromptType
-    Write-Host ''
-    Write-Warn2 'Fully quit and restart Grok for this to take effect (config.toml and environment variables are read at startup)'
+    Write-Warn2 'Fully quit Grok and its background service, then start Grok again for this to take effect (config.toml and prompt_type are read by Grok and its background review service at startup)'
 }
 
 # ---------------------------------------------------------------- menu + entry

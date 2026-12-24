@@ -214,10 +214,12 @@ fn test_grok_setup_ps1_markers() {
         r#"$Out.Add("[model.`"$id`"]")"#,
         "$Out.Add(\"context_window = $($script:CtxWindow)\")",
         "-ceq 'context_window'",
-        "$AUTO_PROMPT_TYPE = 'bare_instructions'",
-        "function Write-AutoReviewPromptType {",
-        "function Restore-AutoReviewPromptType {",
-        "Write-AutoReviewPromptType",
+        "$Out.Add('[auto_mode]')",
+        r#"$Out.Add('prompt_type = "bare_instructions"')"#,
+        "$Out.Add(\"prompt_type = $newv\")",
+        "$inAutoMode",
+        "$autoModeConflict",
+        "Rewrote auto_mode.prompt_type",
         "Restore-AutoReviewPromptType",
     ];
     for marker in markers {
@@ -237,6 +239,8 @@ fn test_grok_setup_ps1_markers() {
         "api_backend",
         "supports_backend_search",
         "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', 'full'",
+        "function Write-AutoReviewPromptType",
+        "SetEnvironmentVariable('GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE', $AUTO_PROMPT_TYPE",
     ];
     for b in banned {
         assert!(
@@ -284,10 +288,11 @@ fn test_grok_setup_sh_markers() {
         "out_add \"auto_compact_threshold_percent = $COMPACT_PERCENT\"",
         "out_add \"[model.\\\"$id\\\"]\"",
         "out_add \"context_window = $CTX_WINDOW\"",
-        "AUTO_PROMPT_TYPE='bare_instructions'",
-        "persist_auto_review_prompt_type()",
+        "out_add '[auto_mode]'",
+        r#"out_add 'prompt_type = "bare_instructions"'"#,
+        "AUTO_MODE_CONFLICT",
+        "Rewrote auto_mode.prompt_type",
         "restore_auto_review_prompt_block()",
-        "PROMPT_MARKER=\"$BACKUP_DIR/auto-review-prompt-type\"",
     ];
     for marker in markers {
         assert!(
@@ -307,6 +312,7 @@ fn test_grok_setup_sh_markers() {
         "supports_backend_search",
         "export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='full'",
         r#"export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE="full""#,
+        "persist_auto_review_prompt_type",
     ];
     for b in banned {
         assert!(

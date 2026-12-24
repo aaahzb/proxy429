@@ -61,27 +61,28 @@
 # in xai-api-key-created; restore removes the block again, but only while it
 # still carries the placeholder line - a block the user edited stays.
 #
-# Auto-review prompt type (environment, independent of cache-friendly):
-# On every install - with cache-friendly on, off, or unset - the script also
-# writes this marked block into the shell startup file (even when
-# GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE or XAI_API_KEY is already set):
-#
-#   # >>> proxy429 grok auto-review prompt type >>>
-#   export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='bare_instructions'
-#   # <<< proxy429 grok auto-review prompt type <<<
-#
-# Grok's default review prompt (full) appends the whole recent conversation
-# and past permission decisions to every permission-check request, which can
-# grow to hundreds of thousands of tokens; bare_instructions sends only Grok's
-# review rules (plus any custom review prompt) and the proposed action, so
-# review requests stay small. AGENTS.md project instructions and past
-# decisions are not sent in this mode either, so a destructive command that is
-# only justified by an earlier user message is more likely to ask you instead
-# of being auto-allowed (a review failure also falls back to asking). The
-# backup directory records the rc file in auto-review-prompt-type; restore
-# removes the block again while it still carries exactly this export line (an
-# edited block is left alone). Open a new terminal and fully quit/restart Grok
-# so its background review process inherits the variable.
+# Auto-review prompt type ([auto_mode] prompt_type, independent of cache-friendly):
+# On every install - with cache-friendly on, off, or unset - the script writes
+# [auto_mode] prompt_type = "bare_instructions" into config.toml (an existing
+# prompt_type key is rewritten in place; an existing [auto_mode] table without
+# it gains the key; sibling keys such as enabled are left untouched). Grok's
+# default review prompt (full) appends the whole recent conversation and past
+# permission decisions to every permission-check request, which can grow to
+# hundreds of thousands of tokens and trip Grok's local context-window check;
+# bare_instructions sends only Grok's review rules (plus any custom review
+# prompt) and the proposed action, so review requests stay small. AGENTS.md
+# project instructions and past decisions are not sent in this mode either, so
+# a destructive command justified only by an earlier user message is more
+# likely to ask you instead of being auto-allowed (a review failure also falls
+# back to asking). Because prompt_type lives in config.toml, restore undoes it
+# together with the config.toml backup restore. Earlier 2.3.0 script versions
+# wrote a marked rc block exporting GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE
+# instead; Grok's launcher overrides that variable from config.toml, so this
+# version no longer writes that block on install. Restore still removes a
+# pristine legacy rc block when an older version's auto-review-prompt-type
+# marker is present. Fully quit Grok and its background service, then start
+# Grok again for this to take effect (prompt_type applies when Grok's
+# background review service starts).
 #
 # Any [endpoints] models_base_url (including one left behind by earlier versions
 # of this script, or one written by hand) is removed: its mere presence makes
@@ -131,7 +132,7 @@ set -uo pipefail
 
 trap 'printf "\nCancelled.\n"; exit 130' INT
 
-SCRIPT_VERSION='2.3.0'
+SCRIPT_VERSION='2.4.0'
 DEFAULT_BASE_URL='http://127.0.0.1:8081/v1'
 DEFAULT_CTX='500000'
 DEFAULT_COMPACT='95'
@@ -420,8 +421,12 @@ restore_api_key_block() {
   fi
 }
 
-# ---------------------------------------------------------------- shell rc block (auto-review prompt type)
+# ---------------------------------------------------------------- legacy rc block cleanup (auto-review prompt type)
 
+# Version 2.3.0 wrote a separate rc export block for GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE
+# and recorded its rc path in auto-review-prompt-type. That variable is overridden by
+# Grok's launcher from config.toml [auto_mode].prompt_type, which 2.4.0 writes instead.
+# Restore-only: these helpers clean up a legacy block left by 2.3.0 when pristine.
 PROMPT_BLOCK_OPEN='# >>> proxy429 grok auto-review prompt type >>>'
 PROMPT_BLOCK_CLOSE='# <<< proxy429 grok auto-review prompt type <<<'
 PROMPT_EXPORT_LINE="export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE='$AUTO_PROMPT_TYPE'"
@@ -449,80 +454,6 @@ _strip_prompt_block() {
              { print }
     END      { if (skip && buf != "") printf "%s", buf }
   ' "$1"
-}
-
-_write_prompt_block() {
-  local rc="$1" rw tmp
-  rw=$(_resolve_path "$rc")
-  tmp="$rw.proxy429-tmp.$$"
-  if [ -f "$rc" ]; then
-    _strip_prompt_block "$rc" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
-  else
-    : > "$tmp" || return 1
-  fi
-  if [ -s "$tmp" ] && [ -n "$(tail -c 1 "$tmp" 2>/dev/null)" ]; then
-    printf '\n' >> "$tmp" || { rm -f "$tmp"; return 1; }
-  fi
-  {
-    printf '%s\n' "$PROMPT_BLOCK_OPEN"
-    printf '%s\n' "$PROMPT_EXPORT_LINE"
-    printf '%s\n' "$PROMPT_BLOCK_CLOSE"
-  } >> "$tmp" || { rm -f "$tmp"; return 1; }
-  mv -f "$tmp" "$rw" || { rm -f "$tmp"; return 1; }
-  [ "$(grep -cF "$PROMPT_BLOCK_OPEN" "$rc" 2>/dev/null)" = '1' ]
-}
-
-# Always writes bare_instructions, even when the variable is already set in
-# the environment and regardless of the cache-friendly option. The rc path is
-# recorded for restore. Only an rc block the user edited by hand is left alone.
-persist_auto_review_prompt_type() {
-  export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE="$AUTO_PROMPT_TYPE"
-
-  if [ -z "${HOME:-}" ]; then
-    warn 'HOME is not set; cannot persist GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE to a shell startup file.'
-    dim "  export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE"
-    return 0
-  fi
-
-  local rc='' old_rc=''
-  rc=$(_rc_file)
-  mkdir -p "$(dirname "$rc")" 2>/dev/null
-
-  if [ -f "$PROMPT_MARKER" ]; then
-    old_rc=$(sed -n 's/^rc_file=//p' "$PROMPT_MARKER" | head -n 1)
-    if [ -n "$old_rc" ] && [ "$old_rc" != "$rc" ] && _has_prompt_block "$old_rc" && _prompt_block_pristine "$old_rc"; then
-      local orw='' otmp=''
-      orw=$(_resolve_path "$old_rc")
-      otmp="$orw.proxy429-tmp.$$"
-      if _strip_prompt_block "$old_rc" > "$otmp" 2>/dev/null && mv -f "$otmp" "$orw"; then
-        ok "Removed the previous GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $old_rc (shell changed)"
-      else
-        rm -f "$otmp"
-        warn "Could not remove the previous GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $old_rc; leaving it alone."
-      fi
-    fi
-  fi
-
-  if _has_prompt_block "$rc" && ! _prompt_block_pristine "$rc"; then
-    warn "The proxy429 GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block in $rc has been edited since installation; left in place."
-    dim "  Set it yourself in $rc: export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE"
-    return 0
-  fi
-
-  if ! _write_prompt_block "$rc"; then
-    warn "Could not write GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE to $rc; set it before starting Grok:"
-    dim "  export GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE"
-    return 0
-  fi
-
-  local marker_tmp="$PROMPT_MARKER.tmp.$$"
-  if printf 'rc_file=%s\n' "$rc" > "$marker_tmp" && mv -f "$marker_tmp" "$PROMPT_MARKER"; then
-    ok "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE=$AUTO_PROMPT_TYPE written to $rc (auto-review omits the recent conversation)"
-  else
-    rm -f "$marker_tmp"
-    warn "GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE was written to $rc but the restore marker could not be saved; remove the marked block by hand if you restore."
-  fi
-  dim "  New terminals pick it up automatically; fully quit and restart Grok for its background review to see it."
 }
 
 restore_auto_review_prompt_block() {
@@ -795,7 +726,7 @@ Nothing to restore - this script was probably never run, or was already restored
   if [ "$had_prompt_marker" -eq 1 ]; then
     local prompt_label="$prompt_rc"
     [ -n "$prompt_label" ] || prompt_label='the shell startup file'
-    info "  $n. Remove the GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE block from $prompt_label (only while it still carries $AUTO_PROMPT_TYPE)"; n=$((n+1))
+    info "  $n. Remove the legacy GROK_AGENT_HOST_AUTO_MODE_PROMPT_TYPE rc block from $prompt_label (only while unchanged)"; n=$((n+1))
   fi
   info "  $n. Delete backup directory $BACKUP_DIR"
   info ''
@@ -836,10 +767,10 @@ Nothing to restore - this script was probably never run, or was already restored
   info ''
   ok 'Restore complete; Grok config is back to its pre-install state.'
   if [ -n "$key_rc" ] || [ "$had_prompt_marker" -eq 1 ]; then
-    dim 'Open a new terminal (or source the rc file) for shell environment changes to take effect.'
+    dim 'Open a new terminal (or source the rc file) for XAI_API_KEY changes to take effect.'
   fi
   info ''
-  warn 'Fully quit and restart Grok for this to take effect (config.toml and shell environment are read at startup)'
+  warn 'Fully quit Grok and its background service, then start Grok again for this to take effect (config.toml and prompt_type are read at startup)'
   exit 0
 }
 
@@ -1034,6 +965,12 @@ do_install() {
   SEEN_AUTOCOMPACT=0
   SESSION_CONFLICT=''   # non-empty: the config defines session implicitly; appending would be invalid TOML
   SESSION_WARN=''
+  # auto-review prompt type: [auto_mode] prompt_type = "bare_instructions"
+  IN_AUTO_MODE=0
+  AUTO_MODE_FOUND=0
+  SEEN_PROMPT_TYPE=0
+  AUTO_MODE_CONFLICT=''   # non-empty: the config defines auto_mode implicitly; appending would be invalid TOML
+  AUTO_PROMPT_WARN=''
   # per-model context windows: [model."<id>"] context_window for each enumerated id
   IN_MODEL_TABLE=0
   IN_MODEL_WINDOW=''    # enumerated id of the [model."<id>"] table being scanned
@@ -1069,6 +1006,11 @@ do_install() {
       SEEN_AUTOCOMPACT=1
       rep_add "Added session.auto_compact_threshold_percent = $COMPACT_PERCENT"
     fi
+    if [ "$IN_AUTO_MODE" -eq 1 ] && [ "$SEEN_PROMPT_TYPE" -eq 0 ]; then
+      out_add 'prompt_type = "bare_instructions"'
+      SEEN_PROMPT_TYPE=1
+      rep_add 'Added auto_mode.prompt_type = "bare_instructions"'
+    fi
     if [ -n "$IN_MODEL_WINDOW" ] && [ "$SEEN_CONTEXT_WINDOW" -eq 0 ]; then
       out_add "context_window = $CTX_WINDOW"
       SEEN_CONTEXT_WINDOW=1
@@ -1095,6 +1037,7 @@ do_install() {
       IN_COMPACTION=0
       IN_PRUNING=0
       IN_SESSION=0
+      IN_AUTO_MODE=0
       IN_MODEL_TABLE=0
       IN_MODEL_WINDOW=''
       raw_hdr="$trimmed"
@@ -1150,6 +1093,10 @@ do_install() {
         IN_SESSION=1
         SESSION_FOUND=1
         SEEN_AUTOCOMPACT=0
+      elif [ "$hdr" = 'auto_mode' ]; then
+        IN_AUTO_MODE=1
+        AUTO_MODE_FOUND=1
+        SEEN_PROMPT_TYPE=0
       elif [ "$hdr" = 'model' ]; then
         IN_MODEL_TABLE=1
       fi
@@ -1198,6 +1145,10 @@ do_install() {
       case "$_tp" in
         session|session.*)
           SESSION_CONFLICT="config.toml defines '$trimmed' before any table header, which makes an explicit [session] table invalid TOML" ;;
+      esac
+      case "$_tp" in
+        auto_mode|auto_mode.*)
+          AUTO_MODE_CONFLICT="config.toml defines '$trimmed' before any table header, which makes an explicit [auto_mode] table invalid TOML" ;;
       esac
       if [ "$_tp" = 'model' ]; then
         for id in $MODEL_IDS; do
@@ -1349,6 +1300,24 @@ do_install() {
             rep_add "Rewrote session.auto_compact_threshold_percent: $(truncate_val "$oldv") -> $newv"
           else
             rep_add "Kept session.auto_compact_threshold_percent = $newv"
+          fi
+          continue
+          ;;
+      esac
+    fi
+    if [ "$IN_AUTO_MODE" -eq 1 ] && [ -z "$_mlstate" ] && [ "$_depth" -eq 0 ]; then
+      k=$(_key_of "$line")
+      case "$k" in
+        prompt_type)
+          oldv=$(_val_of "$trimmed")
+          newv='"bare_instructions"'
+          consume_block
+          out_add "prompt_type = $newv"
+          SEEN_PROMPT_TYPE=1
+          if [ "$oldv" != "$newv" ]; then
+            rep_add "Rewrote auto_mode.prompt_type: $(truncate_val "$oldv") -> $newv"
+          else
+            rep_add "Kept auto_mode.prompt_type = $newv"
           fi
           continue
           ;;
@@ -1507,6 +1476,20 @@ do_install() {
     fi
   fi
 
+  # Auto-review prompt type: [auto_mode] prompt_type = "bare_instructions".
+  # Written on every install, independent of cache-friendly. Restore reverts it
+  # together with config.toml from the pre-install backup.
+  if [ "$AUTO_MODE_FOUND" -eq 0 ]; then
+    if [ -n "$AUTO_MODE_CONFLICT" ]; then
+      AUTO_PROMPT_WARN="Auto-review prompt-type edit skipped: $AUTO_MODE_CONFLICT. Fix the config and re-run if you want it."
+    else
+      out_add ''
+      out_add '[auto_mode]'
+      out_add 'prompt_type = "bare_instructions"'
+      rep_add 'Added [auto_mode] prompt_type = "bare_instructions" (auto-review omits the recent conversation)'
+    fi
+  fi
+
   # Per-model context windows for every enumerated built-in id: existing
   # [model."<id>"] tables were rewritten in the scan; missing ones are appended
   # as explicit quoted headers (a bare model.grok-4.6 would be a nested table,
@@ -1564,6 +1547,7 @@ do_install() {
   while [ "$i" -lt "$NREPORT" ]; do dim "  - ${REPORT[$i]}"; i=$((i+1)); done
   if [ -n "$PRUNING_WARN" ]; then warn "$PRUNING_WARN"; fi
   if [ -n "$SESSION_WARN" ]; then warn "$SESSION_WARN"; fi
+  if [ -n "$AUTO_PROMPT_WARN" ]; then warn "$AUTO_PROMPT_WARN"; fi
   ok "config.toml written: $CONFIG_PATH"
   dim "  base_url = $BASE_URL"
   dim '  [endpoints] xai_api_base_url -> the proxy (chat lane and built-in web search; Grok keeps its built-in model catalog)'
@@ -1580,6 +1564,9 @@ do_install() {
   fi
   if [ "$SESSION_FOUND" -eq 1 ] || [ -z "$SESSION_CONFLICT" ]; then
     dim "  [session] auto_compact_threshold_percent = $COMPACT_PERCENT (compact at this percentage of a model's context window)"
+  fi
+  if [ "$AUTO_MODE_FOUND" -eq 1 ] || [ -z "$AUTO_MODE_CONFLICT" ]; then
+    dim '  [auto_mode] prompt_type = "bare_instructions" (Auto permission review omits the recent conversation)'
   fi
   if [ "$MODEL_COUNT" -gt 0 ]; then
     if [ "$APPLIED_COUNT" -gt 0 ]; then
@@ -1600,12 +1587,9 @@ do_install() {
   info ''
   persist_api_key
 
-  # Auto-review prompt type: always bare_instructions, with cache=1, cache=0 or no cache parameter.
+  # [auto_mode] prompt_type was written into config.toml above; no rc export block is needed.
   info ''
-  persist_auto_review_prompt_type
-
-  info ''
-  warn 'Fully quit and restart Grok for this to take effect (config.toml and shell environment are read at startup)'
+  warn 'Fully quit Grok and its background service, then start Grok again for this to take effect (config.toml and prompt_type are read by Grok and its background review service at startup)'
 }
 
 # ---------------------------------------------------------------- menu + entry
