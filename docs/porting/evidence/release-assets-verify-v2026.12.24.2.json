@@ -1,0 +1,66 @@
+{
+  "tag": "v2026.12.24.2",
+  "sha": "ecab8e3908d21b940043bd4bdb265586e61a45bb",
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "proxy429": [
+          15659616,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          96723,
+          "0o644",
+          true
+        ],
+        "config.example.json": [
+          2908,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "size": 5348032
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "ok": true,
+      "udif_magic": "koly",
+      "size": 5630271
+    },
+    "Proxy429-windows-x64.exe": {
+      "ok": true,
+      "cli_version": "proxy429 release v2026.12.24.2",
+      "http_version": "release v2026.12.24.2",
+      "http_200": true,
+      "page_markers_ok": true,
+      "served_grok_script_bare_instructions_ok": true,
+      "static_scripts_ok": true,
+      "sandbox_irm_install_restore": {
+        "cache0": {
+          "install_exit": 0,
+          "install_prompt_type": "bare_instructions",
+          "install_ui_permission_mode": "auto",
+          "install_enabled_kept": true,
+          "install_touched_user_prompt_env": false,
+          "install_set_session_prompt_env": false,
+          "restore_exit": 0,
+          "restore_exact_seed_bytes": true
+        },
+        "cache1": {
+          "install_exit": 0,
+          "install_prompt_type": "bare_instructions",
+          "install_ui_permission_mode": "auto",
+          "install_enabled_kept": true,
+          "install_touched_user_prompt_env": false,
+          "install_set_session_prompt_env": false,
+          "restore_exit": 0,
+          "restore_exact_seed_bytes": true
+        }
+      },
+      "size": 12233216
+    }
+  }
+}
