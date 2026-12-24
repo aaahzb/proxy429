@@ -553,7 +553,7 @@
   ],
   [
     "(f.gaveUp?'[重试尽]':",
-    "(f.gaveUp?'[retries exhausted]':"
+    "(f.gaveUp?'[failed]':"
   ],
   [
     "'已重命名，当前 '",
@@ -836,8 +836,8 @@
     "\u003eClose\u003c/button\u003e"
   ],
   [
-    "return '路由';",
-    "return 'Routing';"
+    "路由匹配中",
+    "Routing"
   ],
   [
     "\u003e新建\u003c/button\u003e",
@@ -856,8 +856,8 @@
     "'Download failed: '"
   ],
   [
-    "return '等待';",
-    "return 'Waiting';"
+    "等待首字节",
+    "Awaiting first byte"
   ],
   [
     "\u003e复制\u003c/button\u003e",
@@ -876,8 +876,8 @@
     "'Setting failed: '"
   ],
   [
-    "return '请求';",
-    "return 'Request';"
+    "请求解析中",
+    "Parsing request"
   ],
   [
     "\u003cth\u003e首字\u003c/th\u003e",

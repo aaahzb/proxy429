@@ -66,21 +66,17 @@
   #flights td, #flights th { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #flights tr { height:26px; }
   #flights td:first-child > span:first-child { height:16px; line-height:16px; overflow:hidden; vertical-align:middle; }
-  #flights col.flc0 { width:108px; }
+  #flights col.flc0 { width:112px; }
   #flights col.flc1 { width:auto; }
-  #flights col.flc2 { width:170px; }
-  #flights col.flc3 { width:168px; }
-  #flights col.flc4 { width:72px; }
-  #flights col.flc5 { width:124px; }
-  #flights col.flc6 { width:86px; }
-  #flights col.flc7 { width:88px; }
+  #flights col.flc2 { width:162px; }
+  #flights col.flc3 { width:150px; }
+  #flights col.flc4 { width:70px; }
+  #flights col.flc5 { width:64px; }
+  #flights col.flc6 { width:80px; }
+  #flights col.flc7 { width:94px; }
   #flights col.flc8 { width:60px; }
-  #flights col.flc9 { width:64px; }
-  #flights col.flc10 { width:76px; }
-  html[lang="en"] #flights col.flc5 { width:148px; }
-  html[lang="en"] #flights col.flc6 { width:110px; }
-  html[lang="en"] #flights col.flc7 { width:96px; }
-  html[lang="en"] #flights col.flc10 { width:100px; }
+  #flights col.flc9 { width:62px; }
+  #flights col.flc10 { width:96px; }
   #flightView .ss-placeholder { color:#777; }
   #flights tr.inflight > td { background:#22292a; }
   #flights tr.inflight:hover > td { background:#283132; }
@@ -1187,16 +1183,18 @@ function selectFlight(id){
   document.getElementById('flightViewId').textContent = '#'+id + (flightFlags[id]&&flightFlags[id].lst?'<-'+flightFlags[id].lst:'');
   updateFlightViewChrome();
 }
-// 「状态码」列的在途形态：转发阶段显示状态码，其余阶段显示中文进度。
-// 路由原因（pattern / 分类器 / fast / 多模态 / 搜索）不在这里重复：命中哪个路由规则已经由
-// model 列前面的 [Pattern] / [分类器] 前缀标出，这里再跟一个 ·pattern 只是噪音。
-// 尝试次数读在「结束」列，这里同样不重复。
-// stage: 0=请求 1=路由 2=尝试N(等待首字节) 3=转发(显示状态码)
+// 「状态码 / HTTP」列（固定 64px）只显示短状态：未收到上游响应码（stage 0/1/2）一律显示 '-'，
+// 当前阶段看 # 列状态灯（白/黄/绿）或悬停本格的提示；收到上游状态码后显示 200 或 [码]。
+// 路由标签在 model 列，尝试次数在结束列，不在这列重复。
 function flightStatus(f){
-  if(f.stage===3) return f.status?f.status:'响应';
-  if(f.stage===2) return '等待';
-  if(f.stage===1) return '路由';
-  return '请求';
+  if(f.stage===3) return f.status ? (f.status===200 ? '200' : '['+f.status+']') : '-';
+  return '-';
+}
+function flightStatusTip(f){
+  if(f.stage===2) return '等待首字节';
+  if(f.stage===1) return '路由匹配中';
+  if(f.stage===0) return '请求解析中';
+  return '';
 }
 // 合并「流」表的一行。live=true 是还没结束的在途流：状态灯折进 # 列、token 与字节实时，
 // 「总时间」是到现在的累计耗时，结束列显示 [尝试N]（还没有字节返回）或琥珀色 [在途]；
@@ -1212,9 +1210,21 @@ function labelFlightCells(html){
     return '<td'+(attrs||'')+' title="'+escAttr(txt)+'">'+inner+'</td>';
   });
 }
+// 流号过长（如十几位编号或带长前置链）时保留首3位+尾4位做中间省略（#123…9012），
+// 既保证固定列宽不换行不动列，又能看清流号两端；完整流号放在内层 span 的 title 上悬停查看。
+function lampNumText(f){
+  var full = '#' + f.id + (f.last ? '<-' + f.last : '');
+  var idStr = String(f.id);
+  var shown = full;
+  if(full.length > 11){
+    shown = '#' + idStr.slice(0, 3) + '…' + idStr.slice(-4);
+  }
+  if(shown === full) return esc(shown);
+  return '<span title="' + escAttr(full) + '">' + esc(shown) + '</span>';
+}
 function lampCell(f, live){
   var slot = '<span style="display:inline-block;width:16px">' + (live ? flightDot(f) : '') + '</span>';
-  var num = '<span class="numlink" title="点击查看该流系列（含所有前置流）的缓存命中明细" onclick="event.stopPropagation();showLineageModal('+f.id+')">#' + f.id + lastTag(f) + '</span>';
+  var num = '<span class="numlink" title="点击查看该流系列（含所有前置流）的缓存命中明细" onclick="event.stopPropagation();showLineageModal('+f.id+')">' + lampNumText(f) + '</span>';
   return '<td>' + slot + num + '</td>';
 }
 // 「总时间」列：完成的流是总耗时，在途的流是从收到请求到现在的累计耗时（都由服务端格式化）。
@@ -1228,7 +1238,8 @@ function streamRow(f, live){
   cells += tokensCell(f.tokens, f.bytes);
   cells += timeCell(f);
   if(live){
-    cells += '<td>'+flightStatus(f)+'</td>';
+    var stTip = flightStatusTip(f);
+    cells += '<td'+(stTip ? ' title="'+stTip+'"' : '')+'>'+flightStatus(f)+'</td>';
     cells += '<td>-</td><td>'+(f.cacheAge||'-')+'</td><td>-</td><td>-</td>';
     // 结束列：还没有任何字节发回客户端时显示当前归属的尝试次数；有一个字返回后就是 [在途]。
     if(f.bytes > 0){

@@ -1,13 +1,15 @@
 
 ===== LANGUAGE: zh (page lang=zh) =====
-REAL LIFECYCLE (zh): {"sawWaiting":true,"sawForward200":true,"finishedAll":true,"waitingHttpText":"等待","maxDelta_wait_vs_forward":0,"maxDelta_forward_vs_finished":0,"maxDelta_init_vs_finished":0}
+REAL LIFECYCLE (zh): {"sawWaiting":true,"sawForward200":true,"finishedAll":true,"waitingHttpText":"-","maxDelta_wait_vs_forward":0,"maxDelta_forward_vs_finished":0,"maxDelta_init_vs_finished":0}
 TOOLBAR / STATUS BAR (zh): {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+NARROW STATUS & LONG ID [zh]: {"thWidths":[112,671,162,150,70,64,80,94,60,62,96],"statusColW":64,"modelColW":671,"statusStage2Text":"-","stage2Title":"等待首字节","status200Text":"200","longIdShownText":"#123…3456","longIdFullTitle":"#1234567890123456<-1234567890123400","tokPrefixText":"1.25M/987.6k ","tokPrefixFullyVisible":true,"modelHasFullLongText":38,"modelCellClipped":false,"anyStatusCellOverflowForNormal":false}
 PRESSURE TABLE (zh, vp=1680): {"baseHeaders":11,"perScene":[{"name":"empty table","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage2 waiting","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage1 routing","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage0 request","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"inflight after bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"wide tools and chain","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"badges all on model","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"status col worst","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"think badges","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long tokens and bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long durations","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"searchPrompt title attr","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"12 attempt in-flight","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"big hitRate and byte","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"mixed live and done 25 rows scrollbar","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0}],"scrollbarThMaxX":0,"scrollbarThMaxW":0,"cardMaxX":0,"cardMaxW":0,"cardMaxH":0,"cardBoxMaxH":0,"cardLabelClipped":0,"cardCount":10,"modalTip":{"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}}
 PASS: zh: zero uncaught JS exceptions
 
 ===== LANGUAGE: en (page lang=en) =====
-REAL LIFECYCLE (en): {"sawWaiting":true,"sawForward200":true,"finishedAll":true,"waitingHttpText":"Waiting","maxDelta_wait_vs_forward":0,"maxDelta_forward_vs_finished":0,"maxDelta_init_vs_finished":0}
+REAL LIFECYCLE (en): {"sawWaiting":true,"sawForward200":true,"finishedAll":true,"waitingHttpText":"-","maxDelta_wait_vs_forward":0,"maxDelta_forward_vs_finished":0,"maxDelta_init_vs_finished":0}
 TOOLBAR / STATUS BAR (en): {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
+NARROW STATUS & LONG ID [en]: {"thWidths":[112,671,162,150,70,64,80,94,60,62,96],"statusColW":64,"modelColW":671,"statusStage2Text":"-","stage2Title":"Awaiting first byte","status200Text":"200","longIdShownText":"#123…3456","longIdFullTitle":"#1234567890123456<-1234567890123400","tokPrefixText":"1.25M/987.6k ","tokPrefixFullyVisible":true,"modelHasFullLongText":38,"modelCellClipped":false,"anyStatusCellOverflowForNormal":false}
 PRESSURE TABLE (en, vp=1680): {"baseHeaders":11,"perScene":[{"name":"empty table","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage2 waiting","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage1 routing","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"stage0 request","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"inflight after bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"wide tools and chain","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"badges all on model","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"status col worst","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"think badges","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long tokens and bytes","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"long durations","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"searchPrompt title attr","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"12 attempt in-flight","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"big hitRate and byte","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0},{"name":"mixed live and done 25 rows scrollbar","thMaxX":0,"thMaxW":0,"tdMaxX":0,"tdMaxW":0,"rowHSpread":0}],"scrollbarThMaxX":0,"scrollbarThMaxW":0,"cardMaxX":0,"cardMaxW":0,"cardMaxH":0,"cardBoxMaxH":0,"cardLabelClipped":0,"cardCount":10,"modalTip":{"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}}
 PASS: en: zero uncaught JS exceptions
 METRICS [zh vp=1680] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
@@ -32,11 +34,16 @@ PASS: zh @1920px: 10 stat cards have fixed x/width/height and fixed container he
 PASS: zh @1920px: no card label or value is clipped — clipped=0
 PASS: zh @1920px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
 PASS: zh: real lifecycle traversed Waiting -> 200 in-flight -> finished
-PASS: zh: 11 column positions/widths unchanged through real Waiting -> 200 -> finished lifecycle
+PASS: zh: 11 column positions/widths unchanged through real '-' (waiting) -> '200' -> finished lifecycle
 PASS: zh: auto-track / preview-max group stays pinned and visible (selected vs closed, all button cycles) — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
 PASS: zh: viewer buttons keep fixed positions/widths with zero label clipping — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
 PASS: zh: status bar buttons stay put when config name or save message changes — shift=0
 PASS: zh: table still has exactly 11 headers
+PASS: zh: HTTP status column width is exactly 64px — w=64
+PASS: zh: stage-2 in-flight shows '-' in status column with translated stage tooltip — text=[-] title=[等待首字节]
+PASS: zh: 200 and - fit inside 64px without clipping — 200=[200]
+PASS: zh: 16-digit id + last middle-ellipsized as #123…3456 and hover shows full ids — shown=[#123…3456] title=[#1234567890123456<-1234567890123400]
+PASS: zh: token numbers fully visible first when bytes overflow — prefix=1.25M/987.6k  visible=true
 METRICS [en vp=1680] worstThX=0 worstThW=0 worstTdX=0 worstRowSpread=0 scrollbarThDx=0 (worstScene=empty table) cards(dx=0,dw=0,dh=0,boxH=0,clip=0) modalTipWorst={"cacheModal":{"mx":0,"mw":0},"cacheModalBoxDx":0,"cacheModalBoxDw":0,"cacheTip":{"mx":0,"mw":0},"retryModal":{"mx":0,"mw":0},"retryTip":{"mx":0,"mw":0},"clsModal":{"mx":0,"mw":0},"clsTip":{"mx":0,"mw":0}}
 PASS: en @1680px: 11 column x/width identical across all 15 stress scenes — thX=0 thW=0
 PASS: en @1680px: row heights constant (no 23<->25px jump between emoji-lit live rows and finished rows) — spread=0
@@ -59,12 +66,20 @@ PASS: en @1920px: 10 stat cards have fixed x/width/height and fixed container he
 PASS: en @1920px: no card label or value is clipped — clipped=0
 PASS: en @1920px: cache/retry/classifier modal and hover-tip tables never shift columns or modal box width — maxDelta=0
 PASS: en: real lifecycle traversed Waiting -> 200 in-flight -> finished
-PASS: en: 11 column positions/widths unchanged through real Waiting -> 200 -> finished lifecycle
+PASS: en: 11 column positions/widths unchanged through real '-' (waiting) -> '200' -> finished lifecycle
 PASS: en: auto-track / preview-max group stays pinned and visible (selected vs closed, all button cycles) — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
 PASS: en: viewer buttons keep fixed positions/widths with zero label clipping — {"maxBtnShift":0,"maxRightShift":0,"maxStatusShift":0,"btnClipped":0,"rightGroupVisible":true}
 PASS: en: status bar buttons stay put when config name or save message changes — shift=0
 PASS: en: table still has exactly 11 headers
+PASS: en: HTTP status column width is exactly 64px — w=64
+PASS: en: stage-2 in-flight shows '-' in status column with translated stage tooltip — text=[-] title=[Awaiting first byte]
+PASS: en: 200 and - fit inside 64px without clipping — 200=[200]
+PASS: en: 16-digit id + last middle-ellipsized as #123…3456 and hover shows full ids — shown=[#123…3456] title=[#1234567890123456<-1234567890123400]
+PASS: en: token numbers fully visible first when bytes overflow — prefix=1.25M/987.6k  visible=true
+CROSS-LANG TH WIDTHS: ZH=[112,671,162,150,70,64,80,94,60,62,96] EN=[112,671,162,150,70,64,80,94,60,62,96] modelZH=671 modelEN=671
+PASS: all 11 column widths identical between ZH and EN at default viewport — ZH=[112,671,162,150,70,64,80,94,60,62,96] EN=[112,671,162,150,70,64,80,94,60,62,96]
+PASS: model column gets generous width (>600px at 1680px window) in both ZH and EN — ZH=671 EN=671
 PASS: user real program-settings.txt untouched (sha256+mtime identical)
 
-SUMMARY [final]: pass=51 fail=0
+SUMMARY [final]: pass=63 fail=0
 LAYOUT STABILITY E2E PASS

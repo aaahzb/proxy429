@@ -995,7 +995,11 @@ fn test_stream_table_and_chrome_fixed_slots() {
     let en = lv::render_log_viewer_en(html);
     assert!(en.contains(r#"<html lang="en">"#));
     assert!(en.contains(r#"<colgroup><col class="flc0">"#));
-    assert!(en.contains("html[lang=\"en\"] #flights col.flc5 { width:148px; }"));
+    assert!(html.contains("#flights col.flc5 { width:64px; }"));
+    assert!(
+        !html.contains("html[lang=\"en\"] #flights col.flc"),
+        "EN must share the same colgroup widths as ZH"
+    );
     for h in [
         "<th>#</th>",
         "<th>HTTP</th>",
@@ -1044,6 +1048,31 @@ fn test_max_show_rows_backfills_finished() {
         !en.contains("Keep finished"),
         "old EN Keep finished label gone"
     );
+}
+
+#[test]
+fn test_status_dash_and_middle_ellipsis_ids() {
+    let html = lv::LOG_VIEWER_HTML;
+    assert!(html.contains(
+        "if(f.stage===3) return f.status ? (f.status===200 ? '200' : '['+f.status+']') : '-';"
+    ));
+    assert!(html.contains("function flightStatusTip(f){"));
+    assert!(html.contains("shown = '#' + idStr.slice(0, 3) + '…' + idStr.slice(-4);"));
+    assert!(html.contains("lampNumText(f)"));
+
+    let en = lv::render_log_viewer_en(html);
+    assert!(
+        en.contains("'Awaiting first byte'"),
+        "stage 2 tip translated"
+    );
+    assert!(en.contains("'Routing'"), "stage 1 tip translated");
+    assert!(en.contains("'Parsing request'"), "stage 0 tip translated");
+    assert!(
+        en.contains("(f.gaveUp?'[failed]':"),
+        "exhausted badge uses compact [failed] in EN"
+    );
+    assert!(!en.contains("return 'Waiting';"));
+    assert!(!en.contains("return 'Request';"));
 }
 
 // internal/logview/page_test.go:226-258
