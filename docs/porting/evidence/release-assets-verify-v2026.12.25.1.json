@@ -1,0 +1,45 @@
+{
+  "tag": "v2026.12.25.1",
+  "sha": "5a977db4221fc4a41500ea3d7525cc5da0c57046",
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "proxy429": [
+          15578032,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          98529,
+          "0o644",
+          true
+        ],
+        "config.example.json": [
+          2908,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "size": 5306188,
+      "usage_md_updated": true
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "ok": true,
+      "udif_magic": "koly",
+      "size": 5597460
+    },
+    "Proxy429-windows-x64.exe": {
+      "ok": true,
+      "cli_version": "proxy429 release v2026.12.25.1",
+      "http_version": "release v2026.12.25.1",
+      "http_200": true,
+      "toolbar_25_1_page_ok": true,
+      "doc_github_links_ok": true,
+      "grok_script_2_4_0_ok": true,
+      "size": 12097536
+    }
+  }
+}
