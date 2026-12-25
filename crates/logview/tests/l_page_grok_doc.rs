@@ -144,6 +144,36 @@ fn test_doc_english_has_no_han() {
     assert_no_han_regex(lv::LOG_VIEWER_DOC_EN, &han_re);
 }
 
+#[test]
+fn test_doc_developer_and_github_links() {
+    for (name, doc) in [("ZH", lv::LOG_VIEWER_DOC_ZH), ("EN", lv::LOG_VIEWER_DOC_EN)] {
+        for want in [
+            r#"<section class="docSec" id="doc-about""#,
+            "aaahzb",
+            r#"href="https://github.com/aaahzb/proxy429""#,
+            r#"href="https://github.com/aaahzb/proxy429/issues""#,
+            r#"href="https://github.com/aaahzb""#,
+            r#"target="_blank""#,
+            "MIT License",
+        ] {
+            assert!(doc.contains(want), "{name} doc missing {want:?}");
+        }
+        assert!(
+            doc.matches(r#"href="https://github.com/aaahzb/proxy429""#)
+                .count()
+                >= 2,
+            "{name} doc should link the GitHub repo both near the top and in the About section"
+        );
+    }
+    assert!(
+        lv::LOG_VIEWER_DOC_ZH.contains("关于与开发者") && lv::LOG_VIEWER_DOC_ZH.contains("开发者")
+    );
+    assert!(
+        lv::LOG_VIEWER_DOC_EN.contains("About &amp; developer")
+            && lv::LOG_VIEWER_DOC_EN.contains("Developer")
+    );
+}
+
 // internal/logview/doc_test.go:128-162
 #[test]
 fn test_doc_covers_config_example_keys() {
@@ -948,8 +978,9 @@ fn test_stream_table_and_chrome_fixed_slots() {
         "flex:0 0 128px; width:128px; height:54px;",
         "function renderCards(d){",
         "    renderCards(d);",
-        "#curCfg { display:inline-block; width:230px;",
-        "#finishedCapMsg { display:inline-block; width:92px;",
+        "#curCfg { flex:0 1 auto; min-width:0; max-width:380px;",
+        "#finishedCapLabel { margin-left:10px; color:#9a9a9a; white-space:nowrap; }",
+        "#finishedCapMsg:not(:empty) { margin-left:8px; }",
         "#flightViewSideNote { order:1;",
         "#flightViewHead > span:last-of-type { position:absolute; right:0;",
         ".fxT { table-layout:fixed;",
@@ -1012,6 +1043,55 @@ fn test_stream_table_and_chrome_fixed_slots() {
         !en.contains("<th>状态码</th>"),
         "ZH status header must be translated in EN"
     );
+
+    let top_row_start = html
+        .find("<div style=\"margin-bottom:8px;display:flex;align-items:center;flex-wrap:nowrap;white-space:nowrap\">")
+        .expect("top toolbar row");
+    let top_row_end = top_row_start
+        + html[top_row_start..]
+            .find("</div>")
+            .expect("top toolbar row end");
+    let top_row = &html[top_row_start..top_row_end];
+    for (left, right) in [
+        (r#"id="status""#, r#"id="heatBtn""#),
+        (r#"id="heatBtn""#, r#"id="curCfg""#),
+        (r#"id="curCfg""#, r#"id="resetStatsBtn""#),
+    ] {
+        let a = top_row.find(left).expect("left control in top row");
+        let b = top_row.find(right).expect("right control in top row");
+        assert!(a < b, "top row must place {left} before {right}");
+    }
+    assert!(
+        !top_row.contains("finishedCapInput"),
+        "max-rows input belongs on the streams header, not the top row"
+    );
+
+    let sh_start = html
+        .find(r#"<div class="secHead">流 <span id="streamsCount""#)
+        .expect("streams header");
+    let sh_end = sh_start + html[sh_start..].find("</div>").expect("streams header end");
+    let sh = &html[sh_start..sh_end];
+    let p_count = sh.find(r#"id="streamsCount""#).expect("streamsCount");
+    let p_label = sh
+        .find(r#"id="finishedCapLabel""#)
+        .expect("finishedCapLabel");
+    let p_inp = sh
+        .find(r#"id="finishedCapInput""#)
+        .expect("finishedCapInput");
+    let p_btn = sh.find(r#"id="finishedCapBtn""#).expect("finishedCapBtn");
+    assert!(
+        p_count < p_label && p_label < p_inp && p_inp < p_btn,
+        "streams header order must be counts -> max-rows label/input -> Set button"
+    );
+
+    assert!(html.contains(r#"<span id="flightViewKind"></span>"#));
+    assert_eq!(
+        html.matches("document.getElementById('flightViewKind').textContent = '';")
+            .count(),
+        2,
+        "viewerIdle and non-selected chrome branch both clear flightViewKind"
+    );
+    assert!(!html.contains("getElementById('flightViewKind').textContent = '输出'"));
 }
 
 #[test]
@@ -1022,8 +1102,12 @@ fn test_max_show_rows_backfills_finished() {
         "old keep-finished label must be gone"
     );
     assert!(
-        html.contains(r#"最多显示: <input id="finishedCapInput""#),
+        html.contains(r#"最多显示行数: <input id="finishedCapInput""#),
         "new label wired to finishedCapInput"
+    );
+    assert!(
+        !html.contains(r#"最多显示: <input id="finishedCapInput""#),
+        "old compact label replaced by 最多显示行数"
     );
     assert!(html.contains("var maxShowRows = 15;"));
     assert!(html.contains("function renderStreams(live, done){"));
@@ -1037,8 +1121,16 @@ fn test_max_show_rows_backfills_finished() {
 
     let en = lv::render_log_viewer_en(html);
     assert!(
-        en.contains(r#"Show at most: <input id="finishedCapInput""#),
+        en.contains(r#"Max rows: <input id="finishedCapInput""#),
         "EN label must be translated"
+    );
+    assert!(
+        en.contains(r#"title="Max rows shown in the streams table (including running); 0 shows running streams only""#),
+        "EN max-rows tooltip must be translated"
+    );
+    assert!(
+        !en.contains("最多显示行数"),
+        "no leftover ZH max-rows label in EN page"
     );
     assert!(
         !en.contains("保留完成流"),

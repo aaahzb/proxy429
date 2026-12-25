@@ -41,10 +41,10 @@
   #flightViewClose { flex:0 0 auto; min-width:60px; }
   #flightViewSideNote { order:1; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; padding-left:4px; }
   #flightViewHead > span:last-of-type { position:absolute; right:0; top:4px; margin-left:0 !important; flex:0 0 auto; white-space:nowrap; }
-  #curCfg { display:inline-block; width:230px; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
-  #finishedCapMsg { display:inline-block; width:92px; max-width:92px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
-  #finishedCapLabel { display:inline-block; margin-left:12px; color:#9a9a9a; width:168px; white-space:nowrap; }
-  html[lang="en"] #finishedCapLabel { width:176px; }
+  #curCfg { flex:0 1 auto; min-width:0; max-width:380px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #finishedCapLabel { margin-left:10px; color:#9a9a9a; white-space:nowrap; }
+  #finishedCapMsg { font-size:12px; }
+  #finishedCapMsg:not(:empty) { margin-left:8px; }
   /* 外框只是布局槽位：边框和内边距在这里，但它自己永远不滚动（overflow:hidden）。
      这里没有「整个框滚动」这个概念——滚动只发生在内容上：单流时是 #flightView，
      多流时是每一格里的 .cellPre。流号那一行（单流在 #flightViewHead，多流在每格顶部）
@@ -181,6 +181,8 @@
   .doc li { margin:2px 0; }
   .doc code { background:#2a2a2a; padding:1px 5px; border-radius:3px; color:#9cdcfe; }
   .doc b { color:#d4d4d4; }
+  .doc a { color:#4ec9b0; text-decoration:none; }
+  .doc a:hover { text-decoration:underline; }
   @media (max-width:900px) { .docNav { width:180px; } .docBody { padding:14px 18px 48px; } }
   @media (max-width:640px) { .docFrame { height:96vh; } .docMain { flex-direction:column; } .docNav { width:auto; max-height:26vh; border-right:0; border-bottom:1px solid #333; } }
   /* 删除配置弹窗 */
@@ -209,22 +211,16 @@
 </div>
 
 <div class="pane active" id="pane-status">
-  <div style="margin-bottom:8px"><span class="st idle" id="status">⚪ 连接中</span> <span id="curCfg" style="margin-left:10px;color:#888"></span>
-    <button id="resetStatsBtn" class="ghost" style="margin-left:16px;padding:2px 8px">清空统计</button>
-    <label id="finishedCapLabel">最多显示: <input id="finishedCapInput" type="number" min="0" max="200" value="15" style="width:50px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"></label>
-    <button id="finishedCapBtn" class="ghost" style="padding:2px 8px">设置</button>
-    <span id="finishedCapMsg"></span>
-    <button id="heatBtn" class="ghost" style="margin-left:12px;padding:2px 8px" onclick="document.getElementById('heatModalBody').innerHTML=heatHTML();document.getElementById('heatModal').style.display='flex'">活跃度</button>
-  </div>
+  <div style="margin-bottom:8px;display:flex;align-items:center;flex-wrap:nowrap;white-space:nowrap"><span class="st idle" id="status" style="flex:none">⚪ 连接中</span><button id="heatBtn" class="ghost" style="margin-left:8px;padding:2px 8px;flex:none" onclick="document.getElementById('heatModalBody').innerHTML=heatHTML();document.getElementById('heatModal').style.display='flex'">活跃度</button><span id="curCfg" style="margin-left:12px;color:#888"></span><button id="resetStatsBtn" class="ghost" style="margin-left:10px;padding:2px 8px;flex:none">清空统计</button></div>
   <div id="cfgErrorNote" style="display:none;margin:-2px 0 8px;color:#f48771;font-size:12px">⚠ 配置未生效：<span id="cfgErrorText"></span> 代理正在用抢救出的默认配置运行，不转发任何请求 <button class="ghost" style="padding:0 6px;font-size:11px" onclick="openConfigTab()">去配置页修复</button></div>
   <div id="proxyNote" style="display:none;margin:-2px 0 8px;color:#d7ba7d;font-size:12px">⚠ 系统代理 <span id="proxyNoteAddr"></span> 未排除回环地址（NO_PROXY），Codex 会报 503；Claude Code / Grok Build 不受影响 <button class="ghost" style="padding:0 6px;font-size:11px" title="本次运行不再显示" onclick="dismissProxyNote()">×</button></div>
   <div class="cards" id="cards"></div>
   <div id="viewerBox">
-    <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind">输出</span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="8" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
+    <div class="secHead" id="flightViewHead"><span id="flightViewTitle">输出查看</span> <span id="flightViewId"></span> <span id="flightViewKind"></span> <button id="flightViewWhatBtn" class="ghost" style="display:none">看请求体</button> <button id="flightViewSideBtn" class="ghost" style="display:none">链路:代理<->上游</button><span id="flightViewSideNote" style="color:#d7ba7d"></span> <button id="flightViewRawBtn" class="ghost" style="display:none">显示原始</button> <button id="flightViewDlBtn" class="ghost" style="display:none">下载请求体</button> <button id="flightViewDlOutBtn" class="ghost" style="display:none">下载输出</button> <button id="flightViewTreeBtn" class="ghost" style="display:none">交互式JSON</button> <button id="flightViewClose" class="ghost" style="display:none">关闭</button><span style="margin-left:14px;color:#9a9a9a;font-weight:normal"><label><input type="checkbox" id="autoTrackChk" checked>自动跟踪最新</label> <label style="margin-left:8px">预览最多 <input type="number" id="maxFlightsInput" min="1" max="20" value="8" style="width:40px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:2px 4px;font:inherit"> 个</label></span></div>
     <div id="flightViewFrame"><div id="flightView"></div></div>
   </div>
   <div id="streamsBox">
-    <div class="secHead">流 <span id="streamsCount" style="color:#777"></span></div>
+    <div class="secHead">流 <span id="streamsCount" style="color:#777"></span> <label id="finishedCapLabel" title="流表最多同时显示的总行数（含在途），0 表示只显示在途流">最多显示行数: <input id="finishedCapInput" type="number" min="0" max="200" value="15" style="width:46px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:0 4px;font:inherit;line-height:16px"></label> <button id="finishedCapBtn" class="ghost" style="margin-left:4px;padding:0 8px;font-size:12px;line-height:16px">设置</button><span id="finishedCapMsg"></span></div>
     <div id="streamsScroll"><table id="flights"><colgroup><col class="flc0"><col class="flc1"><col class="flc2"><col class="flc3"><col class="flc4"><col class="flc5"><col class="flc6"><col class="flc7"><col class="flc8"><col class="flc9"><col class="flc10"></colgroup><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条线性 #N<-M 前置链（旁路不入链，并发重叠也不分叉，# 列箭头与谱系弹窗沿这条链走），缓存年龄按各自首次到达上游转发的时刻排序：后一条转发刷新缓存时，前一条显示两者间隔的方括号 [m:ss]（后一条归档后 cacheAgeFinal=true 并永久冻结，后继被完成环裁剪也不改）；最新一条保持计时，在途的最新一条显示与它前一条相同的方括号（即即将冻结到前一条的值）。重试保留首次转发时刻，阶段回到尝试也不会离开时间线；未到上游转发的行（显示 -）不入时间线也不冻结别人。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
@@ -962,7 +958,7 @@ function updateFlightViewChrome(){
     dlOutBtn.style.display = 'none';
     treeBtn.style.display = 'none';
     rawBtn.style.display = ''; // 无手选（grid 多流）时 显示原始/解析 仍可用
-    document.getElementById('flightViewKind').textContent = '输出';
+    document.getElementById('flightViewKind').textContent = '';
   }
   document.getElementById('flightViewClose').style.display = selectedFlight ? '' : 'none';
 }
@@ -972,7 +968,7 @@ function updateFlightViewChrome(){
 function viewerIdle(title, msg){
   document.getElementById('flightViewTitle').textContent = title;
   document.getElementById('flightViewId').textContent = '';
-  document.getElementById('flightViewKind').textContent = '输出';
+  document.getElementById('flightViewKind').textContent = '';
   var fv = document.getElementById('flightView');
   fv.classList.remove('gridMode');
   fv.style.display = 'block';
@@ -1927,6 +1923,7 @@ document.getElementById('resetStatsBtn').onclick = async () => {
 // 所以 mousedown 时先把值存下，click 用存下的值，杜绝这个竞态。
 var fcCapPending = null;
 var fcPendingCap = null;
+var fcMsgSeq = 0;
 document.getElementById('finishedCapBtn').onmousedown = function(){
   fcCapPending = document.getElementById('finishedCapInput').value;
 };
@@ -1947,6 +1944,8 @@ document.getElementById('finishedCapBtn').onclick = async () => {
     else { fcPendingCap = null; msg.innerHTML = '<span class="err">失败: '+await r.text()+'</span>'; }
   }catch(e){ fcPendingCap = null; msg.innerHTML = '<span class="err">失败: '+e+'</span>'; }
   msg.title = msg.textContent || '';
+  var myFcMsg = ++fcMsgSeq;
+  setTimeout(function(){ if(myFcMsg === fcMsgSeq){ msg.textContent = ''; msg.title = ''; } }, 4000);
 };
 
 // ---- 清空日志（仅内存缓冲，不影响 log_file）----

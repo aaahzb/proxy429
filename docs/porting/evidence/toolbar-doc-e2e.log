@@ -1,0 +1,76 @@
+
+===== TOOLBAR / HEADER / DOC E2E [zh] =====
+IDLE_SNAP {"topOrder":["status","heatBtn","curCfg","resetStatsBtn"],"status":"⚪ 空闲","cfg":"配置: simpleKimi.json","cfgW":136.17,"heatX":112,"kind":"","title":"在途流预览","sc":"· 在途 0 · 完成 0 · 共 0 行","lbl":"最多显示行数: ","btn":"设置","shH":20}
+PASS: [zh] page html lang is zh
+PASS: [zh] top row DOM order is status -> 活跃度 -> curCfg -> 清空统计 — ["status","heatBtn","curCfg","resetStatsBtn"]
+PASS: [zh] max-rows label and button are no longer on the top row
+PASS: [zh] top row visual left-to-right positions ordered
+PASS: [zh] compact gap 活跃度->配置 is 8..18px — 12px
+PASS: [zh] compact gap 配置->清空统计 is 6..18px — 10px
+PASS: [zh] fixed status slot to 活跃度 gap is 6..16px — 8px
+PASS: [zh] config label uses natural width (no 230px empty box) — width=136.17px text=配置: simpleKimi.json
+PASS: [zh] top row items vertically aligned on one line — max center delta=0px
+PASS: [zh] streams header contains counts -> label -> input -> Set -> msg in DOM order
+PASS: [zh] ZH header renders 【流 · 在途 0 · 完成 0 · 共 0 行 最多显示行数: 15 设置】 — · 在途 0 · 完成 0 · 共 0 行 | 最多显示行数: [15] 设置
+PASS: [zh] max-rows control gaps next to counts are compact — count->label=16.6px input->Set=10.6px
+PASS: [zh] streams header stays single-line height ~20px and aligned — h=20 cyDelta=0
+PASS: [zh] idle viewer shows only the preview title with no stray kind word — title="在途流预览" kind="" id=""
+PASS: [zh] yellow status keeps 活跃度/配置/清空统计 and Set button at 0px shift — dHeat=0 dCfg=0 dReset=0
+PASS: [zh] yellow status keeps all 11 column left/width positions identical
+PASS: [zh] multi-stream grid preview also omits stray kind text — title="在途流预览" kind=""
+PASS: [zh] auto-track and preview-max controls do not move in grid mode — dAuto=0 dMaxF=0
+PASS: [zh] selecting one stream shows its kind label while preview controls stay put — kind="输出[渲染][上游→代理]" dMaxF=0
+PASS: [zh] new-home Set button updates backend finishedCap to 6 — finishedCap=6
+PASS: [zh] lowering 6 -> 3 immediately trims rows and server pool — rows=3 pool=3
+PASS: [zh] raising 3 -> 8 does not resurrect trimmed rows (stays 3 before new traffic) — rows=3
+PASS: [zh] natural regrowth stops at N=8 — sc="· 在途 0 · 完成 8 · 共 8 行" msg="已设为 8"
+PASS: [zh] max-rows changes and Set status message leave columns and top toolbar at 0px shift
+PASS: [zh] 活跃度 button at new position opens heatmap modal
+PASS: [zh] 清空统计 cancel keeps rows — rows=8
+PASS: [zh] 清空统计 accept resets table and still no stray kind label
+PASS: [zh] doc modal opens via 文档 button and has About nav item
+PASS: [zh] doc has GitHub repo + issues links at top and bottom with target=_blank noopener and link styling — repo=2 issues=2 color=rgb(78, 201, 176)
+PASS: [zh] nav last group/item are 关于 / 关于与开发者 — 关于 / 关于与开发者
+PASS: [zh] clicking About nav scrolls to developer/GitHub section and highlights nav — {"active":"doc-about","inView":true}
+PASS: [zh] doc search for "GitHub" finds About section
+PASS: [zh] zero uncaught JS runtime exceptions throughout flow
+
+===== TOOLBAR / HEADER / DOC E2E [en] =====
+IDLE_SNAP {"topOrder":["status","heatBtn","curCfg","resetStatsBtn"],"status":"⚪ Idle","cfg":"Config: simpleKimi.json","cfgW":151.75,"heatX":192,"kind":"","title":"In-flight preview","sc":"· running 0 · finished 0 · 0 rows","lbl":"Max rows: ","btn":"Set","shH":20}
+PASS: [en] page html lang is en
+PASS: [en] top row DOM order is status -> 活跃度 -> curCfg -> 清空统计 — ["status","heatBtn","curCfg","resetStatsBtn"]
+PASS: [en] max-rows label and button are no longer on the top row
+PASS: [en] top row visual left-to-right positions ordered
+PASS: [en] compact gap 活跃度->配置 is 8..18px — 12px
+PASS: [en] compact gap 配置->清空统计 is 6..18px — 10px
+PASS: [en] fixed status slot to 活跃度 gap is 6..16px — 8px
+PASS: [en] config label uses natural width (no 230px empty box) — width=151.75px text=Config: simpleKimi.json
+PASS: [en] top row items vertically aligned on one line — max center delta=0px
+PASS: [en] streams header contains counts -> label -> input -> Set -> msg in DOM order
+PASS: [en] EN header translates Streams counts + Max rows + Set — · running 0 · finished 0 · 0 rows | Max rows: [15] Set
+PASS: [en] EN streams header text and tooltip contain zero Han characters
+PASS: [en] max-rows control gaps next to counts are compact — count->label=16.6px input->Set=10.6px
+PASS: [en] streams header stays single-line height ~20px and aligned — h=20 cyDelta=0
+PASS: [en] idle viewer shows only the preview title with no stray kind word — title="In-flight preview" kind="" id=""
+PASS: [en] yellow status keeps 活跃度/配置/清空统计 and Set button at 0px shift — dHeat=0 dCfg=0 dReset=0
+PASS: [en] yellow status keeps all 11 column left/width positions identical
+PASS: [en] multi-stream grid preview also omits stray kind text — title="In-flight preview" kind=""
+PASS: [en] auto-track and preview-max controls do not move in grid mode — dAuto=0 dMaxF=0
+PASS: [en] selecting one stream shows its kind label while preview controls stay put — kind="Output [rendered][upstream→proxy]" dMaxF=0
+PASS: [en] new-home Set button updates backend finishedCap to 6 — finishedCap=6
+PASS: [en] lowering 6 -> 3 immediately trims rows and server pool — rows=3 pool=3
+PASS: [en] raising 3 -> 8 does not resurrect trimmed rows (stays 3 before new traffic) — rows=3
+PASS: [en] natural regrowth stops at N=8 — sc="· running 0 · finished 8 · 8 rows" msg="Set to 8"
+PASS: [en] max-rows changes and Set status message leave columns and top toolbar at 0px shift
+PASS: [en] 活跃度 button at new position opens heatmap modal
+PASS: [en] 清空统计 cancel keeps rows — rows=8
+PASS: [en] 清空统计 accept resets table and still no stray kind label
+PASS: [en] doc modal opens via 文档 button and has About nav item
+PASS: [en] doc has GitHub repo + issues links at top and bottom with target=_blank noopener and link styling — repo=2 issues=2 color=rgb(78, 201, 176)
+PASS: [en] nav last group/item are About / About & developer — About / About & developer
+PASS: [en] EN doc body contains zero Han characters
+PASS: [en] clicking About nav scrolls to developer/GitHub section and highlights nav — {"active":"doc-about","inView":true}
+PASS: [en] doc search for "GitHub" finds About section
+PASS: [en] zero uncaught JS runtime exceptions throughout flow
+PASS: user real program-settings.txt untouched (sha256 + mtime identical)
+TOOLBAR DOC E2E PASS 69/69

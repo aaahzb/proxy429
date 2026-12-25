@@ -1,9 +1,9 @@
 {
   "assets/config.example.json": "4ff493abfc07f129cda94cb9aa6e7bf8b6a0058af24c018db4746bd13e9d360b",
-  "assets/console/en_html_repl.json": "5fa79f671e94391e6ce6334ac370c8d6d5cc1ab6caa29d9c20a21fde10674543",
-  "assets/console/page.html": "756763a04b436f82ac877f6f0387c2060cbf93bc06894eb76deff24bef31dcb4",
-  "assets/console-doc/doc-en.html": "a7f374af983ead1e54ca1e292a4c97c9618080cedceec13b24220edd1f02d3d4",
-  "assets/console-doc/doc-zh.html": "e384aa10b175b05dfb58cfe0bbc3a4c38110d85da0fbe3ee436258f0b37cda9a",
+  "assets/console/en_html_repl.json": "2043c218264293f9fe1c971144891052d07c89f0eb5db54dae8eab57028ca328",
+  "assets/console/page.html": "82065caada6d8b7a31d141652486aebd8993ce000e0fbe1fa357837a5e1bb5bf",
+  "assets/console-doc/doc-en.html": "f667d8f7c27abb29aa3b63ba6232f581e12d3858025ed6a6ec4bfa181d70f8c7",
+  "assets/console-doc/doc-zh.html": "eddc0e498a5caf94090b3cf5de3ea04488614e01388f9241a739f378ae901b3f",
   "assets/scripts/claude-setup.ps1": "dc3031e42ef537d5c18725ca1ec40aeedd2aa4586cde20d2a796ddafddb4eb9a",
   "assets/scripts/claude-setup.sh": "58c29fa12dc189044e3350c8be800746a6da48cdd41883884d26546e80bc0188",
   "assets/scripts/codex-setup.ps1": "a48b414e7349726bb2508d9020271ffc0fa44ee0a5ea8e19f19f1aea6d36db88",

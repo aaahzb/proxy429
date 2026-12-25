@@ -376,8 +376,8 @@
     "'\u003cdiv style=\"color:#888\"\u003eLoad failed: '"
   ],
   [
-    "\u003cspan id=\"flightViewKind\"\u003e输出\u003c/span\u003e",
-    "\u003cspan id=\"flightViewKind\"\u003eOutput\u003c/span\u003e"
+    "title=\"流表最多同时显示的总行数（含在途），0 表示只显示在途流\"",
+    "title=\"Max rows shown in the streams table (including running); 0 shows running streams only\""
   ],
   [
     "（该侧无记录，显示另一侧）",
@@ -760,8 +760,8 @@
     "🔍 Search results"
   ],
   [
-    "最多显示: ",
-    "Show at most: "
+    "最多显示行数: ",
+    "Max rows: "
   ],
   [
     "\u003e命中token\u003c/th\u003e",

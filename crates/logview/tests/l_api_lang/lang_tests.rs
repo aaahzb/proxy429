@@ -395,10 +395,12 @@ fn test_log_viewer_heatmap() {
         "heatmap window must roll continuously, not align to calendar days (found ydaySlot)"
     );
 
-    let i_reset = lv::LOG_VIEWER_HTML.find(r#"id="resetStatsBtn""#);
+    let i_status = lv::LOG_VIEWER_HTML.find(r#"id="status""#);
     let i_heat = lv::LOG_VIEWER_HTML.find(r#"id="heatBtn""#);
+    let i_cfg = lv::LOG_VIEWER_HTML.find(r#"id="curCfg""#);
+    let i_reset = lv::LOG_VIEWER_HTML.find(r#"id="resetStatsBtn""#);
     assert!(
-        matches!(i_reset, Some(ir) if i_heat.is_some_and(|ih| ih > ir)),
-        "heatBtn must sit after resetStatsBtn in the toolbar, got {i_reset:?}/{i_heat:?}"
+        matches!((i_status, i_heat, i_cfg, i_reset), (Some(s), Some(h), Some(c), Some(r)) if s < h && h < c && c < r),
+        "toolbar order must be status, heatBtn, curCfg, resetStatsBtn, got {i_status:?}/{i_heat:?}/{i_cfg:?}/{i_reset:?}"
     );
 }

@@ -22,6 +22,7 @@ pub const LOG_VIEWER_DOC_ZH: &str = r####"<div class="docHead">
       <pre data-copy="复制" data-done="已复制">Claude Code ── Anthropic ──▶ 127.0.0.1:8080 ┐
 Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / 兜底 ──▶ 上游</pre>
       <p>控制台地址是 <code>http://127.0.0.1:8080/__logs</code>，状态、日志和配置都在里面。所有监听口都只接受本机连接。</p>
+      <p>开发者：<b>aaahzb</b> · GitHub：<a href="https://github.com/aaahzb/proxy429" target="_blank" rel="noopener noreferrer">https://github.com/aaahzb/proxy429</a>（源码、各平台发布包下载与版本记录，问题反馈见 <a href="https://github.com/aaahzb/proxy429/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>；详细介绍见文末「关于与开发者」）。</p>
     </section>
 
     <section class="docSec" id="doc-install" data-group="开始使用">
@@ -453,10 +454,10 @@ context_window = 500000</pre>
         <li><b># 列</b>：<code>#80&lt;-73</code> 表示 80 号流的请求延续自 73 号流。同一个会话、且 73 号的消息链是 80 号的前缀时才会标注（比较时忽略 <code>cache_control</code> 断点标记的位置变化，以及首条消息里每次重新生成的环境提示——每天会变的 <code>Today's date:</code> 日期行和工作区变动后会重新渲染的 <code>&lt;git_status&gt;</code> 快照内容，所以跨午夜续写或改了文件后继续对话都不会断链）。裸 <code>#N</code> 表示没有父流，例如子代理首轮或 <code>/clear</code> 之后。</li>
       </ul>
       <p>点击「缓存命中」卡片，弹窗按真实上游模型拆分明细。底部「实测缓存时间」表按 URL 和模型归组，给出缓存存活时间的下界（≥）、上界（&lt;）、各界的形成时间和观测次数。输入不足 1024 token 的流不参与观测。</p>
-      <p>点击「流」表里的流编号（如 <code>#3&lt;-2</code> 的 <code>#3</code>）打开该流系列的缓存命中明细：沿 <code>#N&lt;-M</code> 的前置链把这一系列的所有历史流（如 <code>#1</code>、<code>#2</code>、<code>#3</code>）按真实上游模型汇总求和，列与「缓存命中」弹窗相同（命中率、命中 / 写入 / 未命中 / 输出 token）。系列很长（例如几百个流、早已超出「最多显示」的行数）也会完整汇总：代理另有独立于页面保留行数的轻量流归档（最近约 4096 个归档流的前置关系与分项用量）。弹窗标题分两行显示「缓存命中明细」与「流系列 #当前流号 → … → #系列首个流号」（如 <code>流系列 #300 → … → #1</code>），流系列弹窗不显示总计（全局「缓存命中」弹窗仍显示总计）；只有连归档也滚过去的更早前置才会在底部注明未计入。在途流按已到达的 usage 计入并随轮询刷新。点击这一行的其他位置仍然是在「输出查看」里打开该流。</p>
+      <p>点击「流」表里的流编号（如 <code>#3&lt;-2</code> 的 <code>#3</code>）打开该流系列的缓存命中明细：沿 <code>#N&lt;-M</code> 的前置链把这一系列的所有历史流（如 <code>#1</code>、<code>#2</code>、<code>#3</code>）按真实上游模型汇总求和，列与「缓存命中」弹窗相同（命中率、命中 / 写入 / 未命中 / 输出 token）。系列很长（例如几百个流、早已超出「最多显示行数」的行数）也会完整汇总：代理另有独立于页面保留行数的轻量流归档（最近约 4096 个归档流的前置关系与分项用量）。弹窗标题分两行显示「缓存命中明细」与「流系列 #当前流号 → … → #系列首个流号」（如 <code>流系列 #300 → … → #1</code>），流系列弹窗不显示总计（全局「缓存命中」弹窗仍显示总计）；只有连归档也滚过去的更早前置才会在底部注明未计入。在途流按已到达的 usage 计入并随轮询刷新。点击这一行的其他位置仍然是在「输出查看」里打开该流。</p>
       <p>点击「分类器」卡片看命中与改写明细，按 Claude Code 和 Codex 分列。</p>
-      <p>「活跃度」打开最近 48 小时的热图，每格 15 分钟，可以切换按请求次数、输入+输出或输出着色。热图保存在配置文件旁的 <code>heatmap.dat</code>，重启不丢。</p>
-      <p>「清空统计」清空累计统计、最近完成流和活跃度热图，不清在途流和编号，也不清日志。「最多显示」控制列表最多同时显示多少行，默认 15，最大 200（设为 0 则只显示在途流）。在途流永远全部显示，已完成的流显示 `min(当前已完成数, N − 在途数)` 条：设成 15 且有 3 条在途时，显示 3 条在途 + 12 条最新完成，共 15 行。完成保留上限 N 与显示上限共用：当已保留满 N 条完成流时，一条在途完成会落入完成区顶部，同时完成区窗口从已有的 N 条里多取一条排到末尾，总行数保持 N 不变；不够 N 时（如刚调大 N 或刚清空统计）则按当前实际完成流数量自然往上涨，涨到 N 后就不再增长。把 N 调小（如 15 改成 10）时服务端立即裁剪保留池到 N 条并释放内存，页面也立即只显示最多 N 行。配合固定列宽与固定 26px 行高，已有完成行与所有列的位置保持不变（仅当在途流数量本身超过 N 时才会显示多于 N 行）。列表标题写明当前实际显示的「在途 X · 完成 Y · 共 Z 行」。表格区域高度固定并内部滚动，一屏能看到的行数少于总行数时请滚动查看。</p>
+      <p>顶部工具行从左到右依次是状态灯、「活跃度」按钮、当前配置名（悬停看完整文件名）和「清空统计」按钮。「活跃度」打开最近 48 小时的热图，每格 15 分钟，可以切换按请求次数、输入+输出或输出着色。热图保存在配置文件旁的 <code>heatmap.dat</code>，重启不丢。</p>
+      <p>「清空统计」清空累计统计、最近完成流和活跃度热图，不清在途流和编号，也不清日志。「流」标题行里行数统计后面的「最多显示行数」控制列表最多同时显示多少行（在输入框填数字后点旁边的「设置」生效），默认 15，最大 200（设为 0 则只显示在途流）。在途流永远全部显示，已完成的流显示 `min(当前已完成数, N − 在途数)` 条：设成 15 且有 3 条在途时，显示 3 条在途 + 12 条最新完成，共 15 行。完成保留上限 N 与显示上限共用：当已保留满 N 条完成流时，一条在途完成会落入完成区顶部，同时完成区窗口从已有的 N 条里多取一条排到末尾，总行数保持 N 不变；不够 N 时（如刚调大 N 或刚清空统计）则按当前实际完成流数量自然往上涨，涨到 N 后就不再增长。把 N 调小（如 15 改成 10）时服务端立即裁剪保留池到 N 条并释放内存，页面也立即只显示最多 N 行。配合固定列宽与固定 26px 行高，已有完成行与所有列的位置保持不变（仅当在途流数量本身超过 N 时才会显示多于 N 行）。列表标题行显示「流 · 在途 X · 完成 Y · 共 Z 行」，同一行右侧紧跟着「最多显示行数」输入框、「设置」按钮和设置结果提示，各控件间距紧凑。表格区域高度固定并内部滚动，一屏能看到的行数少于总行数时请滚动查看。</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="控制台参考">
@@ -496,7 +497,7 @@ context_window = 500000</pre>
       <p><b>链路两侧</b>：「链路」按钮在「代理↔上游」和「下游↔代理」之间切换。默认看代理实际发给上游的请求体和上游回来的原始流。只有两侧有差异的流才双存，例如翻译流和模型改写流。切到没有记录的一侧会自动回退，并在按钮旁提示。</p>
       <p>浏览最多显示前 256KB。完整结构体存储恒为开启（开关已移除）：每个请求都会额外记录完整请求体和输出（不设上限，占内存），查看器可下载完整内容。</p>
       <p>「交互式JSON」始终可用，不需要勾选储存。它把当前内容变成可折叠的 JSON 树，第一层默认展开，更深的层级点击懒展开，并跟随链路侧切换。数据残缺的流不会被冒充成完整版，下载按钮会置灰并说明原因。</p>
-      <p>「自动跟踪最新」开启时，查看器跟随最新的在途流。「最多显示」控制并排显示的在途流数量。</p>
+      <p>「自动跟踪最新」开启时，查看器跟随最新的在途流，标题显示在途流预览提示与当前预览个数；没有手选单条流时标题旁不显示内容类型字样，只有点开具体某条流后才显示请求体或输出类型标签。查看器右上角的「预览最多」控制并排显示的在途流数量（默认 8，最大 20），与下方「流」表的「最多显示行数」互不影响。</p>
     </section>
 
     <section class="docSec" id="doc-faq" data-group="排障">
@@ -525,6 +526,18 @@ context_window = 500000</pre>
         <tr><td><code>translateNone2Low</code></td><td>在 routes 条目、fast_route、multimodal_fallback 或 search_fallback 上写 <code>"convertOff2Low": "translate"</code> 或 <code>"all"</code></td></tr>
       </table></div>
     </section>
+
+    <section class="docSec" id="doc-about" data-group="关于">
+      <h3>关于与开发者</h3>
+      <ul>
+        <li><b>开发者</b>：<b>aaahzb</b>（GitHub：<a href="https://github.com/aaahzb" target="_blank" rel="noopener noreferrer">github.com/aaahzb</a>）。</li>
+        <li><b>GitHub 仓库</b>：<a href="https://github.com/aaahzb/proxy429" target="_blank" rel="noopener noreferrer">https://github.com/aaahzb/proxy429</a> —— 源代码、Releases 各平台安装包下载、版本更新记录都在这里。</li>
+        <li><b>问题反馈与建议</b>：欢迎在 <a href="https://github.com/aaahzb/proxy429/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> 提交 bug、功能建议或使用疑问。</li>
+        <li><b>项目缘起</b>：最初是为了解决 Claude Code 接火山引擎 ARK GLM 端点时频繁遇到 429 限流的问题而写的自用代理，后来逐步扩展成支持 Anthropic Messages、OpenAI Responses、Chat Completions 与 Grok 流量、多上游路由、协议翻译与实时控制台观测的本地代理。</li>
+        <li><b>开发方式</b>：由使用者本人定义问题、提出需求并在真实环境验证，AI 编程助手协作编写代码。</li>
+        <li><b>开源许可</b>：MIT License（© 2026 aaahzb），可自由使用、修改与分发。感谢 <code>cc-switch</code> 等开源项目带来的启发。</li>
+      </ul>
+    </section>
   </div>
 </div>"####;
 
@@ -551,6 +564,7 @@ pub const LOG_VIEWER_DOC_EN: &str = r####"<div class="docHead">
       <pre data-copy="Copy" data-done="Copied">Claude Code ── Anthropic ──▶ 127.0.0.1:8080 ┐
 Codex CLI   ── Responses ──▶ 127.0.0.1:8081 ┴─▶ routes / fallback ──▶ upstream</pre>
       <p>The console lives at <code>http://127.0.0.1:8080/__logs</code>: status, logs and config all live there. Every listener accepts loopback connections only.</p>
+      <p>Developer: <b>aaahzb</b> · GitHub: <a href="https://github.com/aaahzb/proxy429" target="_blank" rel="noopener noreferrer">https://github.com/aaahzb/proxy429</a> (source code, release downloads for each platform and version history; bug reports and feedback via <a href="https://github.com/aaahzb/proxy429/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>; full details in "About &amp; developer" at the bottom).</p>
     </section>
 
     <section class="docSec" id="doc-install" data-group="Getting Started">
@@ -982,10 +996,10 @@ context_window = 500000</pre>
         <li><b># column</b>: <code>#80&lt;-73</code> means stream 80 continues from stream 73. It is annotated only when the session matches and stream 73's message chain is a prefix of stream 80's (the comparison ignores <code>cache_control</code> breakpoint markers moving between turns and the volatile environment preamble in the first message — the daily-changing <code>Today's date:</code> line and the <code>&lt;git_status&gt;</code> snapshot that Grok re-renders with the current working-tree status — so a conversation continued after midnight or after editing files keeps its chain). A bare <code>#N</code> means no parent, e.g. a sub-agent's first round or right after <code>/clear</code>.</li>
       </ul>
       <p>Clicking the Cache hit card opens a per-real-upstream-model breakdown. The "Measured cache lifetime" table at the bottom groups by URL and model and gives the lower bound (≥), upper bound (&lt;), how long each bound has stood, and observation counts. Streams with under 1024 input tokens are not sampled.</p>
-      <p>Clicking a stream number in the streams table (the <code>#3</code> in <code>#3&lt;-2</code>) opens that stream series' cache-hit details: following the <code>#N&lt;-M</code> predecessor chain sums all historical streams of the series (e.g. <code>#1</code>, <code>#2</code>, <code>#3</code>) per real upstream model, with the same columns as the Cache hit popup (hit rate, hit / write / miss / output tokens). Long series (hundreds of streams, long past the "Show at most" row count) still total fully: the proxy keeps a lightweight stream archive of the latest ~4096 archived streams (parent link plus usage split) independent of the console's kept rows. The modal title shows two lines, "Cache-hit details" and "Stream series #current → … → #first of series" (e.g. <code>Stream series #300 → … → #1</code>), with no total on the stream-series modal (the global Cache hit modal still shows its total); only an earlier predecessor that has rolled out of the archive too is noted at the bottom as not counted. In-flight streams contribute the usage received so far and refresh with each poll. Clicking elsewhere on the row still opens that stream in the Output viewer.</p>
+      <p>Clicking a stream number in the streams table (the <code>#3</code> in <code>#3&lt;-2</code>) opens that stream series' cache-hit details: following the <code>#N&lt;-M</code> predecessor chain sums all historical streams of the series (e.g. <code>#1</code>, <code>#2</code>, <code>#3</code>) per real upstream model, with the same columns as the Cache hit popup (hit rate, hit / write / miss / output tokens). Long series (hundreds of streams, long past the "Max rows" row limit) still total fully: the proxy keeps a lightweight stream archive of the latest ~4096 archived streams (parent link plus usage split) independent of the console's kept rows. The modal title shows two lines, "Cache-hit details" and "Stream series #current → … → #first of series" (e.g. <code>Stream series #300 → … → #1</code>), with no total on the stream-series modal (the global Cache hit modal still shows its total); only an earlier predecessor that has rolled out of the archive too is noted at the bottom as not counted. In-flight streams contribute the usage received so far and refresh with each poll. Clicking elsewhere on the row still opens that stream in the Output viewer.</p>
       <p>Clicking the Classifier card shows hits and rewrite details, split by Claude Code and Codex.</p>
-      <p>Activity opens a heatmap of the last 48 hours, one cell per 15 minutes, colorable by request count, input+output, or output. It is stored in <code>heatmap.dat</code> next to the config file and survives restarts.</p>
-      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Show at most" caps how many rows the list shows at once — default 15, maximum 200 (0 = running rows only). Running streams always show, and finished streams show `min(current finished, N − running)`: with 15 set and 3 running you see 3 running + 12 newest finished, 15 rows in total. The finished retention limit on the server equals N and doubles as the display limit: once N finished rows are retained, a stream finishing lands at the top of the finished block and one more already-retained row enters at the bottom of the finished window, keeping the total at N; when fewer than N exist (after raising N or clearing stats) the row count grows naturally with new completions and stops at N. Lowering N (say 15 to 10) immediately trims the server pool to N, frees that memory and shows at most N rows. With fixed column widths and fixed 26px row heights, existing finished rows and every column stay in place (only more running streams than N shows more than N rows). The section header spells out the actual displayed "running X · finished Y · total Z rows". The table area has a fixed height and scrolls internally, so when it cannot show every row at once, scroll to see the rest.</p>
+      <p>The top toolbar reads left to right: status lamp, the Activity button, the active config file name (hover for the full name) and the Clear stats button. Activity opens a heatmap of the last 48 hours, one cell per 15 minutes, colorable by request count, input+output, or output. It is stored in <code>heatmap.dat</code> next to the config file and survives restarts.</p>
+      <p>Clear stats zeroes the cumulative stats, the finished-streams list and the activity heatmap; in-flight streams, stream numbering and the log are untouched. "Max rows" on the Streams header line, right after the row counts (type a number and click Set beside it), caps how many rows the list shows at once — default 15, maximum 200 (0 = running rows only). Running streams always show, and finished streams show `min(current finished, N − running)`: with 15 set and 3 running you see 3 running + 12 newest finished, 15 rows in total. The finished retention limit on the server equals N and doubles as the display limit: once N finished rows are retained, a stream finishing lands at the top of the finished block and one more already-retained row enters at the bottom of the finished window, keeping the total at N; when fewer than N exist (after raising N or clearing stats) the row count grows naturally with new completions and stops at N. Lowering N (say 15 to 10) immediately trims the server pool to N, frees that memory and shows at most N rows. With fixed column widths and fixed 26px row heights, existing finished rows and every column stay in place (only more running streams than N shows more than N rows). The section header reads "Streams · running X · finished Y · Z rows" followed immediately on the same line by the "Max rows" input, the Set button and the status message, all compactly spaced. The table area has a fixed height and scrolls internally, so when it cannot show every row at once, scroll to see the rest.</p>
     </section>
 
     <section class="docSec" id="doc-badges" data-group="Console Reference">
@@ -1025,7 +1039,7 @@ context_window = 500000</pre>
       <p><b>Both link sides</b>: the Link button toggles between proxy↔upstream and client↔proxy. The default shows what the proxy actually sent upstream and what came back. Both sides are stored only when they differ, e.g. translated streams and model-rewritten streams. Switching to a side with no recording falls back automatically with a note beside the button.</p>
       <p>Browsing shows at most the first 256KB. Full-payload storage is always on (the switch was removed): every request additionally records the full request body and output (no cap, memory cost), and the viewer offers the complete content for download.</p>
       <p>Interactive JSON is always available and needs no storage switch. It turns the current content into a collapsible JSON tree: the first level is expanded, deeper levels lazily expand on click, and it follows link-side switches. A stream with incomplete data is never passed off as complete — download buttons grey out with the reason.</p>
-      <p>With "Auto-track latest" on, the viewer follows the newest in-flight stream. "Show at most" controls how many in-flight streams are shown side by side.</p>
+      <p>With "Auto-track latest" on, the viewer follows the newest in-flight stream and its title shows the in-flight preview hint plus the current preview count; when no single stream is manually selected, no content-kind label appears next to the title — kind labels show only after you open a specific stream. "Preview at most" at the top right of the viewer controls how many in-flight streams are shown side by side (default 8, max 20), independent of "Max rows" on the streams table below.</p>
     </section>
 
     <section class="docSec" id="doc-faq" data-group="Troubleshooting">
@@ -1053,6 +1067,18 @@ context_window = 500000</pre>
         <tr><td><code>classifier_max_tokens</code></td><td>Just delete it. Classifier-request max_tokens is no longer modified</td></tr>
         <tr><td><code>translateNone2Low</code></td><td>Write <code>"convertOff2Low": "translate"</code> or <code>"all"</code> on routes entries, fast_route, multimodal_fallback or search_fallback</td></tr>
       </table></div>
+    </section>
+
+    <section class="docSec" id="doc-about" data-group="About">
+      <h3>About &amp; developer</h3>
+      <ul>
+        <li><b>Developer</b>: <b>aaahzb</b> (GitHub: <a href="https://github.com/aaahzb" target="_blank" rel="noopener noreferrer">github.com/aaahzb</a>).</li>
+        <li><b>GitHub repository</b>: <a href="https://github.com/aaahzb/proxy429" target="_blank" rel="noopener noreferrer">https://github.com/aaahzb/proxy429</a> — source code, per-platform installers in Releases, and full version history.</li>
+        <li><b>Bug reports &amp; feedback</b>: open an issue on <a href="https://github.com/aaahzb/proxy429/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> for bugs, feature requests or usage questions.</li>
+        <li><b>Origin</b>: started as a personal proxy to work around frequent HTTP 429 rate limits when using Claude Code with a Volcano Engine ARK GLM endpoint, then grew into a local proxy for Anthropic Messages, OpenAI Responses, Chat Completions and Grok traffic, with multi-upstream routing, protocol translation and a live web console.</li>
+        <li><b>How it is built</b>: the author defines the problems, requirements and real-world validation, working together with an AI coding agent that writes the code.</li>
+        <li><b>License</b>: MIT License (© 2026 aaahzb) — free to use, modify and distribute. Thanks to open-source projects such as <code>cc-switch</code> for inspiration.</li>
+      </ul>
     </section>
   </div>
 </div>"####;
