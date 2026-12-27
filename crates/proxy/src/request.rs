@@ -743,7 +743,28 @@ pub fn has_image(body: &[u8]) -> bool {
 }
 
 pub fn has_web_search(body: &[u8]) -> bool {
-    contains_subslice(body, b"\"type\":\"web_search")
+    if !contains_subslice(body, b"web_search") {
+        return false;
+    }
+    let Some(parsed) = parse_go_value(body) else {
+        return false;
+    };
+    json_has_web_search_type(&parsed)
+}
+
+fn json_has_web_search_type(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::String(t)) = m.get("type") {
+                if t.starts_with("web_search") {
+                    return true;
+                }
+            }
+            m.values().any(json_has_web_search_type)
+        }
+        Value::Array(a) => a.iter().any(json_has_web_search_type),
+        _ => false,
+    }
 }
 
 pub fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {

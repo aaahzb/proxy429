@@ -251,6 +251,12 @@ async fn run_forward_streaming(
     if !head.is_empty() {
         let out = proc.push(head, f, stats);
         send_chunk(tx, &out).await;
+        if proc.aborted_by_guard {
+            drop(reader);
+            let tail = proc.finish(false, false, f, stats);
+            send_chunk(tx, &tail).await;
+            return proc.acc.last_output;
+        }
     }
     let mut clean_eof = false;
     loop {
@@ -261,7 +267,7 @@ async fn run_forward_streaming(
                     let out = proc.push(&line, f, stats);
                     send_chunk(tx, &out).await;
                 }
-                if failed {
+                if proc.aborted_by_guard || failed {
                     break;
                 }
             }
@@ -270,6 +276,14 @@ async fn run_forward_streaming(
                 break;
             }
         }
+    }
+    if proc.aborted_by_guard {
+        // Dropping `reader` drops the reqwest response stream and closes the upstream TCP
+        // connection immediately (upstream observes client disconnect / 499).
+        drop(reader);
+        let tail = proc.finish(false, false, f, stats);
+        send_chunk(tx, &tail).await;
+        return proc.acc.last_output;
     }
     let tail = proc.finish(clean_eof, up_cancel.is_cancelled(), f, stats);
     drop(reader);
@@ -1309,9 +1323,8 @@ pub async fn main_pipeline(
         !marker_search && !alpha_search && is_standalone_search_request(&client_body);
     if marker_search || structural_search || alpha_search {
         f.set_search_marker(true);
-        if marker_search {
-            f.set_search_guard_armed(search_guard_enabled);
-        } else if search_guard_enabled {
+        f.set_search_guard_armed(search_guard_enabled);
+        if !marker_search && search_guard_enabled {
             if let Some(c) = &ctrl {
                 let f_weak = Arc::downgrade(&f);
                 let rec_weak = Arc::downgrade(&app.recorder);

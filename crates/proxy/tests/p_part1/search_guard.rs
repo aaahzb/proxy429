@@ -446,3 +446,66 @@ async fn test_search_guard_from_legacy_config_file() {
         "flight should carry the empty-search badge"
     );
 }
+
+#[test]
+fn test_is_empty_search_result_start_line() {
+    let check = p429_proxy::is_empty_search_result_start_line;
+    assert!(check(b"data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":[]}}\n"));
+    assert!(check(b"data:{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"web_search_tool_result\",\"content\": [ ]}}\r\n"));
+    assert!(check(b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":[]}}\n".split(|&c| c == b'\n').nth(1).unwrap()));
+    for no in [
+        &b"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":[{\"type\":\"web_search_result\",\"url\":\"https://a\"}]}}"[..],
+        b"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":null}}",
+        b"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"web_search_tool_result\"}}",
+        b"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"web_search_tool_result\",\"content\":{\"type\":\"web_search_tool_result_error\"}}}",
+        b"data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"web_search_tool_result content:[]\"}}",
+        b"data: [DONE]",
+        b": ping",
+    ] {
+        assert!(!check(no), "must not early-cut on: {}", String::from_utf8_lossy(no));
+    }
+}
+
+#[test]
+fn test_only_empty_search_message_json_and_synth() {
+    let empty = br#"{"type":"message","content":[{"type":"web_search_tool_result","content":[]}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":3}}"#;
+    assert!(p429_proxy::only_empty_search_message_json(empty));
+    let two_empty = br#"{"content":[{"type":"web_search_tool_result","content":[]},{"type":"text","text":"hi"},{"type":"web_search_tool_result","content":[]}]}"#;
+    assert!(p429_proxy::only_empty_search_message_json(two_empty));
+    for bad in [
+        &br#"{"content":[]}"#[..],
+        br#"{"content":[{"type":"text","text":"no search"}]}"#.as_slice(),
+        br#"{"content":[{"type":"web_search_tool_result"}]}"#.as_slice(),
+        br#"{"content":[{"type":"web_search_tool_result","content":null}]}"#.as_slice(),
+        br#"{"content":[{"type":"web_search_tool_result","content":[{"type":"web_search_result","url":"https://a"}]}]}"#.as_slice(),
+        b"not json".as_slice(),
+    ] {
+        assert!(
+            !p429_proxy::only_empty_search_message_json(bad),
+            "must not match: {}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+    let usage = SearchGuardUsage {
+        input: 100,
+        cache_read: 20,
+        cache_creation: 5,
+        output: 321,
+    };
+    let raw = p429_proxy::synthesize_search_guard_json(42, "orig-model", usage);
+    let v: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(v["model"], json!("orig-model"));
+    assert_eq!(v["stop_reason"], json!("end_turn"));
+    assert_eq!(
+        v["content"],
+        json!([{"type":"text","text":SEARCH_GUARD_FIXED_TEXT}])
+    );
+    assert_eq!(v["usage"]["input_tokens"], json!(100));
+    assert_eq!(v["usage"]["cache_read_input_tokens"], json!(20));
+    assert_eq!(v["usage"]["cache_creation_input_tokens"], json!(5));
+    assert_eq!(v["usage"]["output_tokens"], json!(321));
+    assert!(
+        !p429_proxy::only_empty_search_message_json(&raw),
+        "synthetic guard reply contains no result blocks so it can never re-trigger"
+    );
+}

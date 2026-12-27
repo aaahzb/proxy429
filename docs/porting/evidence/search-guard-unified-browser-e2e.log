@@ -1,0 +1,56 @@
+PASS: native stream:true replaced with SSE message_stop
+PASS: native stream:true has zero leaked upstream blocks
+PASS: native guard reply uses client model name
+PASS: native stream:false JSON replaced with fixed text block — application/json
+PASS: native stream:false JSON keeps real usage (650) and end_turn
+PASS: Responses stream:true marker replaced
+PASS: Responses stream:true leaks nothing from discarded answer
+PASS: Responses stream:false marker replaced with JSON
+PASS: Responses stream:false keeps real input 112, saves all 650 output tokens via early cut — {"input_tokens":112,"input_tokens_details":{"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":112}
+PASS: Responses stream:true structural replaced
+PASS: Chat stream:true replaced, ends with [DONE], text exact
+PASS: Chat stream:false replaced with fixed text JSON
+PASS: route with guard:false keeps upstream answer untouched
+PASS: ordinary conversation with search tool declared never guarded
+PASS: non-empty search results pass through under guard
+PASS: spaced web_search type diverts to search_fallback and inherits its guard:true
+PASS: convertAlltoStream stream:false rebuilt JSON is guarded
+PASS: convertAlltoStream early cut keeps input 112, saves all 650 output tokens — {"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"input_tokens":112,"output_tokens":0}
+SLOW TAIL [native stream:true]: client got answer in 1ms; upstream socket close observed by mock: 1ms after prelude
+PASS: [SLOW 3s tail] native stream:true gets fixed answer without thinking/refusal — 1ms
+PASS: [SLOW 3s tail] native stream:true returned in well under 3s — 1ms
+PASS: [SLOW 3s tail] native stream:true upstream saw immediate disconnect (499) — 1ms
+SLOW TAIL [Responses stream:true]: client got answer in 2ms; upstream socket close observed by mock: 1ms after prelude
+PASS: [SLOW 3s tail] Responses stream:true gets fixed answer without thinking/refusal — 2ms
+PASS: [SLOW 3s tail] Responses stream:true returned in well under 3s — 2ms
+PASS: [SLOW 3s tail] Responses stream:true upstream saw immediate disconnect (499) — 1ms
+SLOW TAIL [Responses stream:false]: client got answer in 1ms; upstream socket close observed by mock: 0ms after prelude
+PASS: [SLOW 3s tail] Responses stream:false gets fixed answer without thinking/refusal — 1ms
+PASS: [SLOW 3s tail] Responses stream:false returned in well under 3s — 1ms
+PASS: [SLOW 3s tail] Responses stream:false upstream saw immediate disconnect (499) — 0ms
+SLOW TAIL [Chat stream:true]: client got answer in 12ms; upstream socket close observed by mock: 0ms after prelude
+PASS: [SLOW 3s tail] Chat stream:true gets fixed answer without thinking/refusal — 12ms
+PASS: [SLOW 3s tail] Chat stream:true returned in well under 3s — 12ms
+PASS: [SLOW 3s tail] Chat stream:true upstream saw immediate disconnect (499) — 0ms
+SLOW TAIL [Chat stream:false]: client got answer in 2ms; upstream socket close observed by mock: 0ms after prelude
+PASS: [SLOW 3s tail] Chat stream:false gets fixed answer without thinking/refusal — 2ms
+PASS: [SLOW 3s tail] Chat stream:false returned in well under 3s — 2ms
+PASS: [SLOW 3s tail] Chat stream:false upstream saw immediate disconnect (499) — 0ms
+SLOW TAIL [convertAlltoStream stream:false]: client got answer in 13ms; upstream socket close observed by mock: 0ms after prelude
+PASS: [SLOW 3s tail] convertAlltoStream stream:false gets fixed answer without thinking/refusal — 13ms
+PASS: [SLOW 3s tail] convertAlltoStream stream:false returned in well under 3s — 13ms
+PASS: [SLOW 3s tail] convertAlltoStream stream:false upstream saw immediate disconnect (499) — 0ms
+PASS: console initially renders Chinese
+PASS: ZH console: visible 15 rows (display cap) show the 12 guarded searches with [Search] + [空搜] — {"total":15,"searchBadges":14,"guardBadges":12,"both":12,"guardOffSearchOnly":2,"titleOk":true,"lang":"zh"}
+PASS: ZH console: guard-off and healthy search rows carry [Search] without [空搜] — count=2
+PASS: ZH status cells carry full [空搜] in hover title
+PASS: EN console: lang switched to en, [empty-search] with [Search] on visible guarded rows and in title — {"total":15,"searchBadges":14,"guardBadges":12,"both":12,"guardOffSearchOnly":2,"titleOk":true,"lang":"en"}
+PASS: recentFlights list is consistent with console table (15 newest rows, 12 guarded) — {"guardedId":16,"plainSearchId":10,"count":15,"totalGuarded":12}
+PASS: guarded flight upstream side (-up) holds pre-cut bytes (empty result block) and never received the unspent refusal
+PASS: guarded flight downstream side (-down) contains ONLY the fixed answer
+PASS: zero JS exceptions in Chrome console
+PASS: user global program-settings.txt untouched (sha256 + mtime identical)
+TOTAL: pass=46 fail=0
+
+
+EXIT_CODE=0

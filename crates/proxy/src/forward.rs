@@ -18,12 +18,15 @@ use p429_recorder::{
     OpenToolCall, UsageAccumulator,
 };
 use p429_translate::ThinkingStripper;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::request::{contains_subslice, rewrite_response_model};
-use crate::search_guard::{SearchGuardUsage, SearchGuardWriter};
+use crate::search_guard::{
+    content_blocks_only_empty_search_results, is_empty_search_result_start_line, SearchGuardUsage,
+    SearchGuardWriter, SEARCH_GUARD_FIXED_TEXT,
+};
 
 pub const COUNT_TOKENS_PATH: &str = "/v1/messages/count_tokens";
 
@@ -540,6 +543,7 @@ pub struct ForwardProcessor {
     pub tee_down: bool,
     pub stripper: Option<ThinkingStripper>,
     pub guard: Option<SearchGuardWriter>,
+    pub aborted_by_guard: bool,
     pub acc: UsageAccumulator,
     pub saw_stop: bool,
     pub open_tools: BTreeMap<i64, OpenToolCall>,
@@ -568,12 +572,12 @@ impl ForwardProcessor {
                 None
             };
         let sse_stream = ct.starts_with("text/event-stream");
-        let guard = if f.with_inner(|i| i.search_guard_armed)
-            && f.translated().is_empty()
-            && sse_stream
-            && status == 200
+        // Guard at the Anthropic upstream boundary: native clients receive its output directly,
+        // and Responses/Chat bridges translate the (possibly replaced) stream for their clients.
+        let guard = if f.with_inner(|i| i.search_guard_armed) && !f.responses_raw() && status == 200
         {
             let mut g = SearchGuardWriter::new(opts.headers_sent);
+            g.sse = sse_stream;
             g.status = status;
             if !opts.headers_sent {
                 let mut gh = HeaderMap::new();
@@ -587,7 +591,7 @@ impl ForwardProcessor {
         let mut client_headers = HeaderMap::new();
         if !opts.headers_sent {
             copy_headers(&mut client_headers, upstream_headers);
-            if stripper.as_ref().map_or(false, |s| !s.sse) {
+            if guard.is_some() || stripper.as_ref().map_or(false, |s| !s.sse) {
                 client_headers.remove(http::header::CONTENT_LENGTH);
             }
         }
@@ -610,6 +614,7 @@ impl ForwardProcessor {
             tee_down,
             stripper,
             guard,
+            aborted_by_guard: false,
             acc: UsageAccumulator::default(),
             saw_stop: false,
             open_tools: BTreeMap::new(),
@@ -620,7 +625,7 @@ impl ForwardProcessor {
     }
 
     fn write_and_count(&mut self, data: &[u8], f: &Flight, stats: &LiveStats) -> Vec<u8> {
-        if data.is_empty() {
+        if data.is_empty() || self.aborted_by_guard {
             return Vec::new();
         }
         if let Some(g) = &mut self.guard {
@@ -752,6 +757,18 @@ impl ForwardProcessor {
                 f.delivered.store(true, Ordering::SeqCst);
             }
         }
+        if self.guard.is_some()
+            && self.sse_stream
+            && data
+                .split(|&c| c == b'\n')
+                .any(is_empty_search_result_start_line)
+        {
+            self.aborted_by_guard = true;
+            if let Some(g) = &mut self.guard {
+                g.force_replace = true;
+            }
+            return Vec::new();
+        }
         immediate
     }
 
@@ -774,7 +791,12 @@ impl ForwardProcessor {
         if clean_eof {
             f.delivered.store(true, Ordering::SeqCst);
         }
-        if self.sse_stream && self.status == 200 && !self.saw_stop && !up_cancelled {
+        if self.sse_stream
+            && self.status == 200
+            && !self.saw_stop
+            && !up_cancelled
+            && !self.aborted_by_guard
+        {
             f.set_no_stop(true);
         }
         if let Some(mut stripper) = self.stripper.take() {
@@ -803,31 +825,58 @@ impl ForwardProcessor {
             }
         }
         if let Some(g) = self.guard.take() {
-            let usage = SearchGuardUsage {
-                input: self.acc.last_input,
-                cache_read: self.acc.last_cache_read,
-                cache_creation: self.acc.last_cache_creation,
-                output: self.acc.last_output,
+            let usage = if self.sse_stream {
+                SearchGuardUsage {
+                    input: self.acc.last_input,
+                    cache_read: self.acc.last_cache_read,
+                    cache_creation: self.acc.last_cache_creation,
+                    output: self.acc.last_output,
+                }
+            } else {
+                parse_non_stream_usage(&f.snapshot_content())
+                    .map(
+                        |(input, cache_read, cache_creation, output)| SearchGuardUsage {
+                            input,
+                            cache_read,
+                            cache_creation,
+                            output,
+                        },
+                    )
+                    .unwrap_or(SearchGuardUsage {
+                        input: self.acc.last_input,
+                        cache_read: self.acc.last_cache_read,
+                        cache_creation: self.acc.last_cache_creation,
+                        output: self.acc.last_output,
+                    })
             };
             let discarded = g.buffered_downstream_len();
             let (_st, _wh, payload, replaced) =
                 g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage);
             if replaced {
                 f.set_search_guard(true);
-                f.bytes.store(0, Ordering::SeqCst);
-                f.with_inner(|i| {
-                    i.content_down.clear();
-                    i.full_content_down = None;
-                    i.full_partial_down = false;
-                });
+                if self.tee_down {
+                    f.bytes.store(0, Ordering::SeqCst);
+                    f.with_inner(|i| {
+                        i.content_down.clear();
+                        i.full_content_down = None;
+                        i.full_partial_down = false;
+                    });
+                }
                 log::info!(
-                    "[search-guard] #{} all web search results were empty; discarded {} of upstream response and synthesized the fixed no-results stream",
+                    "[search-guard] #{} {} (discarded {})",
                     f.id,
+                    if self.aborted_by_guard {
+                        "empty web_search_tool_result detected early; cut upstream connection immediately and synthesized the fixed no-results stream"
+                    } else {
+                        "all web search results were empty; synthesized the fixed no-results stream from the completed response"
+                    },
                     p429_recorder::human_bytes(discarded as i64)
                 );
                 if !payload.is_empty() {
-                    f.bytes.fetch_add(payload.len() as i64, Ordering::SeqCst);
-                    f.append_content_down(&payload);
+                    if self.tee_down {
+                        f.bytes.fetch_add(payload.len() as i64, Ordering::SeqCst);
+                        f.append_content_down(&payload);
+                    }
                     f.delivered.store(true, Ordering::SeqCst);
                 }
                 direct_out.extend_from_slice(&payload);
@@ -837,7 +886,24 @@ impl ForwardProcessor {
         }
 
         let (mut counted, mut interrupted) = (false, false);
-        if self.acc.last_input == 0
+        if self.aborted_by_guard {
+            // Intentional upstream cut: input/cache tokens already billed by upstream stay counted
+            // (never rolled back), and missing message_stop / message_delta is expected, not an error.
+            f.set_usage_totals(
+                self.acc.last_input,
+                self.acc.last_cache_read,
+                self.acc.last_cache_creation,
+                self.acc.last_output,
+            );
+            f.note_live_usage(
+                self.acc.last_input,
+                self.acc.last_cache_read,
+                self.acc.last_cache_creation,
+                self.acc.last_output,
+                self.acc.last_output > 0,
+            );
+            counted = true;
+        } else if self.acc.last_input == 0
             && self.acc.last_cache_read == 0
             && self.acc.last_cache_creation == 0
             && self.acc.last_output == 0
@@ -935,6 +1001,9 @@ pub async fn forward_collect(
             Ok(Some(line)) => {
                 if !line.is_empty() {
                     body.extend_from_slice(&proc.push(&line, f, stats));
+                }
+                if proc.aborted_by_guard {
+                    break;
                 }
             }
             Ok(None) => {
@@ -1053,6 +1122,9 @@ pub async fn forward_to_sink(
                         sink.flush();
                     }
                 }
+                if proc.aborted_by_guard {
+                    break;
+                }
             }
             Ok(None) => {
                 clean_eof = true;
@@ -1088,6 +1160,8 @@ async fn collect_stream_to_json_impl(
     let mut blocks: BTreeMap<i64, Map<String, Value>> = BTreeMap::new();
     let mut acc = UsageAccumulator::default();
     let mut complete = false;
+    let guard_armed = f.with_inner(|i| i.search_guard_armed);
+    let mut guard_abort = false;
 
     let handle_chunk = |chunk: &[u8],
                         f: &Flight,
@@ -1096,7 +1170,11 @@ async fn collect_stream_to_json_impl(
                         usage_obj: &mut Option<Map<String, Value>>,
                         blocks: &mut BTreeMap<i64, Map<String, Value>>,
                         acc: &mut UsageAccumulator,
-                        complete: &mut bool| {
+                        complete: &mut bool,
+                        guard_abort: &mut bool| {
+        if *guard_abort {
+            return;
+        }
         for line in chunk.split_inclusive(|&c| c == b'\n') {
             if line.is_empty() {
                 continue;
@@ -1146,6 +1224,13 @@ async fn collect_stream_to_json_impl(
                         let t = cb.get("type").and_then(|v| v.as_str()).unwrap_or("");
                         if t == "tool_use" || t == "server_tool_use" {
                             f.note_tool_call(&map_str(cb, "name"));
+                        }
+                        if guard_armed
+                            && t == "web_search_tool_result"
+                            && matches!(cb.get("content"), Some(Value::Array(items)) if items.is_empty())
+                        {
+                            *guard_abort = true;
+                            break;
                         }
                     }
                 }
@@ -1219,9 +1304,13 @@ async fn collect_stream_to_json_impl(
             &mut blocks,
             &mut acc,
             &mut complete,
+            &mut guard_abort,
         );
     }
     loop {
+        if guard_abort {
+            break;
+        }
         let next_line = match up_cancel {
             Some(tok) => read_line_cancellable(reader, tok).await.0,
             None => match reader.read_line().await {
@@ -1241,13 +1330,14 @@ async fn collect_stream_to_json_impl(
                         &mut blocks,
                         &mut acc,
                         &mut complete,
+                        &mut guard_abort,
                     );
                 }
             }
             None => break,
         }
     }
-    if !complete {
+    if !complete && !guard_abort {
         rollback_usage_stats(
             stats,
             acc.last_input,
@@ -1300,6 +1390,40 @@ async fn collect_stream_to_json_impl(
         }
         content.push(Value::Object(b));
     }
+    let guard_replaced = guard_armed
+        && (guard_abort || {
+            let objs: Vec<&Map<String, Value>> =
+                content.iter().filter_map(|v| v.as_object()).collect();
+            content_blocks_only_empty_search_results(objs)
+        });
+    if guard_replaced {
+        content = vec![json!({"type": "text", "text": SEARCH_GUARD_FIXED_TEXT})];
+        msg.insert("stop_reason".into(), Value::String("end_turn".into()));
+        msg.insert("stop_sequence".into(), Value::Null);
+        if guard_abort {
+            usage_obj = Some(
+                json!({
+                    "input_tokens": acc.last_input,
+                    "cache_read_input_tokens": acc.last_cache_read,
+                    "cache_creation_input_tokens": acc.last_cache_creation,
+                    "output_tokens": acc.last_output,
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            );
+        }
+        f.set_search_guard(true);
+        log::info!(
+            "[search-guard] #{} {}",
+            f.id,
+            if guard_abort {
+                "empty web_search_tool_result detected early; cut upstream stream and replaced streamified JSON with the fixed no-results text"
+            } else {
+                "standalone search returned no results; replaced streamified JSON with the fixed no-results text"
+            }
+        );
+    }
     msg.insert("content".into(), Value::Array(content));
     if let Some(u) = usage_obj {
         msg.insert("usage".into(), Value::Object(u));
@@ -1345,7 +1469,11 @@ async fn collect_stream_to_json_impl(
         p429_recorder::cache_hit_rate(acc.last_cache_read, acc.last_input, acc.last_cache_creation)
     );
 
-    f.bytes.fetch_add(out.len() as i64, Ordering::SeqCst);
+    if guard_replaced {
+        f.bytes.store(out.len() as i64, Ordering::SeqCst);
+    } else {
+        f.bytes.fetch_add(out.len() as i64, Ordering::SeqCst);
+    }
     f.append_content_down(&out);
     f.delivered.store(true, Ordering::SeqCst);
     log::info!(

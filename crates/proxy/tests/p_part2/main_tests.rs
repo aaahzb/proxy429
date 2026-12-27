@@ -585,7 +585,17 @@ fn test_has_image() {
 // TestHasWebSearch unit-tests hasWebSearch: both server-side web_search and client-side WebSearch are recognized; pure text is false.
 #[test]
 fn test_has_web_search() {
-    let cases: [(&str, &str, bool); 6] = [
+    let cases: [(&str, &str, bool); 8] = [
+        (
+            "spaced web_search type",
+            r#"{"tools":[{"type": "web_search_20250305", "name": "web_search"}]}"#,
+            true,
+        ),
+        (
+            "spaced web_search in content blocks",
+            r#"{"content": [{"type": "web_search_tool_result", "content": []}]}"#,
+            true,
+        ),
         (
             "server-side web_search",
             r#"{"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":5}]}"#,

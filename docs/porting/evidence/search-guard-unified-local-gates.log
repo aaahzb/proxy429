@@ -1,0 +1,53 @@
+=== local gates summary (v2026.12.28.1 release candidate) ===
+--- clippy_workspace (exit 0) ---
+--- test_workspace (exit 0) ---
+suites ok=61, total passed=1178, failed=0
+--- test_tray (exit 0) ---
+suites ok=12, total passed=451, failed=0
+--- repo_rules (exit 0) ---
+REPO RULES PASS (pure Rust, model-name prohibition intact, README facade symmetric and linked)
+--- completeness (exit 0) ---
+[assets] verified 11 pinned asset files
+[manifest] 695/695 entries mapped to existing Rust tests (0 pending)
+PASS: completeness and asset gates satisfied
+--- ui24_6_build_sh.log ---
+BUILD_OK version=beta 66af5eb-0005 platform=windows -> release/proxy429.exe
+EXIT_CODE=0
+--- ui24_6_smoke.log ---
+SEARCH SMOKE PASS
+HISTORY-QUOTE NEGATIVE SMOKE PASS
+EFFORT SMOKE PASS
+SEQUENCE SMOKE PASS
+TOKENS SMOKE PASS
+GROK COMPAT SMOKE PASS
+GROK SEARCH EFFORT SMOKE PASS
+GROK TITLE REFRESH SMOKE PASS
+GROK CHAT LANE SMOKE PASS
+GROK SETUP UI SMOKE PASS
+GROK SETUP SCRIPT SMOKE PASS
+CLAUDE SETUP UI SMOKE PASS
+CLAUDE SETUP SCRIPT SMOKE PASS
+CODEX SETUP SMOKE PASS
+CLS SMOKE PASS
+SMOKE PASS
+EXIT_CODE=0
+--- ui24_6_exe_watchdog.log ---
+PASS: version stamp matches HEAD build
+PASS: anthropic port proxies
+PASS: responses port proxies
+PASS: hijackRisk armed in /__logs/data
+PASS: hijackDetail carries the proxy address
+PASS: armed transition log line
+PASS: log line carries proxy address
+PASS: status note span present in page
+PASS: poll JS binds the note to hijackRisk
+PASS: old red banner id is gone
+PASS: dismiss endpoint accepts
+PASS: hijackRisk cleared after dismiss (this run)
+PASS: dismissal writes nothing to disk
+PASS: hijackRisk absent (omitempty, quiet)
+PASS: zero proxycheck log lines (quiet)
+EXE TEST PASS
+EXIT_CODE=0
+--- fmt & docgen ---
+cargo fmt --all -- --check exit 0; docgen -check in sync

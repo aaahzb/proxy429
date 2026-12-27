@@ -3,7 +3,7 @@
 
 use http::{header::HeaderValue, HeaderMap};
 use p429_jsonutil::{parse_go_value, to_go_json_vec};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 pub const SEARCH_GUARD_FIXED_TEXT: &str = "No results were found for this search query. Retry with different or broader keywords; do not fabricate an answer from prior knowledge.";
 
@@ -140,11 +140,94 @@ pub fn synthesize_search_guard_sse(id: u64, model: &str, usage: SearchGuardUsage
     buf
 }
 
+pub fn content_blocks_only_empty_search_results<'a, I>(blocks: I) -> bool
+where
+    I: IntoIterator<Item = &'a Map<String, Value>>,
+{
+    let mut seen = false;
+    for b in blocks {
+        if b.get("type").and_then(|t| t.as_str()) != Some("web_search_tool_result") {
+            continue;
+        }
+        seen = true;
+        match b.get("content") {
+            Some(Value::Array(items)) if items.is_empty() => continue,
+            _ => return false,
+        }
+    }
+    seen
+}
+
+/// True when a single SSE `data:` line starts a `web_search_tool_result` block whose `content` is
+/// already present and is an exact empty array `[]` — the earliest point an empty search is known.
+pub fn is_empty_search_result_start_line(line: &[u8]) -> bool {
+    let line = trim_ascii_ws(line);
+    let Some(payload) = line.strip_prefix(b"data:") else {
+        return false;
+    };
+    let payload = trim_ascii_ws(payload);
+    if !payload
+        .windows(b"web_search_tool_result".len())
+        .any(|w| w == b"web_search_tool_result")
+    {
+        return false;
+    }
+    let Some(ev) = parse_go_value(payload) else {
+        return false;
+    };
+    let Some(ev_obj) = ev.as_object() else {
+        return false;
+    };
+    if ev_obj.get("type").and_then(|t| t.as_str()) != Some("content_block_start") {
+        return false;
+    }
+    let Some(cb) = ev_obj.get("content_block").and_then(|c| c.as_object()) else {
+        return false;
+    };
+    if cb.get("type").and_then(|t| t.as_str()) != Some("web_search_tool_result") {
+        return false;
+    }
+    matches!(cb.get("content"), Some(Value::Array(items)) if items.is_empty())
+}
+
+pub fn only_empty_search_message_json(raw: &[u8]) -> bool {
+    let Some(v) = parse_go_value(raw) else {
+        return false;
+    };
+    let Some(obj) = v.as_object() else {
+        return false;
+    };
+    let Some(content) = obj.get("content").and_then(|c| c.as_array()) else {
+        return false;
+    };
+    content_blocks_only_empty_search_results(content.iter().filter_map(|b| b.as_object()))
+}
+
+pub fn synthesize_search_guard_json(id: u64, model: &str, usage: SearchGuardUsage) -> Vec<u8> {
+    to_go_json_vec(&json!({
+        "id": format!("msg_proxy429_search_guard_{id}"),
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": [{ "type": "text", "text": SEARCH_GUARD_FIXED_TEXT }],
+        "stop_reason": "end_turn",
+        "stop_sequence": Value::Null,
+        "usage": {
+            "input_tokens": usage.input,
+            "cache_read_input_tokens": usage.cache_read,
+            "cache_creation_input_tokens": usage.cache_creation,
+            "output_tokens": usage.output,
+        },
+    }))
+}
+
 pub struct SearchGuardWriter {
     pub headers: HeaderMap,
     pub status: u16,
     pub wrote_header: bool,
     pub headers_sent_initially: bool,
+    pub sse: bool,
+    pub force_replace: bool,
     pub upstream: Vec<u8>,
     pub downstream: Vec<u8>,
 }
@@ -156,6 +239,8 @@ impl SearchGuardWriter {
             status: 200,
             wrote_header: headers_sent,
             headers_sent_initially: headers_sent,
+            sse: true,
+            force_replace: false,
             upstream: Vec::new(),
             downstream: Vec::new(),
         }
@@ -187,9 +272,18 @@ impl SearchGuardWriter {
         orig_model: &str,
         usage: SearchGuardUsage,
     ) -> (u16, bool, Vec<u8>, bool) {
-        let replace = only_empty_search_results(&self.upstream);
+        let replace = self.force_replace
+            || if self.sse {
+                only_empty_search_results(&self.upstream)
+            } else {
+                only_empty_search_message_json(&self.upstream)
+            };
         let payload = if replace {
-            synthesize_search_guard_sse(id, orig_model, usage)
+            if self.sse {
+                synthesize_search_guard_sse(id, orig_model, usage)
+            } else {
+                synthesize_search_guard_json(id, orig_model, usage)
+            }
         } else {
             self.downstream.clone()
         };

@@ -48,8 +48,9 @@ pub use request::{
     summary_level_config_at, wire_effort,
 };
 pub use search_guard::{
-    only_empty_search_results, synthesize_search_guard_sse, SearchGuardUsage, SearchGuardWriter,
-    SEARCH_GUARD_FIXED_TEXT,
+    content_blocks_only_empty_search_results, is_empty_search_result_start_line,
+    only_empty_search_message_json, only_empty_search_results, synthesize_search_guard_json,
+    synthesize_search_guard_sse, SearchGuardUsage, SearchGuardWriter, SEARCH_GUARD_FIXED_TEXT,
 };
 pub use tray::{
     build_tray_menu_spec, compute_tray_poll_snapshot, config_menu_item_id, kick_tray, logs_label,

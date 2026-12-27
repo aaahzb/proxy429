@@ -67,8 +67,8 @@ async fn test_responses_search_guard_replaces_empty_grok_search() {
         .map(|f| f as i64);
     assert_eq!(
         output_tokens,
-        Some(321),
-        "the real upstream cost must ride along (output_tokens=321), got {}",
+        Some(1),
+        "early guard cut at web_search_tool_result keeps only the pre-cut output_tokens reported in message_start (1), never burning the rest: {}",
         resp.get("usage").map(|v| v.to_string()).unwrap_or_default()
     );
     assert!(
@@ -176,12 +176,13 @@ async fn test_responses_search_guard_off_by_default() {
     );
 }
 
-/// `TestResponsesSearchGuardSkipsStreamingClient` (search_guard_responses_test.go:190-198).
+/// Streaming standalone-search clients are guarded too: the upstream Anthropic stream is buffered
+/// and replaced before protocol translation, so the client gets a normal Responses SSE of the fixed text.
 #[tokio::test]
-async fn test_responses_search_guard_skips_streaming_client() {
+async fn test_responses_search_guard_replaces_streaming_client() {
     let rig = ProxyRig::new();
     let streaming_grok = r#"{"input":"广州天气","model":"grok-search","stream":true,"tools":[{"type":"web_search"}]}"#;
-    let (out, _recent) = run_responses_guard_lane(
+    let (out, recent) = run_responses_guard_lane(
         &rig,
         &search_guard_responses_route(),
         streaming_grok,
@@ -189,9 +190,479 @@ async fn test_responses_search_guard_skips_streaming_client() {
     )
     .await;
     assert!(
-        out.contains(SEARCH_GUARD_RESPONSES_FABRICATED),
-        "a streaming client keeps its live stream: {out}"
+        out.contains(SEARCH_GUARD_FIXED_TEXT) && out.contains("response.completed"),
+        "streaming client must receive the fixed no-results answer in Responses SSE: {out}"
     );
+    assert!(
+        !out.contains(SEARCH_GUARD_RESPONSES_FABRICATED),
+        "the fabricated answer must never reach a streaming client: {out}"
+    );
+    assert!(
+        recent.contains(r#""searchGuard":true"#),
+        "streaming guard hit must surface searchGuard: {recent}"
+    );
+}
+
+/// Exact shape reported from another machine (`flight-14-output-up.txt`): Kimi emits an input-less
+/// search preamble triplet with `content: []` followed by thinking + a text refusal/links answer.
+#[tokio::test]
+async fn test_responses_streaming_marker_desktop_payload_replaced() {
+    let rig = ProxyRig::new();
+    let req = r#"{"model":"grok-search","stream":true,"input":"Perform a web search for the query: site:weather.com.cn 广州 2026-12-27","tools":[{"type":"web_search"}]}"#;
+    let (out, recent) = run_responses_guard_lane(
+        &rig,
+        &search_guard_responses_route(),
+        req,
+        &kimi_empty_search_refusal_sse(),
+    )
+    .await;
+    assert!(
+        out.contains(SEARCH_GUARD_FIXED_TEXT) && out.contains("response.completed"),
+        "expected Responses SSE carrying the fixed no-results text, got: {out}"
+    );
+    for forbidden in [
+        KIMI_REFUSAL_SNIPPET,
+        "web_search_tool_result",
+        "Search results for query",
+        "I have no web search tool listed",
+    ] {
+        assert!(
+            !out.contains(forbidden),
+            "discarded upstream content {forbidden:?} leaked downstream: {out}"
+        );
+    }
+    assert!(recent.contains(r#""searchGuard":true"#), "recent: {recent}");
+    assert!(
+        recent.contains(r#""searchMarker":true"#),
+        "recent: {recent}"
+    );
+    assert!(
+        recent.contains(r#""searchLevel":"""#),
+        "marker shape must not inject summary: {recent}"
+    );
+
+    let rows = rig.app.recorder.finished.snapshot();
+    let row = rows
+        .iter()
+        .find(|r| r.search_guard)
+        .expect("a finished row with search_guard=true");
+    assert_eq!(
+        String::from_utf8_lossy(&row.content_down),
+        out,
+        "translated downstream recording must equal the exact client bytes (pure Responses SSE)"
+    );
+    assert!(
+        String::from_utf8_lossy(&row.content).contains("web_search_tool_result")
+            && String::from_utf8_lossy(&row.content).contains(r#""content":[]"#),
+        "upstream-side recording retains what arrived before the cut (empty result evidence): {}",
+        String::from_utf8_lossy(&row.content)
+    );
+    assert!(
+        !String::from_utf8_lossy(&row.content).contains(KIMI_REFUSAL_SNIPPET),
+        "post-empty refusal was cut off before it was sent over the network"
+    );
+}
+
+#[tokio::test]
+async fn test_responses_nonstream_marker_desktop_payload_replaced() {
+    let rig = ProxyRig::new();
+    let req = r#"{"model":"grok-search","stream":false,"input":"Perform a web search for the query: site:weather.com.cn 广州 2026-12-27","tools":[{"type":"web_search"}]}"#;
+    let (out, recent) = run_responses_guard_lane(
+        &rig,
+        &search_guard_responses_route(),
+        req,
+        &kimi_empty_search_refusal_sse(),
+    )
+    .await;
+    let resp: Value = serde_json::from_str(&out)
+        .unwrap_or_else(|e| panic!("client body is not one Responses object: {e} ({out})"));
+    assert_eq!(
+        responses_output_text(&resp),
+        SEARCH_GUARD_FIXED_TEXT,
+        "non-stream Responses answer must be replaced"
+    );
+    assert_eq!(
+        resp.get("status").and_then(|v| v.as_str()),
+        Some("completed")
+    );
+    assert_eq!(
+        resp.get("model").and_then(|v| v.as_str()),
+        Some("grok-search")
+    );
+    let out_tokens = resp
+        .get("usage")
+        .and_then(|u| u.get("output_tokens"))
+        .and_then(|v| v.as_i64());
+    assert_eq!(
+        out_tokens,
+        Some(0),
+        "early cut stops the stream before message_delta so all 650 refusal output tokens are saved: {resp}"
+    );
+    assert_eq!(
+        resp.get("usage")
+            .and_then(|u| u.get("input_tokens"))
+            .and_then(|v| v.as_i64()),
+        Some(112),
+        "input tokens consumed by upstream are kept: {resp}"
+    );
+    assert!(
+        !out.contains("web_search_call"),
+        "search items discarded: {out}"
+    );
+    assert!(recent.contains(r#""searchGuard":true"#), "recent: {recent}");
+}
+
+#[tokio::test]
+async fn test_responses_streaming_structural_desktop_payload_replaced() {
+    let rig = ProxyRig::new();
+    let req = r#"{"input":"site:weather.com.cn 广州 2026-12-27","model":"grok-search","stream":true,"tools":[{"type":"web_search"}]}"#;
+    let (out, recent) = run_responses_guard_lane(
+        &rig,
+        &search_guard_responses_route(),
+        req,
+        &kimi_empty_search_refusal_sse(),
+    )
+    .await;
+    assert!(
+        out.contains(SEARCH_GUARD_FIXED_TEXT) && out.contains("response.completed"),
+        "structural streaming search must be guarded too: {out}"
+    );
+    assert!(!out.contains(KIMI_REFUSAL_SNIPPET), "refusal leaked: {out}");
+    assert!(recent.contains(r#""searchGuard":true"#), "recent: {recent}");
+    assert!(
+        recent.contains(r#""searchMarker":true"#),
+        "recent: {recent}"
+    );
+}
+
+async fn run_chat_marker_guard_case(rig: &ProxyRig, stream: bool) -> (String, String) {
+    reset_stats(&rig.app);
+    rig.app.recorder.finished.clear_stats_data();
+
+    let up_body = kimi_empty_search_refusal_sse();
+    let upstream = spawn_sync_upstream(move |_req| MockResp::sse(&up_body)).await;
+    let cfg = Config {
+        upstream: upstream.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "grok*".to_string(),
+            url: upstream.base_url.clone(),
+            model: "k3.2-flash".to_string(),
+            no_bullshit_on_empty_standalone_search: Some(true),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    rig.app.config.store(cfg);
+
+    let proxy = serve_chat_lane(&rig.app).await;
+    let req = serde_json::json!({
+        "model": "grok-search",
+        "stream": stream,
+        "messages": [{"role": "user", "content": "Perform a web search for the query: site:weather.com.cn 广州 2026-12-27"}],
+        "tools": [{"type": "web_search"}],
+    })
+    .to_string();
+    let resp = http_client_call(
+        "POST",
+        &proxy.endpoint("/v1/chat/completions"),
+        &[("Content-Type", "application/json")],
+        req.as_bytes(),
+    )
+    .await;
+    let out = resp.text();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let rows = rig.app.recorder.finished.snapshot();
+        if let Some(r) = rows.iter().find(|r| r.search_guard) {
+            if r.content_down == out.as_bytes() {
+                break;
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!("chat guard flight not archived/refreshed; out={out}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let recent = recent_flights_json(&rig.app).await;
+    (out, recent)
+}
+
+#[tokio::test]
+async fn test_responses_and_chat_early_abort_cuts_slow_upstream() {
+    for (lane_path, stream_flag, model) in [
+        ("/v1/responses", true, "grok-stream"),
+        ("/v1/responses", false, "grok-nonstream"),
+        ("/v1/chat/completions", true, "chat-stream"),
+        ("/v1/chat/completions", false, "chat-nonstream"),
+    ] {
+        let full_sse = kimi_empty_search_refusal_sse();
+        let prelude_tail: Vec<&str> = full_sse
+            .split(
+                "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3",
+            )
+            .collect();
+        let prelude = prelude_tail[0].to_string();
+        let tail = format!(
+            "event: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":3{}",
+            prelude_tail[1]
+        );
+
+        let cancel_slot: std::sync::Arc<std::sync::Mutex<Option<CancellationToken>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(None));
+        let cancel_for_up = cancel_slot.clone();
+        let upstream = spawn_custom_upstream(move |req: MockReq| {
+            *cancel_for_up.lock().unwrap() = Some(req.cancel.clone());
+            let prelude = prelude.clone();
+            let tail = tail.clone();
+            async move {
+                MockResp {
+                    status: 200,
+                    headers: vec![("Content-Type".to_string(), "text/event-stream".to_string())],
+                    body: Vec::new(),
+                    chunks: vec![
+                        (prelude.into_bytes(), Duration::ZERO),
+                        (tail.into_bytes(), Duration::from_millis(3000)),
+                    ],
+                    close_early: false,
+                }
+            }
+        })
+        .await;
+
+        let rig = ProxyRig::new_with_cfg(Config {
+            upstream: upstream.base_url.clone(),
+            max_retries: 0,
+            total_budget_s: 20.0,
+            routes: vec![RouteRule {
+                pattern: "*".to_string(),
+                url: upstream.base_url.clone(),
+                model: "k3.2-flash".to_string(),
+                no_bullshit_on_empty_standalone_search: Some(true),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let proxy = serve_responses_router(&rig.app).await;
+        let body = if lane_path == "/v1/responses" {
+            serde_json::json!({
+                "model": model, "stream": stream_flag,
+                "input": "Perform a web search for the query: site:weather.com.cn 广州 2026-12-27",
+                "tools": [{"type": "web_search"}],
+            })
+        } else {
+            serde_json::json!({
+                "model": model, "stream": stream_flag,
+                "messages": [{"role": "user", "content": "Perform a web search for the query: site:weather.com.cn 广州 2026-12-27"}],
+                "tools": [{"type": "web_search"}],
+            })
+        }
+        .to_string();
+
+        let t0 = std::time::Instant::now();
+        let resp = http_client_call(
+            "POST",
+            &proxy.endpoint(lane_path),
+            &[("Content-Type", "application/json")],
+            body.as_bytes(),
+        )
+        .await;
+        let elapsed = t0.elapsed();
+        let out = resp.text();
+
+        assert_eq!(resp.status, 200, "{lane_path} stream={stream_flag}: {out}");
+        assert!(
+            out.contains(SEARCH_GUARD_FIXED_TEXT) && !out.contains(KIMI_REFUSAL_SNIPPET),
+            "{lane_path} stream={stream_flag} must get fixed text without refusal: {out}"
+        );
+        assert!(
+            elapsed < Duration::from_millis(1500),
+            "{lane_path} stream={stream_flag} waited {elapsed:?} (upstream scheduled 3s more thinking)"
+        );
+
+        let up_cancel = cancel_slot.lock().unwrap().clone().expect("upstream hit");
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), up_cancel.cancelled())
+                .await
+                .is_ok(),
+            "{lane_path} stream={stream_flag}: upstream connection not closed promptly"
+        );
+
+        let mut rows = rig.app.recorder.finished.snapshot();
+        for _ in 0..100 {
+            if let Some(r) = rows.iter().find(|r| r.search_guard) {
+                if r.content_down == out.as_bytes() {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            rows = rig.app.recorder.finished.snapshot();
+        }
+        let r = rows
+            .iter()
+            .find(|r| r.search_guard)
+            .unwrap_or_else(|| panic!("no search_guard row for {lane_path} stream={stream_flag}"));
+        assert!(!r.no_stop && !r.gave_up, "flags: {r:?}");
+        assert_eq!(r.in_tokens, 112, "input tokens kept: {lane_path}");
+        assert_eq!(
+            r.content_down,
+            out.as_bytes(),
+            "down recording = client bytes"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_codex_alpha_search_early_abort_cuts_slow_upstream() {
+    let full_sse = kimi_empty_search_refusal_sse();
+    let prelude_tail: Vec<&str> = full_sse
+        .split("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3")
+        .collect();
+    let prelude = prelude_tail[0].to_string();
+    let tail = format!(
+        "event: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":3{}",
+        prelude_tail[1]
+    );
+
+    let cancel_slot: std::sync::Arc<std::sync::Mutex<Option<CancellationToken>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let cancel_for_up = cancel_slot.clone();
+    let upstream = spawn_custom_upstream(move |req: MockReq| {
+        *cancel_for_up.lock().unwrap() = Some(req.cancel.clone());
+        let prelude = prelude.clone();
+        let tail = tail.clone();
+        async move {
+            MockResp {
+                status: 200,
+                headers: vec![("Content-Type".to_string(), "text/event-stream".to_string())],
+                body: Vec::new(),
+                chunks: vec![
+                    (prelude.into_bytes(), Duration::ZERO),
+                    (tail.into_bytes(), Duration::from_millis(3000)),
+                ],
+                close_early: false,
+            }
+        }
+    })
+    .await;
+
+    let mut cfg = search_guard_alpha_route();
+    cfg.upstream = upstream.base_url.clone();
+    for r in &mut cfg.routes {
+        r.url = upstream.base_url.clone();
+    }
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let proxy = serve_alpha_lane(&rig.app).await;
+
+    let t0 = std::time::Instant::now();
+    let resp = http_client_call(
+        "POST",
+        &proxy.endpoint("/v1/alpha/search"),
+        &[("Content-Type", "application/json")],
+        ALPHA_SEARCH_REQ_WITH_HISTORY.as_bytes(),
+    )
+    .await;
+    let elapsed = t0.elapsed();
+    let out = resp.text();
+
+    assert_eq!(resp.status, 200, "alpha search response: {out}");
+    let sr: Value = serde_json::from_str(&out)
+        .unwrap_or_else(|e| panic!("Codex SearchResponse must be JSON: {e} ({out})"));
+    assert_eq!(
+        sr.get("output").and_then(|v| v.as_str()),
+        Some(SEARCH_GUARD_FIXED_TEXT),
+        "Codex must receive the fixed no-results sentence as tool output: {sr}"
+    );
+    let results_len = match sr.get("results") {
+        None | Some(Value::Null) => 0,
+        Some(Value::Array(items)) => items.len(),
+        other => panic!("unexpected results field: {other:?}"),
+    };
+    assert_eq!(results_len, 0, "Codex must receive zero sources: {sr}");
+    assert!(!out.contains(KIMI_REFUSAL_SNIPPET), "refusal leaked: {out}");
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "Codex waited {elapsed:?}; upstream had 3s of thinking left — alpha early cut failed"
+    );
+
+    let up_cancel = cancel_slot.lock().unwrap().clone().expect("upstream hit");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), up_cancel.cancelled())
+            .await
+            .is_ok(),
+        "alpha internal upstream connection was not closed immediately on empty result"
+    );
+
+    let mut rows = rig.app.recorder.finished.snapshot();
+    for _ in 0..100 {
+        if let Some(r) = rows.iter().find(|r| r.search_guard) {
+            if !r.content_down.is_empty() {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        rows = rig.app.recorder.finished.snapshot();
+    }
+    let r = rows
+        .iter()
+        .find(|r| r.search_guard)
+        .expect("inner alpha turn archived with search_guard=true");
+    assert!(r.search_marker, "alpha inner turn carries [Search] marker");
+    assert!(!r.no_stop && !r.gave_up);
+    assert_eq!(r.in_tokens, 112);
+    assert_eq!(r.out_tokens, 0, "all 650 refusal tokens saved for alpha");
+}
+
+#[tokio::test]
+async fn test_chat_marker_desktop_payload_replaced_nonstream() {
+    let rig = ProxyRig::new();
+    let (out, recent) = run_chat_marker_guard_case(&rig, false).await;
+    let v: Value = serde_json::from_str(&out)
+        .unwrap_or_else(|e| panic!("chat response must be JSON: {e} ({out})"));
+    let content = v
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|t| t.as_str())
+        .unwrap_or("");
+    assert_eq!(content, SEARCH_GUARD_FIXED_TEXT, "chat answer: {v}");
+    assert!(!out.contains(KIMI_REFUSAL_SNIPPET), "refusal leaked: {out}");
+    assert!(recent.contains(r#""searchGuard":true"#), "recent: {recent}");
+}
+
+#[tokio::test]
+async fn test_chat_marker_desktop_payload_replaced_stream() {
+    let rig = ProxyRig::new();
+    let (out, recent) = run_chat_marker_guard_case(&rig, true).await;
+    assert!(
+        out.contains("data: [DONE]"),
+        "chat stream must end with [DONE]: {out}"
+    );
+    let mut text = String::new();
+    for line in out.lines() {
+        let Some(rest) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let payload = rest.trim();
+        if payload.is_empty() || payload == "[DONE]" {
+            continue;
+        }
+        let ev: Value = serde_json::from_str(payload).expect("valid chat SSE JSON");
+        if let Some(piece) = ev
+            .get("choices")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("delta"))
+            .and_then(|d| d.get("content"))
+            .and_then(|t| t.as_str())
+        {
+            text.push_str(piece);
+        }
+    }
+    assert_eq!(text, SEARCH_GUARD_FIXED_TEXT, "chat stream text: {out}");
+    assert!(!out.contains(KIMI_REFUSAL_SNIPPET), "refusal leaked: {out}");
+    assert!(recent.contains(r#""searchGuard":true"#), "recent: {recent}");
 }
 
 /// `TestCodexAlphaSearchGuardReplacesEmptySearch` (search_guard_responses_test.go:278-303).

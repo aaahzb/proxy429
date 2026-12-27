@@ -769,7 +769,7 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
     .await;
     assert!(!f.with_inner(|i| i.search_guard));
 
-    // translated != "" bypasses native guard too.
+    // Responses-translation Anthropic upstream is guarded before protocol translation.
     let f2 = rig.app.recorder.new_flight();
     f2.set_search_guard_armed(true);
     f2.set_translated("responses");
@@ -787,7 +787,28 @@ async fn smoke_native_search_guard_replace_and_skip_paths() {
         &mut sink2,
     )
     .await;
-    assert!(!f2.with_inner(|i| i.search_guard));
+    assert!(f2.with_inner(|i| i.search_guard));
+    assert!(sink2.body_str().contains(SEARCH_GUARD_FIXED_TEXT));
+
+    // Raw Responses passthrough (responses-raw) is not Anthropic SSE and stays outside this guard.
+    let f2raw = rig.app.recorder.new_flight();
+    f2raw.set_search_guard_armed(true);
+    f2raw.set_translated("responses-raw");
+    f2raw.set_models("claude-opus-4-8", "m");
+    let mut sink2raw = BufferSink::new();
+    let mut reader2raw = StreamLineReader::from_bytes(empty_sse.clone());
+    let _ = forward_to_sink(
+        &mut reader2raw,
+        &[],
+        200,
+        &hdrs,
+        &f2raw,
+        &rig.app.recorder.stats,
+        ForwardOpts::default(),
+        &mut sink2raw,
+    )
+    .await;
+    assert!(!f2raw.with_inner(|i| i.search_guard));
 
     // Direct forward non-stream-style unit paths: no_stop badge logic & delivered on message_stop.
     let f3 = rig.app.recorder.new_flight();

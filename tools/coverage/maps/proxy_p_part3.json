@@ -249,11 +249,11 @@
   },
   "internal/proxy::TestResponsesSearchGuardSkipsStreamingClient": {
     "rust_tests": [
-      "search_guard_responses::test_responses_search_guard_skips_streaming_client"
+      "search_guard_responses::test_responses_search_guard_replaces_streaming_client"
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go internal/proxy/search_guard_responses_test.go:190-277. Responses lane via support::run_responses_guard_lane with streaming Grok request."
+    "notes": "Behavior extended: streaming standalone-search Responses clients are now guarded too (upstream Anthropic SSE buffered and replaced before translation). Tests the renamed case."
   },
   "internal/proxy::TestRetryBackoffCancellable": {
     "rust_tests": [

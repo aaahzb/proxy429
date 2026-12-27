@@ -184,16 +184,16 @@
   "internal/proxy::TestForwardSearchGuardSkipsNon200AndResponsesOrigin": {
     "rust_tests": [
       "test_forward_search_guard_skips_non200_and_responses_origin_non_200",
-      "test_forward_search_guard_skips_non200_and_responses_origin_responses_translation",
+      "test_forward_search_guard_non200_on_responses_translation",
       "test_forward_search_guard_skips_non200_and_responses_origin_responses_native"
     ],
     "subtest_map": {
       "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/Responses_native": "test_forward_search_guard_skips_non200_and_responses_origin_responses_native",
-      "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/Responses_translation": "test_forward_search_guard_skips_non200_and_responses_origin_responses_translation",
+      "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/Responses_translation": "test_forward_search_guard_non200_on_responses_translation",
       "TestForwardSearchGuardSkipsNon200AndResponsesOrigin/non_200": "test_forward_search_guard_skips_non200_and_responses_origin_non_200"
     },
     "status": "verified",
-    "notes": "One Rust test per Go t.Run subtest; direct forward_collect like Go forward(rec, resp, nil, br, f, false)."
+    "notes": "One Rust test per Go t.Run subtest; non-200 and responses-raw still bypass the guard. 200 Responses-translation Anthropic streams are now guarded upstream and translated for the client."
   },
   "internal/proxy::TestGrokAutoModeClassifierRewritten": {
     "rust_tests": [
@@ -371,11 +371,11 @@
   },
   "internal/proxy::TestSearchGuardNoMarkerAndNonSSEPassThrough": {
     "rust_tests": [
-      "test_search_guard_no_marker_and_non_sse_pass_through"
+      "test_search_guard_unmarked_passes_and_marked_non_sse_json_replaced"
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": ""
+    "notes": "Unmarked requests pass through on SSE and non-SSE JSON; marked standalone searches are now guarded on non-SSE upstream JSON as well (non-empty JSON passes unchanged)."
   },
   "internal/proxy::TestSearchGuardNonEmptyMatchesUnguarded": {
     "rust_tests": [
