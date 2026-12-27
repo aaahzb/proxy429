@@ -59,7 +59,7 @@
   #streamsBox { display:flex; flex-direction:column; flex:1 1 auto; min-height:100px; }
   #streamsScroll { flex:1 1 auto; min-height:0; overflow:auto; scrollbar-gutter:stable; }
   #flights thead th { position:sticky; top:0; background:#1e1e1e; z-index:1; }
-  /* 固定列宽：除 model 列（吸收窗口剩余宽度）外，其余 10 列在 <colgroup> 中钉死像素宽度（中英文分别适配）。
+  /* 固定列宽：除 model 列（吸收窗口剩余宽度）外，其余 10 列在 <colgroup> 中钉死像素宽度（中英文一致）。
      配合单元格 nowrap + overflow:hidden，文本长短、Waiting->200、徽标增减、emoji 灯有无都不会改变列宽和行高；
      截断处由 labelFlightCells 写入 title 供悬停查看完整内容。 */
   #flights { table-layout:fixed; width:100%; }
@@ -68,7 +68,7 @@
   #flights td:first-child > span:first-child { height:16px; line-height:16px; overflow:hidden; vertical-align:middle; }
   #flights col.flc0 { width:112px; }
   #flights col.flc1 { width:auto; }
-  #flights col.flc2 { width:162px; }
+  #flights col.flc2 { width:98px; }
   #flights col.flc3 { width:150px; }
   #flights col.flc4 { width:70px; }
   #flights col.flc5 { width:64px; }
@@ -221,7 +221,7 @@
   </div>
   <div id="streamsBox">
     <div class="secHead">流 <span id="streamsCount" style="color:#777"></span> <label id="finishedCapLabel" title="流表最多同时显示的总行数（含在途），0 表示只显示在途流">最多显示行数: <input id="finishedCapInput" type="number" min="0" max="200" value="15" style="width:46px;background:#1e1e1e;color:#d4d4d4;border:1px solid #333;border-radius:3px;padding:0 4px;font:inherit;line-height:16px"></label> <button id="finishedCapBtn" class="ghost" style="margin-left:4px;padding:0 8px;font-size:12px;line-height:16px">设置</button><span id="finishedCapMsg"></span></div>
-    <div id="streamsScroll"><table id="flights"><colgroup><col class="flc0"><col class="flc1"><col class="flc2"><col class="flc3"><col class="flc4"><col class="flc5"><col class="flc6"><col class="flc7"><col class="flc8"><col class="flc9"><col class="flc10"></colgroup><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生流量、紫 [translate] = Responses 口翻译成 Anthropic、琥珀 [chat] = Chat Completions 口翻译成 Anthropic。名后 [值] = 实际发给上游的思考配置最短形态，其颜色 = 词汇口径（思考是针对上游的：上游收到的都是 Anthropic 格式）——橙 = Anthropic thinking（直连原样或翻译映射后）。值：关 = thinking 关或 effort none/off；开 N = enabled+budget_tokens N；adaptive = 自适应无档；low/high/max 等档位词 = adaptive 的 effort；无 [值] = 请求体未带思考字段">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条线性 #N<-M 前置链（旁路不入链，并发重叠也不分叉，# 列箭头与谱系弹窗沿这条链走），缓存年龄按各自首次到达上游转发的时刻排序：后一条转发刷新缓存时，前一条显示两者间隔的方括号 [m:ss]（后一条归档后 cacheAgeFinal=true 并永久冻结，后继被完成环裁剪也不改）；最新一条保持计时，在途的最新一条显示与它前一条相同的方括号（即即将冻结到前一条的值）。重试保留首次转发时刻，阶段回到尝试也不会离开时间线；未到上游转发的行（显示 -）不入时间线也不冻结别人。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
+    <div id="streamsScroll"><table id="flights"><colgroup><col class="flc0"><col class="flc1"><col class="flc2"><col class="flc3"><col class="flc4"><col class="flc5"><col class="flc6"><col class="flc7"><col class="flc8"><col class="flc9"><col class="flc10"></colgroup><thead><tr><th>#</th><th>model</th><th>API<span class="thq" title="协议来源：橙 [Anthropic] = Anthropic 口原生、紫 [translate] = Responses 口翻译、琥珀 [chat] = Chat 口翻译、绿 [Response] = Responses 口透传。思考与 effort 已移到 model 列模型名后：绿 = OpenAI 口径、橙 = Anthropic 口径，模型名后 [a->b] 表示从 a 改写为 b">?</span></th><th>token 入/出<span class="thq" title="该流的总输入 / 输出 tokens（输入 = input + 缓存读 + 缓存写），括号里是该流字节数。在途时显示头部/尾部已到达的数值，完成后才准确；未收到的一侧显示 -（如被下游取消的流 107k/-）">?</span></th><th>总时间<span class="thq" title="已完成的流：从收到下游请求到把响应全部发回下游的耗时。在途的流：从收到下游请求到现在的累计耗时">?</span></th><th>状态码</th><th>缓存命中</th><th>缓存年龄<span class="thq" title="按会话+路由并沿消息链（#N<-M 的前置关系）追踪缓存年龄：一条流刷新上游缓存后从 0 开始递增计时（m:ss）。当下一条沿链续写的流开始转发（返回第一个字）时，上一条冻结为方括号（如 [4:32]），数字是旧缓存被刷新那一刻的年龄；完成行上的方括号一律显示为灰色，尚无后继的完成行保持递增。在途的沿链后继在转发后也显示同一个方括号，新流或还没有前置的流显示持续递增的 m:ss 而不显示 -。无会话标识的分类器请求共享同一份分类器上游缓存：同一上游+模型下按到达先后串成一条线性 #N<-M 前置链（旁路不入链，并发重叠也不分叉，# 列箭头与谱系弹窗沿这条链走），缓存年龄按各自首次到达上游转发的时刻排序：后一条转发刷新缓存时，前一条显示两者间隔的方括号 [m:ss]（后一条归档后 cacheAgeFinal=true 并永久冻结，后继被完成环裁剪也不改）；最新一条保持计时，在途的最新一条显示与它前一条相同的方括号（即即将冻结到前一条的值）。重试保留首次转发时刻，阶段回到尝试也不会离开时间线；未到上游转发的行（显示 -）不入时间线也不冻结别人。其他无会话标识但已转发的请求也显示各自递增的 m:ss（不按消息链互冻）。只有与消息链无关的旁路请求（[Title]/[Compact]/[Search]/[count_tokens] 等）和未到上游转发就中断的请求（如黄灯 499）显示 -。上游缓存真实存活期是动态的——点击「缓存命中」卡片，弹窗内有各上游（按 URL+模型归类）实测的缓存存活时间可对照">?</span></th><th>首字</th><th>tok/s</th><th>结束<span class="thq" title="已完成的流显示结束时刻。在途的流：还没有任何字节发回客户端时显示当前归属的尝试次数 [尝试N]，有一个字返回后变成 [在途]">?</span></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div>
 
@@ -645,13 +645,52 @@ function tokensCell(t, bytes){
 // routeReason 非 0（透传）时前置 [标签]，一眼看出是什么原因路由的（如 [Fast]claude-sonnet-5 -> glm-5.2）。
 // countTokens 为 true（/v1/messages/count_tokens 探针）时前置灰色 [count_tokens]：
 // 这类流原始内容只有 {"input_tokens":N}，没标记看着像空响应。
-// API 来源（[Anthropic]/[Response]/[translate]）在独立 API 列显示，见 apiCell，不在本列。
+// 思考 / effort 徽标挂在模型名后：源模型挂下游原始思考、目标模型挂实际发给上游的思考。
+// 颜色按各自词汇口径：OpenAI 绿 #2bbf8a（Responses / Chat 下游，或 responses-raw 透传上游）、
+// Anthropic 橙 #d97757（原生 Anthropic 下游，或翻译成 Anthropic 后发给上游）。
+// convertOff2Low 的 off->low 保留紫 off / 橙 low 双色。
+function modelChainHtml(f){
+  // 无结构化字段时（如旧快照或手造测试行）退回后端拼好的 model 串。
+  if(typeof f.origModel !== 'string' || !f.origModel) return esc(f.model || '');
+  var orig = f.origModel;
+  var target = (f.targetModel && f.targetModel !== orig) ? f.targetModel : '';
+  var up = (f.upstreamModel && f.upstreamModel !== orig && f.upstreamModel !== target) ? f.upstreamModel : '';
+  // '关'（\u5173）只来自 responses-raw 的 reasoning.effort 关闭，统一写成 off（英文页不出现汉字）。
+  var rawThink = f.think || '';
+  var tgt = (rawThink === 'off->low') ? 'low' : (rawThink === '\u5173' ? 'off' : rawThink);
+  var src;
+  if(f.thinkTo){
+    src = (f.thinkFrom === '\u5173') ? 'off' : (f.thinkFrom || '');
+  } else if(rawThink === 'off->low'){
+    src = 'off';
+  } else {
+    src = tgt;
+  }
+  var downColor = f.translated ? '#2bbf8a' : '#d97757';
+  var upColor = f.translated === 'responses-raw' ? '#2bbf8a' : '#d97757';
+  if(rawThink === 'off->low' && src !== tgt){ downColor = '#c586c0'; upColor = '#d97757'; }
+  var arrow = ' -&gt; ';
+  if(!target && !up){
+    if(src && tgt && src !== tgt){
+      return esc(orig) + '<span style="color:'+downColor+'">['+esc(src)+'</span><span style="color:#9a9a9a">-&gt;</span><span style="color:'+upColor+'">'+esc(tgt)+']</span>';
+    }
+    return esc(orig) + (tgt ? '<span style="color:'+upColor+'">['+esc(tgt)+']</span>' : '');
+  }
+  var html = esc(orig) + (src ? '<span style="color:'+downColor+'">['+esc(src)+']</span>' : '');
+  if(target){
+    html += arrow + esc(target);
+    if(up) html += arrow + esc(up);
+  } else {
+    html += arrow + esc(up);
+  }
+  return html + (tgt ? '<span style="color:'+upColor+'">['+esc(tgt)+']</span>' : '');
+}
 function modelCell(f){
-  var model = f.model;
+  var model = modelChainHtml(f);
   var tag = routeTag(f.routeReason);
   if(tag) model = tag + model;
   // [Compact] marks a client context-compaction request; finished rows fold the reduction percent in
-  // ([Compact 88%], the full numbers on hover). The compactEffort level rides the model string's [level] slot.
+  // ([Compact 88%], the full numbers on hover). compactEffort 改写的实际前后档位由 modelChainHtml 挂在模型名后。
   if(f.compaction) model = '<span style="color:#ce9178"'+(f.compactSave?' title="'+escAttr(f.compactSave)+'"':'')+'>[Compact'+(f.compactSavePct?' '+esc(f.compactSavePct):'')+']</span>' + model;
   // [Title] marks one of Grok Build's title side calls: 1.x's whole-conversation replay (without the tools
   // list) or 2.0's first-prompt / whole-conversation calls. Only the 1.x replay takes the tools restore
@@ -669,34 +708,16 @@ function modelCell(f){
   if(!f.searchPrompt) return '<td>'+model+'</td>';
   return '<td title="'+escAttr(f.searchPrompt)+'">'+model+'</td>';
 }
-// API 列单元格：协议来源 + 思考值合一格（省一列）——
-// 名部分：空 = Anthropic 口原生流量（Claude Code 等，橙色 [Anthropic]，#d97757 = Claude 珊瑚橙）；
-// 'responses-raw' = Responses 口原生透传（路由配了 url_response_api，绿色 [Response]，#2bbf8a = ChatGPT 绿 #10a37f 的提亮版）；
-// 'responses' = Responses 口翻译成 Anthropic 走主管线（紫色 [translate]，沿用旧 model 列前缀的颜色）;
-// 'chat' = Chat Completions 口翻译成 Anthropic 走主管线（琥珀 [chat]，Grok Build 内置模型流量）。
-// 思考值（实际发给上游的思考配置最短形态：关 / 开 N / adaptive / high·max 等档位词）紧跟名后 [值]，
-// 颜色 = 词汇口径。思考是针对上游的——非透传流上游收到的都是 Anthropic 格式（直连原样、翻译映射后），
-// 故只有两色：橙 #d97757=Anthropic thinking 口径、绿 #2bbf8a=Responses reasoning 口径（仅透传）。
-// 所以紫色 [translate] 名后跟的是橙值。关也带色：绿关 vs 橙关能看出是哪侧关的。无思考字段时裸名无 [值]。
-function apiCell(translated, think, thinkFrom, thinkTo){
+// API 列单元格：只显示协议来源标签（思考与 effort 已移到 model 列，本列收窄到 98px）。
+// 橙 [Anthropic] = Anthropic 口原生；绿 [Response] = Responses 透传（#2bbf8a）；
+// 紫 [translate] = Responses 口翻译成 Anthropic（#c586c0）；琥珀 [chat] = Chat 口翻译（#d7ba7d）。
+function apiCell(translated){
   var name, color;
   if(translated === 'responses-raw'){ name = '[Response]'; color = '#2bbf8a'; }
   else if(translated === 'chat'){ name = '[chat]'; color = '#d7ba7d'; }
   else if(translated){ name = '[translate]'; color = '#c586c0'; }
   else { name = '[Anthropic]'; color = '#d97757'; }
-  var html = '<span style="color:'+color+'">'+name+'</span>';
-  if(thinkTo){
-    // Body-side thinking rewrite badge [from->to] (route effort pin / compactEffort pin on a compaction request / search sub-agent rewrite; empty from = the request had no thinking field, shown as auto), teal; replaces the normal [think] badge when present
-    html += '<span style="color:#4ec9b0">['+esc((thinkFrom||'auto')+'->'+thinkTo)+']</span>';
-  } else if(think === 'off->low'){
-    // convertOff2Low 升级流双色徽标：off 用翻译紫（下游口径：它发的是关思考），
-    // low 用 Anthropic 橙（上游口径：实际发给上游的 low 思考）。
-    html += '<span style="color:#c586c0">[off</span><span style="color:#9a9a9a">-&gt;</span><span style="color:#d97757">low]</span>';
-  } else if(think){
-    var tc = translated==='responses-raw' ? '#2bbf8a' : '#d97757';
-    html += '<span style="color:'+tc+'">['+esc(think)+']</span>';
-  }
-  return '<td>'+html+'</td>';
+  return '<td><span style="color:'+color+'">'+name+'</span></td>';
 }
 // 路由原因 -> model 列前缀标签（与 main.go route* 枚举对齐：0透传 1pattern 2分类器 3fast 4多模态 5搜索）。
 // 透传不加前缀；标签淡蓝色与 model 链区分。
@@ -1230,7 +1251,7 @@ function timeCell(f){
 function streamRow(f, live){
   var cells = lampCell(f, live);
   cells += live ? modelCell(f) : modelCell(Object.assign({}, f, {stripped:0}));
-  cells += apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo);
+  cells += apiCell(f.translated);
   cells += tokensCell(f.tokens, f.bytes);
   cells += timeCell(f);
   if(live){

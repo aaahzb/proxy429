@@ -817,7 +817,8 @@ fn test_tokens_column() {
         "the standalone bytes column is gone; its value now rides in the token cell"
     );
     assert!(
-        lv::LOG_VIEWER_HTML.contains("apiCell(f.translated,f.think,f.thinkFrom,f.thinkTo);\n  cells += tokensCell(f.tokens, f.bytes);"),
+        lv::LOG_VIEWER_HTML
+            .contains("apiCell(f.translated);\n  cells += tokensCell(f.tokens, f.bytes);"),
         "rows should render the token cell (with bytes) right after the API cell"
     );
     assert!(
@@ -1165,6 +1166,41 @@ fn test_status_dash_and_middle_ellipsis_ids() {
     );
     assert!(!en.contains("return 'Waiting';"));
     assert!(!en.contains("return 'Request';"));
+}
+
+#[test]
+fn test_api_origin_only_and_effort_tags_on_model() {
+    let html = lv::LOG_VIEWER_HTML;
+    assert!(
+        html.contains("#flights col.flc2 { width:98px; }"),
+        "API column narrowed to 98px"
+    );
+    assert!(!html.contains("#flights col.flc2 { width:162px; }"));
+    assert!(
+        html.contains("#flights col.flc1 { width:auto; }"),
+        "model column flexes into the freed width"
+    );
+    assert!(html.contains("function apiCell(translated){"));
+    assert!(!html.contains("function apiCell(translated, think, thinkFrom, thinkTo)"));
+    assert!(html.contains("function modelChainHtml(f){"));
+    assert!(html.contains("var model = modelChainHtml(f);"));
+    assert!(html.contains(
+        "esc(orig) + (src ? '<span style=\"color:'+downColor+'\">['+esc(src)+']</span>' : '')"
+    ));
+    assert!(html.contains("'<span style=\"color:'+downColor+'\">['+esc(src)+'</span><span style=\"color:#9a9a9a\">-&gt;</span><span style=\"color:'+upColor+'\">'+esc(tgt)+']</span>'"));
+    assert!(html.contains(r"rawThink === '\u5173' ? 'off' : rawThink"));
+    assert!(!html.contains("'['+esc((thinkFrom||'auto')+'->'+thinkTo)+']'"));
+
+    let en = lv::render_log_viewer_en(html);
+    assert!(
+        en.contains("Protocol origin: orange [Anthropic] = native Anthropic port"),
+        "new API tooltip translated"
+    );
+    assert!(
+        !en.contains("Protocol: orange [Anthropic]"),
+        "old thinking-merged API tooltip removed from EN"
+    );
+    assert_eq!(lv::en_html_repl().len(), 279);
 }
 
 // internal/logview/page_test.go:226-258

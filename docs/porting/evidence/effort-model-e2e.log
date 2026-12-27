@@ -1,0 +1,38 @@
+PASS: Ground truth: upstream received adaptive thinking with effort=max on rewritten model k3.2-flash — {"url":"/v1/messages","model":"k3.2-flash","thinking":{"type":"adaptive"},"output_config":{"effort":"max"}}
+PASS: Live Case A API cell contains only [translate] — api="[translate]"
+PASS: Live Case A model cell shows source[low] -> target[max] — [Pattern]deepseek-flash-pinroute[low] -> k3.2-flash[max]
+PASS: Live Case A [low] is OpenAI green #2bbf8a and [max] is Anthropic orange #d97757 — [{"text":"[low]","color":"rgb(43, 191, 138)"},{"text":"[max]","color":"rgb(217, 119, 87)"}]
+PASS: Model cell and API cell text do not change when Case A finishes — [Pattern]deepseek-flash-pinroute[low] -> k3.2-flash[max] === [Pattern]deepseek-flash-pinroute[low] -> k3.2-flash[max]
+PASS: Case B same-model effort rewrite renders two-tone model[high->max] and API [translate] — [Pattern]samepin-model[high->max] | API=[translate]
+PASS: Case B two-tone [high in OpenAI green, max] in Anthropic orange
+PASS: Case C native unchanged effort renders plain-model[high] and API [Anthropic] — [Pattern]plain-model[high] | API=[Anthropic]
+PASS: Case C [high] colored Anthropic orange
+PASS: Case D budget thinking renders on 4096 tags on both model names and API [Anthropic] — [Pattern]my-budget-alias[on 4096] -> k2-budget[on 4096] | API=[Anthropic]
+PASS: Case E convertOff2Low renders m-n2l-test[off->low] on model and API [Anthropic] — [Pattern]m-n2l-test[off->low] | API=[Anthropic]
+PASS: Case E [off purple and low] orange preserved
+PASS: API column width is 98px — apiColW=98
+PASS: No API protocol badge overflows its 98px cell
+PASS: Freed 64px goes to flex model column — modelColW=735
+PASS: responses-raw 关 normalized to [off] on model and [Response] in API — {"model":"gpt-x[off]","api":"[Response]","modelHtml":"gpt-x<span style=\"color:#2bbf8a\">[off]</span>"}
+PASS: compactEffort rewrite composes cleanly with [Compact] and [Pattern] badges — [Compact 88%][Pattern]claude-fable[high] -> k3.2-flash[low]
+PASS: Empty original thinking omits source tag cleanly — [Pattern]a-model -> b-model[max]
+PASS: No thinking field shows bare model name — a-model
+
+===== EFFORT IN MODEL E2E [zh] =====
+PASS: [zh] all 11 column left/width positions unchanged vs initial baseline
+PASS: [zh] API column is 98px in zh
+PASS: [zh] protocol tags fit inside 98px without ellipsis
+PASS: [zh] user example row renders as expected — [Pattern]deepseek-flash-pinroute[low] -> k3.2-flash[max] | [translate]
+PASS: [zh] model effort tags and API cells have zero Han characters
+PASS: [zh] zero uncaught JS exceptions
+
+===== EFFORT IN MODEL E2E [en] =====
+PASS: [en] all 11 column left/width positions unchanged vs initial baseline
+PASS: [en] API column is 98px in en
+PASS: [en] protocol tags fit inside 98px without ellipsis
+PASS: [en] user example row renders as expected — [Pattern]deepseek-flash-pinroute[low] -> k3.2-flash[max] | [translate]
+PASS: [en] model effort tags and API cells have zero Han characters
+PASS: [en] API tooltip translated to EN
+PASS: [en] zero uncaught JS exceptions
+PASS: user real program-settings.txt untouched
+EFFORT MODEL E2E PASS 33/33

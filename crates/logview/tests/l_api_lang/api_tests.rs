@@ -116,6 +116,88 @@ async fn test_log_data_classifier_split() {
     }
 }
 
+#[tokio::test]
+async fn test_model_effort_structured_fields_in_status_and_recent() {
+    let rig = new_rig();
+    reset_stats(&rig);
+
+    let f = Flight::new(9101, SystemTime::now());
+    f.set_models("deepseek-flash", "k3.2-flash");
+    f.set_upstream_model("k3.2-flash");
+    f.set_think("max");
+    f.set_think_rewrite("low", "max");
+    f.set_translated("responses");
+    rig.recorder.flights.register(f);
+
+    let rec = call_handle(&rig.state, "GET", "/__logs/data", &[], &[], "127.0.0.1:1").await;
+    assert_eq!(rec.status, 200, "logData status: {}", rec.text());
+    let d: Value = serde_json::from_slice(&rec.body).expect("logData JSON");
+    let fl = &d["flights"][0];
+    assert_eq!(fl["id"], json!(9101));
+    assert_eq!(fl["origModel"], json!("deepseek-flash"));
+    assert_eq!(fl["targetModel"], json!("k3.2-flash"));
+    assert_eq!(fl["upstreamModel"], json!("k3.2-flash"));
+    assert_eq!(fl["think"], json!("max"));
+    assert_eq!(fl["thinkFrom"], json!("low"));
+    assert_eq!(fl["thinkTo"], json!("max"));
+    assert_eq!(fl["translated"], json!("responses"));
+    rig.recorder.flights.unregister(9101);
+
+    // Archive through FinishedStore so orig/target/upstream copies and JSON keys all come from production code.
+    rig.recorder.finished.add_finished_at(
+        &Flight::new(9102, SystemTime::now()),
+        SystemTime::now(),
+        3600,
+    );
+    let f2 = Flight::new(9103, SystemTime::now());
+    f2.set_models("deepseek-flash", "k3.2-flash");
+    f2.set_upstream_model("k3.2-flash-2026");
+    f2.set_think("max");
+    f2.set_think_rewrite("low", "max");
+    rig.recorder
+        .finished
+        .add_finished_at(&f2, SystemTime::now(), 3600);
+    rig.recorder.finished.append_row_for_test(FinishedFlight {
+        id: 9104,
+        model: "handmade".to_string(),
+        ..Default::default()
+    });
+
+    let rec2 = call_handle(
+        &rig.state,
+        "GET",
+        "/__recentflights",
+        &[],
+        &[],
+        "127.0.0.1:1",
+    )
+    .await;
+    let d2: Value = serde_json::from_slice(&rec2.body).expect("recent JSON");
+    let list = d2["list"].as_array().expect("list array");
+    let row3 = list
+        .iter()
+        .find(|r| r["id"] == json!(9103))
+        .expect("row 9103");
+    assert_eq!(row3["origModel"], json!("deepseek-flash"));
+    assert_eq!(row3["targetModel"], json!("k3.2-flash"));
+    assert_eq!(row3["upstreamModel"], json!("k3.2-flash-2026"));
+    assert_eq!(row3["think"], json!("max"));
+    assert_eq!(row3["thinkFrom"], json!("low"));
+    assert_eq!(row3["thinkTo"], json!("max"));
+
+    let row4 = list
+        .iter()
+        .find(|r| r["id"] == json!(9104))
+        .expect("row 9104");
+    assert_eq!(row4["model"], json!("handmade"));
+    assert!(
+        row4.get("origModel").is_none(),
+        "empty orig_model omitted so legacy fixtures fall back to model"
+    );
+    assert!(row4.get("targetModel").is_none());
+    assert!(row4.get("upstreamModel").is_none());
+}
+
 // Ports internal/logview/api_test.go:85-111 (TestRecentFlightsNoStopField).
 #[tokio::test]
 async fn test_recent_flights_no_stop_field() {

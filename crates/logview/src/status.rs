@@ -115,6 +115,24 @@ pub struct FlightInfo {
         skip_serializing_if = "String::is_empty"
     )]
     pub real_model: String,
+    #[serde(
+        rename = "origModel",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub orig_model: String,
+    #[serde(
+        rename = "targetModel",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub target_model: String,
+    #[serde(
+        rename = "upstreamModel",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub upstream_model: String,
     #[serde(rename = "cacheRead", default)]
     pub cache_read: i64,
     #[serde(rename = "cacheCreation", default)]
@@ -622,6 +640,9 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
             cache_creation: live_cc,
             in_tokens: live_miss_in,
             out_tokens: live_out_tokens,
+            orig_model: ls.orig_model,
+            target_model: ls.target_model,
+            upstream_model: ls.upstream_model,
         });
     }
     // d.flights stays Vec (empty serializes as `[]`, matching status.go:231-233).
@@ -893,9 +914,27 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
                         compact_pct = pct;
                         compact_save = save;
                     }
-                    let mut m = serde_json::Map::with_capacity(44);
+                    let mut m = serde_json::Map::with_capacity(47);
                     m.insert("id".into(), serde_json::to_value(ff.id).unwrap());
                     m.insert("model".into(), serde_json::to_value(&ff.model).unwrap());
+                    if !ff.orig_model.is_empty() {
+                        m.insert(
+                            "origModel".into(),
+                            serde_json::to_value(&ff.orig_model).unwrap(),
+                        );
+                    }
+                    if !ff.target_model.is_empty() {
+                        m.insert(
+                            "targetModel".into(),
+                            serde_json::to_value(&ff.target_model).unwrap(),
+                        );
+                    }
+                    if !ff.upstream_model.is_empty() {
+                        m.insert(
+                            "upstreamModel".into(),
+                            serde_json::to_value(&ff.upstream_model).unwrap(),
+                        );
+                    }
                     m.insert(
                         "routeReason".into(),
                         serde_json::to_value(ff.route_reason).unwrap(),

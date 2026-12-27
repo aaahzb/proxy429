@@ -16,9 +16,9 @@
 # h1 quotes the compaction prompt in an earlier user turn. Their final user message is ordinary talk, so neither may arm
 # search/compaction: no upstream injection, badge fields stay false, and the global searchMarker=true count stays 2.
 # Route effort: e1/e3 on a route with effort:max get output_config.effort forced (adaptive shape only), e2 (budget) and
-# e4 (route without effort) must reach the mock byte-identical; the API column badge counts prove the [from->to] fields.
+# e4 (route without effort) must reach the mock byte-identical; thinkFrom/thinkTo/think fields drive the model-column effort tags.
 # Compact effort: e5 is a genuine compaction request on the same effort:max route and the top-level compactEffort=mid
-# must beat that route pin (upstream medium, not max) and show [medium] in the model column's [level] slot; h1
+# must beat that route pin (upstream medium, not max) and show max->medium tags after the model name; h1
 # (a history quote) must stay unflagged with empty compact result fields.
 # Token column: completed rows carry "tokens":"18/50"; the /slow mock holds 1.5s after message_start so a live row and
 # a downstream-cancelled row both read 18/- (input seen, tail not yet); the served page swaps the finished table's
@@ -385,7 +385,9 @@ sthk=$(grep -o '"thinkTo":"low"' "$OUT/recent.json" | wc -l | tr -d ' ')
 echo "badge fields in recent.json: searchMarker=true x$smark, searchLevel=high x$slvl, thinkTo=low x$sthk (want 2/2/2)"
 [ "$smark" = "2" ] && [ "$slvl" = "2" ] && [ "$sthk" = "2" ] || { echo "SEARCH BADGE FIELDS WRONG in recent.json"; searchok=0; }
 grep -qF 'SearchSummary-' "$OUT/page.html" || { echo "SearchSummary BADGE JS MISSING in served page"; searchok=0; }
-grep -qF "thinkFrom||'auto'" "$OUT/page.html" || { echo "auto-from BADGE JS MISSING in served page"; searchok=0; }
+grep -qF 'function modelChainHtml(f){' "$OUT/page.html" || { echo "MODEL CHAIN BADGE JS MISSING in served page"; searchok=0; }
+grep -qF 'function apiCell(translated){' "$OUT/page.html" || { echo "API ORIGIN-ONLY CELL JS MISSING in served page"; searchok=0; }
+grep -qF '#flights col.flc2 { width:98px; }' "$OUT/page.html" || { echo "NARROW 98px API COLUMN CSS MISSING in served page"; searchok=0; }
 [ "$searchok" = 1 ] && echo "SEARCH SMOKE PASS" || { echo "SEARCH SMOKE FAIL"; exit 1; }
 
 # --- history-quote negative fixtures (s3 id 19, h1 id 20): a marker quoted in conversation history must not arm
@@ -436,24 +438,26 @@ eflog=$(grep -o 'adaptive thinking effort forced' "$OUT/data.json" | wc -l | tr 
 # The compact log line contains the same substring, so the count is 3 (e1, e3, e5).
 echo "effort badges: thinkTo=max x$eto, thinkFrom=high x$efrom, thinkFrom=adaptive x$efromad, log lines x$eflog (want 2/2/1/3)"
 [ "$eto" = "2" ] && [ "$efrom" = "2" ] && [ "$efromad" = "1" ] && [ "$eflog" = "3" ] || { echo "EFFORT BADGE/LOG COUNTS WRONG"; efok=0; }
-# Model column: the smoke-effort flights whose route pin still governs carry the configured [max] (e2's budget
-# body included — the tag is the configured pin, the badge is the actual rewrite). e5 is the exception: its
-# compactEffort pin takes the [level] slot, so its row carries [medium] and no [max] (want 3). smoke-noeff carries no tag.
-emodel=$(grep -o '"model":"smoke-effort \[max\]' "$OUT/recent.json" | wc -l | tr -d ' ')
-enoeff=$(grep -o '"model":"smoke-noeff"' "$OUT/recent.json" | wc -l | tr -d ' ')
-echo "effort model column: smoke-effort [max] x$emodel, smoke-noeff plain x$enoeff (want 3/1)"
-[ "$emodel" = "3" ] && [ "$enoeff" = "1" ] || { echo "EFFORT MODEL COLUMN WRONG"; efok=0; }
+# Model column tags are rendered by modelChainHtml from origModel/think/thinkFrom/thinkTo:
+# e1 (high->max) carries think=max, thinkFrom=high, thinkTo=max; e2 budget body is untouched so think="on 2048" (no
+# unapplied [max] tag); e4 on smoke-noeff keeps think="high" with empty thinkTo. The served page renders [max]/[low] etc.
+# after the model names in the model column while the 98px API column holds protocol origin only.
+emodel=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"origModel":"smoke-effort"' | grep -c '"think":"max".*"thinkFrom":"high".*"thinkTo":"max"' | tr -d ' ')
+e2model=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"origModel":"smoke-effort"' | grep -c '"think":"on 2048"' | tr -d ' ')
+eno_eff=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"origModel":"smoke-noeff"' | grep -c '"think":"high"' | tr -d ' ')
+echo "effort model column fields: e1 think=max/from=high/to=max x$emodel, e2 think=on 2048 x$e2model, e4 think=high x$eno_eff (want 1/1/1)"
+[ "$emodel" = "1" ] && [ "$e2model" = "1" ] && [ "$eno_eff" = "1" ] || { echo "EFFORT MODEL COLUMN FIELDS WRONG"; efok=0; }
 # e5 (id 25): compactEffort=mid beats the route's effort:max on a genuine compaction request. The upstream body must
-# carry medium (neither max nor high), the row must carry compaction with thinkFrom=max thinkTo=medium and the
-# compactEffort level [medium] in the model column's [level] slot (no route [max]), and the compact [effort] log
-# line appears exactly once.
+# carry medium (neither max nor high), the row must carry compaction, origModel=smoke-effort with thinkFrom=max,
+# thinkTo=medium and think=medium (modelChainHtml renders two-tone smoke-effort[max->medium] on the model name, with no
+# override by the route [max]), and the compact [effort] log line appears exactly once.
 e5up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=25&side=up")
 echo "$e5up" | grep -q '"effort":"medium"' && ! echo "$e5up" | grep -q '"effort":"max"' || { echo "E5 COMPACTEFFORT DID NOT BEAT ROUTE MAX"; efok=0; }
 e5row=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"id":25,')
 echo "$e5row" | grep -q '"compaction":true' || { echo "E5 COMPACTION FLAG MISSING"; efok=0; }
-echo "$e5row" | grep -q '"model":"smoke-effort \[medium\]"' || { echo "E5 COMPACTEFFORT LEVEL MISSING FROM MODEL COLUMN"; efok=0; }
-echo "$e5row" | grep -q '"thinkFrom":"max"' && echo "$e5row" | grep -q '"thinkTo":"medium"' || { echo "E5 API BADGE WRONG (want max->medium)"; efok=0; }
-echo "$e5row" | grep -q '\[max\]' && { echo "E5 ROUTE MAX TAG NOT SUPPRESSED"; efok=0; }
+echo "$e5row" | grep -q '"origModel":"smoke-effort"' && echo "$e5row" | grep -q '"think":"medium"' || { echo "E5 COMPACTEFFORT MODEL TAG FIELDS MISSING"; efok=0; }
+echo "$e5row" | grep -q '"thinkFrom":"max"' && echo "$e5row" | grep -q '"thinkTo":"medium"' || { echo "E5 MODEL EFFORT PAIR WRONG (want max->medium)"; efok=0; }
+echo "$e5row" | grep -q '"think":"max"' && { echo "E5 ACTUAL THINK STILL MAX INSTEAD OF MEDIUM"; efok=0; }
 clog=$(grep -o 'compact adaptive thinking effort forced' "$OUT/data.json" | wc -l | tr -d ' ')
 echo "compact effort log lines: $clog (want 1)"
 [ "$clog" = "1" ] || { echo "E5 COMPACT EFFORT LOG LINE WRONG"; efok=0; }
