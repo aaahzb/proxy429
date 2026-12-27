@@ -1,0 +1,33 @@
+
+===== BADGE ALIGNMENT E2E [zh] =====
+ROWS ["gpt-sum-route[high] -> sum-target[low] [Pattern] [SearchSummary-high]","plain-ct [Pattern] [count_tokens]","gpt-6.2-sol[high] -> k3.2-flash[low] [Pattern] [Compact 95%]","gpt-6.2-sol[low] -> k3.2-flash[max] [Pattern] | [Read*2][Edit*1]","gpt-6.2-sol[max] -> k3.2-flash[max] [Pattern] [Search]","gpt-6.2-sol[max] -> k3.2-flash[max] [Pattern]","gpt-6.2-sol[low] -> k3.2-flash[max] [Pattern]"]
+PASS: [zh] model name text node is first child of every model cell (zero badges in front)
+PASS: [zh] model names start at identical pixel x across all rows (0px horizontal variance) — [8]
+PASS: [zh] plain sol row ends with [Pattern] after model chain — gpt-6.2-sol[low] -> k3.2-flash[max] [Pattern]
+PASS: [zh] user's target order achieved: model chain [Pattern] [Search] — gpt-6.2-sol[max] -> k3.2-flash[max] [Pattern] [Search]
+PASS: [zh] adding trailing [Search] keeps [Pattern] at identical pixel x (model chain unchanged) — chain="gpt-6.2-sol[max] -> k3.2-flash[max]" patX 245.56 === 245.56, searchX=311.56
+PASS: [zh] SearchSummary badge also sits after [Pattern] — gpt-sum-route[high] -> sum-target[low] [Pattern] [SearchSummary-high]
+PASS: [zh] Compact badge also sits after [Pattern] — gpt-6.2-sol[high] -> k3.2-flash[low] [Pattern] [Compact 95%]
+PASS: [zh] count_tokens badge is after model chain and route tag — plain-ct [Pattern] [count_tokens]
+PASS: [zh] rows with tools end with ' | [Read*2][Edit*1]' separated by single grey pipe — 1 rows
+PASS: [zh] rows without tools have no stray pipe separator
+PASS: [zh] even with badges overflowing on narrow width, huge tools string adds 0px shift to model chain and [Pattern] — {"noT":245.56,"hugeT":245.56}
+PASS: [zh] zero uncaught JS exceptions
+
+===== BADGE ALIGNMENT E2E [en] =====
+ROWS ["gpt-sum-route[high] -> sum-target[low] [Pattern] [SearchSummary-high]","plain-ct [Pattern] [count_tokens]","gpt-6.2-sol[high] -> k3.2-flash[low] [Pattern] [Compact 95%]","gpt-6.2-sol[low] -> k3.2-flash[max] [Pattern] | [Read*2][Edit*1]","gpt-6.2-sol[max] -> k3.2-flash[max] [Pattern] [Search]","gpt-6.2-sol[max] -> k3.2-flash[max] [Pattern]","gpt-6.2-sol[low] -> k3.2-flash[max] [Pattern]"]
+PASS: [en] model name text node is first child of every model cell (zero badges in front)
+PASS: [en] model names start at identical pixel x across all rows (0px horizontal variance) — [8]
+PASS: [en] plain sol row ends with [Pattern] after model chain — gpt-6.2-sol[low] -> k3.2-flash[max] [Pattern]
+PASS: [en] user's target order achieved: model chain [Pattern] [Search] — gpt-6.2-sol[max] -> k3.2-flash[max] [Pattern] [Search]
+PASS: [en] adding trailing [Search] keeps [Pattern] at identical pixel x (model chain unchanged) — chain="gpt-6.2-sol[max] -> k3.2-flash[max]" patX 245.56 === 245.56, searchX=311.56
+PASS: [en] SearchSummary badge also sits after [Pattern] — gpt-sum-route[high] -> sum-target[low] [Pattern] [SearchSummary-high]
+PASS: [en] Compact badge also sits after [Pattern] — gpt-6.2-sol[high] -> k3.2-flash[low] [Pattern] [Compact 95%]
+PASS: [en] count_tokens badge is after model chain and route tag — plain-ct [Pattern] [count_tokens]
+PASS: [en] rows with tools end with ' | [Read*2][Edit*1]' separated by single grey pipe — 1 rows
+PASS: [en] rows without tools have no stray pipe separator
+PASS: [en] even with badges overflowing on narrow width, huge tools string adds 0px shift to model chain and [Pattern] — {"noT":245.56,"hugeT":245.56}
+PASS: [en] [剥N] translated to [strip 3] in EN modelCell — a[max] [strip 3]
+PASS: [en] zero uncaught JS exceptions
+PASS: user real program-settings.txt untouched
+BADGE ALIGN E2E PASS 26/26

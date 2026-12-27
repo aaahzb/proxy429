@@ -759,8 +759,8 @@ fn test_flight_info_title_refresh_json() {
 #[test]
 fn test_title_refresh_console_badge() {
     assert!(
-        lv::LOG_VIEWER_HTML.contains(r#"if(f.titleRefresh) model = '<span style="color:#c586c0">[Title]</span>' + model;"#),
-        "modelCell should render the purple [Title] badge from f.titleRefresh ahead of the model name"
+        lv::LOG_VIEWER_HTML.contains(r#"if(f.titleRefresh) model += ' <span style="color:#c586c0">[Title]</span>';"#),
+        "modelCell should append the purple [Title] badge from f.titleRefresh after the model chain"
     );
     assert!(
         lv::LOG_VIEWER_HTML.contains("f.titleRefresh"),
@@ -1203,6 +1203,42 @@ fn test_api_origin_only_and_effort_tags_on_model() {
     assert_eq!(lv::en_html_repl().len(), 279);
 }
 
+#[test]
+fn test_model_column_left_aligned_chain_badges_by_frequency_tools_separated() {
+    let html = lv::LOG_VIEWER_HTML;
+    let start = html.find("function modelCell(f){").expect("modelCell fn");
+    let end = start
+        + html[start..]
+            .find("\nfunction apiCell(")
+            .expect("apiCell after modelCell");
+    let body = &html[start..end];
+    let pos = |needle: &str| {
+        body.find(needle)
+            .unwrap_or_else(|| panic!("modelCell missing {needle:?}"))
+    };
+    let chain = pos("var model = modelChainHtml(f);");
+    let route = pos("if(tag) model += ' ' + tag;");
+    let search = pos("if(f.searchMarker)");
+    let compact = pos("if(f.compaction)");
+    let title = pos("if(f.titleRefresh)");
+    let count_tok = pos("if(f.countTokens)");
+    let stripped = pos("if(f.stripped > 0)");
+    let tools = pos("if(f.tools)");
+    assert!(
+        chain < route && route < search && search < compact && compact < title
+            && title < count_tok && count_tok < stripped && stripped < tools,
+        "modelCell order must be chain -> routeTag -> Search -> Compact -> Title -> count_tokens -> strip -> tools"
+    );
+    assert!(
+        body.contains(r#"model += '<span style="color:#555"> | </span><span style="color:#d7ba7d">' + esc(f.tools) + '</span>';"#),
+        "tools sit at the far right separated from badges by a grey pipe"
+    );
+    assert!(
+        !body.contains("model = tag + model") && !body.contains("']</span>' + model"),
+        "no badge is prepended in front of the model chain"
+    );
+}
+
 // internal/logview/page_test.go:226-258
 #[test]
 fn test_compaction_console_badge() {
@@ -1219,8 +1255,8 @@ fn test_compaction_console_badge() {
         "the badge's title attribute must not use text-only esc (quotes would break out)"
     );
     assert!(
-        lv::LOG_VIEWER_HTML.contains(r#"if(f.compaction) model = '<span style="color:#ce9178"'"#),
-        "the [Compact] badge should stay ahead of the model name"
+        lv::LOG_VIEWER_HTML.contains(r#"if(f.compaction) model += ' <span style="color:#ce9178"'"#),
+        "the [Compact] badge should sit after the model chain in the trailing attribute badge group"
     );
     assert!(
         !lv::LOG_VIEWER_HTML.contains("[Compact-"),
