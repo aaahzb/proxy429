@@ -1,0 +1,42 @@
+
+===== ZERO-SPACE BADGES E2E [zh] =====
+ROW saved=13.2px newW=442.1 text="gpt-sum-route[high] -> sum-target[low][Pattern][SearchSummary-high]"
+ROW saved=13.3px newW=204.5 text="plain-ct[Pattern][count_tokens]"
+ROW saved=13.2px newW=382.7 text="gpt-6.2-sol[high] -> k3.2-flash[low][Pattern][Compact 95%]"
+ROW saved=19.8px newW=406.5 text="gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]|[Read*2][Edit*1]"
+ROW saved=13.2px newW=343.1 text="gpt-6.2-sol[max] -> k3.2-flash[max][Pattern][Search]"
+ROW saved=6.7px newW=290.3 text="gpt-6.2-sol[max] -> k3.2-flash[max][Pattern]"
+ROW saved=6.7px newW=290.3 text="gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]"
+PASS: [zh] model chain starts at x=8px on every row (0px variance)
+PASS: [zh] EVERY adjacent badge gap is strictly 0.00px (][ touching)
+PASS: [zh] gap from model chain to first badge is also strictly 0.00px
+SPACE OFFENDERS: []
+PASS: [zh] zero space characters anywhere outside brackets and ' -> ' arrow — []
+PASS: [zh] tool pipe uses tight 2px margin (not spaces)
+PASS: [zh] compact [Pattern][Search] order with 0 spaces — gpt-6.2-sol[max] -> k3.2-flash[max][Pattern][Search]
+PASS: [zh] low->max row renders clean model[low]->target[max][Pattern] — gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]|[Read*2][Edit*1]
+PASS: [zh] real pixel savings vs old spacing (user 2-badge row saves ~13.2px = 2 spaces, every row narrower) — user saved=13.2px, range=6.7..19.8px
+PASS: [zh] row with tools and pipe saves ~19.8px (3 space widths) vs old spacing — saved=19.8px text="gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]|[Read*2][Edit*1]"
+PASS: [zh] zero uncaught JS exceptions
+
+===== ZERO-SPACE BADGES E2E [en] =====
+ROW saved=13.2px newW=442.1 text="gpt-sum-route[high] -> sum-target[low][Pattern][SearchSummary-high]"
+ROW saved=13.3px newW=204.5 text="plain-ct[Pattern][count_tokens]"
+ROW saved=13.2px newW=382.7 text="gpt-6.2-sol[high] -> k3.2-flash[low][Pattern][Compact 95%]"
+ROW saved=19.8px newW=406.5 text="gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]|[Read*2][Edit*1]"
+ROW saved=13.2px newW=343.1 text="gpt-6.2-sol[max] -> k3.2-flash[max][Pattern][Search]"
+ROW saved=6.7px newW=290.3 text="gpt-6.2-sol[max] -> k3.2-flash[max][Pattern]"
+ROW saved=6.7px newW=290.3 text="gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]"
+PASS: [en] model chain starts at x=8px on every row (0px variance)
+PASS: [en] EVERY adjacent badge gap is strictly 0.00px (][ touching)
+PASS: [en] gap from model chain to first badge is also strictly 0.00px
+SPACE OFFENDERS: []
+PASS: [en] zero space characters anywhere outside brackets and ' -> ' arrow — []
+PASS: [en] tool pipe uses tight 2px margin (not spaces)
+PASS: [en] compact [Pattern][Search] order with 0 spaces — gpt-6.2-sol[max] -> k3.2-flash[max][Pattern][Search]
+PASS: [en] low->max row renders clean model[low]->target[max][Pattern] — gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]|[Read*2][Edit*1]
+PASS: [en] real pixel savings vs old spacing (user 2-badge row saves ~13.2px = 2 spaces, every row narrower) — user saved=13.2px, range=6.7..19.8px
+PASS: [en] row with tools and pipe saves ~19.8px (3 space widths) vs old spacing — saved=19.8px text="gpt-6.2-sol[low] -> k3.2-flash[max][Pattern]|[Read*2][Edit*1]"
+PASS: [en] zero uncaught JS exceptions
+PASS: user real program-settings.txt untouched
+ZERO SPACE BADGES E2E PASS 21/21

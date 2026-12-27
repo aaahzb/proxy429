@@ -641,7 +641,7 @@ function tokensCell(t, bytes){
   var size = (bytes===undefined || bytes===null) ? '' : ' <span style="color:#777">('+fmtBytes(bytes)+')</span>';
   return '<td>'+tok+size+'</td>';
 }
-// model 列单元格：模型链永远贴最左，路由标签与属性徽标按固定频率序跟在模型链后，工具调用以 | 分隔放最右。
+// model 列单元格：模型链永远贴最左，路由标签与属性徽标零空格紧贴在模型链后，工具调用以窄竖线分隔放最右。
 // 有 searchPrompt 时整个 td 加 title，hover 显示系统原生提示词（宽度自适应、无滚动条）。
 // countTokens 为 true（/v1/messages/count_tokens 探针）时模型链后带灰色 [count_tokens]：
 // 这类流原始内容只有 {"input_tokens":N}，没标记看着像空响应。
@@ -687,22 +687,22 @@ function modelChainHtml(f){
 }
 function modelCell(f){
   var model = modelChainHtml(f);
-  // 模型链（含紧贴模型名的思考/effort 标签）永远从单元格最左端开始，模型名天然对齐。
-  // 属性徽标统一排在模型链后，组内按常见程度从高到低固定排序（路由标签最常见排第一，其后 Search、Compact、
-  // Title、count_tokens、剥N）：后面的稀有徽标增减不会推动更常见的徽标位置，最大化对齐可能性。
+  // 模型链贴最左，模型名天然对齐。所有带方括号的徽标一律不用空格也不用边距，][ 直接紧挨（跟模型名紧贴 [max] 一致），
+  // 顺序按频率从高到低固定：路由标签 -> Search -> Compact -> Title -> count_tokens -> 剥N。
+  // 后面的稀有徽标增减不会推动更常见的徽标，也不会把模型名或 [Pattern] 推歪。
   var tag = routeTag(f.routeReason);
-  if(tag) model += ' ' + tag;
-  if(f.searchMarker) model += f.searchLevel ? ' <span style="color:#4ec9b0">[SearchSummary-'+esc(f.searchLevel)+']</span>' : ' <span style="color:#4ec9b0">[Search]</span>';
+  if(tag) model += tag;
+  if(f.searchMarker) model += f.searchLevel ? '<span style="color:#4ec9b0">[SearchSummary-'+esc(f.searchLevel)+']</span>' : '<span style="color:#4ec9b0">[Search]</span>';
   // [Compact] marks a client context-compaction request; finished rows fold the reduction percent in
   // ([Compact 88%], the full numbers on hover). compactEffort 改写的实际前后档位由 modelChainHtml 挂在模型名后。
-  if(f.compaction) model += ' <span style="color:#ce9178"'+(f.compactSave?' title="'+escAttr(f.compactSave)+'"':'')+'>[Compact'+(f.compactSavePct?' '+esc(f.compactSavePct):'')+']</span>';
-  if(f.titleRefresh) model += ' <span style="color:#c586c0">[Title]</span>';
-  if(f.countTokens) model += ' <span style="color:#9d9d9d">[count_tokens]</span>';
-  if(f.stripped > 0) model += ' ' + '<span style="color:#f48771">[剥' + f.stripped + ']</span>';
-  // 工具调用标签（"[Read*1][Edit*3]"）固定放最右并用暗灰竖线与左侧属性徽标隔开，只在有工具时出现竖线；
-  // 工具过多超宽时从右侧工具末尾省略，左侧模型链与属性徽标始终完整可见。
+  if(f.compaction) model += '<span style="color:#ce9178"'+(f.compactSave?' title="'+escAttr(f.compactSave)+'"':'')+'>[Compact'+(f.compactSavePct?' '+esc(f.compactSavePct):'')+']</span>';
+  if(f.titleRefresh) model += '<span style="color:#c586c0">[Title]</span>';
+  if(f.countTokens) model += '<span style="color:#9d9d9d">[count_tokens]</span>';
+  if(f.stripped > 0) model += '<span style="color:#f48771">[剥' + f.stripped + ']</span>';
+  // 工具调用固定放最右，用两侧各 2px 窄边距的暗灰竖线与左侧徽标隔开（没有工具时不输出竖线），
+  // 工具过长只从右侧末尾截断，左侧模型链与属性徽标始终完整可见。
   // （注意：本函数内局部变量不能叫 esc——var 声明提升会遮蔽全局 esc()，上面这行就会拿不到函数）
-  if(f.tools) model += '<span style="color:#555"> | </span><span style="color:#d7ba7d">' + esc(f.tools) + '</span>';
+  if(f.tools) model += '<span style="color:#555;margin:0 2px">|</span><span style="color:#d7ba7d">' + esc(f.tools) + '</span>';
   if(!f.searchPrompt) return '<td>'+model+'</td>';
   return '<td title="'+escAttr(f.searchPrompt)+'">'+model+'</td>';
 }
