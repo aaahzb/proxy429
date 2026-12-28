@@ -688,8 +688,8 @@ function modelChainHtml(f){
 function modelCell(f){
   var model = modelChainHtml(f);
   // 模型链贴最左，模型名天然对齐。所有带方括号的徽标一律不用空格也不用边距，][ 直接紧挨（跟模型名紧贴 [max] 一致），
-  // 顺序按频率从高到低固定：路由标签 -> Search -> Compact -> Title -> count_tokens -> 剥N。
-  // 后面的稀有徽标增减不会推动更常见的徽标，也不会把模型名或 [Pattern] 推歪。
+  // 顺序固定：特殊分流标签（仅分流时出现，普通路由为空） -> Search -> Compact -> Title -> count_tokens -> 剥N。
+  // 普通行没有路由标签，[Search]/[Compact] 等紧跟模型链自然左对齐；后面的稀有徽标增减不会挤偏排在它前面的徽标。
   var tag = routeTag(f.routeReason);
   if(tag) model += tag;
   if(f.searchMarker) model += f.searchLevel ? '<span style="color:#4ec9b0">[SearchSummary-'+esc(f.searchLevel)+']</span>' : '<span style="color:#4ec9b0">[Search]</span>';
@@ -717,10 +717,11 @@ function apiCell(translated){
   else { name = '[Anthropic]'; color = '#d97757'; }
   return '<td><span style="color:'+color+'">'+name+'</span></td>';
 }
-// 路由原因 -> model 列前缀标签（与 main.go route* 枚举对齐：0透传 1pattern 2分类器 3fast 4多模态 5搜索）。
-// 透传不加前缀；标签淡蓝色与 model 链区分。
+// 路由原因 -> model 列分流标签（与 recorder 枚举对齐：0默认上游 1普通 pattern 匹配 2分类器 3fast 4多模态兜底 5搜索兜底）。
+// 普通 routes 命中（1）和默认上游（0）不显示标签；只在分流到专用路由或能力兜底时显示（英文 [SearchFallback] 与搜索标记 [Search] 区分开）。
+// 标签淡蓝色与 model 链区分。
 function routeTag(r){
-  var tags = ['','[Pattern]','[分类器]','[Fast]','[多模态]','[搜索]'];
+  var tags = ['','','[分类器]','[Fast]','[多模态兜底]','[搜索兜底]'];
   if(!tags[r]) return '';
   return '<span style="color:#7ec8e3">'+tags[r]+'</span>';
 }
@@ -1293,7 +1294,7 @@ function renderStreams(live, done){
   // 计数按实际渲染行数给出（在途 + 补满后的完成数 = 实际行数），中英文按 en_html_repl 自动替换。
   if(sc) sc.textContent = '· 在途 ' + liveShow.length + ' · 完成 ' + doneShow.length + ' · 共 ' + (liveShow.length + doneShow.length) + ' 行';
 }
-// 路由原因的中文标签已不再用于「状态码」列（只保留 model 列的 [Pattern] 等前缀，见 routeTag）。
+// 路由原因的中文标签已不再用于「状态码」列（model 列也只在特殊分流时挂标签，见 routeTag）。
 function fmtNum(n){
   if(n<1000) return ''+n;
   if(n<1000000) return (n/1000).toFixed(1)+'k';

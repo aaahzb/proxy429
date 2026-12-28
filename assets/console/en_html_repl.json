@@ -164,8 +164,8 @@
     "title=\"Click for the cache-hit details of this stream series (including all predecessors)\""
   ],
   [
-    "var tags = ['','[Pattern]','[分类器]','[Fast]','[多模态]','[搜索]'];",
-    "var tags = ['','[Pattern]','[Classifier]','[Fast]','[Multimodal]','[Search]'];"
+    "var tags = ['','','[分类器]','[Fast]','[多模态兜底]','[搜索兜底]'];",
+    "var tags = ['','','[Classifier]','[Fast]','[MultimodalFallback]','[SearchFallback]'];"
   ],
   [
     "'\u003ctd\u003e\u003cspan style=\"color:#d7ba7d\"\u003e[尝试' + (f.attempt||1) + ']\u003c/span\u003e\u003c/td\u003e'",

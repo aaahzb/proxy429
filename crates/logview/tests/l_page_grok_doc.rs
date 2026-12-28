@@ -1227,7 +1227,15 @@ fn test_model_column_left_aligned_chain_badges_by_frequency_tools_separated() {
     assert!(
         chain < route && route < search && search < compact && compact < title
             && title < count_tok && count_tok < stripped && stripped < tools,
-        "modelCell order must be chain -> routeTag -> Search -> Compact -> Title -> count_tokens -> strip -> tools"
+        "modelCell order must be chain -> diversion tag (when present) -> Search -> Compact -> Title -> count_tokens -> strip -> tools"
+    );
+    assert!(
+        html.contains("var tags = ['','','[分类器]','[Fast]','[多模态兜底]','[搜索兜底]'];"),
+        "routeTag must return empty for default upstream (0) and ordinary pattern matches (1), showing only special diversions"
+    );
+    assert!(
+        !html.contains("'[Pattern]'"),
+        "[Pattern] literal must not appear anywhere in console JS"
     );
     assert!(
         body.contains(r#"model += '<span style="color:#555;margin:0 2px">|</span><span style="color:#d7ba7d">' + esc(f.tools) + '</span>';"#),
@@ -1240,6 +1248,104 @@ fn test_model_column_left_aligned_chain_badges_by_frequency_tools_separated() {
             && !body.contains("']</span>' + model"),
         "bracketed badges never use space characters or get prepended before the model chain"
     );
+}
+
+#[tokio::test]
+async fn test_route_tag_only_marks_diversions_and_en_search_fallback_distinct() {
+    let node = p429_testkit::node_exe().expect("node.exe must be available on this host");
+    assert_eq!(
+        lv::en_html_repl().len(),
+        279,
+        "en_html_repl must stay 279 pairs"
+    );
+    let zh_html = lv::LOG_VIEWER_HTML;
+    assert!(zh_html.contains("<html lang=\"zh\">"));
+    let en_html = lv::render_log_viewer_en(zh_html);
+    assert!(en_html.contains("<html lang=\"en\">"));
+    assert!(
+        !en_html.contains("'[Pattern]'"),
+        "EN console JS must not emit [Pattern]"
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    for (label, html, want_tags, want_cell_marker) in [
+        (
+            "zh",
+            zh_html.to_string(),
+            serde_json::json!(["", "", "[分类器]", "[Fast]", "[多模态兜底]", "[搜索兜底]"]),
+            r#"<td>m<span style="color:#4ec9b0">[Search]</span></td>"#,
+        ),
+        (
+            "en",
+            en_html,
+            serde_json::json!([
+                "",
+                "",
+                "[Classifier]",
+                "[Fast]",
+                "[MultimodalFallback]",
+                "[SearchFallback]"
+            ]),
+            r#"<td>m<span style="color:#4ec9b0">[Search]</span></td>"#,
+        ),
+    ] {
+        let route_fn = lv::extract_js_func(&html, "routeTag").expect("routeTag fn");
+        let cell_fn = lv::extract_js_func(&html, "modelCell").expect("modelCell fn");
+        let esc_fn = lv::extract_js_func(&html, "esc").expect("esc fn");
+        let esc_attr_fn = r#"function escAttr(s){ return esc(s).replace(/"/g,'&quot;'); }"#;
+        let strip = "function stripTags(s){ return String(s).replace(/<[^>]*>/g, ''); }";
+        let harness = format!(
+            "{esc_fn}\n{esc_attr_fn}\nfunction modelChainHtml(f){{ return esc(f.m || 'm'); }}\n{route_fn}\n{cell_fn}\n{strip}\n\
+             const tagTexts = [0,1,2,3,4,5].map(r => stripTags(routeTag(r)));\n\
+             const plain = modelCell({{routeReason:1, m:'plain-model'}});\n\
+             const normalSearch = modelCell({{routeReason:1, m:'m', searchMarker:true}});\n\
+             const fbSearch = modelCell({{routeReason:5, m:'m', searchMarker:true}});\n\
+             const mmFb = modelCell({{routeReason:4, m:'img'}});\n\
+             const clsFb = modelCell({{routeReason:2, m:'cls'}});\n\
+             process.stdout.write(JSON.stringify({{tagTexts, plain, normalSearch, fbSearch, mmFb, clsFb}}));\n"
+        );
+        let path = dir.path().join(format!("rt_{label}.js"));
+        std::fs::write(&path, harness.as_bytes()).expect("write routeTag harness");
+        let env = p429_testkit::child_env_base(&[]);
+        let args = [OsString::from(path.as_os_str())];
+        let out = p429_testkit::run_command_timeout(
+            node.as_os_str(),
+            &args,
+            &env,
+            Some(dir.path()),
+            &[],
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("run node routeTag harness");
+        assert!(
+            out.status.success(),
+            "{label} routeTag node failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json stdout");
+        assert_eq!(v["tagTexts"], want_tags, "{label} routeTag labels mismatch");
+        assert_eq!(
+            v["plain"], "<td>plain-model</td>",
+            "{label} normal pattern row must have zero route tags"
+        );
+        assert_eq!(
+            v["normalSearch"],
+            serde_json::Value::String(want_cell_marker.to_string()),
+            "{label} normal search row has [Search] directly after model chain"
+        );
+        let mm = v["mmFb"].as_str().unwrap_or("");
+        let cls = v["clsFb"].as_str().unwrap_or("");
+        if label == "zh" {
+            assert_eq!(v["fbSearch"], "<td>m<span style=\"color:#7ec8e3\">[搜索兜底]</span><span style=\"color:#4ec9b0\">[Search]</span></td>");
+            assert!(mm.contains("[多模态兜底]") && !mm.contains("[搜索]"));
+            assert!(cls.contains("[分类器]"));
+        } else {
+            assert_eq!(v["fbSearch"], "<td>m<span style=\"color:#7ec8e3\">[SearchFallback]</span><span style=\"color:#4ec9b0\">[Search]</span></td>");
+            assert!(mm.contains("[MultimodalFallback]") && !mm.contains("[Pattern]"));
+            assert!(cls.contains("[Classifier]"));
+        }
+    }
 }
 
 // internal/logview/page_test.go:226-258
