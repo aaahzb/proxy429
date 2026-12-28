@@ -1,0 +1,47 @@
+{
+  "tag": "v2026.12.28.3",
+  "sha": "dcad20aeb415390c9c95c273a4aab58d68f0cab1",
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "proxy429": [
+          15604208,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          102167,
+          "0o644",
+          true
+        ],
+        "config.example.json": [
+          2908,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "size": 5321577,
+      "usage_md_early_cut_doc": true,
+      "usage_md_499_status_doc": true,
+      "usage_md_routetag_doc": true
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "ok": true,
+      "udif_magic": "koly",
+      "size": 5623031
+    },
+    "Proxy429-windows-x64.exe": {
+      "ok": true,
+      "cli_version": "proxy429 release v2026.12.28.3",
+      "http_version": "release v2026.12.28.3",
+      "http_200": true,
+      "console_page_ok": true,
+      "chrome_e2e_guard_46_ok": true,
+      "chrome_e2e_routetag_44_ok": true,
+      "size": 12116480
+    }
+  }
+}
