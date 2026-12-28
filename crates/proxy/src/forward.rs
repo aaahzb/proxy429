@@ -854,6 +854,11 @@ impl ForwardProcessor {
                 g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage);
             if replaced {
                 f.set_search_guard(true);
+                if self.aborted_by_guard {
+                    // Archive status tracks whether upstream finished sending (cut mid-stream -> 499,
+                    // matching the provider's disconnect view); downstream HTTP stays 200.
+                    f.set_status(499);
+                }
                 if self.tee_down {
                     f.bytes.store(0, Ordering::SeqCst);
                     f.with_inner(|i| {
@@ -1414,6 +1419,9 @@ async fn collect_stream_to_json_impl(
             );
         }
         f.set_search_guard(true);
+        if guard_abort {
+            f.set_status(499);
+        }
         log::info!(
             "[search-guard] #{} {}",
             f.id,

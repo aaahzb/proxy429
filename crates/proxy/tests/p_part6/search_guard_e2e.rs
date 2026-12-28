@@ -104,6 +104,23 @@ async fn test_search_guard_replaces_empty_response() {
         "early cut closes upstream before the fabricated answer is generated/sent"
     );
     assert_eq!(
+        got.status, 200,
+        "client HTTP status stays 200 on synthesized reply"
+    );
+    assert_eq!(
+        got.flight.status, 499,
+        "archived status must be 499 when upstream stream was cut mid-flight"
+    );
+    assert_eq!(
+        got.flight.stage, STAGE_FORWARD,
+        "guard cut is a green post-forward 499 (never clears cache lineage keys)"
+    );
+    assert!(
+        got.recent.contains(r#""status":499"#) && got.recent.contains(r#""searchGuard":true"#),
+        "recentflights JSON must drive the console status cell with 499 + searchGuard: {}",
+        got.recent
+    );
+    assert_eq!(
         got.flight.content_down.as_slice(),
         got.client.as_bytes(),
         "downstream recording must equal the actual synthetic bytes\nrecorded: {}\nactual:   {}",
@@ -402,6 +419,10 @@ async fn test_search_guard_unmarked_passes_and_marked_non_sse_json_replaced() {
         Some(17)
     );
     assert!(got_json.flight.search_guard);
+    assert_eq!(
+        got_json.flight.status, 200,
+        "non-SSE whole-JSON replacement finishes upstream normally -> archived status stays 200"
+    );
     assert_eq!(got_json.flight.content_down, got_json.client.as_bytes());
 
     // Non-empty non-SSE JSON passes through byte-identically even on a marker request.
@@ -575,6 +596,10 @@ async fn test_search_guard_convert_all_to_stream_replaces_and_keeps_healthy() {
         "convertAlltoStream early abort cuts before the refusal's 650 output tokens are spent"
     );
     assert!(!rows[0].no_stop && !rows[0].gave_up);
+    assert_eq!(
+        rows[0].status, 499,
+        "convertAlltoStream early abort cuts upstream mid-stream -> archived status 499 (client HTTP 200)"
+    );
 
     // Healthy non-empty search under convertAlltoStream passes through untouched by the guard.
     let sources = r#"[{"type":"web_search_result","url":"https://example.com/a","title":"A"}]"#;
@@ -608,6 +633,11 @@ async fn test_search_guard_convert_all_to_stream_replaces_and_keeps_healthy() {
         rows_ok = rig.app.recorder.finished.snapshot();
     }
     assert!(rows_ok.iter().any(|r| !r.search_guard));
+    assert_eq!(
+        rows_ok.iter().find(|r| !r.search_guard).unwrap().status,
+        200,
+        "healthy streamified search completes upstream normally -> archived 200"
+    );
 }
 
 #[tokio::test]
@@ -740,6 +770,11 @@ async fn test_search_guard_early_abort_cuts_slow_upstream_native() {
     assert_eq!(rows.len(), 1);
     let r = &rows[0];
     assert!(r.search_guard && !r.no_stop && !r.gave_up, "flags: {r:?}");
+    assert_eq!(
+        r.status, 499,
+        "native early cut archives 499 for upstream disconnect while client got HTTP 200"
+    );
+    assert_eq!(r.stage, STAGE_FORWARD);
     assert_eq!(
         r.in_tokens, 112,
         "real input_tokens from message_start retained"

@@ -504,6 +504,10 @@ async fn test_responses_and_chat_early_abort_cuts_slow_upstream() {
             .find(|r| r.search_guard)
             .unwrap_or_else(|| panic!("no search_guard row for {lane_path} stream={stream_flag}"));
         assert!(!r.no_stop && !r.gave_up, "flags: {r:?}");
+        assert_eq!(
+            r.status, 499,
+            "{lane_path} stream={stream_flag}: early upstream cut must archive status 499 while client HTTP is 200"
+        );
         assert_eq!(r.in_tokens, 112, "input tokens kept: {lane_path}");
         assert_eq!(
             r.content_down,
@@ -610,6 +614,7 @@ async fn test_codex_alpha_search_early_abort_cuts_slow_upstream() {
         .expect("inner alpha turn archived with search_guard=true");
     assert!(r.search_marker, "alpha inner turn carries [Search] marker");
     assert!(!r.no_stop && !r.gave_up);
+    assert_eq!(r.status, 499, "alpha early upstream cut must archive 499");
     assert_eq!(r.in_tokens, 112);
     assert_eq!(r.out_tokens, 0, "all 650 refusal tokens saved for alpha");
 }
