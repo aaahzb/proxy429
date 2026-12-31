@@ -471,6 +471,7 @@ clog=$(grep -o 'compact adaptive thinking effort forced' "$OUT/data.json" | wc -
 echo "compact effort log lines: $clog (want 1)"
 [ "$clog" = "1" ] || { echo "E5 COMPACT EFFORT LOG LINE WRONG"; efok=0; }
 grep -qF "f.compactSavePct?' '+esc(f.compactSavePct):''" "$OUT/page.html" || { echo "COMPACT-SAVE BADGE JS MISSING in served page"; efok=0; }
+grep -qF 'if(f.tokenCapDrop)' "$OUT/page.html" || { echo "TOKEN CAP DROP BADGE JS MISSING in served page"; efok=0; }
 [ "$efok" = 1 ] && echo "EFFORT SMOKE PASS" || { echo "EFFORT SMOKE FAIL"; exit 1; }
 
 # --- sequence_number: every translated Responses SSE event carries the Responses API's per-stream

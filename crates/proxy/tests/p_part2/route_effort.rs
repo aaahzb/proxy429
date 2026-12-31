@@ -848,6 +848,162 @@ async fn test_adaptive_uncap_400_max_tokens_fallback_and_stealth_downstream_e2e(
     assert_eq!(b0["max_tokens"], json!(131072));
     assert_eq!(b1["max_tokens"], json!(64000), "hint 64000 used directly");
     assert_eq!(b1["thinking"]["type"], json!("adaptive"));
+
+    let recent = recent_flights_json(&rig.app).await;
+    let rv: Value = serde_json::from_str(&recent).unwrap();
+    assert!(
+        rv["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["tokenCapDrop"] == json!("131072->64000")),
+        "finished flight must expose tokenCapDrop for the model-column badge: {recent}"
+    );
+}
+
+#[tokio::test]
+async fn test_token_cap_drop_multi_step_ladder_and_disabled_switch_e2e() {
+    // Mock allows max_tokens <= 16000 for model "m": first 400 states limit 64000, second 400 states limit 16000.
+    // Other models (like plain-ok) never get a max_tokens 400.
+    let make_mock = || async {
+        spawn_sync_upstream(move |req: MockReq| {
+            let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+            let mt = v.get("max_tokens").and_then(|x| x.as_i64()).unwrap_or(0);
+            let model = v.get("model").and_then(|x| x.as_str()).unwrap_or("");
+            if model != "m" {
+                return MockResp::text(
+                    200,
+                    r#"{"id":"msg_ok","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":10}}"#,
+                );
+            }
+            if mt > 64000 {
+                return MockResp::new(
+                    400,
+                    br#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be less than or equal to 64000"}}"#
+                        .to_vec(),
+                )
+                .with_header("Content-Type", "application/json");
+            }
+            if mt > 16000 {
+                return MockResp::new(
+                    400,
+                    br#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be less than or equal to 16000"}}"#
+                        .to_vec(),
+                )
+                .with_header("Content-Type", "application/json");
+            }
+            MockResp::text(
+                200,
+                r#"{"id":"msg_ok","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":10}}"#,
+            )
+        })
+        .await
+    };
+
+    let mock = make_mock().await;
+    let rig = ProxyRig::new_with_cfg(Config {
+        upstream: mock.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        ..Default::default()
+    });
+    reset_stats(&rig.app);
+    let srv = serve_main_router(&rig.app).await;
+
+    // Multi-step cap drop: 131072 -> 64000 -> 16000; badge keeps original lifted value and latest landing value.
+    let r1 = http_post_json(
+        &srv.endpoint("/v1/messages"),
+        r#"{"model":"m","max_tokens":32,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(r1.status, 200, "{}", r1.text());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let recent = recent_flights_json(&rig.app).await;
+        let parsed: Value = serde_json::from_str(&recent).unwrap_or(Value::Null);
+        if parsed["list"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .any(|r| r["tokenCapDrop"] == json!("131072->16000"))
+            })
+            .unwrap_or(false)
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!("tokenCapDrop 131072->16000 never appeared: {recent}");
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let bs = mock.bodies();
+    let mts: Vec<i64> = bs
+        .iter()
+        .map(|b| {
+            serde_json::from_slice::<Value>(b).unwrap()["max_tokens"]
+                .as_i64()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        mts,
+        vec![131072, 64000, 16000],
+        "strictly monotonic cap ladder: {mts:?}"
+    );
+
+    // A plain request that never hit the 400 has empty tokenCapDrop.
+    let r2 = http_post_json(
+        &srv.endpoint("/v1/messages"),
+        r#"{"model":"plain-ok","max_tokens":100,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(r2.status, 200);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let recent = recent_flights_json(&rig.app).await;
+    let rv: Value = serde_json::from_str(&recent).unwrap();
+    let rows = rv["list"].as_array().unwrap();
+    let plain_row = rows
+        .iter()
+        .find(|r| r["origModel"] == json!("plain-ok") || r["model"] == json!("plain-ok"))
+        .expect("plain row present");
+    assert_eq!(
+        plain_row["tokenCapDrop"],
+        json!(""),
+        "no downgrade on untouched request"
+    );
+
+    // noMaxTokenCap=false: upstream gets client's 80000 untouched, 400 passes straight back, no cap-drop badge.
+    let mock_l = make_mock().await;
+    let rig_l = ProxyRig::new_with_cfg(Config {
+        upstream: mock_l.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        no_max_token_cap: Some(false),
+        ..Default::default()
+    });
+    reset_stats(&rig_l.app);
+    let srv_l = serve_main_router(&rig_l.app).await;
+    let rl = http_post_json(
+        &srv_l.endpoint("/v1/messages"),
+        r#"{"model":"m","max_tokens":80000,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(
+        rl.status,
+        400,
+        "legacy cap 400 passes through: {}",
+        rl.text()
+    );
+    assert_eq!(
+        mock_l.bodies().len(),
+        1,
+        "no fallback retry when switch is false"
+    );
+    let recent_l = recent_flights_json(&rig_l.app).await;
+    assert!(
+        !recent_l.contains("131072->"),
+        "legacy mode never produces a tokenCapDrop badge: {recent_l}"
+    );
 }
 
 #[tokio::test]

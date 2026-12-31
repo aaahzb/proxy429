@@ -688,7 +688,7 @@ function modelChainHtml(f){
 function modelCell(f){
   var model = modelChainHtml(f);
   // 模型链贴最左，模型名天然对齐。所有带方括号的徽标一律不用空格也不用边距，][ 直接紧挨（跟模型名紧贴 [max] 一致），
-  // 顺序固定：特殊分流标签（仅分流时出现，普通路由为空） -> Search -> Compact -> Title -> count_tokens -> 剥N。
+  // 顺序固定：特殊分流标签（仅分流时出现，普通路由为空） -> Search -> Compact -> Title -> count_tokens -> 剥N -> 上限降档 cap。
   // 普通行没有路由标签，[Search]/[Compact] 等紧跟模型链自然左对齐；后面的稀有徽标增减不会挤偏排在它前面的徽标。
   var tag = routeTag(f.routeReason);
   if(tag) model += tag;
@@ -699,6 +699,7 @@ function modelCell(f){
   if(f.titleRefresh) model += '<span style="color:#c586c0">[Title]</span>';
   if(f.countTokens) model += '<span style="color:#9d9d9d">[count_tokens]</span>';
   if(f.stripped > 0) model += '<span style="color:#f48771">[剥' + f.stripped + ']</span>';
+  if(f.tokenCapDrop) model += '<span style="color:#e5c07b" title="max_tokens '+escAttr(f.tokenCapDrop)+'">[cap '+esc(f.tokenCapDrop)+']</span>';
   // 工具调用固定放最右，用两侧各 2px 窄边距的暗灰竖线与左侧徽标隔开（没有工具时不输出竖线），
   // 工具过长只从右侧末尾截断，左侧模型链与属性徽标始终完整可见。
   // （注意：本函数内局部变量不能叫 esc——var 声明提升会遮蔽全局 esc()，上面这行就会拿不到函数）

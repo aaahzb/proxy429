@@ -482,6 +482,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
     let mut pending_search_water: Option<SystemTime> = None;
     let mut attempt: i64 = 0;
     let mut reasoning_fb_stage: u8 = 0;
+    let mut cap_drop_from: i64 = 0;
 
     macro_rules! start_keepalive {
         ($reason:expr) => {{
@@ -755,6 +756,18 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     &head,
                     status,
                 ) {
+                    let to_mt = top_max_tokens_value(&nb).unwrap_or(0);
+                    if to_mt > 0 {
+                        if cap_drop_from <= 0 {
+                            cap_drop_from = top_max_tokens_value(&body).unwrap_or(0);
+                        }
+                        let span = if cap_drop_from > 0 {
+                            format!("{cap_drop_from}->{to_mt}")
+                        } else {
+                            to_mt.to_string()
+                        };
+                        f.set_token_cap_drop(&span);
+                    }
                     app.recorder.log_line(&format!(
                         "[fallback] #{} {why} (HTTP {status}); retried without backoff",
                         f.id

@@ -1223,11 +1223,13 @@ fn test_model_column_left_aligned_chain_badges_by_frequency_tools_separated() {
     let title = pos("if(f.titleRefresh)");
     let count_tok = pos("if(f.countTokens)");
     let stripped = pos("if(f.stripped > 0)");
+    let cap_drop = pos("if(f.tokenCapDrop)");
     let tools = pos("if(f.tools)");
     assert!(
         chain < route && route < search && search < compact && compact < title
-            && title < count_tok && count_tok < stripped && stripped < tools,
-        "modelCell order must be chain -> diversion tag (when present) -> Search -> Compact -> Title -> count_tokens -> strip -> tools"
+            && title < count_tok && count_tok < stripped && stripped < cap_drop
+            && cap_drop < tools,
+        "modelCell order must be chain -> diversion tag (when present) -> Search -> Compact -> Title -> count_tokens -> strip -> cap-drop -> tools"
     );
     assert!(
         html.contains("var tags = ['','','[分类器]','[Fast]','[多模态兜底]','[搜索兜底]'];"),

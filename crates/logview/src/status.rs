@@ -81,6 +81,12 @@ pub struct FlightInfo {
     pub think_from: String,
     #[serde(rename = "thinkTo", default, skip_serializing_if = "String::is_empty")]
     pub think_to: String,
+    #[serde(
+        rename = "tokenCapDrop",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub token_cap_drop: String,
     #[serde(rename = "reqTrunc", default, skip_serializing_if = "is_false")]
     pub req_trunc: bool,
     #[serde(rename = "hasFull", default, skip_serializing_if = "is_false")]
@@ -621,6 +627,7 @@ pub async fn handle_log_data(state: &LogviewState, req: ProxyRequest) -> ProxyRe
             search_level: ls.search_level,
             think_from: ls.think_from,
             think_to: ls.think_to,
+            token_cap_drop: ls.token_cap_drop,
             req_trunc: ls.req_trunc,
             has_full: ls.has_full,
             stage_ms: f.stage_ms(),
@@ -1054,6 +1061,10 @@ pub async fn handle_recent_flights(state: &LogviewState, req: ProxyRequest) -> P
                     m.insert(
                         "thinkTo".into(),
                         serde_json::to_value(&ff.think_to).unwrap(),
+                    );
+                    m.insert(
+                        "tokenCapDrop".into(),
+                        serde_json::to_value(&ff.token_cap_drop).unwrap(),
                     );
                     m.insert("tools".into(), serde_json::to_value(&ff.tools).unwrap());
                     m.insert(

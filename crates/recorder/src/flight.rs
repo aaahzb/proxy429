@@ -147,6 +147,7 @@ pub struct FlightInner {
     pub search_level: String,
     pub think_from: String,
     pub think_to: String,
+    pub token_cap_drop: String,
     pub effort: String,
     pub search_guard_armed: bool,
     pub search_guard: bool,
@@ -214,6 +215,7 @@ pub struct FlightSnapshot {
     pub search_level: String,
     pub think_from: String,
     pub think_to: String,
+    pub token_cap_drop: String,
     pub effort: String,
     pub search_guard_armed: bool,
     pub search_guard: bool,
@@ -282,6 +284,7 @@ impl Default for FlightSnapshot {
             search_level: Default::default(),
             think_from: Default::default(),
             think_to: Default::default(),
+            token_cap_drop: Default::default(),
             effort: Default::default(),
             search_guard_armed: Default::default(),
             search_guard: Default::default(),
@@ -326,6 +329,7 @@ pub struct FlightLightSnapshot {
     pub search_level: String,
     pub think_from: String,
     pub think_to: String,
+    pub token_cap_drop: String,
     pub think: String,
     pub last_flight: u64,
     pub orig_model: String,
@@ -455,6 +459,7 @@ impl Flight {
             search_level: g.search_level.clone(),
             think_from: g.think_from.clone(),
             think_to: g.think_to.clone(),
+            token_cap_drop: g.token_cap_drop.clone(),
             effort: g.effort.clone(),
             search_guard_armed: g.search_guard_armed,
             search_guard: g.search_guard,
@@ -500,6 +505,7 @@ impl Flight {
             search_level: g.search_level.clone(),
             think_from: g.think_from.clone(),
             think_to: g.think_to.clone(),
+            token_cap_drop: g.token_cap_drop.clone(),
             think: g.think.clone(),
             last_flight: g.last_flight,
             orig_model: g.orig_model.clone(),
@@ -863,6 +869,10 @@ impl Flight {
         self.with_inner(|i| i.search_marker = v);
     }
 
+    pub fn set_token_cap_drop(&self, v: &str) {
+        self.with_inner(|i| i.token_cap_drop = v.to_string());
+    }
+
     pub fn set_search_prompt(&self, s: &str) {
         self.with_inner(|i| i.search_prompt = s.to_string());
     }
@@ -1111,6 +1121,7 @@ pub struct FinishedFlight {
     pub search_level: String,
     pub think_from: String,
     pub think_to: String,
+    pub token_cap_drop: String,
     pub translated: String,
     pub count_tokens: bool,
     pub tools: String,
@@ -1173,6 +1184,7 @@ impl Default for FinishedFlight {
             search_level: Default::default(),
             think_from: Default::default(),
             think_to: Default::default(),
+            token_cap_drop: Default::default(),
             translated: Default::default(),
             count_tokens: Default::default(),
             tools: Default::default(),
@@ -1410,6 +1422,7 @@ impl FinishedStore {
             search_level: snap.search_level,
             think_from: snap.think_from,
             think_to: snap.think_to,
+            token_cap_drop: snap.token_cap_drop,
             translated: snap.translated,
             count_tokens: snap.count_tokens,
             tools,
