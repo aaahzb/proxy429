@@ -1,0 +1,47 @@
+{
+  "tag": "v2026.12.31.2",
+  "sha": "44aa417b7b6a41e74afcf41bd59fc71204a40f49",
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "proxy429": [
+          15713784,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          107125,
+          "0o644",
+          true
+        ],
+        "config.example.json": [
+          2933,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "size": 5368137,
+      "usage_md_cap_badge_doc": true
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "ok": true,
+      "udif_magic": "koly",
+      "size": 5655764
+    },
+    "Proxy429-windows-x64.exe": {
+      "cli_version": "proxy429 release v2026.12.31.2",
+      "http_version": "release v2026.12.31.2",
+      "http_200": true,
+      "console_page_has_cap_badge_js": true,
+      "recentflights_tokenCapDrop_values": [
+        "131072->64000"
+      ],
+      "chrome_e2e_cap_badge_ok": true,
+      "size": 12230656,
+      "ok": true
+    }
+  }
+}
