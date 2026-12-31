@@ -62,17 +62,21 @@ pub use responses::{
     hold_search_query_echo_text, hold_search_query_echo_text as hold_search_echo,
     match_passthrough_responses_route, match_search_triple_for_request, new_search_triple,
     normalize_thinking_model_name, reasoning_explicitly_disabled, responses_has_web_search,
-    responses_think_mode, responses_to_anthropic, responses_to_anthropic_triple, responses_tools,
-    strip_kimi_search_preamble, strip_kimi_search_preamble as strip_kimi_preamble,
+    responses_think_mode, responses_to_anthropic, responses_to_anthropic_triple,
+    responses_to_anthropic_triple_uncapped, responses_to_anthropic_triple_uncapped_cutoff,
+    responses_tools, strip_kimi_search_preamble, strip_kimi_search_preamble as strip_kimi_preamble,
     strip_search_blocks_in_body, strip_search_query_echo,
     strip_search_query_echo as strip_search_echo, thinking_cannot_be_disabled,
-    uses_adaptive_thinking,
+    uses_adaptive_thinking, UNCAPPED_MAX_TOKENS_TARGET,
 };
 
 pub use chat::chat_to_responses;
 pub use chat_stream::{AnthToChatStream, ChatTranslatingWriter};
 pub use dsml::{dsml_event_json, split_dsml_text, DsmlCall, DsmlEvent, DsmlEventKind, DsmlScanner};
-pub use off2low::{low_thinking_budget, maybe_upgrade_off_to_low, ThinkingStripper};
+pub use off2low::{
+    low_thinking_budget, maybe_upgrade_off_to_low, maybe_upgrade_off_to_low_uncapped,
+    ThinkingStripper,
+};
 pub use responses::{build_responses_usage, encode_search_envelope_with_ts, predict_search_triple};
 pub use responses_stream::{AnthToRespStream, Mode, TranslatingWriter};
 pub use search_endpoint::alpha_time_at_now;

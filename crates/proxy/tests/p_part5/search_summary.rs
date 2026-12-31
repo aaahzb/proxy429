@@ -681,15 +681,17 @@ async fn test_search_fallback_no_force() {
         "上游应只收到 1 个 POST，实收 {}",
         bodies.len()
     );
-    let want = SEARCH_SUBAGENT_REQ.replacen(
-        r#""model":"claude-opus-4-8""#,
-        r#""model":"kimi-for-coding""#,
-        1,
-    );
+    let want = SEARCH_SUBAGENT_REQ
+        .replacen(
+            r#""model":"claude-opus-4-8""#,
+            r#""model":"kimi-for-coding""#,
+            1,
+        )
+        .replacen(r#""max_tokens":32000"#, r#""max_tokens":131072"#, 1);
     assert_eq!(
         bodies[0].as_slice(),
         want.as_bytes(),
-        "noForce 时请求体应仅替换 model，其余逐字节不动:\n got: {}\nwant: {want}",
+        "noForce 时请求体除替换 model 与全局上游 max_tokens 抬升外其余逐字节不动:\n got: {}\nwant: {want}",
         String::from_utf8_lossy(&bodies[0])
     );
 }
@@ -768,15 +770,17 @@ async fn test_search_fallback_history_quote_no_marker() {
         "上游应只收到 1 个 POST，实收 {}",
         bodies.len()
     );
-    let want = body.replacen(
-        r#""model":"claude-opus-4-8""#,
-        r#""model":"kimi-for-coding""#,
-        1,
-    );
+    let want = body
+        .replacen(
+            r#""model":"claude-opus-4-8""#,
+            r#""model":"kimi-for-coding""#,
+            1,
+        )
+        .replacen(r#""max_tokens":32000"#, r#""max_tokens":131072"#, 1);
     assert_eq!(
         bodies[0].as_slice(),
         want.as_bytes(),
-        "历史引用不应触发注入，请求体应仅替换 model:\n got: {}\nwant: {want}",
+        "历史引用不应触发注入，除替换 model 与全局上游 max_tokens 抬升外请求体逐字节不动:\n got: {}\nwant: {want}",
         String::from_utf8_lossy(&bodies[0])
     );
     for sub in [r#""searchMarker":false"#, "\"searchPrompt\":\"\""] {
@@ -1132,15 +1136,17 @@ async fn test_route_search_fields_beat_enhance_legacy() {
         "路由上游应只收到 1 个 POST，实收 {}",
         bodies.len()
     );
-    let want = SEARCH_SUBAGENT_REQ.replacen(
-        r#""model":"claude-opus-4-8""#,
-        r#""model":"kimi-for-coding""#,
-        1,
-    );
+    let want = SEARCH_SUBAGENT_REQ
+        .replacen(
+            r#""model":"claude-opus-4-8""#,
+            r#""model":"kimi-for-coding""#,
+            1,
+        )
+        .replacen(r#""max_tokens":32000"#, r#""max_tokens":131072"#, 1);
     assert_eq!(
         bodies[0].as_slice(),
         want.as_bytes(),
-        "noForce 时请求体应仅替换 model，其余逐字节不动:\n got: {}\nwant: {want}",
+        "noForce 时请求体除替换 model 与全局上游 max_tokens 抬升外其余逐字节不动:\n got: {}\nwant: {want}",
         String::from_utf8_lossy(&bodies[0])
     );
 }
@@ -1193,4 +1199,104 @@ fn test_validate_route_claude_search_enums() {
     };
     let err = p429_config::validate_config_enums(&mut ok).err();
     assert!(err.is_none(), "合法枚举不应报错: {:?}", err);
+}
+
+#[tokio::test]
+async fn test_claude_search_thinking_uncaps_downstream_max_tokens_e2e() {
+    let rig = ProxyRig::new();
+    let tiny_search =
+        SEARCH_SUBAGENT_REQ.replacen(r#""max_tokens":32000"#, r#""max_tokens":64"#, 1);
+    let large_search =
+        SEARCH_SUBAGENT_REQ.replacen(r#""max_tokens":32000"#, r#""max_tokens":64000"#, 1);
+
+    let (_out, bodies, _rc, _recent) = run_search_e2e_full(
+        &rig,
+        RouteRule {
+            pattern: "claude-opus*".to_string(),
+            api: "sk-route".to_string(),
+            claude_search_thinking: "max".to_string(),
+            ..Default::default()
+        },
+        None,
+        true,
+        &tiny_search,
+        None,
+    )
+    .await;
+    assert_eq!(bodies.len(), 1);
+    let v: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    assert_eq!(
+        v["max_tokens"],
+        json!(131072),
+        "claudeSearchThinking must lift tiny max_tokens: {v}"
+    );
+    assert_eq!(v["output_config"]["effort"], json!("max"));
+
+    let (_out_l, bodies_l, _, _) = run_search_e2e_full(
+        &rig,
+        RouteRule {
+            pattern: "claude-opus*".to_string(),
+            api: "sk-route".to_string(),
+            claude_search_thinking: "max".to_string(),
+            ..Default::default()
+        },
+        None,
+        true,
+        &large_search,
+        None,
+    )
+    .await;
+    assert_eq!(bodies_l.len(), 1);
+    let vl: Value = serde_json::from_slice(&bodies_l[0]).unwrap();
+    assert_eq!(
+        vl["max_tokens"],
+        json!(131072),
+        "64000 is raised to the 131072 uncap target"
+    );
+
+    let (_out_lazy, bodies_lazy, _, _) = run_search_e2e_full(
+        &rig,
+        RouteRule {
+            pattern: "claude-opus*".to_string(),
+            api: "sk-route".to_string(),
+            ..Default::default()
+        },
+        None,
+        true,
+        &tiny_search,
+        Some(LazyApplyConfig {
+            claude_search_thinking: "max".to_string(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    assert_eq!(bodies_lazy.len(), 1);
+    let vlazy: Value = serde_json::from_slice(&bodies_lazy[0]).unwrap();
+    assert_eq!(
+        vlazy["max_tokens"],
+        json!(131072),
+        "lazyApply claudeSearchThinking must also uncap"
+    );
+
+    let (_out_bad, bodies_bad, _, _) = run_search_e2e_full(
+        &rig,
+        RouteRule {
+            pattern: "claude-opus*".to_string(),
+            api: "sk-route".to_string(),
+            claude_search_thinking: "banana".to_string(),
+            ..Default::default()
+        },
+        None,
+        true,
+        &tiny_search,
+        None,
+    )
+    .await;
+    assert_eq!(bodies_bad.len(), 1);
+    let vbad: Value = serde_json::from_slice(&bodies_bad[0]).unwrap();
+    assert_eq!(
+        vbad["max_tokens"],
+        json!(131072),
+        "hard-cap removal is unconditional and independent of thinking rewrites (thinking stays disabled when rewrite is abandoned): {vbad}"
+    );
 }

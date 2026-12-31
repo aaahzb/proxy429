@@ -337,10 +337,24 @@ async fn test_dual_side_direct_flow() {
         .find(|ff| finished_req_body_contains(ff, "claude-x1"));
     assert!(ff.is_some(), "透传流未归档（finished={} 条）", rows.len());
     let ff = ff.unwrap();
+    // Unconditional upstream max_tokens removal makes client (100) and upstream (131072) bodies differ,
+    // so both sides are faithfully stored; reqDown holds the client's original max_tokens=100.
+    let req_down_plain = ff
+        .req_down
+        .as_deref()
+        .map(|b| String::from_utf8_lossy(b).into_owned());
     assert!(
-        ff.req_down.is_none(),
-        "同文流不应双存 reqDown: {:?}",
-        ff.req_down
+        req_down_plain
+            .as_deref()
+            .map_or(false, |s| s.contains(r#""max_tokens":100"#)),
+        "reqDown must keep the client's original max_tokens=100: {:?}",
+        req_down_plain
+    );
+    assert!(
+        String::from_utf8_lossy(ff.req_body.as_deref().unwrap_or(b""))
+            .contains(r#""max_tokens":131072"#),
+        "req_body (upstream) carries the lifted max_tokens: {:?}",
+        ff.req_body
     );
     assert!(
         ff.content_down.is_empty(),

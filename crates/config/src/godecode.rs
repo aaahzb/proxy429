@@ -1922,6 +1922,7 @@ fn decode_config_ast(obj: &BTreeMap<String, JsonNode>, mut c: Config, ctx: &mut 
         "responses_listen",
         "allowNoThinkBlock4Anthropic",
         "keepMidConversationDeveloper",
+        "noMaxTokenCap",
     ];
     walk_ast_struct(obj, "Config", TAGS, ctx, |tag, val, ctx| match tag {
         "listen" => ast_str(&mut c.listen, val, ctx),
@@ -2003,6 +2004,7 @@ fn decode_config_ast(obj: &BTreeMap<String, JsonNode>, mut c: Config, ctx: &mut 
         "keepMidConversationDeveloper" => {
             ast_bool(&mut c.keep_mid_conversation_developer, val, ctx)
         }
+        "noMaxTokenCap" => ast_opt_bool(&mut c.no_max_token_cap, val, ctx),
         _ => {}
     });
     c

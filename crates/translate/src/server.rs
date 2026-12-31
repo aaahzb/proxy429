@@ -9,7 +9,7 @@ use p429_config::{
     allow_no_think_block4_anthropic, effective_convert_off2low, effective_fallback_thinking,
     effective_route_no_search, effective_route_thinking, match_route_rule, Config, ConfigState,
 };
-use p429_jsonutil::{obj_str, to_go_json_vec};
+use p429_jsonutil::{obj_str, to_go_json_vec, to_int64};
 use p429_pipeline::{
     bridge, http_plain_error, write_responses_error, BufferSink, DownMsg, FlightTap, N2LMode,
     NextHandler, ProxyError, ProxyRequest, ProxyResponse, RequestMeta, ResponseControl,
@@ -21,7 +21,7 @@ use crate::chat_stream::ChatTranslatingWriter;
 use crate::responses::{
     match_passthrough_responses_route, match_search_triple_for_request, responses_fast_route_takes,
     responses_has_web_search, responses_reasoning_echo, responses_think_mode,
-    responses_to_anthropic_triple_cutoff, SearchCutoffMap, TranslateState,
+    responses_to_anthropic_triple_uncapped_cutoff, SearchCutoffMap, TranslateState,
 };
 use crate::responses_stream::TranslatingWriter;
 
@@ -506,16 +506,35 @@ pub(crate) async fn serve_responses_with_core(
 
     let req_triple =
         match_search_triple_for_request(cfg, &orig_model, req.header("authorization"), "");
-    let (mut anth, reg, n2l) = match responses_to_anthropic_triple_cutoff(
-        &body,
-        req_triple.as_ref(),
-        Some(&mut replay),
-        &think_style,
-        off2_low == "translate" || off2_low == "all",
-        allow_no_think_block4_anthropic(Some(cfg)),
-        cfg.keep_mid_conversation_developer,
-        cutoff,
-    ) {
+    let client_max_output_tokens = body
+        .get("max_output_tokens")
+        .map(to_int64)
+        .filter(|v| *v > 0);
+    let uncap_tokens = p429_config::no_max_token_cap(Some(cfg));
+    let triple_res = if uncap_tokens {
+        responses_to_anthropic_triple_uncapped_cutoff(
+            &body,
+            req_triple.as_ref(),
+            Some(&mut replay),
+            &think_style,
+            off2_low == "translate" || off2_low == "all",
+            allow_no_think_block4_anthropic(Some(cfg)),
+            cfg.keep_mid_conversation_developer,
+            cutoff,
+        )
+    } else {
+        crate::responses::responses_to_anthropic_triple_cutoff(
+            &body,
+            req_triple.as_ref(),
+            Some(&mut replay),
+            &think_style,
+            off2_low == "translate" || off2_low == "all",
+            allow_no_think_block4_anthropic(Some(cfg)),
+            cfg.keep_mid_conversation_developer,
+            cutoff,
+        )
+    };
+    let (mut anth, reg, n2l) = match triple_res {
         Ok(v) => v,
         Err(e) => {
             return Ok(write_responses_error(
@@ -538,6 +557,11 @@ pub(crate) async fn serve_responses_with_core(
 
     let headers = fresh_anthropic_headers(&req);
     let ctrl = Arc::new(ResponseControl::new(WriterKind::ResponsesTranslate));
+    if uncap_tokens {
+        if let Some(mot) = client_max_output_tokens {
+            ctrl.set_max_output_tokens_echo(mot);
+        }
+    }
     let mut meta = req.meta.clone();
     meta.translated = TranslatedKind::Responses;
     meta.conv_id = conv_id;

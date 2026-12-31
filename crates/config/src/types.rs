@@ -270,6 +270,12 @@ pub struct Config {
         deserialize_with = "crate::godecode::null_default"
     )]
     pub keep_mid_conversation_developer: bool,
+    #[serde(
+        rename = "noMaxTokenCap",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub no_max_token_cap: Option<bool>,
 }
 
 go_deserialize!(
@@ -309,6 +315,7 @@ go_deserialize!(
             keep_mid_conversation_developer,
             bool
         ),
+        ("noMaxTokenCap", no_max_token_cap, opt_bool),
     ]
 );
 

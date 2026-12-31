@@ -195,7 +195,7 @@ for n in r1 r2; do
   echo "responses $n -> HTTP $code"
 done
 
-# Classifier split smoke: CC security-monitor prefix + Codex guardian prefix, per-source policy cc=off / codex=low; classifier_route uses mock /think so responses carry thinking blocks (strip differential). g3 exercises the abandoned quiet upgrade (tiny max_tokens left untouched, request stays thinking-off).
+# Classifier split smoke: CC security-monitor prefix + Codex guardian prefix, per-source policy cc=off / codex=low; classifier_route uses mock /think so responses carry thinking blocks (strip differential). g3 exercises a tiny max_output_tokens=64 guardian request whose low upgrade now succeeds on an uncapped upstream max_tokens while the client still sees its original max_output_tokens echoed and no reasoning items.
 # g1 (id 10): Responses port, claude-fable-5 + reasoning effort high -> translated to adaptive -> off-normalized, then quietly upgraded to adaptive low upstream (rewrite; thinking stripped on return).
 cat > "$OUT/g1.json" <<'EOF'
 {"model":"claude-fable-5","stream":true,"instructions":"You are judging one planned coding-agent action.\nAssess it.","reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
@@ -205,8 +205,9 @@ cat > "$OUT/g2.json" <<'EOF'
 {"model":"fable","stream":true,"instructions":"You are judging one planned coding-agent action.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
 EOF
 # g3 (id 14, fired after k2 to keep the id order): guardian prefix + budget-class bare fable + max_output_tokens=64 ->
-# translated max_tokens=64 can't fit low thinking -> the upgrade is abandoned: max_tokens stays 64, no budget_tokens
-# is added and no strip is armed (the off rewrite itself still happens and the request goes out thinking-off).
+# the low upgrade runs with uncapped budget (enabled + budget_tokens 2048) and upstream max_tokens is lifted to 131072;
+# thinking blocks are stripped before returning to the client, whose response still echoes "max_output_tokens":64
+# with status "completed" (the upstream cap removal is invisible to the client).
 cat > "$OUT/g3.json" <<'EOF'
 {"model":"fable","stream":true,"max_output_tokens":64,"instructions":"You are judging one planned coding-agent action.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
 EOF
@@ -333,9 +334,9 @@ echo "$g2up" | grep -q '"budget_tokens":2048' || { echo "G2 LOW UPGRADE MISSING 
 k2up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=13&side=up")
 echo "$k2up" | grep -q '"type":"disabled"' && ! echo "$k2up" | grep -q 'budget_tokens' || { echo "K2 OFF REWRITE WRONG"; clsok=0; }
 g3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=14&side=up")
-echo "$g3up" | grep -q '"type":"disabled"' || { echo "G3 TINY CEILING SHOULD STAY THINKING-OFF"; clsok=0; }
-! echo "$g3up" | grep -q 'budget_tokens' || { echo "G3 BUDGET MUST NOT BE ADDED (upgrade abandoned)"; clsok=0; }
-echo "$g3up" | grep -q '"max_tokens":64' || { echo "G3 MAX_TOKENS MUST STAY 64 (never rewritten)"; clsok=0; }
+! echo "$g3up" | grep -q '"type":"disabled"' || { echo "G3 LOW UPGRADE SHOULD NOT STAY DISABLED"; clsok=0; }
+echo "$g3up" | grep -q '"budget_tokens":2048' || { echo "G3 LOW UPGRADE BUDGET 2048 MISSING (uncapped budget)"; clsok=0; }
+echo "$g3up" | grep -q '"max_tokens":131072' || { echo "G3 UPSTREAM MAX_TOKENS MUST BE LIFTED TO 131072"; clsok=0; }
 k3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=15&side=up")
 echo "$k3up" | grep -q '"type":"disabled"' || { echo "K3 THINKING LOST (pass-through must keep disabled)"; clsok=0; }
 ! echo "$k3up" | grep -q 'reasoning_effort' || { echo "K3 REDUNDANT APPEND (already-off must pass through untouched)"; clsok=0; }
@@ -347,7 +348,9 @@ grep -q 'thinking_delta' "$OUT/k1.resp" || { echo "K1 THINKING SHOULD PASS THROU
 grep -q 'thinking_delta' "$OUT/k2.resp" || { echo "K2 THINKING SHOULD PASS THROUGH (off never strips)"; clsok=0; }
 grep -q '"type":"reasoning"' "$OUT/g1.resp" && { echo "G1 REASONING NOT STRIPPED"; clsok=0; }
 grep -q '"type":"reasoning"' "$OUT/g2.resp" && { echo "G2 REASONING NOT STRIPPED"; clsok=0; }
-grep -q '"type":"reasoning"' "$OUT/g3.resp" || { echo "G3 REASONING SHOULD PASS THROUGH (abandoned upgrade arms no strip)"; clsok=0; }
+! grep -q '"type":"reasoning"' "$OUT/g3.resp" || { echo "G3 UPGRADED REASONING SHOULD BE STRIPPED"; clsok=0; }
+grep -qE '"max_output_tokens":[[:space:]]*64' "$OUT/g3.resp" || { echo "G3 DOWNSTREAM max_output_tokens:64 MUST BE ECHOED UNCHANGED"; clsok=0; }
+grep -qE '"status":[[:space:]]*"completed"' "$OUT/g3.resp" || { echo "G3 DOWNSTREAM STATUS MUST BE completed"; clsok=0; }
 grep -qE "off-.{1,10}low" "$OUT/recent.json" || { echo "OFF->LOW BADGE MISSING in recent.json"; clsok=0; }
 # --- search single-request assertions (s1 id 17 = route claudeSearchSummary overriding sf per field; s2 id 18 = legacy via enhance_search):
 searchok=1
@@ -357,6 +360,7 @@ echo "$s1up" | grep -q 'After performing the web search' || { echo "S1 INJECTION
 echo "$s1up" | grep -q 'detailed comprehensive plaintext summary' || { echo "S1 ROUTE OVERRIDE NOT HIGH"; searchok=0; }
 echo "$s1up" | grep -q 'medium-detail' && { echo "S1 SF FORCEMID LEAKED (route override lost)"; searchok=0; }
 echo "$s1up" | grep -q '"type":"adaptive"' && echo "$s1up" | grep -q '"effort":"low"' || { echo "S1 THINKING-LOW REWRITE MISSING (want adaptive+low)"; searchok=0; }
+echo "$s1up" | grep -q '"max_tokens":131072' || { echo "S1 SEARCH THINKING REWRITE MUST LIFT MAX_TOKENS TO 131072"; searchok=0; }
 echo "$s1up" | grep -q '"model":"searchmodel"' || { echo "S1 FALLBACK MODEL SWAP MISSING"; searchok=0; }
 s2up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=18&side=up")
 echo "$s2up" | grep -q 'Perform a web search for the query: smoke transit' || { echo "S2 MARKER LOST upstream"; searchok=0; }
@@ -424,12 +428,16 @@ fi
 efok=1
 e1up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=21&side=up")
 echo "$e1up" | grep -q '"effort":"max"' && ! echo "$e1up" | grep -q '"effort":"high"' || { echo "E1 EFFORT NOT FORCED TO MAX"; efok=0; }
+echo "$e1up" | grep -q '"max_tokens":131072' || { echo "E1 EFFORT PIN MUST LIFT TINY MAX_TOKENS TO 131072"; efok=0; }
 e2up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=22&side=up")
 echo "$e2up" | grep -q '"budget_tokens":2048' && ! echo "$e2up" | grep -q 'output_config' || { echo "E2 BUDGET BODY TOUCHED"; efok=0; }
+echo "$e2up" | grep -q '"max_tokens":131072' || { echo "E2 BUDGET BODY MAX_TOKENS ALSO UNCONDITIONALLY LIFTED TO 131072"; efok=0; }
 e3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=23&side=up")
 echo "$e3up" | grep -q '"effort":"max"' || { echo "E3 OUTPUT_CONFIG NOT APPENDED"; efok=0; }
+echo "$e3up" | grep -q '"max_tokens":131072' || { echo "E3 APPENDED EFFORT PIN MUST LIFT MAX_TOKENS TO 131072"; efok=0; }
 e4up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=24&side=up")
-echo "$e4up" | grep -q '"effort":"high"' && ! echo "$e4up" | grep -q '"effort":"max"' || { echo "E4 NO-EFFORT ROUTE REWROTE THE BODY"; efok=0; }
+echo "$e4up" | grep -q '"effort":"high"' && ! echo "$e4up" | grep -q '"effort":"max"' || { echo "E4 NO-EFFORT ROUTE REWROTE THE EFFORT"; efok=0; }
+echo "$e4up" | grep -q '"max_tokens":131072' || { echo "E4 ADAPTIVE BODY ON NO-EFFORT ROUTE STILL UNCAPPED TO 131072 UPSTREAM"; efok=0; }
 eto=$(grep -o '"thinkTo":"max"' "$OUT/recent.json" | wc -l | tr -d ' ')
 efrom=$(grep -o '"thinkFrom":"high"' "$OUT/recent.json" | wc -l | tr -d ' ')
 efromad=$(grep -o '"thinkFrom":"adaptive"' "$OUT/recent.json" | wc -l | tr -d ' ')
@@ -453,6 +461,7 @@ echo "effort model column fields: e1 think=max/from=high/to=max x$emodel, e2 thi
 # override by the route [max]), and the compact [effort] log line appears exactly once.
 e5up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=25&side=up")
 echo "$e5up" | grep -q '"effort":"medium"' && ! echo "$e5up" | grep -q '"effort":"max"' || { echo "E5 COMPACTEFFORT DID NOT BEAT ROUTE MAX"; efok=0; }
+echo "$e5up" | grep -q '"max_tokens":131072' || { echo "E5 COMPACTEFFORT PIN MUST LIFT TINY MAX_TOKENS TO 131072"; efok=0; }
 e5row=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"id":25,')
 echo "$e5row" | grep -q '"compaction":true' || { echo "E5 COMPACTION FLAG MISSING"; efok=0; }
 echo "$e5row" | grep -q '"origModel":"smoke-effort"' && echo "$e5row" | grep -q '"think":"medium"' || { echo "E5 COMPACTEFFORT MODEL TAG FIELDS MISSING"; efok=0; }
@@ -620,7 +629,7 @@ r5id=$(echo "$r5row" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
 if [ -n "$r5id" ]; then
   r5up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$r5id&side=up")
   echo "$r5up" | grep -q '"effort":"max"' && { echo "R5 CODEX TURN GOT THE SEARCH LEVEL"; groksearcheff=0; }
-  echo "$r5up" | grep -q '"budget_tokens":16000' || { echo "R5 CODEX TURN LOST ITS OWN THINKING SHAPE"; groksearcheff=0; }
+  echo "$r5up" | grep -q '"budget_tokens":16384' || { echo "R5 CODEX TURN LOST ITS OWN THINKING SHAPE"; groksearcheff=0; }
 fi
 [ "$groksearcheff" = 1 ] && echo "GROK SEARCH EFFORT SMOKE PASS" || { echo "GROK SEARCH EFFORT SMOKE FAIL"; exit 1; }
 

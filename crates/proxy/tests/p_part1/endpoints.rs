@@ -199,8 +199,8 @@ async fn endpoint_post_v1_messages_contract() {
     );
     assert_eq!(
         plain_reqs[0].body.as_slice(),
-        req_plain.as_bytes(),
-        "no rewrite configured: request body forwarded byte-exact"
+        req_plain.replace(r#""max_tokens":64"#, r#""max_tokens":131072"#).as_bytes(),
+        "no rewrite configured: only max_tokens is lifted on upstream, all other bytes forwarded exact"
     );
     let rows_plain = wait_finished_count(&rig_plain, 1).await;
     assert_eq!(rows_plain[0].status, 200);

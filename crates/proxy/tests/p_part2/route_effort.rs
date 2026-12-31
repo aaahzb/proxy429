@@ -248,13 +248,24 @@ async fn test_route_without_effort_leaves_body_alone_e2e() {
         "upstream should receive one request, got {}",
         bodies.len()
     );
+    let up: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    let want: Value = serde_json::from_str(EFFORT_ADAPTIVE_HIGH).unwrap();
     assert_eq!(
-        bodies[0],
-        EFFORT_ADAPTIVE_HIGH.as_bytes(),
-        "a route without effort must not touch the body:\n got: {}\nwant: {}",
-        String::from_utf8_lossy(&bodies[0]),
-        EFFORT_ADAPTIVE_HIGH
+        up["output_config"]["effort"],
+        json!("high"),
+        "a route without effort must not rewrite effort: {up}"
     );
+    assert_eq!(
+        up["thinking"]["type"],
+        json!("adaptive"),
+        "thinking shape untouched: {up}"
+    );
+    assert_eq!(
+        up["max_tokens"],
+        json!(131072),
+        "adaptive thinking is uncapped upstream-side by default even without a route effort pin: {up}"
+    );
+    let _ = want;
     assert_no_think_rewrite_badge(&recent);
 }
 
@@ -275,12 +286,13 @@ async fn test_route_effort_leaves_budget_shape_alone_e2e() {
         "upstream should receive one request, got {}",
         bodies.len()
     );
-    assert_eq!(
-        bodies[0],
-        EFFORT_BUDGET_BODY.as_bytes(),
-        "budget thinking must pass through untouched:\n got: {}\nwant: {}",
-        String::from_utf8_lossy(&bodies[0]),
-        EFFORT_BUDGET_BODY
+    let ub: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    assert_eq!(ub["max_tokens"], json!(131072));
+    assert_eq!(ub["thinking"]["type"], json!("enabled"));
+    assert_eq!(ub["thinking"]["budget_tokens"], json!(2048));
+    assert!(
+        ub.get("output_config").is_none(),
+        "budget thinking effort pin must not touch output_config: {ub}"
     );
     assert_no_think_rewrite_badge(&recent);
 }
@@ -461,4 +473,565 @@ async fn test_route_effort_shown_in_model_column_e2e_model_kept() {
         models
     );
     assert_no_think_rewrite_badge(&recent);
+}
+
+#[test]
+fn test_effort_token_cap_lift_pure_helpers() {
+    use p429_proxy::{
+        echo_max_output_tokens_in_json_object, echo_max_output_tokens_in_sse_line,
+        lift_anthropic_max_tokens_target, next_anthropic_max_tokens_fallback,
+        strip_responses_max_output_tokens, top_max_tokens_value,
+    };
+    use p429_translate::UNCAPPED_MAX_TOKENS_TARGET as TARGET;
+    assert_eq!(TARGET, 131072);
+
+    let (nb, changed, to) =
+        lift_anthropic_max_tokens_target(br#"{"model":"m","max_tokens":64}"#, TARGET);
+    assert!(changed && to == 131072);
+    let v: Value = serde_json::from_slice(&nb).unwrap();
+    assert_eq!(v["max_tokens"], json!(131072));
+
+    // Unconditional lifting: disabled thinking, fixed budget, and no-thinking bodies all get lifted.
+    for raw in [
+        br#"{"thinking":{"type":"disabled"},"max_tokens":64}"#.as_slice(),
+        br#"{"thinking":{"type":"enabled","budget_tokens":2048},"max_tokens":64}"#.as_slice(),
+        br#"{"max_tokens":64}"#.as_slice(),
+    ] {
+        let (nb_u, ch_u, to_u) = lift_anthropic_max_tokens_target(raw, TARGET);
+        assert!(
+            ch_u && to_u == 131072,
+            "raw={}",
+            String::from_utf8_lossy(raw)
+        );
+        let vu: Value = serde_json::from_slice(&nb_u).unwrap();
+        assert_eq!(vu["max_tokens"], json!(131072));
+    }
+
+    let large = br#"{"model":"m","max_tokens":200000}"#;
+    let (nb_l, ch_l, to_l) = lift_anthropic_max_tokens_target(large, TARGET);
+    assert!(!ch_l && to_l == 200000 && nb_l == large);
+
+    let (nb_missing, ch_m, _) =
+        lift_anthropic_max_tokens_target(br#"{"model":"m","metadata":{"max_tokens":1}}"#, TARGET);
+    assert!(ch_m);
+    let vm: Value = serde_json::from_slice(&nb_missing).unwrap();
+    assert_eq!(vm["max_tokens"], json!(131072));
+    assert_eq!(vm["metadata"]["max_tokens"], json!(1));
+
+    for raw in [
+        br#"{"max_tokens":null}"#.as_slice(),
+        br#"{"max_tokens":"1024"}"#.as_slice(),
+        br#"{"max_tokens":32000.5}"#.as_slice(),
+    ] {
+        let (nb_x, ch_x, to_x) = lift_anthropic_max_tokens_target(raw, TARGET);
+        assert!(
+            ch_x && to_x == 131072,
+            "raw={}",
+            String::from_utf8_lossy(raw)
+        );
+        let vx: Value = serde_json::from_slice(&nb_x).unwrap();
+        assert_eq!(vx["max_tokens"], json!(131072));
+    }
+
+    let (nb_bad, ch_bad, _) = lift_anthropic_max_tokens_target(b"not json", TARGET);
+    assert!(!ch_bad && nb_bad == b"not json");
+
+    let body0 = br#"{"max_tokens":131072,"thinking":{"type":"adaptive"}}"#;
+    let hint_head = br#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 131072 exceeds the maximum of 64000 allowed for this model"}}"#;
+    let (b1, _) = next_anthropic_max_tokens_fallback(body0, Some(64), hint_head, 400)
+        .expect("hint 64000 should be picked");
+    assert_eq!(top_max_tokens_value(&b1), Some(64000));
+
+    let generic_head = br#"{"type":"error","error":{"message":"max_tokens too large"}}"#;
+    let mut cur = body0.to_vec();
+    let mut seq = Vec::new();
+    for _ in 0..20 {
+        match next_anthropic_max_tokens_fallback(&cur, Some(100), generic_head, 400) {
+            Some((nb_f, _)) => {
+                cur = nb_f;
+                seq.push(top_max_tokens_value(&cur).unwrap());
+            }
+            None => break,
+        }
+    }
+    assert_eq!(
+        seq,
+        vec![65536, 32768, 16384, 8192, 100],
+        "monotonic ladder seq"
+    );
+
+    let ctx_head = br#"{"type":"error","error":{"message":"prompt is too long: max_tokens context window exceeded"}}"#;
+    assert!(next_anthropic_max_tokens_fallback(body0, Some(64), ctx_head, 400).is_none());
+    assert!(next_anthropic_max_tokens_fallback(body0, Some(64), generic_head, 429).is_none());
+
+    let j = echo_max_output_tokens_in_json_object(
+        br#"{"id":"resp_1","object":"response","status":"completed"}"#,
+        1024,
+    );
+    let jv: Value = serde_json::from_slice(&j).unwrap();
+    assert_eq!(jv["max_output_tokens"], json!(1024));
+    assert_eq!(jv["status"], json!("completed"));
+
+    assert_eq!(
+        echo_max_output_tokens_in_sse_line(b"event: response.completed\n", 1024),
+        b"event: response.completed\n"
+    );
+    let dl = b"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"usage\":{\"output_tokens\":5000}}}\n";
+    let out_l = echo_max_output_tokens_in_sse_line(dl, 1024);
+    let payload: Value = serde_json::from_slice(&out_l[6..out_l.len() - 1]).unwrap();
+    assert_eq!(payload["response"]["max_output_tokens"], json!(1024));
+    assert_eq!(payload["response"]["status"], json!("completed"));
+    assert_eq!(payload["response"]["usage"]["output_tokens"], json!(5000));
+
+    for raw in [
+        r#"{"max_output_tokens":1024,"model":"m"}"#,
+        r#"{"model":"m","max_output_tokens":1024}"#,
+        r#"{"max_output_tokens":1024}"#,
+        "{\n  \"max_output_tokens\": 1024,\n  \"model\": \"m\"\n}",
+    ] {
+        let (nb_s, ch_s) = strip_responses_max_output_tokens(raw.as_bytes());
+        assert!(ch_s, "raw={raw}");
+        let vs: Value = serde_json::from_slice(&nb_s).unwrap();
+        assert!(vs.get("max_output_tokens").is_none());
+    }
+}
+
+#[tokio::test]
+async fn test_route_effort_uncaps_max_tokens_floor_and_preserves_large_ceiling_e2e() {
+    let rig = ProxyRig::new();
+
+    let (bodies, _, _, recent) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        EFFORT_ADAPTIVE_HIGH,
+    )
+    .await;
+    assert_eq!(bodies.len(), 1);
+    let v: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    assert_eq!(v["max_tokens"], json!(131072));
+    assert_eq!(v["output_config"]["effort"], json!("max"));
+    assert!(recent.contains(r#""thinkFrom":"high""#) && recent.contains(r#""thinkTo":"max""#));
+
+    let large_body = r#"{"model":"claude-opus-4-8","max_tokens":200000,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[{"role":"user","content":"x"}]}"#;
+    let (bodies_l, _, _, _) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        large_body,
+    )
+    .await;
+    assert_eq!(bodies_l.len(), 1);
+    let vl: Value = serde_json::from_slice(&bodies_l[0]).unwrap();
+    assert_eq!(
+        vl["max_tokens"],
+        json!(200000),
+        "a client ceiling larger than the target must never be shrunk"
+    );
+
+    let already_body = r#"{"model":"claude-opus-4-8","max_tokens":64,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"max"},"messages":[{"role":"user","content":"x"}]}"#;
+    let (bodies_a, _, _, recent_a) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        already_body,
+    )
+    .await;
+    assert_eq!(bodies_a.len(), 1);
+    let va: Value = serde_json::from_slice(&bodies_a[0]).unwrap();
+    assert_eq!(va["max_tokens"], json!(131072));
+    assert_no_think_rewrite_badge(&recent_a);
+
+    let no_mt_body = r#"{"model":"claude-opus-4-8","stream":true,"thinking":{"type":"adaptive"},"messages":[{"role":"user","content":"x"}]}"#;
+    let (bodies_nm, _, _, _) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        no_mt_body,
+    )
+    .await;
+    assert_eq!(bodies_nm.len(), 1);
+    let vnm: Value = serde_json::from_slice(&bodies_nm[0]).unwrap();
+    assert_eq!(vnm["max_tokens"], json!(131072));
+
+    let disabled_body = r#"{"model":"claude-opus-4-8","max_tokens":64,"stream":true,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"x"}]}"#;
+    let (bodies_d, _, _, recent_d) = run_effort_e2e(
+        &rig,
+        |route_url, _| effort_base_config(route_url),
+        disabled_body,
+    )
+    .await;
+    assert_eq!(bodies_d.len(), 1);
+    let vd: Value = serde_json::from_slice(&bodies_d[0]).unwrap();
+    assert_eq!(
+        vd["max_tokens"],
+        json!(131072),
+        "thinking-off is not pinned in effort, but its hard upstream max_tokens cap is still lifted unconditionally"
+    );
+    assert_eq!(
+        vd["thinking"]["type"],
+        json!("disabled"),
+        "thinking shape untouched"
+    );
+    assert_no_think_rewrite_badge(&recent_d);
+}
+
+#[tokio::test]
+async fn test_unconditional_upstream_token_cap_removal_across_lanes_and_chat_e2e() {
+    // 1. Non-adaptive budget + no-thinking + thinking-off on plain routes (no effort configured at all)
+    //    all reach upstream with max_tokens=131072 (larger client ceilings preserved) and unchanged thinking shape.
+    let rig = ProxyRig::new();
+    for (body, want_thinking_type, in_mt, want_mt) in [
+        (
+            r#"{"model":"plain-m","max_tokens":500,"stream":true,"messages":[{"role":"user","content":"hi"}]}"#,
+            "",
+            500,
+            131072,
+        ),
+        (
+            r#"{"model":"plain-m","max_tokens":1000,"stream":true,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
+            "disabled",
+            1000,
+            131072,
+        ),
+        (
+            r#"{"model":"plain-m","max_tokens":3000,"stream":true,"thinking":{"type":"enabled","budget_tokens":1500},"messages":[{"role":"user","content":"hi"}]}"#,
+            "enabled",
+            3000,
+            131072,
+        ),
+        (
+            r#"{"model":"plain-m","max_tokens":200000,"stream":true,"messages":[{"role":"user","content":"hi"}]}"#,
+            "",
+            200000,
+            200000,
+        ),
+    ] {
+        let (bodies, _, _, _) = run_effort_e2e(
+            &rig,
+            |route_url, _| Config {
+                upstream: route_url.to_string(),
+                max_retries: 0,
+                total_budget_s: 10.0,
+                ..Default::default()
+            },
+            body,
+        )
+        .await;
+        assert_eq!(bodies.len(), 1);
+        let up: Value = serde_json::from_slice(&bodies[0]).unwrap();
+        assert_eq!(up["max_tokens"], json!(want_mt), "in_mt={in_mt}: {up}");
+        if want_thinking_type.is_empty() {
+            assert!(
+                up.get("thinking").is_none(),
+                "thinking field must not be invented: {up}"
+            );
+        } else {
+            assert_eq!(up["thinking"]["type"], json!(want_thinking_type), "{up}");
+        }
+    }
+
+    // 2. Chat Completions lane with reasoning_effort + max_tokens/max_completion_tokens: upstream Anthropic
+    //    max_tokens lifted; downstream OpenAI chat completion JSON/SSE carries real finish_reason "stop" and no max_tokens field.
+    let chat_sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"k\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello from model\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":80}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let mock_chat = spawn_sync_upstream(move |_req| MockResp::sse(chat_sse)).await;
+    let rig_chat = ProxyRig::new();
+    rig_chat.app.config.store(Config {
+        upstream: mock_chat.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        ..Default::default()
+    });
+    reset_stats(&rig_chat.app);
+    let chat_srv = serve_chat_lane(&rig_chat.app).await;
+    let resp_chat = http_post_json(
+        &chat_srv.endpoint("/v1/chat/completions"),
+        r#"{"model":"plain-m","max_completion_tokens":32,"reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(resp_chat.status, 200, "chat status: {}", resp_chat.text());
+    let cj: Value = serde_json::from_str(&resp_chat.text()).unwrap();
+    assert_eq!(cj["object"], json!("chat.completion"));
+    assert_eq!(
+        cj["choices"][0]["finish_reason"],
+        json!("stop"),
+        "finish_reason must be real stop, not length: {cj}"
+    );
+    assert_eq!(
+        cj["choices"][0]["message"]["content"],
+        json!("hello from model")
+    );
+    assert!(cj.get("max_tokens").is_none() && cj.get("max_completion_tokens").is_none());
+    let mcbs = mock_chat.bodies();
+    assert_eq!(mcbs.len(), 1);
+    let mcv: Value = serde_json::from_slice(&mcbs[0]).unwrap();
+    assert_eq!(
+        mcv["max_tokens"],
+        json!(131072),
+        "Chat lane upstream max_tokens lifted: {mcv}"
+    );
+
+    // 3. count_tokens probe exemption: never injects max_tokens.
+    let mt_mock = spawn_sync_upstream(|_req| MockResp::text(200, r#"{"input_tokens":42}"#)).await;
+    let rig_ct = ProxyRig::new_with_cfg(Config {
+        upstream: mt_mock.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        ..Default::default()
+    });
+    let ct_srv = serve_main_router(&rig_ct.app).await;
+    let r_ct = http_post_json(
+        &ct_srv.endpoint("/v1/messages/count_tokens"),
+        r#"{"model":"plain-m","messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(r_ct.status, 200);
+    let ct_ups = mt_mock.bodies();
+    assert_eq!(ct_ups.len(), 1);
+    let ct_up: Value = serde_json::from_slice(&ct_ups[0]).unwrap();
+    assert!(
+        ct_up.get("max_tokens").is_none(),
+        "count_tokens probe must never receive max_tokens: {ct_up}"
+    );
+}
+
+#[tokio::test]
+async fn test_adaptive_uncap_400_max_tokens_fallback_and_stealth_downstream_e2e() {
+    let bodies: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let bw = bodies.clone();
+    let mock = spawn_sync_upstream(move |req: MockReq| {
+        bw.lock().push(req.body.clone());
+        let mt = serde_json::from_slice::<Value>(&req.body)
+            .ok()
+            .and_then(|v| v.get("max_tokens").and_then(|x| x.as_i64()))
+            .unwrap_or(0);
+        if mt > 64000 {
+            return MockResp::new(
+                400,
+                br#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be less than or equal to 64000"}}"#
+                    .to_vec(),
+            )
+            .with_header("Content-Type", "application/json");
+        }
+        MockResp::sse(
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"m\",\"content\":[],\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"full answer\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":150}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        )
+    })
+    .await;
+
+    let rig = ProxyRig::new_with_cfg(Config {
+        upstream: mock.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        ..Default::default()
+    });
+    reset_stats(&rig.app);
+    let srv = serve_handler(&rig.app).await;
+    let resp = http_post_json(
+        &srv.endpoint("/v1/messages"),
+        r#"{"model":"m","max_tokens":32,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(resp.status, 200, "client status: {}", resp.text());
+    let text = resp.text();
+    assert!(text.contains(r#""stop_reason":"end_turn""#), "got {text}");
+    assert!(text.contains(r#""output_tokens":150"#), "got {text}");
+    assert!(
+        !text.contains(r#""stop_reason":"max_tokens""#),
+        "got {text}"
+    );
+
+    let bs = bodies.lock();
+    assert_eq!(
+        bs.len(),
+        2,
+        "one 400 max_tokens rejection + one non-backoff retry (max_retries=0)"
+    );
+    let b0: Value = serde_json::from_slice(&bs[0]).unwrap();
+    let b1: Value = serde_json::from_slice(&bs[1]).unwrap();
+    assert_eq!(b0["max_tokens"], json!(131072));
+    assert_eq!(b1["max_tokens"], json!(64000), "hint 64000 used directly");
+    assert_eq!(b1["thinking"]["type"], json!("adaptive"));
+}
+
+#[tokio::test]
+async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
+    let mock = spawn_sync_upstream(move |req: MockReq| {
+        let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+        let mt = v.get("max_tokens").and_then(|x| x.as_i64()).unwrap_or(0);
+        let model = v.get("model").and_then(|x| x.as_str()).unwrap_or("");
+        if model == "claude-opus-400" && mt > 64000 {
+            return MockResp::new(
+                400,
+                br#"{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be less than or equal to 64000"}}"#
+                    .to_vec(),
+            )
+            .with_header("Content-Type", "application/json");
+        }
+        let stop = if mt <= 1024 { "max_tokens" } else { "end_turn" };
+        let body = format!(
+            r#"{{"id":"msg_cap","type":"message","role":"assistant","model":"{model}","content":[{{"type":"text","text":"answer"}}],"stop_reason":"{stop}","stop_sequence":null,"usage":{{"input_tokens":5,"output_tokens":{mt}}}}}"#
+        );
+        MockResp::text(200, &body)
+    })
+    .await;
+
+    let build = |no_cap: Option<bool>, up_url: &str| {
+        let mut budget_route = RouteRule {
+            pattern: "deepseek*".to_string(),
+            thinking: "budget".to_string(),
+            convert_off2low: "all".to_string(),
+            ..Default::default()
+        };
+        budget_route.url = String::new();
+        Config {
+            upstream: up_url.to_string(),
+            max_retries: 0,
+            total_budget_s: 10.0,
+            no_max_token_cap: no_cap,
+            routes: vec![
+                RouteRule {
+                    pattern: "claude-opus*".to_string(),
+                    effort: "high".to_string(),
+                    convert_off2low: "all".to_string(),
+                    ..Default::default()
+                },
+                budget_route,
+            ],
+            ..Default::default()
+        }
+    };
+
+    // Explicit false: v2026.12.28.3 token caps, legacy off->low clamps/abandons, no 400 cap ladder;
+    // route effort pin is independent and still pins adaptive effort.
+    {
+        let rig = ProxyRig::new_with_cfg(build(Some(false), &mock.base_url));
+        reset_stats(&rig.app);
+        let srv = serve_handler(&rig.app).await;
+
+        let r1 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"claude-opus-4-8","max_tokens":1024,"stream":false,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"},"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r1.status, 200, "{}", r1.text());
+        let j1: Value = serde_json::from_str(&r1.text()).unwrap();
+        assert_eq!(
+            j1["stop_reason"],
+            json!("max_tokens"),
+            "downstream truthfully sees upstream max_tokens stop: {j1}"
+        );
+        let bs = mock.bodies();
+        let b1: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b1["max_tokens"], json!(1024), "client cap untouched: {b1}");
+        assert_eq!(
+            b1["output_config"]["effort"],
+            json!("high"),
+            "route effort pin still applies when noMaxTokenCap=false: {b1}"
+        );
+
+        let r2 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"claude-opus-4-8","max_tokens":64,"stream":false,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r2.status, 200);
+        let bs = mock.bodies();
+        let b2: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b2["max_tokens"], json!(64), "tiny ceiling untouched: {b2}");
+        assert_eq!(
+            b2["thinking"]["type"],
+            json!("disabled"),
+            "v2026.12.28.3 off->low abandoned below 2048 on adaptive models: {b2}"
+        );
+
+        let before = mock.bodies().len();
+        let r3 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"claude-opus-400","max_tokens":80000,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(
+            r3.status,
+            400,
+            "400 passes through without cap ladder when noMaxTokenCap=false: {}",
+            r3.text()
+        );
+        let bs = mock.bodies();
+        assert_eq!(
+            bs.len() - before,
+            1,
+            "no non-backoff max_tokens step-down retry"
+        );
+        let b3: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b3["max_tokens"], json!(80000));
+
+        let r4 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"deepseek-chat","max_tokens":3000,"stream":false,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r4.status, 200);
+        let bs = mock.bodies();
+        let b4: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b4["max_tokens"], json!(3000));
+        assert_eq!(b4["thinking"]["type"], json!("enabled"));
+        assert_eq!(
+            b4["thinking"]["budget_tokens"],
+            json!(1500),
+            "legacy low budget clamped to max_tokens/2: {b4}"
+        );
+    }
+
+    // Default (unset) keeps the silent cap removal.
+    {
+        let rig = ProxyRig::new_with_cfg(build(None, &mock.base_url));
+        reset_stats(&rig.app);
+        let srv = serve_handler(&rig.app).await;
+
+        let r1 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"claude-opus-4-8","max_tokens":1024,"stream":false,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"},"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r1.status, 200);
+        let j1: Value = serde_json::from_str(&r1.text()).unwrap();
+        assert_eq!(j1["stop_reason"], json!("end_turn"));
+        let bs = mock.bodies();
+        let b1: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b1["max_tokens"], json!(131072));
+        assert_eq!(b1["output_config"]["effort"], json!("high"));
+
+        let r2 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"claude-opus-4-8","max_tokens":64,"stream":false,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r2.status, 200);
+        let bs = mock.bodies();
+        let b2: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b2["max_tokens"], json!(131072));
+        assert_eq!(b2["thinking"]["type"], json!("adaptive"));
+
+        let before = mock.bodies().len();
+        let r3 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"claude-opus-400","max_tokens":80000,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r3.status, 200);
+        let bs = mock.bodies();
+        assert_eq!(bs.len() - before, 2, "lift then step-down retry");
+        let up0: Value = serde_json::from_slice(&bs[bs.len() - 2]).unwrap();
+        let up1: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(up0["max_tokens"], json!(131072));
+        assert_eq!(up1["max_tokens"], json!(64000));
+
+        let r4 = http_post_json(
+            &srv.endpoint("/v1/messages"),
+            r#"{"model":"deepseek-chat","max_tokens":3000,"stream":false,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(r4.status, 200);
+        let bs = mock.bodies();
+        let b4: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(b4["max_tokens"], json!(131072));
+        assert_eq!(b4["thinking"]["budget_tokens"], json!(2048));
+    }
 }

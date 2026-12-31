@@ -352,8 +352,8 @@ async fn test_classifier_inherit_takes_convert_off2low() {
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
         mt,
-        4096,
-        "upstream max_tokens={:?} want 4096 untouched (never rewritten); body={}",
+        131072,
+        "upstream max_tokens={:?} want 131072 (off->low uncaps upstream max_tokens); body={}",
         p.get("max_tokens"),
         up
     );
@@ -400,8 +400,8 @@ async fn test_classifier_inherit_tiny_ceiling_stays_off() {
     .await;
     let (got, _, _) = upstream_thinking(&up);
     assert_eq!(
-        got, "disabled",
-        "upstream thinking={:?} want disabled (max_tokens 64 cannot fit low thinking); body={}",
+        got, "enabled",
+        "upstream thinking={:?} want enabled (max_tokens 64 ceiling no longer abandons convertOff2Low); body={}",
         got, up
     );
     let p: JsonMap<String, Value> = match serde_json::from_slice(up.as_bytes()) {
@@ -412,14 +412,14 @@ async fn test_classifier_inherit_tiny_ceiling_stays_off() {
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
         mt,
-        64,
-        "upstream max_tokens={:?} want 64 untouched (the upgrade must not raise it); body={}",
+        131072,
+        "upstream max_tokens={:?} want 131072 (tiny ceiling lifted on uncapped convertOff2Low); body={}",
         p.get("max_tokens"),
         up
     );
     assert!(
-        client_out.contains(r#""type":"thinking""#),
-        "no upgrade was armed, so nothing was stripped; got {}",
+        !client_out.contains(r#""type":"thinking""#),
+        "upgrade was armed, so thinking blocks must be stripped for the thinking-off client; got {}",
         client_out
     );
 }
@@ -799,8 +799,8 @@ async fn test_classifier_inherit_declared_adaptive_shape() {
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
         mt,
-        4096,
-        "upstream max_tokens={:?} want 4096 untouched; body={}",
+        131072,
+        "upstream max_tokens={:?} want 131072 (off->low uncaps upstream max_tokens); body={}",
         p.get("max_tokens"),
         up
     );
@@ -876,8 +876,8 @@ async fn test_classifier_inherit_declared_budget_shape() {
     let mt = p.get("max_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
         mt,
-        4096,
-        "upstream max_tokens={:?} want 4096 untouched; body={}",
+        131072,
+        "upstream max_tokens={:?} want 131072 (off->low uncaps upstream max_tokens); body={}",
         p.get("max_tokens"),
         up
     );

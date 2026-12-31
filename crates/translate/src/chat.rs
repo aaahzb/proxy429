@@ -16,7 +16,7 @@ use p429_pipeline::{
 use p429_platform::is_local_remote;
 
 use crate::chat_stream::ChatTranslatingWriter;
-use crate::responses::{is_meaningful_text, responses_to_anthropic_triple};
+use crate::responses::{is_meaningful_text, responses_to_anthropic_triple_uncapped};
 use crate::server::{bridge_next_response, TranslateCore};
 
 pub fn chat_completions_handler(
@@ -117,15 +117,28 @@ pub(crate) async fn serve_chat_with_core(
     }
 
     let chat_body = chat_to_responses(&body);
-    let (mut anth, _reg, n2l) = match responses_to_anthropic_triple(
-        &chat_body,
-        None,
-        None,
-        &think_style,
-        off2_low == "translate" || off2_low == "all",
-        allow_no_think_block4_anthropic(Some(cfg)),
-        cfg.keep_mid_conversation_developer,
-    ) {
+    let triple_res = if p429_config::no_max_token_cap(Some(cfg)) {
+        responses_to_anthropic_triple_uncapped(
+            &chat_body,
+            None,
+            None,
+            &think_style,
+            off2_low == "translate" || off2_low == "all",
+            allow_no_think_block4_anthropic(Some(cfg)),
+            cfg.keep_mid_conversation_developer,
+        )
+    } else {
+        crate::responses::responses_to_anthropic_triple(
+            &chat_body,
+            None,
+            None,
+            &think_style,
+            off2_low == "translate" || off2_low == "all",
+            allow_no_think_block4_anthropic(Some(cfg)),
+            cfg.keep_mid_conversation_developer,
+        )
+    };
+    let (mut anth, _reg, n2l) = match triple_res {
         Ok(v) => v,
         Err(e) => {
             return Ok(write_chat_error(

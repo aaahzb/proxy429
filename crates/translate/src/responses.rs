@@ -33,6 +33,12 @@ pub const N2L_TRY_ON: i32 = 2;
 pub const THINKING_ENVELOPE_PREFIX: &str = "p429-ant-thinking-v1:";
 pub const SEARCH_ENVELOPE_PREFIX: &str = "p429-ant-search-v2:";
 pub const DEFAULT_RESPONSES_MAX_TOKENS: i64 = 32000;
+/// Upstream output ceiling used when live translation uncaps `max_output_tokens` for
+/// adjustable-effort requests. Doubles as the internal budget ceiling so `budget_tokens`
+/// is never shrunk to `max_tokens/2` by a small client cap. Anthropic `/v1/messages` requires
+/// a numeric `max_tokens`, so "removing the limit" means setting it to this maximum target
+/// (and stepping down on a 400 if a particular model/upstream allows less).
+pub const UNCAPPED_MAX_TOKENS_TARGET: i64 = 131072;
 pub const MID_CONVERSATION_SYSTEM_NOTE: &str = "Operator note (not from the user): the text below was originally a system-role reminder sent mid-conversation.";
 pub const KIMI_SEARCH_PREAMBLE: &str = "Search results for query: ";
 
@@ -263,8 +269,78 @@ pub fn responses_to_anthropic_triple(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn responses_to_anthropic_triple_cutoff(
+    body: &Map<String, Value>,
+    req_triple: Option<&SearchTriple>,
+    replay: Option<&mut SearchReplayCtx>,
+    think_style: &str,
+    none2low: bool,
+    allow_no_think: bool,
+    keep_mid_dev: bool,
+    cutoff: Option<SystemTime>,
+) -> Result<(Map<String, Value>, ToolRegistry, p429_pipeline::N2LMode), crate::TranslateError> {
+    responses_to_anthropic_triple_cutoff_inner(
+        body,
+        req_triple,
+        replay,
+        think_style,
+        none2low,
+        allow_no_think,
+        keep_mid_dev,
+        cutoff,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn responses_to_anthropic_triple_uncapped(
+    body: &Map<String, Value>,
+    req_triple: Option<&SearchTriple>,
+    replay: Option<&mut SearchReplayCtx>,
+    think_style: &str,
+    none2low: bool,
+    allow_no_think: bool,
+    keep_mid_dev: bool,
+) -> Result<(Map<String, Value>, ToolRegistry, p429_pipeline::N2LMode), crate::TranslateError> {
+    responses_to_anthropic_triple_cutoff_inner(
+        body,
+        req_triple,
+        replay,
+        think_style,
+        none2low,
+        allow_no_think,
+        keep_mid_dev,
+        None,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn responses_to_anthropic_triple_uncapped_cutoff(
+    body: &Map<String, Value>,
+    req_triple: Option<&SearchTriple>,
+    replay: Option<&mut SearchReplayCtx>,
+    think_style: &str,
+    none2low: bool,
+    allow_no_think: bool,
+    keep_mid_dev: bool,
+    cutoff: Option<SystemTime>,
+) -> Result<(Map<String, Value>, ToolRegistry, p429_pipeline::N2LMode), crate::TranslateError> {
+    responses_to_anthropic_triple_cutoff_inner(
+        body,
+        req_triple,
+        replay,
+        think_style,
+        none2low,
+        allow_no_think,
+        keep_mid_dev,
+        cutoff,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn responses_to_anthropic_triple_cutoff_inner(
     body: &Map<String, Value>,
     req_triple: Option<&SearchTriple>,
     mut replay: Option<&mut SearchReplayCtx>,
@@ -273,6 +349,7 @@ pub fn responses_to_anthropic_triple_cutoff(
     allow_no_think: bool,
     keep_mid_dev: bool,
     cutoff: Option<SystemTime>,
+    uncap_max_tokens: bool,
 ) -> Result<(Map<String, Value>, ToolRegistry, p429_pipeline::N2LMode), crate::TranslateError> {
     let demoted;
     let body = if keep_mid_dev {
@@ -361,7 +438,13 @@ pub fn responses_to_anthropic_triple_cutoff(
     if max_tokens <= 0 {
         max_tokens = DEFAULT_RESPONSES_MAX_TOKENS;
     }
-    result.insert("max_tokens".to_string(), Value::from(max_tokens));
+    let budget_max_tokens = if uncap_max_tokens {
+        max_tokens.max(UNCAPPED_MAX_TOKENS_TARGET)
+    } else {
+        max_tokens
+    };
+    result.insert("max_tokens".to_string(), Value::from(budget_max_tokens));
+    let max_tokens = budget_max_tokens;
 
     let effort = obj_str(body.get("reasoning").and_then(|v| v.as_object()), "effort").to_string();
     let model = obj_str(Some(body), "model");

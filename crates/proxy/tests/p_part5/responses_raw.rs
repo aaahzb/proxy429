@@ -541,3 +541,1094 @@ async fn test_responses_raw_route_lost() {
         resp.text()
     );
 }
+
+#[test]
+fn test_responses_reasoning_effort_pure_helpers() {
+    use p429_proxy::{
+        force_responses_reasoning_effort, responses_reasoning_effort_word,
+        responses_reasoning_label,
+    };
+
+    assert_eq!(responses_reasoning_effort_word("low"), "low");
+    assert_eq!(responses_reasoning_effort_word("mid"), "medium");
+    assert_eq!(responses_reasoning_effort_word("high"), "high");
+    assert_eq!(responses_reasoning_effort_word("max"), "xhigh");
+    assert_eq!(responses_reasoning_effort_word(""), "");
+    assert_eq!(responses_reasoning_effort_word("bogus"), "");
+
+    let body = br#"{"model":"k3","reasoning":{"effort":"low","summary":"auto"},"input":"hi"}"#;
+    let (nb, level, changed) = force_responses_reasoning_effort(body, "max");
+    assert!(changed && level == "xhigh");
+    let v: Value = serde_json::from_slice(&nb).unwrap();
+    assert_eq!(v["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(v["reasoning"]["summary"], json!("auto"));
+    assert_eq!(v["input"], json!("hi"));
+    assert!(!v.as_object().unwrap().contains_key("thinking"));
+    assert!(!v.as_object().unwrap().contains_key("output_config"));
+
+    let same_body = br#"{"model":"k3","reasoning":{"effort":"medium"}}"#;
+    let (nb_same, lvl_same, ch_same) = force_responses_reasoning_effort(same_body, "mid");
+    assert!(!ch_same && lvl_same == "medium" && nb_same == same_body);
+
+    let no_r = br#"{"model":"k3","input":"hi"}"#;
+    let (nb_nr, lvl_nr, ch_nr) = force_responses_reasoning_effort(no_r, "high");
+    assert!(ch_nr && lvl_nr == "high");
+    let v_nr: Value = serde_json::from_slice(&nb_nr).unwrap();
+    assert_eq!(v_nr["reasoning"]["effort"], json!("high"));
+
+    let null_r = br#"{"model":"k3","reasoning":null}"#;
+    let (nb_null, _, ch_null) = force_responses_reasoning_effort(null_r, "low");
+    assert!(ch_null);
+    let v_null: Value = serde_json::from_slice(&nb_null).unwrap();
+    assert_eq!(v_null["reasoning"]["effort"], json!("low"));
+
+    for off in ["none", "off", "disabled"] {
+        let b = format!(r#"{{"reasoning":{{"effort":"{off}"}}}}"#);
+        let (nb_off, lvl_off, ch_off) = force_responses_reasoning_effort(b.as_bytes(), "max");
+        assert!(!ch_off && lvl_off.is_empty() && nb_off == b.as_bytes());
+    }
+
+    assert_eq!(responses_reasoning_label(no_r), "");
+    assert_eq!(responses_reasoning_label(body), "low");
+    assert_eq!(
+        responses_reasoning_label(br#"{"reasoning":{"effort":"none"}}"#),
+        "关"
+    );
+}
+
+#[test]
+fn test_responses_reasoning_fallback_ladder_pure() {
+    use p429_proxy::next_responses_reasoning_fallback;
+
+    let head = br#"{"error":{"message":"Unsupported value for reasoning.effort","param":"reasoning.effort"}}"#;
+    let orig: Option<Vec<u8>> = Some(br#"{"effort":"xhigh","summary":"auto"}"#.to_vec());
+
+    let mut stage: u8 = 0;
+    let b0 = br#"{"model":"m","reasoning":{"effort":"xhigh","summary":"auto"}}"#;
+    let (b1, l1) = next_responses_reasoning_fallback(b0, orig.as_deref(), head, 400, &mut stage)
+        .expect("stage 1 drops summary");
+    assert!(l1.contains("summary"), "label={l1}");
+    assert_eq!(stage, 2);
+    let v1: Value = serde_json::from_slice(&b1).unwrap();
+    assert_eq!(v1["reasoning"]["effort"], json!("xhigh"));
+    assert!(v1["reasoning"].get("summary").is_none());
+
+    let (b2, l2) = next_responses_reasoning_fallback(&b1, orig.as_deref(), head, 400, &mut stage)
+        .expect("stage 2 downshifts xhigh");
+    assert!(l2.contains("high"), "label={l2}");
+    assert_eq!(stage, 3);
+    let v2: Value = serde_json::from_slice(&b2).unwrap();
+    assert_eq!(v2["reasoning"]["effort"], json!("high"));
+
+    let (b3, _l3) = next_responses_reasoning_fallback(&b2, orig.as_deref(), head, 400, &mut stage)
+        .expect("stage 3 drops effort");
+    assert_eq!(stage, 4);
+    let v3: Value = serde_json::from_slice(&b3).unwrap();
+    assert!(
+        v3.get("reasoning").is_none(),
+        "empty reasoning object must be removed: {v3}"
+    );
+
+    let none_next = next_responses_reasoning_fallback(&b3, orig.as_deref(), head, 400, &mut stage);
+    assert!(
+        none_next.is_none(),
+        "ladder exhausted after reasoning removed"
+    );
+    assert_eq!(stage, 5);
+
+    let mut s0: u8 = 0;
+    let pinned = br#"{"model":"m","reasoning":{"effort":"xhigh"}}"#;
+    let orig_low: Option<Vec<u8>> = Some(br#"{"effort":"low"}"#.to_vec());
+    let (rb, _) =
+        next_responses_reasoning_fallback(pinned, orig_low.as_deref(), head, 400, &mut s0)
+            .expect("stage 0 reverts override");
+    let rv: Value = serde_json::from_slice(&rb).unwrap();
+    assert_eq!(rv["reasoning"]["effort"], json!("low"));
+
+    let mut ns: u8 = 0;
+    let non_reasoning_head = br#"{"error":{"message":"Invalid input length","param":"input"}}"#;
+    assert!(next_responses_reasoning_fallback(
+        b0,
+        orig.as_deref(),
+        non_reasoning_head,
+        400,
+        &mut ns
+    )
+    .is_none());
+    assert_eq!(ns, 0, "unrelated 400 must not consume ladder stages");
+    assert!(next_responses_reasoning_fallback(b0, orig.as_deref(), head, 429, &mut ns).is_none());
+}
+
+#[tokio::test]
+async fn test_responses_raw_route_priority_and_effort_pin() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+    let mock_other = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+
+    rig.app.config.store(Config {
+        upstream: format!("{}/default", mock_other.base_url),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        classifier_route: Some(ClassifierRoute {
+            url: format!("{}/cls", mock_other.base_url),
+            api: "cls-key".to_string(),
+            model: "cls-model".to_string(),
+            classifier_thinking: "low".to_string(),
+            ..Default::default()
+        }),
+        fast_route: Some(FastRoute {
+            url: format!("{}/fast", mock_other.base_url),
+            api: "fast-key".to_string(),
+            model: "fast-model".to_string(),
+            ..Default::default()
+        }),
+        routes: vec![
+            RouteRule {
+                pattern: "k3*".to_string(),
+                url: format!("{}/anth", mock_other.base_url),
+                model: "wrong-model".to_string(),
+                ..Default::default()
+            },
+            RouteRule {
+                pattern: "k3-coding".to_string(),
+                url: format!("{}/anth2", mock_other.base_url),
+                url_response_api: format!("{}/coding", mock_raw.base_url),
+                api: "raw-key".to_string(),
+                model: "upstream-raw-model".to_string(),
+                effort: "max".to_string(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let req_body = r#"{"model":"k3-coding","instructions":"Be helpful.","input":"hi","stream":true,"speed":"fast","reasoning":{"effort":"low","summary":"auto"}}"#;
+    let resp = http_post_json(&proxy.endpoint("/v1/responses"), req_body).await;
+    assert_eq!(resp.status, 200, "resp: {}", resp.text());
+    assert!(
+        resp.text().contains(r#""model":"k3-coding""#),
+        "model write-back missing: {}",
+        resp.text()
+    );
+
+    assert!(
+        mock_other.requests_snapshot().is_empty(),
+        "classifier/fast/default upstream must not receive responses-raw requests, got {}",
+        mock_other.requests_snapshot().len()
+    );
+    let reqs = mock_raw.requests_snapshot();
+    assert_eq!(
+        reqs.len(),
+        1,
+        "passthrough route must receive exactly 1 request"
+    );
+    assert_eq!(reqs[0].path, "/coding/v1/responses");
+    assert_eq!(reqs[0].header("authorization"), "Bearer raw-key");
+    let body: Value = serde_json::from_slice(&reqs[0].body).unwrap();
+    assert_eq!(body["model"], json!("upstream-raw-model"));
+    assert_eq!(body["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(body["reasoning"]["summary"], json!("auto"));
+    assert_eq!(
+        body["speed"],
+        json!("fast"),
+        "fast_route remove_speed_field must not touch responses-raw"
+    );
+    assert!(body.get("thinking").is_none());
+    assert!(body.get("output_config").is_none());
+    assert!(body.get("reasoning_effort").is_none());
+
+    let ok = wait_until(Duration::from_secs(5), || async {
+        !rig.app.recorder.finished.snapshot().is_empty()
+    })
+    .await;
+    assert!(ok);
+    let rows = rig.app.recorder.finished.snapshot();
+    let ff = &rows[rows.len() - 1];
+    assert_eq!(ff.translated, TRANSLATED_RESPONSES_RAW);
+    assert_eq!(ff.think, "xhigh");
+    assert_eq!(ff.think_from, "low");
+    assert_eq!(ff.think_to, "xhigh");
+}
+
+#[tokio::test]
+async fn test_responses_raw_internal_classifier_body_untouched() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+    let mock_cls = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+
+    rig.app.config.store(Config {
+        max_retries: 0,
+        total_budget_s: 10.0,
+        classifier_route: Some(ClassifierRoute {
+            url: mock_cls.base_url.clone(),
+            model: "cls-model".to_string(),
+            classifier_thinking: "low".to_string(),
+            ..Default::default()
+        }),
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock_raw.base_url.clone(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let next = main_next_handler(&rig.app);
+    let proxy = serve_custom_handler(&rig.app, move |mut req: ProxyRequest| {
+        let next = next.clone();
+        req.meta.translated = TranslatedKind::ResponsesRaw;
+        async move { next(req).await }
+    })
+    .await;
+
+    let req_body = r#"{"model":"k3-coding","system":"You are a security monitor","messages":[{"role":"user","content":"hi"}],"reasoning":{"effort":"high"},"thinking":{"type":"adaptive"},"stream":true}"#;
+    let resp = http_post_json(&proxy.endpoint("/v1/responses"), req_body).await;
+    assert_eq!(resp.status, 200, "resp: {}", resp.text());
+    assert!(mock_cls.requests_snapshot().is_empty());
+    let bodies = mock_raw.bodies();
+    assert_eq!(bodies.len(), 1);
+    let body: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    assert_eq!(
+        body["reasoning"]["effort"],
+        json!("high"),
+        "classifier rewrite must not delete reasoning on responses-raw"
+    );
+    assert!(body.get("reasoning_effort").is_none());
+}
+
+#[tokio::test]
+async fn test_responses_raw_reasoning_400_fallback_ladder_success() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let mock = spawn_sync_upstream(|req| {
+        let v = req.json().unwrap_or(Value::Null);
+        let r = v.get("reasoning").and_then(|r| r.as_object());
+        let eff = r
+            .and_then(|r| r.get("effort"))
+            .and_then(|e| e.as_str())
+            .unwrap_or("");
+        let has_summary = r.map(|m| m.contains_key("summary")).unwrap_or(false);
+        if has_summary || eff == "xhigh" {
+            return MockResp::json(
+                400,
+                r#"{"error":{"message":"Unsupported value for reasoning.effort or reasoning.summary","type":"invalid_request_error","param":"reasoning.effort"}}"#,
+            );
+        }
+        MockResp::sse(RESPONSES_RAW_SSE)
+    })
+    .await;
+
+    rig.app.config.store(Config {
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            model: "k3-256k".to_string(),
+            url_response_api: mock.base_url.clone(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let resp = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":true,"reasoning":{"effort":"xhigh","summary":"auto"}}"#,
+    )
+    .await;
+    assert_eq!(
+        resp.status,
+        200,
+        "expected fallback to succeed: {}",
+        resp.text()
+    );
+    assert!(resp.text().contains("response.completed"));
+
+    let bodies = mock.bodies();
+    assert_eq!(
+        bodies.len(),
+        3,
+        "expected 1 initial + 2 fallback retries, got {bodies:?}"
+    );
+    let b0: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    let b1: Value = serde_json::from_slice(&bodies[1]).unwrap();
+    let b2: Value = serde_json::from_slice(&bodies[2]).unwrap();
+    assert_eq!(b0["reasoning"]["summary"], json!("auto"));
+    assert_eq!(b1["reasoning"]["effort"], json!("xhigh"));
+    assert!(b1["reasoning"].get("summary").is_none());
+    assert_eq!(b2["reasoning"]["effort"], json!("high"));
+
+    let sr = rig.app.recorder.stats.status_retries.load(Ordering::SeqCst);
+    assert_eq!(sr, 2, "status_retries = {sr}, want 2");
+}
+
+#[tokio::test]
+async fn test_responses_raw_reasoning_400_fallback_exhausted_passthrough() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let err_json = r#"{"error":{"message":"persistent reasoning.effort rejection","type":"invalid_request_error","param":"reasoning.effort"}}"#;
+    let mock = spawn_sync_upstream(move |_req| MockResp::json(400, err_json)).await;
+
+    rig.app.config.store(Config {
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock.base_url.clone(),
+            effort: "max".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let resp = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":false,"reasoning":{"effort":"medium"}}"#,
+    )
+    .await;
+    assert_eq!(
+        resp.status,
+        400,
+        "exhausted ladder must pass 400 through: {}",
+        resp.text()
+    );
+    assert!(
+        resp.text()
+            .contains("persistent reasoning.effort rejection"),
+        "400 body must be intact: {}",
+        resp.text()
+    );
+    assert_eq!(
+        mock.bodies().len(),
+        3,
+        "pin xhigh on client medium: initial -> revert medium -> drop effort: exactly 3 upstream calls expected"
+    );
+}
+
+#[tokio::test]
+async fn test_responses_raw_non_reasoning_400_no_fallback() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let err_json = r#"{"error":{"message":"Invalid value for input parameter","type":"invalid_request_error","param":"input"}}"#;
+    let mock = spawn_sync_upstream(move |_req| MockResp::json(400, err_json)).await;
+
+    rig.app.config.store(Config {
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock.base_url.clone(),
+            effort: "max".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let resp = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":false}"#,
+    )
+    .await;
+    assert_eq!(resp.status, 400, "{}", resp.text());
+    assert_eq!(
+        mock.bodies().len(),
+        1,
+        "non-reasoning 400 must pass through once"
+    );
+}
+
+const RESPONSES_RAW_STREAMIFY_SSE: &str = r#"event: response.created
+data: {"type":"response.created","response":{"id":"resp_1","object":"response","status":"in_progress","model":"k3-256k"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"fc_1","type":"function_call","name":"exec_command","arguments":"","call_id":"c1"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":0,"delta":"{\"cmd\":\"ls\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"fc_1","type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"ls\"}","call_id":"c1"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_1","output_index":1,"delta":"done"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"done","annotations":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_1","object":"response","status":"completed","model":"k3-256k","output":[],"usage":{"input_tokens":110,"input_tokens_details":{"cached_tokens":100},"output_tokens":7,"total_tokens":117}}}
+
+"#;
+
+#[tokio::test]
+async fn test_responses_raw_convert_all_to_stream() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let mock = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_STREAMIFY_SSE)).await;
+
+    rig.app.config.store(Config {
+        max_retries: 0,
+        total_budget_s: 10.0,
+        convert_all_to_stream: true,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock.base_url.clone(),
+            api: "route-key".to_string(),
+            model: "k3-256k".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let resp = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":false}"#,
+    )
+    .await;
+    assert_eq!(resp.status, 200, "streamified resp: {}", resp.text());
+    let ct = resp
+        .headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(ct.contains("application/json"), "content-type = {ct}");
+    assert!(
+        !resp.text().contains("data:"),
+        "client must get one-piece JSON, not SSE"
+    );
+
+    let v: Value = resp.json();
+    assert_eq!(v["object"], json!("response"));
+    assert_eq!(v["status"], json!("completed"));
+    assert_eq!(v["id"], json!("resp_1"));
+    assert_eq!(v["model"], json!("k3-coding"), "model must be written back");
+    let out = v["output"].as_array().expect("output array rebuilt");
+    assert_eq!(out.len(), 2, "output rebuilt from output_item.done: {v}");
+    assert_eq!(out[0]["type"], json!("function_call"));
+    assert_eq!(out[0]["name"], json!("exec_command"));
+    assert_eq!(out[0]["arguments"], json!("{\"cmd\":\"ls\"}"));
+    assert_eq!(out[1]["type"], json!("message"));
+    assert_eq!(out[1]["content"][0]["text"], json!("done"));
+
+    let bodies = mock.bodies();
+    assert_eq!(bodies.len(), 1);
+    let up_body: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    assert_eq!(
+        up_body["stream"],
+        json!(true),
+        "upstream must get stream:true"
+    );
+    assert_eq!(up_body["model"], json!("k3-256k"));
+
+    let (in_tok, cr, out_tok) = rig
+        .app
+        .recorder
+        .stats
+        .with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
+    assert_eq!(
+        (in_tok, cr, out_tok),
+        (10, 100, 7),
+        "usage counted once: in={in_tok} cr={cr} out={out_tok}"
+    );
+
+    let ok = wait_until(Duration::from_secs(5), || async {
+        !rig.app.recorder.finished.snapshot().is_empty()
+    })
+    .await;
+    assert!(ok, "flight should archive");
+    let rows = rig.app.recorder.finished.snapshot();
+    let ff = &rows[rows.len() - 1];
+    assert_eq!(ff.status, 200);
+    assert_eq!(ff.translated, TRANSLATED_RESPONSES_RAW);
+    assert_eq!((ff.in_tokens, ff.cache_read, ff.out_tokens), (10, 100, 7));
+    assert!(
+        ff.tools.contains("exec_command"),
+        "tools tag = {:?}",
+        ff.tools
+    );
+
+    let req_down: Value = serde_json::from_slice(ff.req_down.as_deref().unwrap_or(b"")).unwrap();
+    assert_eq!(
+        req_down["stream"],
+        json!(false),
+        "side=down request must be the client's original stream:false body"
+    );
+    let req_up: Value = serde_json::from_slice(ff.req_body.as_deref().unwrap_or(b"")).unwrap();
+    assert_eq!(
+        req_up["stream"],
+        json!(true),
+        "side=up request must carry stream:true"
+    );
+    let down_resp: Value = serde_json::from_slice(&ff.content_down).unwrap();
+    assert_eq!(down_resp["model"], json!("k3-coding"));
+    assert_eq!(down_resp["output"].as_array().map(|a| a.len()), Some(2));
+}
+
+#[tokio::test]
+async fn test_responses_raw_convert_all_to_stream_incomplete_retry() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_c = calls.clone();
+    let mock = spawn_sync_upstream(move |_req| {
+        let n = calls_c.fetch_add(1, Ordering::SeqCst);
+        if n == 0 {
+            return MockResp::sse(
+                "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"status\":\"in_progress\",\"model\":\"k3-256k\"}}\n\nevent: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"boom\"}}}\n\n",
+            );
+        }
+        if n == 1 {
+            return MockResp::sse(
+                "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"status\":\"in_progress\",\"model\":\"k3-256k\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"fc_1\",\"type\":\"function_call\",\"name\":\"exec_command\",\"arguments\":\"\"}}\n\n",
+            );
+        }
+        MockResp::sse(RESPONSES_RAW_STREAMIFY_SSE)
+    })
+    .await;
+
+    rig.app.config.store(Config {
+        max_retries: 3,
+        total_budget_s: 20.0,
+        ping_interval_s: 0.05,
+        convert_all_to_stream: true,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock.base_url.clone(),
+            model: "k3-256k".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let resp = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":false}"#,
+    )
+    .await;
+    assert_eq!(
+        resp.status,
+        200,
+        "retry after failed/incomplete stream: {}",
+        resp.text()
+    );
+    let v: Value = resp.json();
+    assert_eq!(v["status"], json!("completed"));
+    assert_eq!(v["model"], json!("k3-coding"));
+    assert_eq!(v["output"].as_array().map(|a| a.len()), Some(2));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        3,
+        "response.failed and EOF-without-completed each trigger whole-request retry"
+    );
+    let (in_tok, cr, out_tok) = rig
+        .app
+        .recorder
+        .stats
+        .with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
+    assert_eq!((in_tok, cr, out_tok), (10, 100, 7));
+}
+
+#[tokio::test]
+async fn test_responses_raw_convert_all_to_stream_incomplete_status_ok() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let sse = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_inc\",\"status\":\"in_progress\",\"model\":\"k3-256k\"}}\n\nevent: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"id\":\"resp_inc\",\"object\":\"response\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"model\":\"k3-256k\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"partial\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":20,\"input_tokens_details\":{\"cached_tokens\":5},\"output_tokens\":50,\"total_tokens\":70}}}\n\n";
+    let mock = spawn_sync_upstream(move |_req| MockResp::sse(sse)).await;
+
+    rig.app.config.store(Config {
+        max_retries: 3,
+        total_budget_s: 10.0,
+        convert_all_to_stream: true,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock.base_url.clone(),
+            model: "k3-256k".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+    let resp = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi"}"#,
+    )
+    .await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let v: Value = resp.json();
+    assert_eq!(v["status"], json!("incomplete"));
+    assert_eq!(v["id"], json!("resp_inc"));
+    assert_eq!(v["model"], json!("k3-coding"));
+    assert_eq!(v["output"][0]["content"][0]["text"], json!("partial"));
+    assert_eq!(
+        mock.bodies().len(),
+        1,
+        "response.incomplete is terminal, no retry"
+    );
+    let (in_tok, cr, out_tok) = rig
+        .app
+        .recorder
+        .stats
+        .with_inner(|st| (st.input_tokens, st.cache_read, st.output_tokens));
+    assert_eq!((in_tok, cr, out_tok), (15, 5, 50));
+}
+
+fn sse_responses_with_echoed_max_out(sse: &str, mot: i64) -> usize {
+    sse.lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
+        .filter_map(|v| v.get("response").cloned())
+        .filter(|r| r.get("max_output_tokens").and_then(|x| x.as_i64()) == Some(mot))
+        .count()
+}
+
+#[tokio::test]
+async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
+    let rig = ProxyRig::new();
+    reset_stats(&rig.app);
+
+    let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+    rig.app.config.store(Config {
+        upstream: "http://no-default.example.com".to_string(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock_raw.base_url.clone(),
+            effort: "max".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+
+    let proxy = serve_responses_router(&rig.app).await;
+
+    let r1 = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":true,"max_output_tokens":1024,"reasoning":{"effort":"low"}}"#,
+    )
+    .await;
+    assert_eq!(r1.status, 200, "{}", r1.text());
+    let r2 = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":true,"max_output_tokens":1024,"reasoning":{"effort":"xhigh"}}"#,
+    )
+    .await;
+    assert_eq!(r2.status, 200, "{}", r2.text());
+    let r3 = http_post_json(
+        &proxy.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":true,"max_output_tokens":1024,"reasoning":{"effort":"none"}}"#,
+    )
+    .await;
+    assert_eq!(r3.status, 200, "{}", r3.text());
+
+    let r1_out = r1.text();
+    assert!(
+        sse_responses_with_echoed_max_out(&r1_out, 1024) >= 2,
+        "client must still see its max_output_tokens echoed on response objects: {r1_out}"
+    );
+    assert!(r1_out.contains("completed"));
+
+    let r2_out = r2.text();
+    assert!(
+        sse_responses_with_echoed_max_out(&r2_out, 1024) >= 2,
+        "already-at-pin client echo: {r2_out}"
+    );
+    assert!(
+        sse_responses_with_echoed_max_out(&r3.text(), 1024) >= 2,
+        "explicit effort=none also gets its max_output_tokens removed upstream and echoed downstream: {}",
+        r3.text()
+    );
+
+    let recent =
+        poll_recent_flights_until(&rig.app, |s| s.contains(r#""model":"k3-coding""#), 100).await;
+    let bs = mock_raw.bodies();
+    assert_eq!(
+        bs.len(),
+        3,
+        "all three requests must reach the native upstream"
+    );
+
+    let v1: Value = serde_json::from_slice(&bs[0]).unwrap();
+    assert!(
+        v1.get("max_output_tokens").is_none(),
+        "max_output_tokens must be stripped: {v1}"
+    );
+    assert_eq!(v1["reasoning"]["effort"], json!("xhigh"));
+
+    let v2: Value = serde_json::from_slice(&bs[1]).unwrap();
+    assert!(
+        v2.get("max_output_tokens").is_none(),
+        "already-at-pin bodies must still have max_output_tokens stripped: {v2}"
+    );
+    assert_eq!(v2["reasoning"]["effort"], json!("xhigh"));
+
+    let v3: Value = serde_json::from_slice(&bs[2]).unwrap();
+    assert!(
+        v3.get("max_output_tokens").is_none(),
+        "even explicit reasoning.effort=none gets max_output_tokens removed on the upstream request: {v3}"
+    );
+    assert_eq!(v3["reasoning"]["effort"], json!("none"));
+
+    assert_eq!(
+        recent.matches(r#""thinkTo":"xhigh""#).count(),
+        1,
+        "only the first row should carry a rewrite badge: {recent}"
+    );
+
+    let rig_no_pin = ProxyRig::new();
+    reset_stats(&rig_no_pin.app);
+    let mock_np = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+    rig_no_pin.app.config.store(Config {
+        upstream: "http://no-default.example.com".to_string(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock_np.base_url.clone(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let proxy_np = serve_responses_router(&rig_no_pin.app).await;
+    let r_np = http_post_json(
+        &proxy_np.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":true,"max_output_tokens":1024,"reasoning":{"effort":"low"}}"#,
+    )
+    .await;
+    assert_eq!(r_np.status, 200, "{}", r_np.text());
+    assert!(
+        sse_responses_with_echoed_max_out(&r_np.text(), 1024) >= 2,
+        "client sees original max_output_tokens even though upstream cap was removed: {}",
+        r_np.text()
+    );
+    let bs_np = mock_np.bodies();
+    assert_eq!(bs_np.len(), 1);
+    let v_np: Value = serde_json::from_slice(&bs_np[0]).unwrap();
+    assert!(
+        v_np.get("max_output_tokens").is_none(),
+        "native Responses adjustable effort is uncapped by default even without a route effort pin: {v_np}"
+    );
+}
+
+#[tokio::test]
+async fn test_responses_translated_and_raw_downstream_token_cap_stealth_e2e() {
+    // Translated Responses budget model (gpt-5-codex): effort medium -> budget 8192; previously a
+    // max_output_tokens of 1000 shrank budget_tokens to 500 (<1024) and dropped thinking entirely.
+    let rig = ProxyRig::new();
+    let cfg = Config {
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![RouteRule {
+            pattern: "gpt-5*".to_string(),
+            model: "deepseek-flash".to_string(),
+            thinking: "budget".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let (up_s, client_sse, _) = run_responses_lane(
+        &rig,
+        &cfg,
+        r#"{"model":"gpt-5-codex","input":"hi","stream":true,"max_output_tokens":1000,"reasoning":{"effort":"medium"}}"#,
+    )
+    .await;
+    let uv: Value = serde_json::from_str(&up_s).unwrap();
+    assert_eq!(
+        uv["max_tokens"],
+        json!(131072),
+        "upstream max_tokens lifted to target: {uv}"
+    );
+    assert_eq!(
+        uv["thinking"]["type"],
+        json!("enabled"),
+        "thinking enabled despite tiny client cap: {uv}"
+    );
+    assert_eq!(
+        uv["thinking"]["budget_tokens"],
+        json!(8192),
+        "budget_tokens is no longer clamped by tiny max_output_tokens: {uv}"
+    );
+    assert!(
+        client_sse.contains(r#""max_output_tokens":1000"#),
+        "stream response must echo client max_output_tokens: {client_sse}"
+    );
+    assert!(
+        client_sse.contains(r#""status":"completed""#),
+        "status completed: {client_sse}"
+    );
+
+    let (_up_ns, client_json, _) = run_responses_lane(
+        &rig,
+        &cfg,
+        r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":1000,"reasoning":{"effort":"medium"}}"#,
+    )
+    .await;
+    let cv: Value = serde_json::from_str(&client_json)
+        .unwrap_or_else(|e| panic!("client JSON parse: {e}: {client_json}"));
+    assert_eq!(
+        cv["max_output_tokens"],
+        json!(1000),
+        "non-stream JSON echoes max_output_tokens: {cv}"
+    );
+    assert_eq!(cv["status"], json!("completed"));
+
+    // Native responses-raw with convertAlltoStream=true: upstream gets stream:true without max_output_tokens;
+    // client asked stream:false + max_output_tokens:1024 and receives JSON with its max_output_tokens echoed.
+    let rig_raw = ProxyRig::new();
+    reset_stats(&rig_raw.app);
+    let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
+    rig_raw.app.config.store(Config {
+        upstream: "http://no-default.example.com".to_string(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        convert_all_to_stream: true,
+        routes: vec![RouteRule {
+            pattern: "k3*".to_string(),
+            url_response_api: mock_raw.base_url.clone(),
+            effort: "max".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let proxy_raw = serve_responses_router(&rig_raw.app).await;
+    let resp_raw = http_post_json(
+        &proxy_raw.endpoint("/v1/responses"),
+        r#"{"model":"k3-coding","input":"hi","stream":false,"max_output_tokens":1024}"#,
+    )
+    .await;
+    assert_eq!(resp_raw.status, 200, "{}", resp_raw.text());
+    let rv: Value = serde_json::from_str(&resp_raw.text())
+        .unwrap_or_else(|e| panic!("raw rebuilt JSON: {e}: {}", resp_raw.text()));
+    assert_eq!(
+        rv["max_output_tokens"],
+        json!(1024),
+        "convertAlltoStream rebuilt JSON echoes max_output_tokens: {rv}"
+    );
+    assert_eq!(rv["status"], json!("completed"));
+    let ups = mock_raw.bodies();
+    assert_eq!(ups.len(), 1);
+    let upv: Value = serde_json::from_slice(&ups[0]).unwrap();
+    assert_eq!(upv["stream"], json!(true));
+    assert!(
+        upv.get("max_output_tokens").is_none(),
+        "upstream has no cap: {upv}"
+    );
+}
+
+#[tokio::test]
+async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
+    let anth_mock = spawn_sync_upstream(move |req: MockReq| {
+        let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+        let mt = v.get("max_tokens").and_then(|x| x.as_i64()).unwrap_or(32000);
+        let (stop, out_toks) = if mt <= 1024 { ("max_tokens", mt) } else { ("end_turn", 120) };
+        let sse = format!(
+            "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_r\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"usage\":{{\"input_tokens\":5,\"output_tokens\":1}}}}}}\n\nevent: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\nevent: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"hello from model\"}}}}\n\nevent: content_block_stop\ndata: {{\"type\":\"content_block_stop\",\"index\":0}}\n\nevent: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"{stop}\"}},\"usage\":{{\"output_tokens\":{out_toks}}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
+        );
+        MockResp::sse(&sse)
+    })
+    .await;
+
+    let raw_resp_json = r#"{"id":"resp_raw_1","object":"response","created_at":1,"status":"completed","model":"k3-coding","output":[],"usage":{"input_tokens":5,"output_tokens":50,"total_tokens":55}}"#;
+    let raw_mock = spawn_sync_upstream(move |_req| MockResp::text(200, raw_resp_json)).await;
+
+    for (no_cap, is_legacy) in [(Some(false), true), (None, false)] {
+        let rig = ProxyRig::new_with_cfg(Config {
+            upstream: anth_mock.base_url.clone(),
+            max_retries: 0,
+            total_budget_s: 10.0,
+            no_max_token_cap: no_cap,
+            routes: vec![
+                RouteRule {
+                    pattern: "gpt-5*".to_string(),
+                    model: "deepseek-flash".to_string(),
+                    thinking: "budget".to_string(),
+                    convert_off2low: "translate".to_string(),
+                    ..Default::default()
+                },
+                RouteRule {
+                    pattern: "k3*".to_string(),
+                    url_response_api: raw_mock.base_url.clone(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+        reset_stats(&rig.app);
+        let srv = serve_responses_router(&rig.app).await;
+
+        // Translated Responses: budget clamp and max_tokens pass-through on legacy.
+        let r_mid = http_post_json(
+            &srv.endpoint("/v1/responses"),
+            r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":3000,"reasoning":{"effort":"medium"}}"#,
+        )
+        .await;
+        assert_eq!(r_mid.status, 200, "{}", r_mid.text());
+        let c_mid: Value = serde_json::from_str(&r_mid.text()).unwrap();
+        let bs = anth_mock.bodies();
+        let u_mid: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        assert_eq!(c_mid["status"], json!("completed"));
+        if is_legacy {
+            assert_eq!(
+                u_mid["max_tokens"],
+                json!(3000),
+                "legacy passes cap: {u_mid}"
+            );
+            assert_eq!(
+                u_mid["thinking"]["budget_tokens"],
+                json!(1500),
+                "legacy clamps budget to max_tokens/2: {u_mid}"
+            );
+            assert!(
+                !c_mid.as_object().unwrap().contains_key("max_output_tokens"),
+                "v2026.12.28.3 translated response carries no max_output_tokens field: {c_mid}"
+            );
+        } else {
+            assert_eq!(u_mid["max_tokens"], json!(131072));
+            assert_eq!(u_mid["thinking"]["budget_tokens"], json!(8192));
+            assert_eq!(c_mid["max_output_tokens"], json!(3000));
+        }
+
+        // Tiny max_output_tokens: legacy disables budget 500 (<1024) and stops with max_tokens ->
+        // downstream status incomplete / reason max_output_tokens; uncapped keeps 8192 and completed.
+        let r_tiny = http_post_json(
+            &srv.endpoint("/v1/responses"),
+            r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":1000,"reasoning":{"effort":"medium"}}"#,
+        )
+        .await;
+        assert_eq!(r_tiny.status, 200);
+        let c_tiny: Value = serde_json::from_str(&r_tiny.text()).unwrap();
+        let bs = anth_mock.bodies();
+        let u_tiny: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        if is_legacy {
+            assert_eq!(u_tiny["max_tokens"], json!(1000));
+            assert!(
+                u_tiny.get("thinking").is_none(),
+                "legacy 500 budget (<1024) disables thinking: {u_tiny}"
+            );
+            assert_eq!(c_tiny["status"], json!("incomplete"));
+            assert_eq!(
+                c_tiny["incomplete_details"]["reason"],
+                json!("max_output_tokens")
+            );
+        } else {
+            assert_eq!(u_tiny["max_tokens"], json!(131072));
+            assert_eq!(u_tiny["thinking"]["budget_tokens"], json!(8192));
+            assert_eq!(c_tiny["status"], json!("completed"));
+            assert_eq!(c_tiny["max_output_tokens"], json!(1000));
+        }
+
+        // Translated stream SSE with stream:true: no synthetic max_output_tokens when legacy.
+        let r_sse = http_post_json(
+            &srv.endpoint("/v1/responses"),
+            r#"{"model":"gpt-5-codex","input":"hi","stream":true,"max_output_tokens":3000,"reasoning":{"effort":"medium"}}"#,
+        )
+        .await;
+        assert_eq!(r_sse.status, 200);
+        let sse_txt = r_sse.text();
+        assert!(sse_txt.contains(r#""status":"completed""#), "{sse_txt}");
+        if is_legacy {
+            assert!(
+                !sse_txt.contains(r#""max_output_tokens":"#),
+                "legacy stream must not inject max_output_tokens: {sse_txt}"
+            );
+        } else {
+            assert!(sse_txt.contains(r#""max_output_tokens":3000"#), "{sse_txt}");
+        }
+
+        // Translated off->low (none2low) on tiny cap: legacy abandons low budget (<1024).
+        let r_n2l = http_post_json(
+            &srv.endpoint("/v1/responses"),
+            r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":1000,"reasoning":{"effort":"none"}}"#,
+        )
+        .await;
+        assert_eq!(r_n2l.status, 200);
+        let bs = anth_mock.bodies();
+        let u_n2l: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
+        if is_legacy {
+            assert_eq!(u_n2l["max_tokens"], json!(1000));
+            assert_eq!(
+                u_n2l["thinking"]["type"],
+                json!("disabled"),
+                "tiny n2l budget abandoned, stays disabled: {u_n2l}"
+            );
+        } else {
+            assert_eq!(u_n2l["max_tokens"], json!(131072));
+            assert_eq!(u_n2l["thinking"]["type"], json!("enabled"));
+            assert_eq!(u_n2l["thinking"]["budget_tokens"], json!(2048));
+        }
+
+        // Native responses-raw: max_output_tokens untouched upstream and no echo rewrite on legacy.
+        let r_raw = http_post_json(
+            &srv.endpoint("/v1/responses"),
+            r#"{"model":"k3-coding","input":"hi","stream":false,"max_output_tokens":1024}"#,
+        )
+        .await;
+        assert_eq!(r_raw.status, 200);
+        let rbs = raw_mock.bodies();
+        let u_raw: Value = serde_json::from_slice(&rbs[rbs.len() - 1]).unwrap();
+        let c_raw: Value = serde_json::from_str(&r_raw.text()).unwrap();
+        if is_legacy {
+            assert_eq!(u_raw["max_output_tokens"], json!(1024), "{u_raw}");
+            assert!(
+                !c_raw.as_object().unwrap().contains_key("max_output_tokens"),
+                "legacy responses-raw passes upstream JSON without echo injection: {c_raw}"
+            );
+        } else {
+            assert!(u_raw.get("max_output_tokens").is_none(), "{u_raw}");
+            assert_eq!(c_raw["max_output_tokens"], json!(1024));
+        }
+
+        // Chat Completions lane: legacy max_tokens cap + finish_reason "length" + default 32000.
+        let chat_srv = serve_chat_lane(&rig.app).await;
+        let c_explicit = http_post_json(
+            &chat_srv.endpoint("/v1/chat/completions"),
+            r#"{"model":"plain-m","max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(c_explicit.status, 200);
+        let cj_e: Value = serde_json::from_str(&c_explicit.text()).unwrap();
+        let cbs = anth_mock.bodies();
+        let uc: Value = serde_json::from_slice(&cbs[cbs.len() - 1]).unwrap();
+        if is_legacy {
+            assert_eq!(uc["max_tokens"], json!(1000));
+            assert_eq!(cj_e["choices"][0]["finish_reason"], json!("length"));
+        } else {
+            assert_eq!(uc["max_tokens"], json!(131072));
+            assert_eq!(cj_e["choices"][0]["finish_reason"], json!("stop"));
+        }
+
+        let c_omit = http_post_json(
+            &chat_srv.endpoint("/v1/chat/completions"),
+            r#"{"model":"plain-m","messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+        assert_eq!(c_omit.status, 200);
+        let cbs = anth_mock.bodies();
+        let uco: Value = serde_json::from_slice(&cbs[cbs.len() - 1]).unwrap();
+        assert_eq!(
+            uco["max_tokens"],
+            json!(if is_legacy { 32000 } else { 131072 }),
+            "Chat omitted max_tokens: legacy default 32000 vs uncapped 131072: {uco}"
+        );
+    }
+}

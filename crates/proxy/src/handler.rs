@@ -34,15 +34,21 @@ use crate::forward::{
 use crate::main_state::{AppState, MAX_BODY};
 use crate::request::{
     contains_subslice, count_classifier_rewrite_counters, detect_classifier,
-    disable_thinking_in_body, extract_conv_id, extract_model, extract_think_mode,
-    force_adaptive_effort, force_stream_true, get_bool_field, has_image,
-    has_search_subagent_marker, has_web_search, inject_after_marker, is_compaction_request,
-    is_deepseek_harness_ua, is_legacy_title_refresh_request, is_standalone_search_request,
-    is_title_refresh_request, log_request_detail, maybe_rewrite_classifier, replace_model_value,
-    responses_api_path, restore_title_tools, rewrite_search_thinking, search_marker_query,
-    summary_level_config, wire_effort,
+    disable_thinking_in_body, echo_max_output_tokens_in_json_object,
+    echo_max_output_tokens_in_sse_line, extract_conv_id, extract_model, extract_think_mode,
+    force_adaptive_effort, force_responses_reasoning_effort, force_stream_true, get_bool_field,
+    has_image, has_search_subagent_marker, has_web_search, inject_after_marker,
+    is_compaction_request, is_deepseek_harness_ua, is_legacy_title_refresh_request,
+    is_standalone_search_request, is_title_refresh_request, lift_anthropic_max_tokens_target,
+    log_request_detail, maybe_rewrite_classifier, next_anthropic_max_tokens_fallback,
+    next_responses_reasoning_fallback, replace_model_value, responses_api_path,
+    responses_reasoning_effort_word, responses_reasoning_label, restore_title_tools,
+    rewrite_search_thinking, search_marker_query, strip_responses_max_output_tokens,
+    summary_level_config, top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value,
+    wire_effort,
 };
 use crate::search_guard::SEARCH_GUARD_FIXED_TEXT;
+use p429_translate::UNCAPPED_MAX_TOKENS_TARGET;
 
 pub use crate::forward::COUNT_TOKENS_PATH;
 
@@ -166,6 +172,10 @@ struct DriverParams {
     auth_token: String,
     fast_route_hit: bool,
     body: Vec<u8>,
+    orig_client_reasoning: Option<Vec<u8>>,
+    orig_anthropic_max_tokens: Option<i64>,
+    lifted_anthropic_max_tokens: bool,
+    responses_echo_max_output_tokens: Option<i64>,
     down_body: Option<Vec<u8>>,
     convert_to_stream: bool,
     n2l_mode: N2LMode,
@@ -223,6 +233,51 @@ fn format_water_time(ts: SystemTime) -> String {
         .to_string()
 }
 
+struct MaxOutputEchoBuf {
+    max_out: i64,
+    sse: bool,
+    pending: Vec<u8>,
+    json_buf: Vec<u8>,
+}
+
+impl MaxOutputEchoBuf {
+    fn new(max_out: i64, sse: bool) -> Self {
+        Self {
+            max_out,
+            sse,
+            pending: Vec::new(),
+            json_buf: Vec::new(),
+        }
+    }
+
+    fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        if !self.sse {
+            self.json_buf.extend_from_slice(chunk);
+            return Vec::new();
+        }
+        self.pending.extend_from_slice(chunk);
+        let mut out = Vec::new();
+        while let Some(pos) = self.pending.iter().position(|&c| c == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=pos).collect();
+            out.extend_from_slice(&echo_max_output_tokens_in_sse_line(&line, self.max_out));
+        }
+        out
+    }
+
+    fn finish(&mut self) -> Vec<u8> {
+        if !self.sse {
+            let body = std::mem::take(&mut self.json_buf);
+            return echo_max_output_tokens_in_json_object(&body, self.max_out);
+        }
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        let tail = std::mem::take(&mut self.pending);
+        echo_max_output_tokens_in_sse_line(&tail, self.max_out)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_forward_streaming(
     mut reader: StreamLineReader,
     head: &[u8],
@@ -235,25 +290,50 @@ async fn run_forward_streaming(
     up_cancel: &CancellationToken,
     tx: &mpsc::Sender<DownMsg>,
     head_sent_flag: &mut bool,
+    echo_max_out: Option<i64>,
 ) -> i64 {
     let opts = ForwardOpts {
         headers_sent,
         downstream_tapped,
         request_cancelled: false,
     };
+    let sse_ct = upstream_headers
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .starts_with("text/event-stream");
+    let mut echo_buf = if status == 200 {
+        echo_max_out.map(|m| MaxOutputEchoBuf::new(m, sse_ct))
+    } else {
+        None
+    };
     let mut proc = ForwardProcessor::new(status, upstream_headers, f, stats, &opts);
+    if echo_buf.is_some() {
+        proc.client_headers.remove(http::header::CONTENT_LENGTH);
+    }
     if !headers_sent && !*head_sent_flag {
         let _ = tx
             .send(DownMsg::Head(status, proc.client_headers.clone()))
             .await;
         *head_sent_flag = true;
     }
+    let mut emit = |raw: Vec<u8>| -> Vec<u8> {
+        match echo_buf.as_mut() {
+            Some(eb) => eb.feed(&raw),
+            None => raw,
+        }
+    };
     if !head.is_empty() {
         let out = proc.push(head, f, stats);
+        let out = emit(out);
         send_chunk(tx, &out).await;
         if proc.aborted_by_guard {
             drop(reader);
             let tail = proc.finish(false, false, f, stats);
+            let mut tail = emit(tail);
+            if let Some(eb) = echo_buf.as_mut() {
+                tail.extend_from_slice(&eb.finish());
+            }
             send_chunk(tx, &tail).await;
             return proc.acc.last_output;
         }
@@ -265,6 +345,7 @@ async fn run_forward_streaming(
             Some(line) => {
                 if !line.is_empty() {
                     let out = proc.push(&line, f, stats);
+                    let out = emit(out);
                     send_chunk(tx, &out).await;
                 }
                 if proc.aborted_by_guard || failed {
@@ -282,11 +363,19 @@ async fn run_forward_streaming(
         // connection immediately (upstream observes client disconnect / 499).
         drop(reader);
         let tail = proc.finish(false, false, f, stats);
+        let mut tail = emit(tail);
+        if let Some(eb) = echo_buf.as_mut() {
+            tail.extend_from_slice(&eb.finish());
+        }
         send_chunk(tx, &tail).await;
         return proc.acc.last_output;
     }
     let tail = proc.finish(clean_eof, up_cancel.is_cancelled(), f, stats);
     drop(reader);
+    let mut tail = emit(tail);
+    if let Some(eb) = echo_buf.as_mut() {
+        tail.extend_from_slice(&eb.finish());
+    }
     send_chunk(tx, &tail).await;
     proc.acc.last_output
 }
@@ -342,6 +431,10 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         auth_token,
         fast_route_hit,
         body,
+        orig_client_reasoning,
+        orig_anthropic_max_tokens,
+        lifted_anthropic_max_tokens,
+        responses_echo_max_output_tokens,
         down_body,
         convert_to_stream,
         n2l_mode,
@@ -388,6 +481,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
     let mut search_stripped = false;
     let mut pending_search_water: Option<SystemTime> = None;
     let mut attempt: i64 = 0;
+    let mut reasoning_fb_stage: u8 = 0;
 
     macro_rules! start_keepalive {
         ($reason:expr) => {{
@@ -605,6 +699,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     up_cancel,
                     tx,
                     head_sent,
+                    None,
                 )
                 .await;
             }
@@ -617,7 +712,60 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         let head = peek_head_cancellable(&mut reader, 8192, up_cancel).await;
         let t_first_byte = Instant::now();
 
+        if f.responses_raw()
+            && status == 400
+            && !up_cancel.is_cancelled()
+            && !client_ctx.is_cancelled()
+        {
+            if let Some((nb, why)) = next_responses_reasoning_fallback(
+                &body,
+                orig_client_reasoning.as_deref(),
+                &head,
+                status,
+                &mut reasoning_fb_stage,
+            ) {
+                app.recorder.log_line(&format!(
+                    "[fallback] #{} {why} (HTTP {status}); retried without backoff",
+                    f.id
+                ));
+                stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                stats.add_model_retry(&f.real_model());
+                body = nb;
+                let lbl = responses_reasoning_label(&body);
+                let prev_think = f.with_inner(|i| i.think.clone());
+                if lbl != prev_think {
+                    f.set_think(&lbl);
+                    if lbl.is_empty() {
+                        f.set_think_rewrite("", "");
+                    } else {
+                        f.set_think_rewrite(&prev_think, &lbl);
+                    }
+                }
+                f.set_effort(if lbl == "关" { "" } else { lbl.as_str() });
+                drop(reader);
+                continue;
+            }
+        }
+
         if head_has_error(&head) {
+            if *lifted_anthropic_max_tokens && !f.responses_raw() {
+                if let Some((nb, why)) = next_anthropic_max_tokens_fallback(
+                    &body,
+                    *orig_anthropic_max_tokens,
+                    &head,
+                    status,
+                ) {
+                    app.recorder.log_line(&format!(
+                        "[fallback] #{} {why} (HTTP {status}); retried without backoff",
+                        f.id
+                    ));
+                    stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                    stats.add_model_retry(&f.real_model());
+                    body = nb;
+                    drop(reader);
+                    continue;
+                }
+            }
             let kimi_no_id = contains_subslice(&head, b"tool_call_id");
             let thinking_mask = contains_subslice(&head, b"content[].thinking");
             if !search_stripped && (kimi_no_id || thinking_mask) {
@@ -706,6 +854,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                         up_cancel,
                         tx,
                         head_sent,
+                        None,
                     )
                     .await;
                 }
@@ -755,6 +904,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     up_cancel,
                     tx,
                     head_sent,
+                    None,
                 )
                 .await;
             }
@@ -815,17 +965,33 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             .contains("text/event-stream");
 
         if convert_to_stream && is_sse_ct {
-            let (ok, out, rebuilt) = crate::forward::collect_stream_to_json_with_cancel(
-                &mut reader,
-                &head,
-                f,
-                stats,
-                status,
-                up_cancel,
-            )
-            .await;
+            let (ok, out, rebuilt) = if f.responses_raw() {
+                crate::forward::collect_responses_stream_to_json_with_cancel(
+                    &mut reader,
+                    &head,
+                    f,
+                    stats,
+                    status,
+                    up_cancel,
+                )
+                .await
+            } else {
+                crate::forward::collect_stream_to_json_with_cancel(
+                    &mut reader,
+                    &head,
+                    f,
+                    stats,
+                    status,
+                    up_cancel,
+                )
+                .await
+            };
             drop(reader);
             if ok {
+                let rebuilt = match responses_echo_max_output_tokens {
+                    Some(mot) => echo_max_output_tokens_in_json_object(&rebuilt, *mot),
+                    None => rebuilt,
+                };
                 let mut h = HeaderMap::new();
                 h.insert(
                     http::header::CONTENT_TYPE,
@@ -904,6 +1070,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             up_cancel,
             tx,
             head_sent,
+            *responses_echo_max_output_tokens,
         )
         .await;
         record_latency_and_tps(&app.recorder, f, stats, t_send, t_first_byte, out);
@@ -1004,7 +1171,12 @@ pub async fn main_pipeline(
     f.title_refresh
         .store(is_title_refresh_request(&client_body), Ordering::SeqCst);
     if f.compaction.load(Ordering::SeqCst) && !cfg.compact_effort.is_empty() {
-        f.set_compact_effort(&wire_effort(&cfg.compact_effort));
+        let ce = if f.responses_raw() {
+            responses_reasoning_effort_word(&cfg.compact_effort)
+        } else {
+            wire_effort(&cfg.compact_effort)
+        };
+        f.set_compact_effort(&ce);
     }
     if f.conv_id().is_empty() {
         let cid = extract_conv_id(&body);
@@ -1042,7 +1214,11 @@ pub async fn main_pipeline(
         req.remote_addr
     ));
 
-    let cls_kind = detect_classifier(&body);
+    let cls_kind = if f.responses_raw() {
+        ClassifierSource::None
+    } else {
+        detect_classifier(&body)
+    };
     if cls_kind != ClassifierSource::None {
         app.recorder
             .stats
@@ -1069,11 +1245,19 @@ pub async fn main_pipeline(
             }
         }
     }
-    let (nb_cls, cls_rewrote) = maybe_rewrite_classifier(Some(&cfg), &app.recorder.stats, &body);
+    let (nb_cls, cls_rewrote) = if f.responses_raw() {
+        (body.clone(), false)
+    } else {
+        maybe_rewrite_classifier(Some(&cfg), &app.recorder.stats, &body)
+    };
     body = nb_cls;
 
     if f.with_inner(|i| i.think.is_empty()) {
-        let tm = extract_think_mode(&body);
+        let tm = if f.responses_raw() {
+            responses_reasoning_label(&body)
+        } else {
+            extract_think_mode(&body)
+        };
         f.set_think(&tm);
     }
     if n2l_mode == N2LMode::Stealth {
@@ -1088,6 +1272,7 @@ pub async fn main_pipeline(
     let mut conv_flag = String::new();
     let mut route_think_style = String::new();
     let mut route_effort = String::new();
+    let mut responses_raw_routed = false;
     let mut search_inject_level = String::new();
     let mut search_think_level = String::new();
     let mut search_guard_enabled = false;
@@ -1123,10 +1308,11 @@ pub async fn main_pipeline(
                 route_think_style = effective_route_thinking(Some(&cfg), Some(rr));
             }
         }
-    } else if cfg
-        .fast_route
-        .as_ref()
-        .map_or(false, |fr| !fr.url.is_empty())
+    } else if !f.responses_raw()
+        && cfg
+            .fast_route
+            .as_ref()
+            .map_or(false, |fr| !fr.url.is_empty())
         && crate::request::is_fast_request(&body)
     {
         if let Some(fr) = cfg.fast_route.as_ref() {
@@ -1160,26 +1346,25 @@ pub async fn main_pipeline(
             if !match_model(&rr.pattern, &orig_model) {
                 continue;
             }
+            if f.responses_raw() && rr.url_response_api.is_empty() {
+                continue;
+            }
             f.set_conv_anchor(&format!("route:{}", rr.pattern));
             if f.responses_raw() {
-                if rr.url_response_api.is_empty() {
-                    app.recorder.log_line(&format!(
-                        "[error] #{} Responses passthrough request hit route {:?} but its url_response_api is gone",
-                        f.id, rr.pattern
-                    ));
-                    early_error!(502, "route lost url_response_api mid-request");
-                }
                 upstream = rr.url_response_api.clone();
                 auth_token = rr.api.clone();
+                route_effort = rr.effort.clone();
                 if !rr.model.is_empty() && rr.model != orig_model {
                     body = replace_model_value(&body, &rr.model);
                     target_model = rr.model.clone();
                 }
+                f.set_effort(&responses_reasoning_effort_word(&rr.effort));
                 app.recorder.log_line(&format!(
                     "[route] #{} {} -> {} (Responses native passthrough, model {} -> {})",
                     f.id, orig_model, rr.url_response_api, orig_model, rr.model
                 ));
                 f.route_reason.store(ROUTE_PATTERN, Ordering::SeqCst);
+                responses_raw_routed = true;
                 break;
             }
 
@@ -1283,15 +1468,48 @@ pub async fn main_pipeline(
         }
     }
 
+    if f.responses_raw() && !responses_raw_routed {
+        app.recorder.log_line(&format!(
+            "[error] #{} Responses passthrough request found no matching route with url_response_api",
+            f.id
+        ));
+        early_error!(502, "route lost url_response_api mid-request");
+    }
+
     f.set_models(&orig_model, &target_model);
 
+    let orig_client_reasoning: Option<Vec<u8>> = top_reasoning_value(&body).map(|s| s.to_vec());
     let compact_pin = f.compaction.load(Ordering::SeqCst) && !cfg.compact_effort.is_empty();
     let pin_effort = if compact_pin {
         cfg.compact_effort.clone()
     } else {
         route_effort.clone()
     };
-    if !pin_effort.is_empty() && n2l_mode != N2LMode::Stealth {
+    if f.responses_raw() {
+        if !pin_effort.is_empty() {
+            let (nb, level, changed) = force_responses_reasoning_effort(&body, &pin_effort);
+            if !level.is_empty() {
+                if changed {
+                    let from = f.with_inner(|i| i.think.clone());
+                    if compact_pin {
+                        app.recorder.log_line(&format!(
+                            "[effort] #{} compact reasoning effort forced {from:?} -> {level:?} (compactEffort beats the route pin)",
+                            f.id
+                        ));
+                    } else {
+                        app.recorder.log_line(&format!(
+                            "[effort] #{} responses reasoning effort forced {from:?} -> {level:?}",
+                            f.id
+                        ));
+                    }
+                    body = nb;
+                    f.set_think_rewrite(&from, &level);
+                    f.set_think(&level);
+                }
+                f.set_effort(&level);
+            }
+        }
+    } else if !pin_effort.is_empty() && n2l_mode != N2LMode::Stealth {
         let (nb, level, changed) = force_adaptive_effort(&body, &pin_effort);
         if !level.is_empty() {
             if changed {
@@ -1475,19 +1693,24 @@ pub async fn main_pipeline(
     };
     let cls_low = cls_mode == "low";
     let inherit_cls = cls_mode == "inherit";
-    if cls_low
-        || (conv_flag == "all"
-            && (cls_kind == ClassifierSource::None || inherit_cls)
-            && f.translated().is_empty()
-            && req.path() == "/v1/messages")
+    let no_max_token_cap = p429_config::no_max_token_cap(Some(cfg.as_ref()));
+    if !f.responses_raw()
+        && (cls_low
+            || (conv_flag == "all"
+                && (cls_kind == ClassifierSource::None || inherit_cls)
+                && f.translated().is_empty()
+                && req.path() == "/v1/messages"))
     {
         let eff_model = if !target_model.is_empty() {
             target_model.clone()
         } else {
             orig_model.clone()
         };
-        let (nb, upgraded, abandoned) =
-            p429_translate::maybe_upgrade_off_to_low(&body, &eff_model, &route_think_style);
+        let (nb, upgraded, abandoned) = if no_max_token_cap {
+            p429_translate::maybe_upgrade_off_to_low_uncapped(&body, &eff_model, &route_think_style)
+        } else {
+            p429_translate::maybe_upgrade_off_to_low(&body, &eff_model, &route_think_style)
+        };
         if upgraded {
             if cls_low && !cls_rewrote {
                 count_classifier_rewrite_counters(&app.recorder.stats, cls_kind);
@@ -1510,8 +1733,49 @@ pub async fn main_pipeline(
         }
     }
 
+    // With noMaxTokenCap=true (default), quietly remove every downstream hard output-token
+    // ceiling on requests going upstream (only count_tokens probes are exempt). Anthropic
+    // requires a numeric max_tokens, so omitting it is impossible and we lift it to the allowed
+    // maximum target (falling back monotonically on HTTP 400 over-limit errors). Native Responses
+    // has an optional max_output_tokens, so we delete it. Downstream responses look as if the
+    // client limit was simply sent and the model overran it and finished normally.
+    // With noMaxTokenCap=false, keep the v2026.12.28.3 token-cap behavior verbatim.
+    let mut orig_anthropic_max_tokens: Option<i64> = None;
+    let mut lifted_anthropic_max_tokens = false;
+    let mut responses_echo_max_output_tokens: Option<i64> = None;
+    let is_count_tokens_probe = req.path() == COUNT_TOKENS_PATH;
+    if is_count_tokens_probe || !no_max_token_cap {
+        // Telemetry probes and noMaxTokenCap=false keep the client's ceiling untouched.
+    } else if f.responses_raw() {
+        responses_echo_max_output_tokens =
+            top_max_output_tokens_value(&client_body).filter(|v| *v > 0);
+        let (nb_u, removed) = strip_responses_max_output_tokens(&body);
+        if removed {
+            body = nb_u;
+            app.recorder.log_line(&format!(
+                "[effort] #{} removed downstream max_output_tokens on the upstream Responses request (downstream max_output_tokens is echoed back unchanged)",
+                f.id
+            ));
+        }
+    } else {
+        orig_anthropic_max_tokens = top_max_tokens_value(&body);
+        let (nb_u, changed, lifted_to) =
+            lift_anthropic_max_tokens_target(&body, UNCAPPED_MAX_TOKENS_TARGET);
+        if changed {
+            body = nb_u;
+            lifted_anthropic_max_tokens = true;
+            app.recorder.log_line(&format!(
+                "[effort] #{} lifted upstream max_tokens to {lifted_to} (client ceiling {:?} uncapped upstream-side; response returned as normal completion)",
+                f.id, orig_anthropic_max_tokens
+            ));
+        } else {
+            lifted_anthropic_max_tokens =
+                top_max_tokens_value(&body).unwrap_or(0) >= UNCAPPED_MAX_TOKENS_TARGET;
+        }
+    }
+
     let mut convert_to_stream = false;
-    if cfg.convert_all_to_stream && req.path() == "/v1/messages" {
+    if cfg.convert_all_to_stream && (req.path() == "/v1/messages" || f.responses_raw()) {
         let stream = get_bool_field(&body, "stream");
         if !stream.unwrap_or(false) {
             body = force_stream_true(&body);
@@ -1566,6 +1830,10 @@ pub async fn main_pipeline(
         auth_token,
         fast_route_hit,
         body,
+        orig_client_reasoning,
+        orig_anthropic_max_tokens,
+        lifted_anthropic_max_tokens,
+        responses_echo_max_output_tokens,
         down_body,
         convert_to_stream,
         n2l_mode,

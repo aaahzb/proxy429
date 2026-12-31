@@ -31,6 +31,26 @@ pub fn maybe_upgrade_off_to_low(
     eff_model: &str,
     think_style: &str,
 ) -> (Vec<u8>, bool, bool) {
+    maybe_upgrade_off_to_low_impl(body, eff_model, think_style, false)
+}
+
+/// Same off->low upgrade for live routing where a tiny downstream `max_tokens` must not
+/// abandon the upgrade: the downstream ceiling is lifted separately on the upstream body,
+/// so the low budget is never halved into nothing and never skipped.
+pub fn maybe_upgrade_off_to_low_uncapped(
+    body: &[u8],
+    eff_model: &str,
+    think_style: &str,
+) -> (Vec<u8>, bool, bool) {
+    maybe_upgrade_off_to_low_impl(body, eff_model, think_style, true)
+}
+
+fn maybe_upgrade_off_to_low_impl(
+    body: &[u8],
+    eff_model: &str,
+    think_style: &str,
+    uncap: bool,
+) -> (Vec<u8>, bool, bool) {
     let Some(spans) = locate_top_fields(body) else {
         return (body.to_vec(), false, false);
     };
@@ -67,8 +87,9 @@ pub fn maybe_upgrade_off_to_low(
         "budget" => adaptive_shape = false,
         _ => {}
     }
+    let budget_ceiling_tokens = if uncap { 0 } else { max_tokens };
     let (thinking_json, output_config_json): (Vec<u8>, Option<Vec<u8>>) = if adaptive_shape {
-        if max_tokens > 0 && max_tokens < 2 * LOW_BUDGET_FLOOR {
+        if !uncap && max_tokens > 0 && max_tokens < 2 * LOW_BUDGET_FLOOR {
             return (body.to_vec(), false, true);
         }
         (
@@ -76,7 +97,7 @@ pub fn maybe_upgrade_off_to_low(
             Some(br#"{"effort":"low"}"#.to_vec()),
         )
     } else {
-        let (b, ok) = low_thinking_budget(max_tokens);
+        let (b, ok) = low_thinking_budget(budget_ceiling_tokens);
         if !ok {
             return (body.to_vec(), false, true);
         }

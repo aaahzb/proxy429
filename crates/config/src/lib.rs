@@ -40,7 +40,8 @@ pub use classifier::{
 };
 pub use classifier::{ClassifierCC, ClassifierCodex, ClassifierGrok, ClassifierNone};
 pub use effective::{
-    allow_no_think_block4_anthropic, effective_search_guard, resolve_search_behavior,
+    allow_no_think_block4_anthropic, effective_search_guard, no_max_token_cap,
+    resolve_search_behavior,
 };
 pub use lazy_apply::{
     apply_lazy_apply_connections, effective_convert_off2low, effective_direct_search_settings,

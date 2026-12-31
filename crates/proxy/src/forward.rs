@@ -1492,3 +1492,262 @@ async fn collect_stream_to_json_impl(
     stats.add_active(-1);
     (true, acc.last_output, out)
 }
+
+pub async fn collect_responses_stream_to_json(
+    reader: &mut StreamLineReader,
+    head: &[u8],
+    f: &Flight,
+    stats: &LiveStats,
+) -> (bool, i64, Vec<u8>) {
+    collect_responses_stream_to_json_impl(reader, head, f, stats, 200, None).await
+}
+
+pub async fn collect_responses_stream_to_json_with_status(
+    reader: &mut StreamLineReader,
+    head: &[u8],
+    f: &Flight,
+    stats: &LiveStats,
+    status: u16,
+) -> (bool, i64, Vec<u8>) {
+    collect_responses_stream_to_json_impl(reader, head, f, stats, status, None).await
+}
+
+pub async fn collect_responses_stream_to_json_with_cancel(
+    reader: &mut StreamLineReader,
+    head: &[u8],
+    f: &Flight,
+    stats: &LiveStats,
+    status: u16,
+    up_cancel: &CancellationToken,
+) -> (bool, i64, Vec<u8>) {
+    collect_responses_stream_to_json_impl(reader, head, f, stats, status, Some(up_cancel)).await
+}
+
+fn collect_responses_note_model(f: &Flight, r: &Map<String, Value>) {
+    let model = r.get("model").and_then(|v| v.as_str()).unwrap_or("");
+    if !model.is_empty() && f.with_inner(|i| i.upstream_model.is_empty()) {
+        f.set_upstream_model(model);
+    }
+}
+
+#[derive(Default)]
+struct ResponsesCollectState {
+    resp_obj: Option<Map<String, Value>>,
+    added_items: BTreeMap<i64, Value>,
+    done_items: BTreeMap<i64, Value>,
+    resp_tools: HashMap<String, String>,
+    acc: UsageAccumulator,
+    complete: bool,
+    failed: bool,
+}
+
+fn collect_responses_handle_line(
+    line: &[u8],
+    f: &Flight,
+    stats: &LiveStats,
+    st: &mut ResponsesCollectState,
+) {
+    f.bytes.fetch_add(line.len() as i64, Ordering::SeqCst);
+    f.append_content(line);
+    parse_responses_stream_stats(stats, line, &mut st.acc);
+    f.note_live_usage(
+        st.acc.last_input,
+        st.acc.last_cache_read,
+        st.acc.last_cache_creation,
+        st.acc.last_output,
+        st.acc.saw_delta_usage,
+    );
+    if let Some((item_id, name)) = parse_responses_tool_start(line) {
+        f.note_tool_call(&name);
+        st.resp_tools.insert(item_id, name);
+    }
+    if let Some((item_id, empty)) = parse_responses_tool_done(line) {
+        if let Some(name) = st.resp_tools.remove(&item_id) {
+            if !name.is_empty() && empty {
+                f.note_tool_call_empty(&name);
+            }
+        }
+    }
+    let s = trim_crlf_right(line);
+    if !s.starts_with(b"data:") {
+        return;
+    }
+    let payload = trim_space_slice(&s[5..]);
+    if payload.is_empty() || payload == b"[DONE]" {
+        return;
+    }
+    let Some(ev_val) = p429_jsonutil::parse_go_value(payload) else {
+        return;
+    };
+    let Some(ev) = ev_val.as_object() else {
+        return;
+    };
+    let ev_type = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    match ev_type {
+        "response.created" | "response.in_progress" => {
+            if let Some(r) = ev.get("response").and_then(|r| r.as_object()) {
+                if st.resp_obj.is_none() {
+                    st.resp_obj = Some(r.clone());
+                }
+                collect_responses_note_model(f, r);
+            }
+        }
+        "response.output_item.added" => {
+            if let Some(item) = ev.get("item").and_then(|i| i.as_object()) {
+                st.added_items.insert(
+                    to_int64_opt(ev, "output_index"),
+                    Value::Object(item.clone()),
+                );
+            }
+        }
+        "response.output_item.done" => {
+            if let Some(item) = ev.get("item").and_then(|i| i.as_object()) {
+                st.done_items.insert(
+                    to_int64_opt(ev, "output_index"),
+                    Value::Object(item.clone()),
+                );
+            }
+        }
+        "response.completed" | "response.incomplete" => {
+            if !st.failed {
+                if let Some(r) = ev.get("response").and_then(|r| r.as_object()) {
+                    st.resp_obj = Some(r.clone());
+                    collect_responses_note_model(f, r);
+                }
+                st.complete = true;
+            }
+        }
+        "response.failed" => {
+            if let Some(r) = ev.get("response").and_then(|r| r.as_object()) {
+                st.resp_obj = Some(r.clone());
+            }
+            st.failed = true;
+        }
+        _ => {}
+    }
+}
+
+async fn collect_responses_stream_to_json_impl(
+    reader: &mut StreamLineReader,
+    head: &[u8],
+    f: &Flight,
+    stats: &LiveStats,
+    status: u16,
+    up_cancel: Option<&CancellationToken>,
+) -> (bool, i64, Vec<u8>) {
+    f.reset_live_usage();
+    f.phase.store(1, Ordering::SeqCst);
+    f.set_status(status);
+    f.set_stage(p429_recorder::STAGE_FORWARD);
+    stats.add_active(1);
+
+    let mut st = ResponsesCollectState::default();
+
+    if !head.is_empty() {
+        for line in head.split_inclusive(|&c| c == b'\n') {
+            if line.is_empty() {
+                continue;
+            }
+            collect_responses_handle_line(line, f, stats, &mut st);
+        }
+    }
+    loop {
+        if st.complete || st.failed {
+            break;
+        }
+        let next_line = match up_cancel {
+            Some(tok) => read_line_cancellable(reader, tok).await.0,
+            None => reader.read_line().await.unwrap_or_default(),
+        };
+        match next_line {
+            Some(line) => {
+                if !line.is_empty() {
+                    collect_responses_handle_line(&line, f, stats, &mut st);
+                }
+            }
+            None => break,
+        }
+    }
+    let acc = st.acc;
+    if !st.complete || st.failed {
+        rollback_usage_stats(
+            stats,
+            acc.last_input,
+            acc.last_cache_read,
+            acc.last_cache_creation,
+            acc.last_output,
+        );
+        log::info!(
+            "[streamify] #{} upstream responses stream incomplete (no response.completed); nothing written to client, whole request retried",
+            f.id
+        );
+        stats.add_active(-1);
+        return (false, acc.last_output, Vec::new());
+    }
+
+    let mut resp = st.resp_obj.unwrap_or_default();
+    let terminal_has_items = resp
+        .get("output")
+        .and_then(|v| v.as_array())
+        .map(|arr| !arr.is_empty())
+        .unwrap_or(false);
+    if !terminal_has_items && (!st.done_items.is_empty() || !st.added_items.is_empty()) {
+        let mut merged: BTreeMap<i64, Value> = st.added_items;
+        for (idx, item) in st.done_items {
+            merged.insert(idx, item);
+        }
+        resp.insert(
+            "output".into(),
+            Value::Array(merged.into_values().collect()),
+        );
+    } else if !resp.contains_key("output") {
+        resp.insert("output".into(), Value::Array(Vec::new()));
+    }
+
+    let (orig_model, target_model, upstream_model) = f.with_inner(|i| {
+        (
+            i.orig_model.clone(),
+            i.target_model.clone(),
+            i.upstream_model.clone(),
+        )
+    });
+    if !target_model.is_empty() && target_model != orig_model {
+        resp.insert("model".into(), Value::String(orig_model.clone()));
+        if !upstream_model.is_empty() && !f.model_logged.swap(true, Ordering::SeqCst) {
+            log::info!(
+                "[rewrite] #{} response stream model rewritten back {} -> {}",
+                f.id,
+                upstream_model,
+                orig_model
+            );
+        }
+    }
+    let out = p429_jsonutil::to_go_json_vec(&Value::Object(resp));
+
+    f.set_usage_totals(
+        acc.last_input,
+        acc.last_cache_read,
+        acc.last_cache_creation,
+        acc.last_output,
+    );
+    stats.add_model_usage(
+        &f.real_model(),
+        acc.last_input,
+        acc.last_cache_read,
+        acc.last_cache_creation,
+        acc.last_output,
+    );
+    log::info!(
+        "[done] #{} response status {} size {} cache-hit {}",
+        f.id,
+        f.status(),
+        p429_recorder::human_bytes(f.bytes.load(Ordering::SeqCst)),
+        p429_recorder::cache_hit_rate(acc.last_cache_read, acc.last_input, acc.last_cache_creation)
+    );
+
+    f.bytes.fetch_add(out.len() as i64, Ordering::SeqCst);
+    f.append_content_down(&out);
+    f.delivered.store(true, Ordering::SeqCst);
+    stats.add_active(-1);
+    (true, acc.last_output, out)
+}

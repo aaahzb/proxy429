@@ -188,6 +188,7 @@ pub struct AnthToRespStream {
     pub seq: i64,
     pub search_used: bool,
     pub search_sources: usize,
+    pub max_output_tokens_echo: Option<i64>,
 }
 
 impl Default for AnthToRespStream {
@@ -220,6 +221,7 @@ impl AnthToRespStream {
             seq: 0,
             search_used: false,
             search_sources: 0,
+            max_output_tokens_echo: None,
         }
     }
 
@@ -280,6 +282,9 @@ impl AnthToRespStream {
         .clone();
         if let Some(r) = &self.reasoning {
             skeleton.insert("reasoning".to_string(), Value::Object(r.clone()));
+        }
+        if let Some(v) = self.max_output_tokens_echo {
+            skeleton.insert("max_output_tokens".to_string(), Value::from(v));
         }
         skeleton
     }
@@ -1037,6 +1042,9 @@ impl AnthToRespStream {
                 json!({"reason": incomplete_reason}),
             );
         }
+        if let Some(v) = self.max_output_tokens_echo {
+            result.insert("max_output_tokens".to_string(), Value::from(v));
+        }
         result
     }
 }
@@ -1058,6 +1066,7 @@ pub struct TranslatingWriter {
     pub guard_text: String,
     pub guard_on_hit: Option<Arc<dyn Fn(usize) + Send + Sync>>,
     pub ctrl: Option<Arc<ResponseControl>>,
+    pub echo_max_output_tokens: Option<i64>,
     last_applied_triple: Option<(String, String, String)>,
     last_applied_effort: Option<Option<String>>,
     guard_applied_from_ctrl: bool,
@@ -1082,6 +1091,7 @@ impl TranslatingWriter {
             guard_text: String::new(),
             guard_on_hit: None,
             ctrl: None,
+            echo_max_output_tokens: None,
             last_applied_triple: None,
             last_applied_effort: None,
             guard_applied_from_ctrl: false,
@@ -1165,6 +1175,8 @@ impl TranslatingWriter {
             }
         }
         if ctrl.supports_resp_hooks() {
+            self.echo_max_output_tokens = ctrl.peek_max_output_tokens_echo();
+            self.conv.max_output_tokens_echo = self.echo_max_output_tokens;
             if let Some((url, api, model)) = ctrl.peek_triple() {
                 let next_t = (url.clone(), api.clone(), model.clone());
                 if self.last_applied_triple.as_ref() != Some(&next_t) {
@@ -1428,6 +1440,9 @@ impl TranslatingWriter {
         if let Some(r) = &self.conv.reasoning {
             resp_obj.insert("reasoning".to_string(), Value::Object(r.clone()));
         }
+        if let Some(v) = self.echo_max_output_tokens {
+            resp_obj.insert("max_output_tokens".to_string(), Value::from(v));
+        }
         if !self.client_stream {
             let orig = to_go_vec(&Value::Object(resp_obj.clone()), true);
             let (used, sources) = anthropic_search_evidence(&msg);
@@ -1453,6 +1468,9 @@ impl TranslatingWriter {
         .clone();
         if let Some(r) = &self.conv.reasoning {
             created.insert("reasoning".to_string(), Value::Object(r.clone()));
+        }
+        if let Some(v) = self.echo_max_output_tokens {
+            created.insert("max_output_tokens".to_string(), Value::from(v));
         }
         let ev_created = self.conv.event(
             "response.created",

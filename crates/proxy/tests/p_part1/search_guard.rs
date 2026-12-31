@@ -280,11 +280,13 @@ async fn test_search_guard_marker_body_byte_identical() {
         "route upstream should receive one POST, got {}",
         bodies.len()
     );
+    let want_up =
+        SEARCH_SUBAGENT_REQ.replacen(r#""max_tokens":32000"#, r#""max_tokens":131072"#, 1);
     assert_eq!(
         bodies[0].as_slice(),
-        SEARCH_SUBAGENT_REQ.as_bytes(),
-        "armed request body must be byte-identical to the client body\nclient:   {}\nupstream: {}",
-        SEARCH_SUBAGENT_REQ,
+        want_up.as_bytes(),
+        "armed request body keeps all fields except the unconditional upstream max_tokens lift\nwant:     {}\nupstream: {}",
+        want_up,
         String::from_utf8_lossy(&bodies[0])
     );
 }

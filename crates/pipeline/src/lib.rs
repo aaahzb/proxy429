@@ -211,6 +211,7 @@ pub struct RespCtrlState {
     pub triple: Option<(String, String, String)>,
     pub reasoning_effort_override: Option<Option<String>>,
     pub guard: Option<SearchGuardCfg>,
+    pub max_output_tokens_echo: Option<i64>,
 }
 
 impl fmt::Debug for RespCtrlState {
@@ -220,6 +221,7 @@ impl fmt::Debug for RespCtrlState {
             .field("triple", &self.triple)
             .field("reasoning_effort_override", &self.reasoning_effort_override)
             .field("guard", &self.guard)
+            .field("max_output_tokens_echo", &self.max_output_tokens_echo)
             .finish()
     }
 }
@@ -295,6 +297,16 @@ impl ResponseControl {
 
     pub fn peek_reasoning_effort(&self) -> Option<Option<String>> {
         self.inner.lock().reasoning_effort_override.clone()
+    }
+
+    pub fn set_max_output_tokens_echo(&self, val: i64) {
+        if self.supports_resp_hooks() && val > 0 {
+            self.inner.lock().max_output_tokens_echo = Some(val);
+        }
+    }
+
+    pub fn peek_max_output_tokens_echo(&self) -> Option<i64> {
+        self.inner.lock().max_output_tokens_echo
     }
 
     pub fn arm_search_guard(

@@ -46,6 +46,7 @@ const CONFIG_TAGS: &[&str] = &[
     "responses_listen",
     "allowNoThinkBlock4Anthropic",
     "keepMidConversationDeveloper",
+    "noMaxTokenCap",
 ];
 
 const ROUTE_TAGS: &[&str] = &[
@@ -2562,6 +2563,14 @@ fn extra_routes_helpers_and_search_behavior() {
     assert!(allow_no_think_block4_anthropic(Some(&c)));
     c.allow_no_think_block4_anthropic = Some(false);
     assert!(!allow_no_think_block4_anthropic(Some(&c)));
+    c.allow_no_think_block4_anthropic = None;
+
+    // no_max_token_cap nil/unset -> true, explicit false -> false.
+    assert!(no_max_token_cap(None));
+    assert_eq!(c.no_max_token_cap, None);
+    assert!(no_max_token_cap(Some(&c)));
+    c.no_max_token_cap = Some(false);
+    assert!(!no_max_token_cap(Some(&c)));
 
     // ClassifierSource discriminants and constants.
     assert_eq!(ClassifierSource::None as i32, CLASSIFIER_NONE);
@@ -2572,6 +2581,67 @@ fn extra_routes_helpers_and_search_behavior() {
     assert_eq!(ClassifierCC, ClassifierSource::Cc);
     assert_eq!(ClassifierCodex, ClassifierSource::Codex);
     assert_eq!(ClassifierGrok, ClassifierSource::Grok);
+}
+
+#[test]
+fn test_no_max_token_cap_config_key_contract() {
+    for (raw, want_field, want_eff) in [
+        (r#"{"upstream":"http://u"}"#, None, true),
+        (
+            r#"{"upstream":"http://u","noMaxTokenCap":null}"#,
+            None,
+            true,
+        ),
+        (
+            r#"{"upstream":"http://u","noMaxTokenCap":true}"#,
+            Some(true),
+            true,
+        ),
+        (
+            r#"{"upstream":"http://u","noMaxTokenCap":false}"#,
+            Some(false),
+            false,
+        ),
+        (
+            r#"{"upstream":"http://u","NoMaxTokenCap":false}"#,
+            Some(false),
+            false,
+        ),
+    ] {
+        let c = parse_config(raw.as_bytes()).expect("parse_config").0;
+        assert_eq!(c.no_max_token_cap, want_field, "field for {raw}");
+        assert_eq!(no_max_token_cap(Some(&c)), want_eff, "effective for {raw}");
+        let c2: Config = serde_json::from_str(raw).expect("serde decode");
+        assert_eq!(c2.no_max_token_cap, want_field, "serde field for {raw}");
+        let ser = serde_json::to_string(&c).expect("serialize");
+        if let Some(v) = want_field {
+            assert!(
+                ser.contains(&format!("\"noMaxTokenCap\":{v}")),
+                "serialized tag for {v}: {ser}"
+            );
+        } else {
+            assert!(
+                !ser.contains("noMaxTokenCap"),
+                "omitempty omits None: {ser}"
+            );
+        }
+    }
+    for bad in [
+        r#"{"noMaxTokenCap":"false"}"#,
+        r#"{"noMaxTokenCap":0}"#,
+        r#"{"noMaxTokenCap":"off"}"#,
+    ] {
+        assert!(parse_config(bad.as_bytes()).is_err(), "must reject {bad}");
+        assert!(
+            serde_json::from_str::<Config>(bad).is_err(),
+            "serde rejects {bad}"
+        );
+    }
+    let ex: Value = serde_json::from_slice(CONFIG_EXAMPLE_BYTES).unwrap();
+    assert_eq!(ex.get("noMaxTokenCap"), Some(&serde_json::json!(true)));
+    assert!(no_max_token_cap(Some(
+        &parse_config(CONFIG_EXAMPLE_BYTES).unwrap().0
+    )));
 }
 
 #[test]

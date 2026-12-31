@@ -123,3 +123,100 @@ async fn test_codex_alpha_search_without_thinking_config() {
         "unconfigured alpha turn must not receive a search thinking level: {upstream}"
     );
 }
+
+#[tokio::test]
+async fn test_codex_alpha_search_web_run_token_budget_uncapped_by_claude_search_thinking() {
+    let rig = ProxyRig::new();
+
+    for budget in [1024i64, 2500, 10000] {
+        let mut v: Value = serde_json::from_str(ALPHA_SEARCH_REQ_WITH_HISTORY).unwrap();
+        v["max_output_tokens"] = json!(budget);
+        let client_body = v.to_string();
+
+        let cfg_pinned = Config {
+            max_retries: 0,
+            total_budget_s: 10.0,
+            routes: vec![RouteRule {
+                pattern: "gpt-5*".into(),
+                model: "deepseek-flash".into(),
+                claude_search_thinking: "max".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let (up_body, out, _recent) = run_alpha_search_lane(&rig, &cfg_pinned, &client_body).await;
+        assert!(
+            out.contains("https://example.com/a"),
+            "alpha search failed: {out}"
+        );
+        let up: Value = serde_json::from_str(&up_body).unwrap();
+        assert_eq!(up["output_config"]["effort"], json!("max"), "up={up}");
+        assert_eq!(
+            up["max_tokens"],
+            json!(131072),
+            "claudeSearchThinking must lift web.run's truncation budget {budget} to 131072: {up}"
+        );
+        assert!(
+            !out.contains("max_output_tokens"),
+            "SearchResponse returned to web.run must not leak internal max_output_tokens: {out}"
+        );
+
+        let cfg_unpinned = Config {
+            max_retries: 0,
+            total_budget_s: 10.0,
+            routes: vec![RouteRule {
+                pattern: "gpt-5*".into(),
+                model: "deepseek-flash".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let (up_body_np, _out_np, _r_np) =
+            run_alpha_search_lane(&rig, &cfg_unpinned, &client_body).await;
+        let up_np: Value = serde_json::from_str(&up_body_np).unwrap();
+        assert_eq!(
+            up_np["max_tokens"],
+            json!(131072),
+            "hard cap is removed unconditionally on upstream requests even with reasoning=None and no claudeSearchThinking: {up_np}"
+        );
+        assert!(
+            up_np.get("thinking").is_none(),
+            "without claudeSearchThinking no thinking shape is added when reasoning is absent: {up_np}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_codex_alpha_search_no_max_token_cap_false_restores_legacy_cap() {
+    let rig = ProxyRig::new();
+    for budget in [1024i64, 10000] {
+        let mut v: Value = serde_json::from_str(ALPHA_SEARCH_REQ_WITH_HISTORY).unwrap();
+        v["max_output_tokens"] = json!(budget);
+        let client_body = v.to_string();
+
+        let cfg_legacy = Config {
+            max_retries: 0,
+            total_budget_s: 10.0,
+            no_max_token_cap: Some(false),
+            routes: vec![RouteRule {
+                pattern: "gpt-5*".into(),
+                model: "deepseek-flash".into(),
+                claude_search_thinking: "max".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let (up_body, _out, _r) = run_alpha_search_lane(&rig, &cfg_legacy, &client_body).await;
+        let up: Value = serde_json::from_str(&up_body).unwrap();
+        assert_eq!(
+            up["max_tokens"],
+            json!(budget),
+            "noMaxTokenCap=false restores v2026.12.28.3 forwarding of web.run budget: {up}"
+        );
+        assert_eq!(
+            up["output_config"]["effort"],
+            json!("max"),
+            "claudeSearchThinking still applies when cap switch is false: {up}"
+        );
+    }
+}

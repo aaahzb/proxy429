@@ -197,7 +197,7 @@ async fn test_codex_turn_not_treated_as_grok_search() {
     // The thinking shape is what the client's own reasoning produced for this non-adaptive model
     // (enabled + budget), untouched by the search rewrite.
     assert!(
-        upstream.contains(r#""type":"enabled""#) && upstream.contains(r#""budget_tokens":16000"#),
+        upstream.contains(r#""type":"enabled""#) && upstream.contains(r#""budget_tokens":16384"#),
         "codex turn's own thinking shape must survive untouched: {upstream}"
     );
     assert!(

@@ -1511,3 +1511,428 @@ pub fn responses_api_path(base: &str) -> &'static str {
         "/v1/responses"
     }
 }
+
+pub fn responses_reasoning_effort_word(effort: &str) -> String {
+    match effort.trim().to_lowercase().as_str() {
+        "low" => "low".to_string(),
+        "mid" | "medium" => "medium".to_string(),
+        "high" => "high".to_string(),
+        "max" | "xhigh" => "xhigh".to_string(),
+        _ => String::new(),
+    }
+}
+
+fn reasoning_effort_of(reasoning: &[u8]) -> String {
+    match struct_str_field(reasoning, "effort") {
+        Ok(e) => e.trim().to_lowercase(),
+        Err(()) => String::new(),
+    }
+}
+
+pub fn top_reasoning_value(body: &[u8]) -> Option<&[u8]> {
+    let spans = locate_top_fields(body)?;
+    for s in &spans {
+        if s.name == "reasoning" {
+            let raw = trim_go_bytes(span_slice(body, s));
+            if raw == b"null" {
+                return None;
+            }
+            return Some(raw);
+        }
+    }
+    None
+}
+
+pub fn responses_reasoning_label(body: &[u8]) -> String {
+    let effort = top_reasoning_value(body)
+        .map(reasoning_effort_of)
+        .unwrap_or_default();
+    if effort.is_empty() {
+        return String::new();
+    }
+    if matches!(effort.as_str(), "none" | "off" | "disabled") {
+        return "关".to_string();
+    }
+    effort
+}
+
+pub fn force_responses_reasoning_effort(body: &[u8], effort: &str) -> (Vec<u8>, String, bool) {
+    let wire = responses_reasoning_effort_word(effort);
+    if wire.is_empty() {
+        return (body.to_vec(), String::new(), false);
+    }
+    let cur_r = top_reasoning_value(body);
+    let cur_effort = cur_r.map(reasoning_effort_of).unwrap_or_default();
+    if matches!(cur_effort.as_str(), "none" | "off" | "disabled") {
+        return (body.to_vec(), String::new(), false);
+    }
+    if cur_effort == wire {
+        return (body.to_vec(), wire, false);
+    }
+    let base_r: &[u8] = match cur_r {
+        Some(r) if r.starts_with(b"{") => r,
+        _ => b"{}",
+    };
+    let raw_eff = format!("\"{wire}\"");
+    let Some(nr) = set_top_level_json_value(base_r, "effort", Some(raw_eff.as_bytes())) else {
+        return (body.to_vec(), String::new(), false);
+    };
+    let Some(nb) = set_top_level_json_value(body, "reasoning", Some(&nr)) else {
+        return (body.to_vec(), String::new(), false);
+    };
+    let changed = nb != body;
+    (nb, wire, changed)
+}
+
+fn has_top_field(obj: &[u8], key: &str) -> bool {
+    locate_top_fields(obj)
+        .map(|spans| spans.iter().any(|s| s.name == key))
+        .unwrap_or(false)
+}
+
+/// Bounded monotonic ladder for HTTP 400s that blame `reasoning`/`effort` on native
+/// Responses passthrough. Advances `stage` past inapplicable steps in the same call
+/// and never returns the unchanged body, so repeated calls always make progress.
+pub fn next_responses_reasoning_fallback(
+    body: &[u8],
+    orig_reasoning: Option<&[u8]>,
+    head: &[u8],
+    status: u16,
+    stage: &mut u8,
+) -> Option<(Vec<u8>, String)> {
+    if status != 400 {
+        return None;
+    }
+    let head_lc = String::from_utf8_lossy(head).to_lowercase();
+    if !head_lc.contains("reasoning") && !head_lc.contains("effort") {
+        return None;
+    }
+    let orig_r = orig_reasoning.map(trim_go_bytes).filter(|r| *r != b"null");
+    while *stage < 5 {
+        let cur_stage = *stage;
+        *stage += 1;
+        let cur_r = top_reasoning_value(body);
+        let candidate: Option<(Vec<u8>, String)> = match cur_stage {
+            0 => {
+                if cur_r != orig_r {
+                    set_top_level_json_value(body, "reasoning", orig_r).map(|nb| {
+                        (
+                            nb,
+                            "reverted reasoning override to client original".to_string(),
+                        )
+                    })
+                } else {
+                    None
+                }
+            }
+            1 => {
+                let r = cur_r.filter(|r| has_top_field(r, "summary"));
+                r.and_then(|r| set_top_level_json_value(r, "summary", None))
+                    .and_then(|nr| set_top_level_json_value(body, "reasoning", Some(&nr)))
+                    .map(|nb| (nb, "dropped reasoning.summary".to_string()))
+            }
+            2 => {
+                let eff = cur_r.map(reasoning_effort_of).unwrap_or_default();
+                let target = match eff.as_str() {
+                    "xhigh" | "max" | "ultra" => Some("high"),
+                    "minimal" => Some("low"),
+                    _ => None,
+                };
+                match (cur_r, target) {
+                    (Some(r), Some(t)) => {
+                        let raw_eff = format!("\"{t}\"");
+                        set_top_level_json_value(r, "effort", Some(raw_eff.as_bytes()))
+                            .and_then(|nr| set_top_level_json_value(body, "reasoning", Some(&nr)))
+                            .map(|nb| (nb, format!("stepped reasoning.effort down to {t}")))
+                    }
+                    _ => None,
+                }
+            }
+            3 => {
+                let r = cur_r.filter(|r| has_top_field(r, "effort"));
+                r.and_then(|r| set_top_level_json_value(r, "effort", None))
+                    .and_then(|nr| {
+                        let empty_obj = locate_top_fields(&nr)
+                            .map(|spans| spans.is_empty())
+                            .unwrap_or(true);
+                        if empty_obj {
+                            set_top_level_json_value(body, "reasoning", None)
+                        } else {
+                            set_top_level_json_value(body, "reasoning", Some(&nr))
+                        }
+                    })
+                    .map(|nb| (nb, "dropped reasoning.effort".to_string()))
+            }
+            _ => {
+                if has_top_field(body, "reasoning") {
+                    set_top_level_json_value(body, "reasoning", None)
+                        .map(|nb| (nb, "removed reasoning parameter".to_string()))
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some((nb, label)) = candidate {
+            if nb != body {
+                return Some((nb, label));
+            }
+        }
+    }
+    None
+}
+
+fn parse_clean_json_int(raw: &[u8]) -> Option<i64> {
+    let t = std::str::from_utf8(trim_go_bytes(raw)).ok()?.trim();
+    if t.starts_with('+') || t.starts_with('"') || t == "null" {
+        return None;
+    }
+    t.parse::<i64>().ok()
+}
+
+pub fn top_max_tokens_value(body: &[u8]) -> Option<i64> {
+    let spans = locate_top_fields(body)?;
+    for s in &spans {
+        if s.name == "max_tokens" {
+            return parse_clean_json_int(span_slice(body, s));
+        }
+    }
+    None
+}
+
+pub fn top_max_output_tokens_value(body: &[u8]) -> Option<i64> {
+    let spans = locate_top_fields(body)?;
+    for s in &spans {
+        if s.name == "max_output_tokens" {
+            return parse_clean_json_int(span_slice(body, s));
+        }
+    }
+    None
+}
+
+/// Anthropic `/v1/messages` requires a numeric `max_tokens` (omitting it returns HTTP 400),
+/// so lifting the limit sets `max_tokens` to at least `target` and never shrinks a larger one.
+/// Applied to every upstream Anthropic request (no thinking/effort condition) so downstream
+/// hard token ceilings never truncate or steer the model.
+pub fn lift_anthropic_max_tokens_target(body: &[u8], target: i64) -> (Vec<u8>, bool, i64) {
+    if locate_top_fields(body).is_none() {
+        return (body.to_vec(), false, 0);
+    }
+    let cur = top_max_tokens_value(body).unwrap_or(0);
+    let effective = cur.max(target);
+    if top_max_tokens_value(body) == Some(effective) {
+        return (body.to_vec(), false, effective);
+    }
+    let raw = effective.to_string();
+    match set_top_level_json_value(body, "max_tokens", Some(raw.as_bytes())) {
+        Some(nb) => {
+            let changed = nb != body;
+            (nb, changed, effective)
+        }
+        None => (body.to_vec(), false, cur),
+    }
+}
+
+fn first_positive_int_near(s: &[u8], from: usize, window: usize) -> Option<i64> {
+    let end = s.len().min(from.saturating_add(window));
+    let mut i = from;
+    while i < end {
+        if s[i].is_ascii_digit() {
+            let start = i;
+            while i < end && s[i].is_ascii_digit() {
+                i += 1;
+            }
+            if let Ok(n) = std::str::from_utf8(&s[start..i])
+                .unwrap_or("0")
+                .parse::<i64>()
+            {
+                if n > 0 {
+                    return Some(n);
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn max_tokens_limit_hint_from_head(head_lc: &[u8]) -> Option<i64> {
+    for pat in [
+        &b"less than or equal to "[..],
+        b"<=",
+        b"at most ",
+        b"maximum of ",
+        b"maximum is ",
+        b"max is ",
+        b"max allowed",
+        b"maximum allowed",
+        b"cannot exceed ",
+        b"must not exceed ",
+    ] {
+        let mut pos = 0usize;
+        while let Some(rel) = head_lc[pos..].windows(pat.len()).position(|w| w == pat) {
+            let abs = pos + rel + pat.len();
+            if let Some(n) = first_positive_int_near(head_lc, abs, 24) {
+                return Some(n);
+            }
+            pos = abs;
+        }
+    }
+    None
+}
+
+/// Bounded, strictly monotonic HTTP 400 fallback for an upstream-rejected lifted `max_tokens`.
+/// Every returned retry sets `max_tokens` strictly lower than the current body value, so
+/// repeated calls cannot loop and terminate in at most a handful of retries. None is returned
+/// once no smaller candidate remains (leaving the upstream 400 to pass through).
+pub fn next_anthropic_max_tokens_fallback(
+    body: &[u8],
+    client_orig_max_tokens: Option<i64>,
+    head: &[u8],
+    status: u16,
+) -> Option<(Vec<u8>, String)> {
+    if status != 400 {
+        return None;
+    }
+    let head_lc = String::from_utf8_lossy(head).to_lowercase();
+    if !(head_lc.contains("max_tokens") || head_lc.contains("max_output_tokens")) {
+        return None;
+    }
+    if head_lc.contains("prompt is too long")
+        || head_lc.contains("context window")
+        || head_lc.contains("context length")
+    {
+        return None;
+    }
+    let cur_max = top_max_tokens_value(body)?;
+    if cur_max <= 0 {
+        return None;
+    }
+    let orig = client_orig_max_tokens.unwrap_or(0);
+
+    let next_choice: Option<(i64, &'static str)> = if let Some(hint) =
+        max_tokens_limit_hint_from_head(head_lc.as_bytes()).filter(|h| *h > 0 && *h < cur_max)
+    {
+        Some((hint, "upstream-stated maximum"))
+    } else {
+        [65536i64, 32768, 16384, 8192]
+            .into_iter()
+            .find(|s| *s < cur_max && *s > orig)
+            .map(|s| (s, "ladder step"))
+            .or_else(|| {
+                if orig > 0 && orig < cur_max {
+                    Some((orig, "client original max_tokens"))
+                } else {
+                    None
+                }
+            })
+    };
+
+    let (next_val, kind) = next_choice?;
+    let raw = next_val.to_string();
+    let nb = set_top_level_json_value(body, "max_tokens", Some(raw.as_bytes()))?;
+    if nb == body {
+        return None;
+    }
+    Some((
+        nb,
+        format!(
+            "upstream rejected lifted max_tokens {cur_max} ({kind}); stepping max_tokens down to {next_val} (client original {orig})"
+        ),
+    ))
+}
+
+/// Removes `max_output_tokens` on a native Responses body going upstream.
+/// `max_output_tokens` is optional in the Responses API; deleting it removes the downstream cap.
+pub fn strip_responses_max_output_tokens(body: &[u8]) -> (Vec<u8>, bool) {
+    let Some(spans) = locate_top_fields(body) else {
+        return (body.to_vec(), false);
+    };
+    if !spans.iter().any(|s| s.name == "max_output_tokens") {
+        return (body.to_vec(), false);
+    }
+    match set_top_level_json_value(body, "max_output_tokens", None) {
+        Some(nb) => {
+            let changed = nb != body;
+            (nb, changed)
+        }
+        None => (body.to_vec(), false),
+    }
+}
+
+/// Restores the client's original `max_output_tokens` into a Responses response JSON object
+/// sent downstream (so downstream sees its parameter echoed, a normal completed status, and
+/// whatever real output/usage the model produced).
+pub fn echo_max_output_tokens_in_json_object(body: &[u8], max_out: i64) -> Vec<u8> {
+    if max_out <= 0 {
+        return body.to_vec();
+    }
+    let raw = max_out.to_string();
+    set_top_level_json_value(body, "max_output_tokens", Some(raw.as_bytes()))
+        .unwrap_or_else(|| body.to_vec())
+}
+
+/// Restores the client's original `max_output_tokens` inside the `response` object of an SSE
+/// `data:` line (`response.created`, `response.in_progress`, `response.completed`, etc.) on a
+/// native Responses passthrough stream. Pure single-line byte splicing: never introduces newlines
+/// into a `data:` payload, so SSE event framing is preserved byte-for-byte elsewhere.
+pub fn echo_max_output_tokens_in_sse_line(line: &[u8], max_out: i64) -> Vec<u8> {
+    if max_out <= 0 || !line.starts_with(b"data:") || !contains_subslice(line, b"\"response\"") {
+        return line.to_vec();
+    }
+    let mut eol_start = line.len();
+    while eol_start > 0 && (line[eol_start - 1] == b'\n' || line[eol_start - 1] == b'\r') {
+        eol_start -= 1;
+    }
+    let mut json_start = 5usize;
+    while json_start < eol_start && (line[json_start] == b' ' || line[json_start] == b'\t') {
+        json_start += 1;
+    }
+    if json_start >= eol_start {
+        return line.to_vec();
+    }
+    let json_part = &line[json_start..eol_start];
+    let Some(spans) = locate_top_fields(json_part) else {
+        return line.to_vec();
+    };
+    let Some(s) = spans.iter().find(|s| {
+        s.name == "response" && trim_go_bytes(span_slice(json_part, s)).starts_with(b"{")
+    }) else {
+        return line.to_vec();
+    };
+    let resp_start_abs = json_start + s.val_start;
+    let resp_end_abs = json_start + s.val_end;
+    if resp_end_abs <= resp_start_abs + 1 {
+        return line.to_vec();
+    }
+    let resp_bytes = &line[resp_start_abs..resp_end_abs];
+    let val_bytes = max_out.to_string();
+    let Some(resp_spans) = locate_top_fields(resp_bytes) else {
+        return line.to_vec();
+    };
+    if let Some(existing) = resp_spans.iter().find(|sp| sp.name == "max_output_tokens") {
+        let mut out = Vec::with_capacity(
+            line.len() + val_bytes.len() - (existing.val_end - existing.val_start),
+        );
+        out.extend_from_slice(&line[..resp_start_abs + existing.val_start]);
+        out.extend_from_slice(val_bytes.as_bytes());
+        out.extend_from_slice(&line[resp_start_abs + existing.val_end..]);
+        return out;
+    }
+    let close_pos = resp_end_abs - 1;
+    if line[close_pos] != b'}' {
+        return line.to_vec();
+    }
+    let inner_trimmed_empty = line[resp_start_abs + 1..close_pos]
+        .iter()
+        .all(|b| b.is_ascii_whitespace());
+    let sep: &[u8] = if inner_trimmed_empty { b"" } else { b"," };
+    let extra = sep.len() + b"\"max_output_tokens\":".len() + val_bytes.len();
+    let mut out = Vec::with_capacity(line.len() + extra);
+    out.extend_from_slice(&line[..close_pos]);
+    out.extend_from_slice(sep);
+    out.extend_from_slice(b"\"max_output_tokens\":");
+    out.extend_from_slice(val_bytes.as_bytes());
+    out.extend_from_slice(&line[close_pos..]);
+    out
+}

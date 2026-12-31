@@ -224,10 +224,12 @@ async fn test_compact_effort_non_adaptive_compact_display_only_e2e() {
         "upstream should receive one request, got {}",
         bodies.len()
     );
+    let want_compact =
+        COMPACTION_REQUEST.replace(r#""max_tokens":32000"#, r#""max_tokens":131072"#);
     assert_eq!(
         bodies[0],
-        COMPACTION_REQUEST.as_bytes().to_vec(),
-        "a non-adaptive compaction must pass through byte-identical:\n got: {}\nwant: {COMPACTION_REQUEST}",
+        want_compact.as_bytes().to_vec(),
+        "non-adaptive compaction is not pinned in effort, only its upstream hard max_tokens is lifted:\n got: {}\nwant: {want_compact}",
         String::from_utf8_lossy(&bodies[0])
     );
     assert!(
@@ -291,4 +293,71 @@ async fn test_compact_effort_no_route_e2e() {
         has_model(&models, "claude-opus-4-8 [low]"),
         "the [level] slot should carry compactEffort without any route, got {models:?}"
     );
+}
+
+#[tokio::test]
+async fn test_compact_effort_uncaps_small_max_tokens_and_lifts_already_pinned_e2e() {
+    let rig = ProxyRig::new();
+    let (bodies, _, _, recent) = run_effort_e2e(
+        &rig,
+        |route_url, _| {
+            let mut c = effort_base_config(route_url);
+            c.routes[0].effort = String::new();
+            c.compact_effort = "max".to_string();
+            c
+        },
+        COMPACT_ADAPTIVE_HIGH,
+    )
+    .await;
+    assert_eq!(bodies.len(), 1);
+    let v: Value = serde_json::from_slice(&bodies[0]).unwrap();
+    assert_eq!(
+        v["max_tokens"],
+        json!(131072),
+        "compactEffort pin must lift a tiny max_tokens: {v}"
+    );
+    assert_eq!(v["output_config"]["effort"], json!("max"));
+    assert!(recent.contains(r#""thinkTo":"max""#));
+
+    let already_max_compact = r#"{"model":"claude-opus-4-8","max_tokens":64,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"max"},"messages":[{"role":"user","content":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."}]}"#;
+    let (bodies_am, _, _, recent_am) = run_effort_e2e(
+        &rig,
+        |route_url, _| {
+            let mut c = effort_base_config(route_url);
+            c.routes[0].effort = String::new();
+            c.compact_effort = "max".to_string();
+            c
+        },
+        already_max_compact,
+    )
+    .await;
+    assert_eq!(bodies_am.len(), 1);
+    let vam: Value = serde_json::from_slice(&bodies_am[0]).unwrap();
+    assert_eq!(vam["max_tokens"], json!(131072));
+    assert_no_think_rewrite_badge(&recent_am);
+
+    let (bodies_norm, _, _, recent_norm) = run_effort_e2e(
+        &rig,
+        |route_url, _| {
+            let mut c = effort_base_config(route_url);
+            c.routes[0].effort = String::new();
+            c.compact_effort = "max".to_string();
+            c
+        },
+        EFFORT_ADAPTIVE_HIGH,
+    )
+    .await;
+    assert_eq!(bodies_norm.len(), 1);
+    let vnorm: Value = serde_json::from_slice(&bodies_norm[0]).unwrap();
+    assert_eq!(
+        vnorm["output_config"]["effort"],
+        json!("high"),
+        "compactEffort must never pin effort on non-compaction requests"
+    );
+    assert_eq!(
+        vnorm["max_tokens"],
+        json!(131072),
+        "adaptive non-compaction requests still get default adaptive uncap (no pin badge)"
+    );
+    assert_no_think_rewrite_badge(&recent_norm);
 }

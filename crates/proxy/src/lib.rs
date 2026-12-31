@@ -13,16 +13,18 @@ pub const VERSION: &str = env!("PROXY429_VERSION");
 pub extern crate anyhow;
 
 pub use forward::{
-    canonical_mime_header_key, collect_stream_to_json, collect_stream_to_json_to_sink,
-    collect_stream_to_json_with_cancel, collect_stream_to_json_with_status, compute_backoff,
-    compute_backoff_ns, compute_backoff_ra, compute_backoff_with, copy_headers, deterministic4xx,
-    deterministic_4xx, deterministic_4xx_codes, deterministic_4xx_with, first_line,
-    forward_collect, forward_to_sink, head_has_error, keepalive_headers, peek_head,
-    peek_head_cancellable, peek_head_from_bytes, peek_head_from_slice, read_line_cancellable,
-    should_retry, should_retry_with, sleep_with_ping, sse_error_body, sse_ping_bytes,
-    start_sse_keepalive_to, truncate, truncate_str, unix_nanos_now, unix_secs_now,
-    write_sse_error_body_to, write_sse_error_to, write_sse_ping_to, write_sse_upstream_error_to,
-    ForwardCollectResult, ForwardOpts, ForwardProcessor, StreamLineReader, COUNT_TOKENS_PATH,
+    canonical_mime_header_key, collect_responses_stream_to_json,
+    collect_responses_stream_to_json_with_cancel, collect_responses_stream_to_json_with_status,
+    collect_stream_to_json, collect_stream_to_json_to_sink, collect_stream_to_json_with_cancel,
+    collect_stream_to_json_with_status, compute_backoff, compute_backoff_ns, compute_backoff_ra,
+    compute_backoff_with, copy_headers, deterministic4xx, deterministic_4xx,
+    deterministic_4xx_codes, deterministic_4xx_with, first_line, forward_collect, forward_to_sink,
+    head_has_error, keepalive_headers, peek_head, peek_head_cancellable, peek_head_from_bytes,
+    peek_head_from_slice, read_line_cancellable, should_retry, should_retry_with, sleep_with_ping,
+    sse_error_body, sse_ping_bytes, start_sse_keepalive_to, truncate, truncate_str, unix_nanos_now,
+    unix_secs_now, write_sse_error_body_to, write_sse_error_to, write_sse_ping_to,
+    write_sse_upstream_error_to, ForwardCollectResult, ForwardOpts, ForwardProcessor,
+    StreamLineReader, COUNT_TOKENS_PATH,
 };
 pub use handler::{
     main_next_handler, main_pipeline, main_router, proxy_entry, ClientWatchStream, FlightFinalizer,
@@ -36,16 +38,20 @@ pub use main_state::{
 };
 pub use request::{
     apply_classifier_edits, classifier_system_matches, classifier_tag, classifier_tag_i32,
-    classifier_thinking_shape, detect_classifier, disable_thinking_in_body, extract_conv_id,
+    classifier_thinking_shape, detect_classifier, disable_thinking_in_body,
+    echo_max_output_tokens_in_json_object, echo_max_output_tokens_in_sse_line, extract_conv_id,
     extract_model, extract_think_mode, final_user_message_content, first_system_item_text,
-    force_adaptive_effort, force_stream_true, get_bool_field, get_string_field, has_image,
-    has_search_subagent_marker, has_web_search, inject_after_marker, is_compaction_request,
-    is_deepseek_harness_ua, is_fast_request, is_fast_request_req, is_legacy_title_refresh_request,
-    is_standalone_search_request, is_title_refresh_request, last_user_message_text, locate_model,
-    locate_response_model, maybe_rewrite_classifier, message_text, remove_speed_field,
-    replace_model_value, responses_api_path, restore_title_tools, restore_title_tools_rec,
-    rewrite_response_model, rewrite_search_thinking, search_marker_query, summary_level_config,
-    summary_level_config_at, wire_effort,
+    force_adaptive_effort, force_responses_reasoning_effort, force_stream_true, get_bool_field,
+    get_string_field, has_image, has_search_subagent_marker, has_web_search, inject_after_marker,
+    is_compaction_request, is_deepseek_harness_ua, is_fast_request, is_fast_request_req,
+    is_legacy_title_refresh_request, is_standalone_search_request, is_title_refresh_request,
+    last_user_message_text, lift_anthropic_max_tokens_target, locate_model, locate_response_model,
+    maybe_rewrite_classifier, message_text, next_anthropic_max_tokens_fallback,
+    next_responses_reasoning_fallback, remove_speed_field, replace_model_value, responses_api_path,
+    responses_reasoning_effort_word, responses_reasoning_label, restore_title_tools,
+    restore_title_tools_rec, rewrite_response_model, rewrite_search_thinking, search_marker_query,
+    strip_responses_max_output_tokens, summary_level_config, summary_level_config_at,
+    top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value, wire_effort,
 };
 pub use search_guard::{
     content_blocks_only_empty_search_results, is_empty_search_result_start_line,

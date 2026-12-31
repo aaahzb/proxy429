@@ -588,8 +588,7 @@ async fn test_classifier_hit_counting() {
         "off rewrites every source: counters={got:?}, want [8, 4, 2, 1, 4, 2, 2, 1]"
     );
 
-    // "low": every source is off-normalized and its rewrite is counted. (The bodies carry max_tokens 100, far under
-    // what low thinking needs, so the upgrade itself is abandoned: max_tokens is never raised.)
+    // "low": every source is off-normalized and its rewrite is counted (small max_tokens never blocks the low upgrade).
     rig.store_config(Config {
         upstream: up.base_url.clone(),
         max_retries: 0,
@@ -1568,26 +1567,36 @@ async fn test_classifier_low_off_then_upgrade() {
         String::from_utf8_lossy(&resp_body)
     );
 
-    // "tiny ceiling: upgrade abandoned, max_tokens untouched, stays thinking-off"
-    let (up, _resp_body, _) = run_classifier_low_case(
+    // "tiny ceiling: still upgraded (uncapped low budget), max_tokens lifted upstream to 131072"
+    let (up, resp_body_tiny, _) = run_classifier_low_case(
         r#"{"model":"x","system":"You are a security monitor.","thinking":{"type":"enabled","budget_tokens":8192},"max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}"#,
     )
     .await;
     assert_eq!(
-        up["thinking"]["type"], "disabled",
-        "upstream thinking={} want disabled (1000 cannot fit low thinking; upgrade abandoned)",
+        up["thinking"]["type"], "enabled",
+        "upstream thinking={} want enabled (1000 ceiling no longer abandons upgrade)",
+        up["thinking"]
+    );
+    assert_eq!(
+        p429_jsonutil::to_int64(&up["thinking"]["budget_tokens"]),
+        2048,
+        "upstream budget_tokens want 2048 (not halved by tiny ceiling): {}",
         up["thinking"]
     );
     assert_eq!(
         p429_jsonutil::to_int64(&up["max_tokens"]),
-        1000,
-        "upstream max_tokens={} want 1000 untouched (never raised)",
+        131072,
+        "upstream max_tokens={} want 131072 (lifted upstream-side)",
         up["max_tokens"]
     );
     assert_eq!(
-        up["reasoning_effort"], "none",
-        "abandoned upgrade leaves the classifier off phase's reasoning_effort=none, got {}",
+        up["reasoning_effort"], "low",
+        "upgraded low rewrite sets reasoning_effort=low, got {}",
         up["reasoning_effort"]
+    );
+    assert!(
+        !bytes_contains(&resp_body_tiny, b"thinking_delta"),
+        "upgraded tiny-ceiling response must still strip thinking from the client"
     );
 
     // "already thinking-off: off phase passes through, upgrade counts the one real rewrite"
@@ -1608,8 +1617,8 @@ async fn test_classifier_low_off_then_upgrade() {
     );
     assert_eq!(
         p429_jsonutil::to_int64(&up["max_tokens"]),
-        4096,
-        "upstream max_tokens={} want 4096 untouched",
+        131072,
+        "upstream max_tokens={} want 131072 (lifted upstream-side on off->low)",
         up["max_tokens"]
     );
     assert_eq!(
@@ -1627,25 +1636,29 @@ async fn test_classifier_low_off_then_upgrade() {
         "classifierRewrites={rewrites} want 1 (the upgrade is the one real rewrite; the skipped off phase must not count)"
     );
 
-    // "already thinking-off, tiny ceiling: stays off, no rewrite counted"
-    let (up, _resp_body, rewrites) = run_classifier_low_case(
+    // "already thinking-off, tiny ceiling: now upgraded, max_tokens lifted, rewrite counted, thinking stripped downstream"
+    let (up, resp_body_64, rewrites) = run_classifier_low_case(
         r#"{"model":"x","system":"You are a security monitor.","thinking":{"type":"disabled"},"max_tokens":64,"messages":[{"role":"user","content":"hi"}]}"#,
     )
     .await;
     assert_eq!(
-        up["thinking"]["type"], "disabled",
-        "upstream thinking={} want disabled (64 cannot fit low thinking; upgrade abandoned, client ceiling untouched)",
+        up["thinking"]["type"], "enabled",
+        "upstream thinking={} want enabled (64 ceiling no longer blocks off->low)",
         up["thinking"]
     );
     assert_eq!(
         p429_jsonutil::to_int64(&up["max_tokens"]),
-        64,
-        "upstream max_tokens={} want 64 untouched (never raised)",
+        131072,
+        "upstream max_tokens={} want 131072 (lifted upstream-side)",
         up["max_tokens"]
     );
     assert_eq!(
-        rewrites, 0,
-        "classifierRewrites={rewrites} want 0 (nothing was rewritten)"
+        rewrites, 1,
+        "classifierRewrites={rewrites} want 1 (off->low upgrade performed)"
+    );
+    assert!(
+        !bytes_contains(&resp_body_64, b"thinking_delta"),
+        "tiny-ceiling upgraded response must be stripped for the thinking-off client"
     );
 
     // "already low: full pass-through, thinking kept in the response, no count"
