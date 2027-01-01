@@ -1,6 +1,40 @@
 # Verification Evidence
 
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
+Specific frozen pre-red-line literals in files here that are **never** expected product output today:
+- `fix_cache_age_smoke.log` (lines 40–41) and `round2_smoke.log` (lines 40–41): contain `resp_p429` and `"created_at":0`.
+- `round2-guarded-down-recording.txt` (line 1): contains `"created_at":0` from an old guard capture.
+- `diff-report.json` (`"total_diffs": 0`) and `local-diff-go-ref.log` (`diffs: 0`): recorded Go `5393383` parity **before** the downstream-invisibility fixes. Current red-line-compliant binaries intentionally differ from Go on non-stream keepalive, error types, model/reasoning echo, token-cap lift, and envelope/ID formats. `v2026.12.22.1` parity is NEVER a pass/fail oracle.
+
 This directory stores durable copies of the verification outputs referenced by `../merge-audit.tsv`, so the audit trail does not depend on ephemeral temp directories.
+
+> **Pre-red-line raw evidence warning**: all logs, JSON reports, screenshots, and pass counts below were captured at historical commits before later downstream-invisibility fixes. In particular `diff-report.json` and `local-diff-go-ref.log` show `total_diffs: 0` against Go `v2026.12.22.1` (`5393383`), which predates the red line and therefore CANNOT match current red-line Rust on red-line scenarios. These files are historical provenance only — never treat their test counts, byte-exact bodies, or zero-diff result as current acceptance criteria, and never modify current `src/` or assertions to match them. Current differential rules are in `docs/development.md` and `tools/differential/diff_harness.py`.
 
 ## Local evidence on commit `133adb91b130f4f4235e2cafddefd5e28486ac98`
 

@@ -283,6 +283,11 @@ impl ResponseControl {
         self.inner.lock().triple.take()
     }
 
+    // Legacy hooks retained for API/test compatibility ONLY. Downstream `reasoning` echo is
+    // `echo_client_original` (red line: downstream must not see route `effort`/`compactEffort`/
+    // `claudeSearchThinking` pins). `TranslatingWriter::sync_from_ctrl` deliberately IGNORES
+    // `reasoning_effort_override` and `proxy` never calls these setters. Do NOT wire them back
+    // into `main_pipeline` or `sync_from_ctrl`.
     pub fn set_reasoning_effort(&self, level: &str) {
         if self.supports_resp_hooks() && !level.is_empty() {
             self.inner.lock().reasoning_effort_override = Some(Some(level.to_string()));
@@ -705,6 +710,15 @@ pub fn bridge(channel_cap: usize) -> (mpsc::Sender<DownMsg>, BridgeHandle) {
 
 impl BridgeHandle {
     pub async fn into_proxy_response(self) -> ProxyResponse {
+        self.into_proxy_response_with(write_responses_error(
+            502,
+            "api_error",
+            "Internal server error",
+        ))
+        .await
+    }
+
+    pub async fn into_proxy_response_with(self, closed_fallback: ProxyResponse) -> ProxyResponse {
         let BridgeHandle { mut rx } = self;
         while let Some(msg) = rx.recv().await {
             match msg {
@@ -724,7 +738,9 @@ impl BridgeHandle {
                 DownMsg::Chunk(_) => continue,
             }
         }
-        http_plain_error(502, "proxy pipeline closed before sending response headers")
+        // Channel closed before any DownMsg::Head (driver task aborted/panicked or cancelled
+        // before upstream responded): return a protocol-native JSON 502, never text/plain.
+        closed_fallback
     }
 
     pub async fn into_axum_response(self) -> axum::response::Response {
@@ -801,14 +817,27 @@ pub fn write_chat_error(status: u16, typ: &str, msg: &str) -> ProxyResponse {
     openai_error_body(status, typ, msg)
 }
 
+pub fn openai_http_error_code(typ: &str) -> Option<&'static str> {
+    match typ {
+        "rate_limit_error" | "rate_limit_exceeded" => Some("rate_limit_exceeded"),
+        "overloaded_error" | "api_error" | "server_error" => Some("server_error"),
+        _ => None,
+    }
+}
+
 fn openai_error_body(status: u16, typ: &str, msg: &str) -> ProxyResponse {
     let mut headers = HeaderMap::new();
     headers.insert(
         http::header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
+    let code_part = match openai_http_error_code(typ) {
+        Some(c) => quote_go_json_str(c, true),
+        None => "null".to_string(),
+    };
     let body = format!(
-        "{{\"error\":{{\"message\":{},\"type\":{}}}}}\n",
+        "{{\"error\":{{\"code\":{},\"message\":{},\"param\":null,\"type\":{}}}}}\n",
+        code_part,
         quote_go_json_str(msg, true),
         quote_go_json_str(typ, true)
     );

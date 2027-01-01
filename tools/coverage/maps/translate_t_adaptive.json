@@ -69,7 +69,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate Go source (TestLowThinkingBudget); exact Go assertions preserved."
+    "notes": "Ported from internal/translate Go source (TestLowThinkingBudget); pure low_thinking_budget capped helper assertions preserved (golden_compared). Scope note: under default top-level noMaxTokenCap: true, live handler uses maybe_upgrade_off_to_low_uncapped and live translation uses uncapped budget helpers so small client max_tokens do not starve thinking; capped low_thinking_budget applies under noMaxTokenCap: false."
   },
   "internal/translate::TestMidConversationDeveloperHoistedByDefault": {
     "rust_tests": [
@@ -117,7 +117,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate Go source (TestStripperJSON); exact Go assertions preserved."
+    "notes": "Non-stream JSON thinking blocks removed and indices untouched; if stripping empties content[], minimal {\"type\":\"text\",\"text\":\" \"} is inserted so content is never empty."
   },
   "internal/translate::TestStripperJSONPassthrough": {
     "rust_tests": [
@@ -133,7 +133,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate Go source (TestStripperSSEByteExactNoThinking); exact Go assertions preserved."
+    "notes": "When input has no thinking blocks and already uses single-line data: without orphan event:-only blocks, stripper passes blocks through byte-identically (s.stripped == 0). Clean-SSE invariant still applies: multi-line data: is flattened to one compact data: line, orphan event:-only blocks are dropped, and CRLF line endings are preserved."
   },
   "internal/translate::TestStripperSSEChunkSplit": {
     "rust_tests": [
@@ -141,7 +141,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate Go source (TestStripperSSEChunkSplit); exact Go assertions preserved."
+    "notes": "Current stripper processes whole blank-line-delimited SSE blocks (not per-line feed boundaries): test asserts full reconstructed stream (feed+flush) strips thinking with contiguous indices and single-line data: regardless of chunk split. Do NOT re-assert line-by-line per-chunk emission."
   },
   "internal/translate::TestStripperSSEDropAndRenumber": {
     "rust_tests": [
@@ -149,7 +149,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate Go source (TestStripperSSEDropAndRenumber); exact Go assertions preserved."
+    "notes": "Current stripper drops whole thinking event blocks (event: and data: together — never leaves orphan event: lines), renumbers kept indices contiguously, and preserves single-line data: JSON. Assertions check these red-line invariants rather than old line-by-line byte timing."
   },
   "internal/translate::TestStripperSSERedacted": {
     "rust_tests": [

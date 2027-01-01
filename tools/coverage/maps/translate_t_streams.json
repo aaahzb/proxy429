@@ -136,15 +136,15 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate/responses_effort_echo_test.go:63-83. Exact pin override assertions; extra mapped tests cover ResponseControl set/clear/no-override sync_from_ctrl idempotency and end-to-end serve_responses/responses_handler route pin and clear overrides. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+    "notes": "Rust tests assert client-original echo (see also test_reasoning_effort_override_does_not_create_echo); historical Go name kept as manifest ID; assertion semantics intentionally INVERTED for downstream-invisibility red line (echo_client_original). Even when ctrl.set_reasoning_effort(\"max\") is set on ResponseControl, downstream tw output must NOT contain effort=max and must echo client's original reasoning (effort=low, summary=concise) on created/completed. sync_from_ctrl deliberately ignores reasoning_effort_override. Never 'restore' pin override here."
   },
   "internal/translate::TestReasoningEffortOverrideCreatesEcho": {
     "rust_tests": [
-      "test_reasoning_effort_override_creates_echo"
+      "test_reasoning_effort_override_does_not_create_echo"
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate/responses_effort_echo_test.go:84-100. Exact pin-only echo plus no-pin and empty-string pin negative controls. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+    "notes": "Mapped from historical Go test TestReasoningEffortOverrideCreatesEcho; Rust test renamed to test_reasoning_effort_override_does_not_create_echo (formerly test_reasoning_effort_override_creates_echo) to state the red line explicitly: client-original reasoning (echo_client_original), never pin-fabricated echo. Pin effort must NEVER fabricate downstream reasoning when the client sent none: response.reasoning stays absent on created/completed whether pin is set or not. Never 'restore' pin-generated echo here."
   },
   "internal/translate::TestResponsesReasoningEchoFiltering": {
     "rust_tests": [

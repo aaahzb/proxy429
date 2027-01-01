@@ -1,3 +1,30 @@
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
 ## 4. `p429-platform` (`crates/platform/src/{lib,lang,netguard,proxycheck,startup}.rs`) — zero internal crate deps
 
 ```rust
@@ -41,7 +68,7 @@ Note `p429-platform` uses `tokio` and `tokio-util` (`rt`) and on Windows `winreg
 
 
 
-## Binding platform rules
+## Historical platform notes (non-binding — current `crates/platform/src` wins)
 
 - `PlatformState` also supports an injectable language detector closure (`detector: RwLock<Arc<dyn Fn() -> String + Send + Sync>>`, default `Arc::new(|| detect_system_lang_os())`, constructor `pub fn with_lang_detector(f: impl Fn() -> String + Send + Sync + 'static) -> Self`) used by `apply_ui_lang` for non-explicit cfg_lang, so parallel tests never depend on host Windows locale.
 - `scutil_proxy_enabled` exact (`proxycheck.go:151`): `HTTPEnable : 1` or `HTTPSEnable : 1` sets `enabled=true` (SOCKSEnable does NOT!); `HTTPProxy : ` and `HTTPPort : ` prefix capture host/port; `desc = host` or `host:port` when both non-empty.

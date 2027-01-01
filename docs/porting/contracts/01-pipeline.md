@@ -1,4 +1,31 @@
-> **Already implemented in Wave 0 at `crates/pipeline/src/lib.rs`.** Use those compiled types directly (`use p429_pipeline::*;`); this section is reference documentation of the exact same API. Do not edit `crates/pipeline`.
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
+> **Already implemented in Wave 0 at `crates/pipeline/src/lib.rs`.** Use those compiled types directly (`use p429_pipeline::*;`); this section is historical reference documentation and may lag `crates/pipeline/src/lib.rs`. On `main`, `crates/pipeline/src/lib.rs` is live code: preserve its red-line invariants (native JSON errors on model failure paths, never `text/plain` on model transport/retry errors).
 
 ## 1. `p429-pipeline` (`crates/pipeline/src/lib.rs` + `http.rs`) — shared HTTP port, no internal deps
 
@@ -45,7 +72,7 @@ pub type DownTapFn = Arc<dyn Fn(&[u8]) + Send + Sync>; // retained for tests
 pub enum WriterKind { Native, ResponsesTranslate, ChatTranslate, Capture }
 // Capability rules (mirror Go type assertions exactly, centralized so proxy cannot arm unsupported hooks):
 // supports_down_tap: kind == ResponsesTranslate || kind == ChatTranslate
-// supports_resp_hooks (SetSearchTriple/SetReasoningEffort/ClearReasoningEffort/ArmSearchGuard): kind == ResponsesTranslate
+// supports_resp_hooks (SetSearchTriple/ArmSearchGuard): kind == ResponsesTranslate (SetReasoningEffort/ClearReasoningEffort methods exist only as legacy unused stubs and are NEVER called by proxy)
 
 pub struct SearchGuardCfg { pub fixed_text: String, pub on_hit: Arc<dyn Fn(usize) + Send + Sync> }
 pub struct ResponseControl {
@@ -55,7 +82,7 @@ pub struct ResponseControl {
 #[derive(Default)]
 pub struct RespCtrlState {
     pub down_tap: Option<Arc<dyn FlightTap>>, pub triple: Option<(String, String, String)>, // (url, effective_key, model)
-    pub reasoning_effort_override: Option<Option<String>>, // Some(Some(l))=set, Some(None)=cleared, None=untouched
+    pub reasoning_effort_override: Option<Option<String>>, // LEGACY UNUSED: never written by proxy and IGNORED by sync_from_ctrl (client reasoning echo only)
     pub guard: Option<SearchGuardCfg>,
 }
 impl ResponseControl {
@@ -67,8 +94,9 @@ impl ResponseControl {
     pub fn set_search_triple(&self, url: &str, key: &str, model: &str) { unimplemented!() } // guarded by supports_resp_hooks()
     pub fn take_triple(&self) -> Option<(String, String, String)> { unimplemented!() } // or peek clone; translate uses peek
     pub fn peek_triple(&self) -> Option<(String, String, String)> { unimplemented!() }
-    pub fn set_reasoning_effort(&self, level: &str) { unimplemented!() } // "" -> no-op, guarded
-    pub fn clear_reasoning_effort(&self) { unimplemented!() } // guarded
+    // Legacy compatibility hooks only — do NOT call from proxy or sync into downstream tw (downstream reasoning = client original).
+    pub fn set_reasoning_effort(&self, level: &str) { unimplemented!() }
+    pub fn clear_reasoning_effort(&self) { unimplemented!() }
     pub fn peek_reasoning_effort(&self) -> Option<Option<String>> { unimplemented!() }
     pub fn arm_search_guard(&self, fixed_text: &str, on_hit: impl Fn(usize) + Send + Sync + 'static) { unimplemented!() } // guarded
     pub fn peek_guard(&self) -> Option<SearchGuardCfg> { unimplemented!() } // SearchGuardCfg { fixed_text, on_hit } per compiled pipeline/src/lib.rs
@@ -145,9 +173,9 @@ pub enum ProxyError {
     #[error("json: {0}")] Json(#[from] serde_json::Error),
     #[error("cancelled")] Cancelled,
 }
-pub fn http_plain_error(status: u16, msg: &str) -> ProxyResponse { unimplemented!() } // Go http.Error: CT text/plain; charset=utf-8, X-Content-Type-Options: nosniff, body msg+"\n"
-pub fn write_responses_error(status: u16, typ: &str, msg: &str) -> ProxyResponse { unimplemented!() } // CT application/json, {"error":{"type":typ,"message":msg}}\n
-pub fn write_chat_error(status: u16, typ: &str, msg: &str) -> ProxyResponse { unimplemented!() } // same OpenAI shape, trailing \n
+pub fn http_plain_error(status: u16, msg: &str) -> ProxyResponse { unimplemented!() } // CT text/plain; charset=utf-8, X-Content-Type-Options: nosniff, body msg+"\n". NARROW CONTRACTS ONLY (non-loopback local-only 403, Codex /alpha/search errors, router 404, console /__* handlers). NEVER on model transport/timeout/retry/in-stream/convertAlltoStream/bridge-closed errors.
+pub fn write_responses_error(status: u16, typ: &str, msg: &str) -> ProxyResponse { unimplemented!() } // CT application/json (no charset), four-key body {"error":{"code":<code>,"message":<msg>,"param":null,"type":<typ>}}\n via openai_error_body: HTML-escaped strings, code="rate_limit_exceeded" for rate_limit_error/rate_limit_exceeded, code="server_error" for overloaded_error/api_error/server_error, code=null otherwise.
+pub fn write_chat_error(status: u16, typ: &str, msg: &str) -> ProxyResponse { unimplemented!() } // same four-key OpenAI JSON body (openai_error_body), CT application/json, trailing \n — NOT a two-key {"type","message"} object
 pub fn remote_addr_from_ext(connect: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>) -> String { unimplemented!() } // Some->to_string, None->""
 pub fn query_first(raw: Option<&str>, key: &str) -> String { unimplemented!() } // url::form_urlencoded first match (Go Values.Get)
 ```

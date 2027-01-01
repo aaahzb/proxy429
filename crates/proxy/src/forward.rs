@@ -196,7 +196,29 @@ pub fn go_lossy_utf8(b: &[u8]) -> String {
     out
 }
 
+/// Protocol-level error envelope detector. Only recognizes structural error shapes (`event: error`
+/// SSE lines, `data:` error envelopes, top-level `type:"error"` / non-null `error` object /
+/// `response.status:"failed"` with error), never bare keywords like `rate_limit` in assistant prose.
 pub fn head_has_error(head: &[u8]) -> bool {
+    for raw_line in head.split(|&c| c == b'\n') {
+        let line = trim_space_slice(trim_crlf_right(raw_line));
+        if let Some(rest) = line.strip_prefix(b"event:") {
+            if trim_space_slice(rest).eq_ignore_ascii_case(b"error") {
+                return true;
+            }
+        } else if let Some(rest) = line.strip_prefix(b"data:") {
+            let payload = trim_space_slice(rest);
+            if !payload.is_empty() && payload != b"[DONE]" && json_slice_has_error_envelope(payload)
+            {
+                return true;
+            }
+        }
+    }
+    json_slice_has_error_envelope(head)
+}
+
+/// Legacy keyword scan used ONLY for non-200 upstream statuses (never for HTTP 200 success bodies).
+pub fn legacy_status_error_scan(head: &[u8]) -> bool {
     let s = String::from_utf8_lossy(head).to_lowercase();
     s.contains("event: error")
         || s.contains("event:error")
@@ -206,6 +228,158 @@ pub fn head_has_error(head: &[u8]) -> bool {
         || s.contains("rate_limit")
         || s.contains("overloaded")
         || s.contains("too many requests")
+}
+
+fn trim_ascii_ws(b: &[u8]) -> &[u8] {
+    let mut s = 0;
+    let mut e = b.len();
+    while s < e && b[s].is_ascii_whitespace() {
+        s += 1;
+    }
+    while e > s && b[e - 1].is_ascii_whitespace() {
+        e -= 1;
+    }
+    &b[s..e]
+}
+
+fn skip_ws(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+fn scan_quoted_string_end(b: &[u8], start: usize) -> Option<usize> {
+    if start >= b.len() || b[start] != b'"' {
+        return None;
+    }
+    let mut i = start + 1;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            b'"' => return Some(i + 1),
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Extracts complete top-level `(key, value)` slices from a JSON object even when the tail is
+/// truncated (e.g. `peek_head_cancellable` 8192-byte cap), ignoring nested `content` strings.
+fn top_level_pairs(raw: &[u8]) -> Vec<(String, &[u8])> {
+    let mut out = Vec::new();
+    let b = trim_ascii_ws(raw);
+    if b.first() != Some(&b'{') {
+        return out;
+    }
+    let mut i = skip_ws(b, 1);
+    while i < b.len() {
+        if b[i] == b'}' {
+            break;
+        }
+        if b[i] == b',' {
+            i = skip_ws(b, i + 1);
+            continue;
+        }
+        if b[i] != b'"' {
+            break;
+        }
+        let Some(kend) = scan_quoted_string_end(b, i) else {
+            break;
+        };
+        let Ok(key) = serde_json::from_slice::<String>(&b[i..kend]) else {
+            break;
+        };
+        i = skip_ws(b, kend);
+        if i >= b.len() || b[i] != b':' {
+            break;
+        }
+        let vs = skip_ws(b, i + 1);
+        if vs >= b.len() {
+            break;
+        }
+        let (ve, closed) = match b[vs] {
+            b'"' => match scan_quoted_string_end(b, vs) {
+                Some(e) => (e, true),
+                None => (b.len(), false),
+            },
+            b'{' | b'[' => {
+                let mut depth: i64 = 0;
+                let mut j = vs;
+                let mut end = b.len();
+                let mut ok = false;
+                while j < b.len() {
+                    match b[j] {
+                        b'"' => {
+                            if let Some(e) = scan_quoted_string_end(b, j) {
+                                j = e;
+                                continue;
+                            }
+                            break;
+                        }
+                        b'{' | b'[' => depth += 1,
+                        b'}' | b']' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                end = j + 1;
+                                ok = true;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                (end, ok)
+            }
+            _ => {
+                let mut j = vs;
+                while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b',' && b[j] != b'}' {
+                    j += 1;
+                }
+                (j, j < b.len())
+            }
+        };
+        if ve > vs {
+            out.push((key, trim_ascii_ws(&b[vs..ve])));
+        }
+        if !closed {
+            break;
+        }
+        i = skip_ws(b, ve);
+    }
+    out
+}
+
+fn json_slice_has_error_envelope(raw: &[u8]) -> bool {
+    let trimmed = trim_ascii_ws(raw);
+    if trimmed.first() != Some(&b'{') {
+        return false;
+    }
+    for (key, val) in top_level_pairs(trimmed) {
+        match key.as_str() {
+            "type" => {
+                if matches!(
+                    serde_json::from_slice::<Value>(val),
+                    Ok(Value::String(ref s)) if s == "error" || s == "response.failed"
+                ) {
+                    return true;
+                }
+            }
+            "error" => {
+                if val != b"null" && val != b"{}" && !val.is_empty() {
+                    return true;
+                }
+            }
+            "response" if val.first() == Some(&b'{') => {
+                if json_slice_has_error_envelope(val) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn trim_crlf_right(mut b: &[u8]) -> &[u8] {
@@ -270,22 +444,72 @@ pub fn sse_ping_bytes(responses_raw: bool) -> &'static [u8] {
 }
 
 pub fn sse_error_body(msg: &str, responses_raw: bool) -> Vec<u8> {
-    let q = p429_jsonutil::go_json_quote(msg);
-    let mut out = Vec::with_capacity(q.len() + 180);
-    if responses_raw {
-        out.extend_from_slice(
-            b"event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_p429\",\"object\":\"response\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":",
-        );
-        out.extend_from_slice(&q);
-        out.extend_from_slice(b"}}}\n\n");
+    // Legacy bare-message fallback writer: never hardcode overloaded_error for 429/rate-limit
+    // messages. Last-resort overloaded_error is only for 5xx/unknown overload fallbacks.
+    let lower = msg.to_ascii_lowercase();
+    let err_type = if lower.contains("429")
+        || lower.contains("rate_limit")
+        || lower.contains("rate limit")
+        || lower.contains("too many requests")
+    {
+        "rate_limit_error"
     } else {
-        out.extend_from_slice(
-            b"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":",
+        "overloaded_error"
+    };
+    sse_error_body_with_type(err_type, msg, responses_raw)
+}
+
+pub fn sse_error_body_with_type(err_type: &str, msg: &str, responses_raw: bool) -> Vec<u8> {
+    sse_error_body_with_type_for(err_type, msg, responses_raw, "")
+}
+
+pub fn sse_error_body_with_type_for(
+    err_type: &str,
+    msg: &str,
+    responses_raw: bool,
+    model: &str,
+) -> Vec<u8> {
+    let norm_type = p429_translate::normalize_anthropic_error_type(err_type, "");
+    if responses_raw {
+        let code = if norm_type == "rate_limit_error" {
+            "rate_limit_exceeded"
+        } else {
+            "server_error"
+        };
+        let id = format!(
+            "resp_{:016x}{:08x}",
+            rand::random::<u64>(),
+            rand::random::<u32>()
         );
-        out.extend_from_slice(&q);
-        out.extend_from_slice(b"}}\n\n");
+        let mut resp = json!({
+            "id": id,
+            "object": "response",
+            "created_at": unix_secs_now(),
+            "status": "failed",
+            "output": [],
+            "error": {"code": code, "message": msg},
+        });
+        if !model.is_empty() {
+            resp["model"] = Value::String(model.to_string());
+        }
+        let payload = json!({
+            "type": "response.failed",
+            "response": resp,
+        });
+        let mut out = b"event: response.failed\ndata: ".to_vec();
+        out.extend_from_slice(&p429_jsonutil::to_go_json_vec(&payload));
+        out.extend_from_slice(b"\n\n");
+        out
+    } else {
+        let payload = json!({
+            "type": "error",
+            "error": {"type": norm_type, "message": msg},
+        });
+        let mut out = b"event: error\ndata: ".to_vec();
+        out.extend_from_slice(&p429_jsonutil::to_go_json_vec(&payload));
+        out.extend_from_slice(b"\n\n");
+        out
     }
-    out
 }
 
 pub fn keepalive_headers() -> HeaderMap {
@@ -525,6 +749,73 @@ pub async fn peek_head_cancellable(
     buf
 }
 
+fn sse_head_only_non_substantive(buf: &[u8]) -> bool {
+    if buf.is_empty() {
+        return true;
+    }
+    for line in buf.split(|&b| b == b'\n') {
+        let s = trim_crlf_right(line);
+        if !s.starts_with(b"data:") {
+            continue;
+        }
+        let payload = trim_space_slice(&s[5..]);
+        if payload.is_empty() {
+            continue;
+        }
+        if payload == b"[DONE]" {
+            return false;
+        }
+        let Some(ev) = p429_jsonutil::parse_go_value(payload) else {
+            return false;
+        };
+        let t = ev
+            .as_object()
+            .and_then(|m| m.get("type"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        match t {
+            "message_start" | "ping" | "response.created" | "response.in_progress" => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Extends an initial SSE head peek while all complete events so far are non-substantive
+/// lifecycle/ping blocks (`message_start`, `ping`, `response.created`, `response.in_progress`),
+/// stopping as soon as an error envelope or the first content/output event appears.
+/// Used by `off→low`/`none2low` so a late HTTP 200 `event: error` after `message_start` triggers
+/// thinking-off fallback instead of leaking the proxy-induced upstream error downstream.
+pub async fn peek_n2l_head_cancellable(
+    reader: &mut StreamLineReader,
+    head: &mut Vec<u8>,
+    max_bytes: usize,
+    up_cancel: &CancellationToken,
+) {
+    loop {
+        if head.len() >= max_bytes || up_cancel.is_cancelled() {
+            break;
+        }
+        if head_has_error(head) || !sse_head_only_non_substantive(head) {
+            break;
+        }
+        loop {
+            if head.len() >= max_bytes || up_cancel.is_cancelled() {
+                return;
+            }
+            let (line_opt, _clean_eof, failed) = read_line_cancellable(reader, up_cancel).await;
+            let Some(line) = line_opt else {
+                return;
+            };
+            let blank = trim_crlf_right(&line).is_empty();
+            head.extend_from_slice(&line);
+            if failed || (blank && head.len() > 2) {
+                break;
+            }
+        }
+    }
+}
+
 pub fn peek_head_from_slice(input: &[u8], max_bytes: usize) -> (Vec<u8>, Vec<u8>) {
     peek_head_from_bytes(input, max_bytes)
 }
@@ -550,6 +841,8 @@ pub struct ForwardProcessor {
     pub resp_tools: HashMap<String, String>,
     pub finished: bool,
     active_added: bool,
+    need_json_model_rewrite: bool,
+    json_model_buf: Vec<u8>,
 }
 
 impl ForwardProcessor {
@@ -589,14 +882,19 @@ impl ForwardProcessor {
             None
         };
         let mut client_headers = HeaderMap::new();
+        let (orig_model, target_model) =
+            f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
+        let need_json_model_rewrite =
+            status == 200 && !sse_stream && !target_model.is_empty() && target_model != orig_model;
         if !opts.headers_sent {
             copy_headers(&mut client_headers, upstream_headers);
-            if guard.is_some() || stripper.as_ref().map_or(false, |s| !s.sse) {
+            if guard.is_some()
+                || stripper.as_ref().map_or(false, |s| !s.sse)
+                || need_json_model_rewrite
+            {
                 client_headers.remove(http::header::CONTENT_LENGTH);
             }
         }
-        let (orig_model, target_model) =
-            f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
         let tee_down = !opts.downstream_tapped
             && (guard.is_some()
                 || stripper.is_some()
@@ -621,6 +919,8 @@ impl ForwardProcessor {
             resp_tools: HashMap::new(),
             finished: false,
             active_added: true,
+            need_json_model_rewrite,
+            json_model_buf: Vec::new(),
         }
     }
 
@@ -680,7 +980,11 @@ impl ForwardProcessor {
             out = stripper.feed(&out);
         }
         let mut immediate = Vec::new();
-        if !out.is_empty() {
+        if self.need_json_model_rewrite && self.guard.is_none() {
+            if !out.is_empty() {
+                self.json_model_buf.extend_from_slice(&out);
+            }
+        } else if !out.is_empty() {
             f.bytes.fetch_add(out.len() as i64, Ordering::SeqCst);
             if self.tee_down {
                 f.append_content_down(&out);
@@ -776,6 +1080,28 @@ impl ForwardProcessor {
         self.write_and_count(data, f, stats)
     }
 
+    fn rewrite_json_model_bytes(&self, raw: &[u8], f: &Flight) -> Vec<u8> {
+        let orig_model = f.with_inner(|i| i.orig_model.clone());
+        let (out, actual_model, modified) =
+            crate::request::rewrite_nonstream_response_model(raw, &orig_model);
+        if modified {
+            if f.with_inner(|i| i.upstream_model.is_empty()) && !actual_model.is_empty() {
+                f.set_upstream_model(&actual_model);
+            }
+            if !f.model_logged.swap(true, Ordering::SeqCst) {
+                log::info!(
+                    "[rewrite] #{} response JSON model rewritten back {} -> {}",
+                    f.id,
+                    actual_model,
+                    orig_model
+                );
+            }
+            out
+        } else {
+            raw.to_vec()
+        }
+    }
+
     pub fn finish(
         &mut self,
         clean_eof: bool,
@@ -802,12 +1128,16 @@ impl ForwardProcessor {
         if let Some(mut stripper) = self.stripper.take() {
             let tail = stripper.flush();
             if !tail.is_empty() {
-                f.bytes.fetch_add(tail.len() as i64, Ordering::SeqCst);
-                f.append_content_down(&tail);
-                if let Some(g) = &mut self.guard {
-                    g.write(&tail);
+                if self.need_json_model_rewrite && self.guard.is_none() {
+                    self.json_model_buf.extend_from_slice(&tail);
                 } else {
-                    direct_out.extend_from_slice(&tail);
+                    f.bytes.fetch_add(tail.len() as i64, Ordering::SeqCst);
+                    f.append_content_down(&tail);
+                    if let Some(g) = &mut self.guard {
+                        g.write(&tail);
+                    } else {
+                        direct_out.extend_from_slice(&tail);
+                    }
                 }
             }
             if stripper.stripped > 0 {
@@ -850,8 +1180,11 @@ impl ForwardProcessor {
                     })
             };
             let discarded = g.buffered_downstream_len();
-            let (_st, _wh, payload, replaced) =
+            let (_st, _wh, mut payload, replaced) =
                 g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage);
+            if self.need_json_model_rewrite && !self.sse_stream {
+                payload = self.rewrite_json_model_bytes(&payload, f);
+            }
             if replaced {
                 f.set_search_guard(true);
                 if self.aborted_by_guard {
@@ -886,6 +1219,17 @@ impl ForwardProcessor {
                 }
                 direct_out.extend_from_slice(&payload);
             } else {
+                direct_out.extend_from_slice(&payload);
+            }
+        }
+        if self.need_json_model_rewrite && !self.json_model_buf.is_empty() {
+            let raw = std::mem::take(&mut self.json_model_buf);
+            let payload = self.rewrite_json_model_bytes(&raw, f);
+            if !payload.is_empty() {
+                f.bytes.fetch_add(payload.len() as i64, Ordering::SeqCst);
+                if self.tee_down {
+                    f.append_content_down(&payload);
+                }
                 direct_out.extend_from_slice(&payload);
             }
         }
@@ -1364,7 +1708,12 @@ async fn collect_stream_to_json_impl(
         m.insert("role".into(), Value::String("assistant".into()));
         m
     });
+    msg.insert("type".into(), Value::String("message".into()));
+    if msg.get("role").and_then(|v| v.as_str()).is_none() {
+        msg.insert("role".into(), Value::String("assistant".into()));
+    }
     let strip_thinking = f.strip_thinking.load(Ordering::SeqCst);
+    let mut stripped_thinking_any = false;
     let mut content: Vec<Value> = Vec::with_capacity(blocks.len());
     for (_, mut b) in blocks {
         let btype = b
@@ -1373,6 +1722,7 @@ async fn collect_stream_to_json_impl(
             .unwrap_or("")
             .to_string();
         if strip_thinking && (btype == "thinking" || btype == "redacted_thinking") {
+            stripped_thinking_any = true;
             continue;
         }
         if let Some(Value::String(s)) = b.get("input") {
@@ -1431,6 +1781,10 @@ async fn collect_stream_to_json_impl(
                 "standalone search returned no results; replaced streamified JSON with the fixed no-results text"
             }
         );
+    } else if content.is_empty() && strip_thinking && stripped_thinking_any {
+        // All thinking blocks were stripped: emit a minimal non-empty text block so downstream
+        // never sees an impossible empty assistant `content: []` on the next turn.
+        content.push(json!({"type": "text", "text": " "}));
     }
     msg.insert("content".into(), Value::Array(content));
     if let Some(u) = usage_obj {
@@ -1686,6 +2040,18 @@ async fn collect_responses_stream_to_json_impl(
     }
 
     let mut resp = st.resp_obj.unwrap_or_default();
+    resp.entry("object".to_string())
+        .or_insert_with(|| Value::String("response".to_string()));
+    resp.entry("status".to_string())
+        .or_insert_with(|| Value::String("completed".to_string()));
+    if resp
+        .get("created_at")
+        .map(p429_jsonutil::to_int64)
+        .unwrap_or(0)
+        <= 0
+    {
+        resp.insert("created_at".into(), Value::from(unix_secs_now()));
+    }
     let terminal_has_items = resp
         .get("output")
         .and_then(|v| v.as_array())

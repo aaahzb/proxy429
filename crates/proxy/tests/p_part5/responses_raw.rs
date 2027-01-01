@@ -305,6 +305,13 @@ fn test_write_sse_error_raw_shape() {
         "response.failed data 非合法 JSON: {:?} ({data})",
         parsed.err()
     );
+    if let Ok(obj) = parsed {
+        let v = Value::Object(obj);
+        assert_eq!(
+            v["response"]["error"]["code"], "rate_limit_exceeded",
+            "429 response.failed error.code 必须用 OpenAI 词表 rate_limit_exceeded: {data}"
+        );
+    }
 
     let f_plain = rig.app.recorder.new_flight();
     let mut out2 = Vec::new();
@@ -1200,6 +1207,32 @@ fn sse_responses_with_echoed_max_out(sse: &str, mot: i64) -> usize {
         .count()
 }
 
+fn sse_response_reasoning_efforts(sse: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in sse.lines() {
+        let Some(d) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let payload = d.trim();
+        if payload.is_empty() || payload == "[DONE]" {
+            continue;
+        }
+        let v: Value = serde_json::from_str(payload).unwrap_or_else(|e| {
+            panic!("every data: line must be single-line valid JSON, got {payload:?}: {e}")
+        });
+        if let Some(r) = v.get("response") {
+            if let Some(e) = r
+                .get("reasoning")
+                .and_then(|rn| rn.get("effort"))
+                .and_then(|x| x.as_str())
+            {
+                out.push(e.to_string());
+            }
+        }
+    }
+    out
+}
+
 #[tokio::test]
 async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
     let rig = ProxyRig::new();
@@ -1246,11 +1279,21 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
         "client must still see its max_output_tokens echoed on response objects: {r1_out}"
     );
     assert!(r1_out.contains("completed"));
+    let r1_efforts = sse_response_reasoning_efforts(&r1_out);
+    assert!(
+        !r1_efforts.is_empty() && r1_efforts.iter().all(|e| e == "low"),
+        "client response reasoning.effort must stay client's original low (pin xhigh is upstream-only): {r1_efforts:?}"
+    );
 
     let r2_out = r2.text();
     assert!(
         sse_responses_with_echoed_max_out(&r2_out, 1024) >= 2,
         "already-at-pin client echo: {r2_out}"
+    );
+    let r2_efforts = sse_response_reasoning_efforts(&r2_out);
+    assert!(
+        r2_efforts.is_empty(),
+        "pin max maps to xhigh which already equals client's xhigh, so upstream reasoning request is untouched and response.reasoning passes through verbatim (absent here): {r2_efforts:?}"
     );
     assert!(
         sse_responses_with_echoed_max_out(&r3.text(), 1024) >= 2,
@@ -1322,6 +1365,10 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
     );
     let bs_np = mock_np.bodies();
     assert_eq!(bs_np.len(), 1);
+    assert!(
+        sse_response_reasoning_efforts(&r_np.text()).is_empty(),
+        "when upstream request reasoning was untouched by proxy, response.reasoning passes upstream verbatim (none here)"
+    );
     let v_np: Value = serde_json::from_slice(&bs_np[0]).unwrap();
     assert!(
         v_np.get("max_output_tokens").is_none(),

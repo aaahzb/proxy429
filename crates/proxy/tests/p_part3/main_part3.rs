@@ -2,8 +2,16 @@ use crate::support::*;
 
 // Ported from Go internal/proxy/main_test.go (part 3).
 
-const SSE_START_DONE: &str =
-    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"output_tokens\":1}}}\n\ndata: [DONE]\n\n";
+// Complete native Anthropic SSE stream (terminal event is `message_stop`, never an OpenAI `[DONE]` stub),
+// so both `stream:true` and non-stream clients receive a well-formed response from mock upstreams.
+const SSE_START_DONE: &str = concat!(
+    "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_ssd\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"up\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n",
+    "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+    "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+    "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\n",
+    "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+);
 
 /// `TestTrafficRTCountsUpstreamBytes` (main_test.go:28-51).
 #[tokio::test]
@@ -1166,6 +1174,14 @@ async fn test_search_fallback_not_configured() {
 /// `TestRetryPingKeepalive` (main_test.go:3280-3335).
 #[tokio::test]
 async fn test_retry_ping_keepalive() {
+    const NATIVE_SSE: &str = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-up\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    );
     let count = Arc::new(AtomicUsize::new(0));
     let count_in = count.clone();
     let mock = spawn_custom_upstream(move |_req: MockReq| {
@@ -1174,8 +1190,9 @@ async fn test_retry_ping_keepalive() {
             if n < 3 {
                 MockResp::status(429)
             } else {
-                MockResp::sse(
-                    "data: {\"type\":\"message_start\",\"message\":{\"model\":\"x\",\"usage\":{\"output_tokens\":1}}}\n\ndata: [DONE]\n\n",
+                MockResp::json(
+                    200,
+                    r#"{"id":"msg_ok","type":"message","role":"assistant","model":"claude-up","content":[{"type":"text","text":"ok after retry"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}"#,
                 )
             }
         }
@@ -1193,7 +1210,7 @@ async fn test_retry_ping_keepalive() {
         recent_sample_window: 5,
         ..Default::default()
     };
-    let rig = ProxyRig::new_with_cfg(cfg);
+    let rig = ProxyRig::new_with_cfg(cfg.clone());
     rig.reset_stats();
     rig.app.recorder.stats.reset_sample_cap(5);
 
@@ -1206,16 +1223,63 @@ async fn test_retry_ping_keepalive() {
     .await;
 
     assert_eq!(resp.status, 200, "状态码 = {}, want 200", resp.status);
+    assert!(
+        resp.header("content-type").contains("application/json"),
+        "非流式重试成功响应必须 application/json, got {:?}",
+        resp.header("content-type")
+    );
     let s = resp.text();
     assert!(
-        s.contains("event: ping"),
-        "重试期间应发 SSE ping 保活, got: {:?}",
+        !s.lines()
+            .any(|l| l.starts_with("event:") || l.starts_with("data:"))
+            && !s.contains("event: ping")
+            && !s.contains("event: error"),
+        "非流式请求不得收到任何 SSE 帧/保活帧, got: {:?}",
         s
     );
+    let v: serde_json::Value = serde_json::from_str(&s).expect("非流式响应必须是合法 JSON");
+    assert_eq!(
+        v["type"], "message",
+        "非流式重试成功应为完整 message JSON: {s}"
+    );
+    assert_eq!(
+        v["content"][0]["text"], "ok after retry",
+        "重试成功应返回真实非流式响应内容: {s}"
+    );
+    assert_eq!(
+        v["stop_reason"], "end_turn",
+        "保留上游真实 stop_reason: {s}"
+    );
+
+    // Stream clients keep SSE ping keepalive during retry backoff.
+    let scount = Arc::new(AtomicUsize::new(0));
+    let scount_in = scount.clone();
+    let smock = spawn_custom_upstream(move |_req: MockReq| {
+        let n = scount_in.fetch_add(1, Ordering::SeqCst) + 1;
+        async move {
+            if n < 3 {
+                MockResp::status(429)
+            } else {
+                MockResp::sse(NATIVE_SSE)
+            }
+        }
+    })
+    .await;
+    let mut scfg = cfg.clone();
+    scfg.upstream = smock.base_url.clone();
+    let srig = ProxyRig::new_with_cfg(scfg);
+    let ssrv = serve_handler(&srig.app).await;
+    let sresp = post_json_to_server(
+        &ssrv,
+        "/v1/messages",
+        r#"{"model":"claude-opus-4-8","stream":true,"messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(sresp.status, 200);
     assert!(
-        s.contains("message_start"),
-        "重试成功后应透传 message_start, got: {:?}",
-        s
+        sresp.text().contains("event: ping"),
+        "流式请求重试期间应发 SSE ping 保活, got: {:?}",
+        sresp.text()
     );
 }
 
@@ -1263,10 +1327,18 @@ async fn test_retry_backoff_cancellable() {
     );
 }
 
-/// `TestRetryExhaustedSSEError` (main_test.go:3382-3427).
+/// Maps historical Go ID `TestRetryExhaustedSSEError` (main_test.go:3382-3427); Rust name states
+/// both halves explicitly: non-stream half gets real HTTP 429 JSON (no SSE); only the `stream:true`
+/// half gets SSE keepalive and an in-band `event: error` preserving `rate_limit_error`.
 #[tokio::test]
-async fn test_retry_exhausted_sse_error() {
-    let mock = spawn_sync_upstream(|_req| MockResp::status(429)).await;
+async fn test_retry_exhausted_nonstream_json_and_stream_sse_error() {
+    let mock = spawn_sync_upstream(|_req| {
+        MockResp::json(
+            429,
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#,
+        )
+    })
+    .await;
 
     let cfg = Config {
         upstream: mock.base_url.clone(),
@@ -1279,7 +1351,7 @@ async fn test_retry_exhausted_sse_error() {
         recent_sample_window: 5,
         ..Default::default()
     };
-    let rig = ProxyRig::new_with_cfg(cfg);
+    let rig = ProxyRig::new_with_cfg(cfg.clone());
     rig.reset_stats();
     rig.app.recorder.stats.reset_sample_cap(5);
 
@@ -1291,22 +1363,55 @@ async fn test_retry_exhausted_sse_error() {
     )
     .await;
 
-    // 200 keepalive headers already sent; an SSE error is sent at exhaustion instead of 429.
     assert_eq!(
-        resp.status, 200,
-        "状态码 = {}, want 200(已发保活头)",
-        resp.status
+        resp.status,
+        429,
+        "非流式重试用尽必须透传上游真实状态码 429, got {} body {:?}",
+        resp.status,
+        resp.text()
     );
     let s = resp.text();
     assert!(
-        s.contains("event: error"),
-        "用尽应发 SSE error 事件, got: {:?}",
+        !s.contains("event: error")
+            && !s.contains("event: ping")
+            && !s.contains("overloaded_error"),
+        "非流式用尽不得发送 SSE error 或保活帧, got: {:?}",
         s
     );
     assert!(
-        s.contains("overloaded_error"),
-        "SSE error 应含 overloaded_error, got: {:?}",
+        s.contains("rate_limit_error") && s.contains("slow down"),
+        "非流式用尽应透传上游原始错误 JSON, got: {:?}",
         s
+    );
+
+    let smock = spawn_sync_upstream(|_req| {
+        MockResp::json(
+            429,
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#,
+        )
+    })
+    .await;
+    let mut scfg = cfg;
+    scfg.upstream = smock.base_url.clone();
+    let srig = ProxyRig::new_with_cfg(scfg);
+    let ssrv = serve_handler(&srig.app).await;
+    let sresp = post_json_to_server(
+        &ssrv,
+        "/v1/messages",
+        r#"{"model":"x","stream":true,"messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(sresp.status, 200, "流式保活头已发，状态保持 200");
+    let st = sresp.text();
+    assert!(
+        st.contains("event: ping") && st.contains("event: error"),
+        "流式保活后用尽应发 SSE error 事件, got: {:?}",
+        st
+    );
+    assert!(
+        st.contains("rate_limit_error") && !st.contains("overloaded_error"),
+        "流式 SSE error 应保留上游真实错误类型 rate_limit_error, got: {:?}",
+        st
     );
 }
 
@@ -1319,9 +1424,21 @@ fn test_write_sse_error_gave_up() {
     assert!(f.with_inner(|i| i.gave_up), "writeSSEError 未置 gaveUp");
     let s = String::from_utf8_lossy(&out);
     assert!(
-        s.contains("overloaded_error") && s.contains("upstream status 429"),
-        "Anthropic 兜底事件形态不对: {:?}",
+        s.contains("rate_limit_error")
+            && !s.contains("overloaded_error")
+            && s.contains("upstream status 429"),
+        "429 兜底错误事件必须保持 rate_limit_error 而非 overloaded_error: {:?}",
         s
+    );
+
+    let f5 = Flight::new(0, SystemTime::now());
+    let mut out5 = Vec::new();
+    writeSSEError(&mut out5, "upstream status 503", Some(&f5));
+    let s5 = String::from_utf8_lossy(&out5);
+    assert!(
+        s5.contains("overloaded_error"),
+        "仅 5xx/无类型兜底默认 overloaded_error: {:?}",
+        s5
     );
 
     let f2 = Flight::new(0, SystemTime::now());

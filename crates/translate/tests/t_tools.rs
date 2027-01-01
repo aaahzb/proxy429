@@ -653,8 +653,8 @@ fn test_responses_stream_failed_error_object() {
     assert!(err_obj.is_some(), "response.error 缺失");
     assert_eq!(
         obj_str(err_obj, "code"),
-        "overloaded_error",
-        "error.code={:?}, want overloaded_error",
+        "server_error",
+        "error.code={:?}, want server_error",
         obj_str(err_obj, "code")
     );
     assert_eq!(

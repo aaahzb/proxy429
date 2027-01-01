@@ -155,9 +155,10 @@ async fn test_grok_search_effort_responses_lane() {
         upstream.contains(r#""model":"deepseek-flash""#),
         "route model rewrite missing: {upstream}"
     );
+    let parsed_out: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
     assert!(
-        out.contains(r#""reasoning":{"effort":"max"}"#),
-        "client response should echo the applied effort: {out}"
+        parsed_out.get("reasoning").is_none(),
+        "client sent no reasoning: upstream search thinking rewrite must not fabricate reasoning in client response: {out}"
     );
     for sub in [
         r#""searchMarker":true"#,

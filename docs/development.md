@@ -57,11 +57,11 @@ Other top-level directories and their roles:
   - `assets/console/en_html_repl.json`: embedded with `include_str!` in `crates/logview/src/page.rs`.
   - `assets/console-doc/doc-zh.html` and `assets/console-doc/doc-en.html`: read by `docgen` to generate `crates/logview/src/doc_generated.rs`, which is committed and compiled into `logview`.
   - `assets/scripts/claude-setup.ps1`, `claude-setup.sh`, `codex-setup.ps1`, `codex-setup.sh`, `grok-setup.ps1`, and `grok-setup.sh`: embedded with `include_bytes!` in `crates/logview/src/claude.rs`, `codex.rs`, and `grok.rs`.
-- `golden/` holds 29 `.jsonl` golden suites recorded from the Go implementation, totaling 45,261 recorded cases. Rust tests read them directly through paths such as `PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../golden/...")`. They must stay at the repository root in `golden/`.
+- `golden/` holds 29 `.jsonl` golden suites originally recorded from the Go implementation, totaling 45,261 recorded cases. Rust tests read them directly through paths such as `PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../golden/...")`. They must stay at the repository root in `golden/`. They are fixtures, **not** a license to reintroduce Go behavior that violates the red line: where a legacy `want` pinned red-line-violating output (e.g. orphan `event:` lines or non-contiguous `output_index`), update `want` and the strict test invariants together. `created_at`/`created` values in golden `want` are placeholders — `golden_translate.rs` asserts real current Unix timestamps (`now±600s`, never `0`) on actual product output first, then normalizes both sides before comparing. Never hardcode timestamps in product code to match a fixture.
 - `test/smoke/` holds the live smoke scripts (`smoke.sh`, `exe-watchdog.sh`, and `tray-launch-macos.sh`) and the `config.json` fixture they stage.
 - `tools/coverage/` holds the coverage manifest (`manifest.json`), per-slice map fragments (`maps/`), `merge_maps.py`, `go_test_inventory.json`, pinned asset hashes (`assets.sha256.json`), and the gate script `verify_completeness.py`.
-- `tools/differential/` holds `diff_harness.py`, the over-the-wire differential comparator for two proxy binaries.
-- `docs/porting/` holds historical port records: module contracts (`contracts/`), architecture notes, test plans, decision logs, and merge audit tables.
+- `tools/differential/` holds `diff_harness.py`, a diagnostic over-the-wire comparator for two proxy binaries. It is not a Go-parity acceptance gate (read "Compare two proxy binaries over HTTP" below before using its exit code).
+- `docs/porting/` holds **historical, non-normative** port records: module contracts (`contracts/`), architecture notes, test plans, decision logs, TSV tables, and raw evidence files (`.log`/`.json`/`.png`/`.txt`). They contain pre-red-line Go behavior and stale instructions (`_blocked.rs` Go-fidelity recipes, non-stream keepalive, `reasoning` pin echo, envelope prefixes). Coding agents MUST NOT implement from them or revert code to match them; every `.md` there carries a non-authoritative banner and `CLAUDE.md` section 1 + current `docs/DESIGN.md`/`docs/usage.md` always win. `tools/coverage/manifest.json` / `go_test_inventory.json` string IDs stay mapped by keeping tests mapped in `maps/*.json` and updating assertions and map `notes` to red-line expectations.
 
 ### Prerequisites
 
@@ -220,11 +220,14 @@ Run these checks before you consider a change ready. CI runs most of them on eve
    A passing run prints `REPO RULES PASS (pure Rust, model-name prohibition intact, README facade symmetric and linked)` and exits with code 0. It checks:
 
    - No `.go`, `go.mod`, or `go.sum` files exist outside ignored build directories (`.git`, `target`, `target-*`, `release`, `__pycache__`, `.baseline`, `.arena`, `Temp`, and `tmp`).
-   - `CLAUDE.md` contains the required prohibition and README rule markers.
+   - `CLAUDE.md` contains the required prohibition and README rule markers, plus the downstream-invisibility red line, the narrow-contract non-generalization rule (`窄契约例外绝不外溢`), the historical-archive non-normative rule (`历史迁移档案绝不当现行规格`), and the restate-red-line-before-every-task workflow rule. It also requires explicit boundaries forbidding fake HTTP 200 / non-stream SSE errors and falsified stop reasons, and rejects ambiguous phrases (`优先级高于「把上游错误或截断原样如实转给下游」`, `截断漏给下游`) that could be misread as licensing such behavior.
    - All six setup scripts in `assets/scripts/` carry the verbatim Chinese and English prohibition comments, contain no BOM, use LF for `.sh`, and contain no model pin, default-model, catalog, or model-slug literals on executable lines (checked after quote-aware comment stripping, with `self_check()` proving the gate catches known bypass forms). The six `crates/logview/src/` generator files are also scanned for model slugs and catalog-key assignments on non-comment lines. Grok's runtime `[model."$id"]` table keys pass because they are variables, not string literals.
    - `crates/logview/src/` files (`claude.rs`, `codex.rs`, `grok.rs`, `scripts.rs`, `lib.rs`, and `logview.rs`) and `assets/console/page.html` keep the verbatim prohibition comment markers.
    - `README.md` has `## English` and `## 中文` sections with equal `### ` heading counts, equal capability bullet counts under `### What you get` and `### 能做什么`, no forbidden internal identifiers or measured-percentage debug stats in capability bullets, at most 216 lines, and relative Markdown `](...)` link targets that exist on disk.
-   - The four canonical docs `docs/usage.md`, `docs/DESIGN.md`, `docs/autostart-setup.md`, and `docs/windows-quickstart.md` exist.
+   - `AGENTS.md` exists at the repository root pointing agents to `CLAUDE.md` and repeats the downstream-invisibility red line, the restate-before-task rule, and the model-name prohibition marker.
+   - Every Markdown document anywhere under `docs/porting/` (including `contracts/` and `evidence/README.md`) keeps both the `HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE` banner and the `Current authoritative rules` precedence block, contains none of the banned historical meta-instructions (binding/standing-recipe claims, `Src Bugs Found`/`_blocked.rs` un-ignored workflow, two-key OpenAI error bodies, `http_plain_error` on model errors, clearing `tw` reasoning from `ctrl`, telling workers not to regenerate `doc_generated.rs`, etc.), and `docs/porting/README.md` / `contracts/00-common.md` keep their explicit non-normative / `NON-BINDING` precedence notes.
+   - Production `crates/proxy/src/` and `crates/translate/src/` contain none of the banned red-line-violating literals (`ctrl.set_reasoning_effort(`, `ctrl.clear_reasoning_effort(`, `_guard` id suffix, `upstream ... after retries`/`upstream timeout/error:` proxy messages, or hardcoded `"created_at": 0`).
+   - The four canonical docs `docs/usage.md`, `docs/DESIGN.md`, `docs/autostart-setup.md`, and `docs/windows-quickstart.md` exist, `docs/development.md` documents `--allow-legacy-diff`, and `tools/differential/diff_harness.py` keeps its red-line guards (`--allow-legacy-diff`, `target_redline_violations`, `check_step_redline`, `redline_control_pass`).
 
 6. Run the coverage and asset integrity gate.
 
@@ -266,53 +269,39 @@ Run these checks before you consider a change ready. CI runs most of them on eve
 
 ### Compare two proxy binaries over HTTP
 
-`tools/differential/diff_harness.py` is a pure Python standard-library comparator. It compares a reference proxy binary with a target binary over real HTTP.
+> **Red-line rule first**: `tools/differential/diff_harness.py` is a diagnostic over-the-wire comparator, **never a red-line acceptance oracle**. The last Go release `v2026.12.22.1` (`5393383`) predates the downstream-invisibility red line and intentionally differs from current Rust on: non-stream retry handling (Go emitted `200 text/event-stream` keepalive and hardcoded `overloaded_error` where current Rust returns real HTTP status + `application/json` error JSON, or silent non-stream success), typed in-stream errors (`rate_limit_error` preserved rather than rewritten to `overloaded_error`), `model` write-back and client-original `reasoning` echo, prefix-free IDs and bare base64url `encrypted_content`, `noMaxTokenCap` upstream `max_tokens` lift and client `max_output_tokens` echo, and contiguous `output_index` values. **Never modify current Rust to make `total_diffs == 0` against Go.**
 
-For each selected scenario, the script:
+`tools/differential/diff_harness.py` is a pure Python standard-library script comparing a `--reference` binary and a `--target` binary over real HTTP (or a binary against itself in `--self-test` mode). For each selected scenario it starts fresh scripted mock upstreams on local ports, runs each binary with `-config <file> -no-tray`, sends the scenario's client requests, and compares through `diff_values`:
 
-1. Starts fresh scripted mock upstream HTTP servers on local ports and writes a scenario config in a temporary directory.
-2. Launches the reference binary with `-config <file> -no-tray` in that temporary directory, waits for readiness, runs the scenario's client requests, and stops the process. It then does the same for the target binary in its own run.
-3. Compares client-observed results and upstream records through `diff_values`:
-
-   - For each step, `normalize_response` keeps `status` and `is_sse` (`"text/event-stream" in content_type`). For SSE responses it records each event's `event` name and parsed `data` JSON (or raw string when not JSON, keeping `"[DONE]"` verbatim). For JSON responses it records the parsed JSON. For other bodies it records `body_len` and a SHA-256 digest (`body_sha`) of the body after string substitution.
-   - `normalize_json` recursively drops volatile keys listed in `VOLATILE_KEYS` (matching exact key or lowercase key, such as `first_byte_ms`, `duration_ms`, `created_at`, `ts`, and `age_ms`) plus any key named `version` in any case. String values have scenario-specific replacements applied: the per-run temp directory becomes `TMP_DIR`, the two listener addresses become `MAIN_ADDR` and `RESP_ADDR`, and the mock upstream URL becomes `UPSTREAM_URL`.
-   - Upstream records include `upstream_calls` and `upstream_requests`, where each recorded request holds `method`, `path`, `authorization`, `x_api_key`, and parsed `body_json`.
-   - `diff_values` compares types and values recursively, treating equal `int` and `float` values as equal, and reports every mismatch by path.
+- `normalize_response` keeps `status` and `is_sse` (`"text/event-stream" in content_type`), each SSE event's `event` name and parsed `data` (or raw string, keeping `"[DONE]"` verbatim), parsed JSON bodies, and `body_len`/`body_sha` for other bodies.
+- `normalize_json` drops keys in `VOLATILE_KEYS` (`first_byte_ms`, `duration_ms`, `created_at`, `created`, `ts`, etc.) plus `version` only **for cross-run comparison after timestamp validation** (see next bullet). String values substitute temp dir, listener ports, and upstream URL tokens (`TMP_DIR`, `MAIN_ADDR`, `RESP_ADDR`, `UPSTREAM_URL`).
+- **Live timestamp validation before normalization**: `check_step_redline` inspects every downstream JSON body and SSE `data` JSON for `created_at`/`created` fields and asserts each is a real current Unix timestamp within ±600s of now and never `0` before `normalize_json` strips them. A binary emitting hardcoded `created_at: 0` fails immediately even if reference vs target diff is 0.
+- **Target red-line invariant checks** (`check_step_redline`): every model API request in a scenario that omitted `stream: true` is checked to never receive HTTP 200 `text/event-stream`. JSON and SSE `data` payloads on `--target` are also checked for forbidden output markers (`p429-ant-thinking-v1:`/`p429-ant-search-v2:` in `encrypted_content`, `resp_p429`/`chatcmpl-p429`/`msg_proxy429` brand IDs, `response.completed` wrapping `status:"incomplete"`, `response.failed` using Anthropic `rate_limit_error` as `error.code`). These run on `--target` in every mode and are recorded in report `target_redline_violations`.
 
 Flags (from `argparse` in `main()`):
 
 | Flag | Meaning |
 |---|---|
-| `--reference <path>` | Reference proxy binary path (for example a released proxy429 executable). Required in all modes; must point to an existing file |
-| `--target <path>` | Target proxy binary path. Required unless you pass `--self-test` |
-| `--scenarios <name> [<name> ...]` | Run only scenarios with these exact names (space-separated `nargs="*"` subset filter) |
-| `--report <path>` | Write a JSON report to this path with per-scenario diff counts, up to 200 diff messages per scenario, and full reference and target captures only for scenarios that have diffs |
-| `--self-test` | Run self-comparison controls instead of comparing `--reference` with `--target` |
+| `--reference <path>` | Reference proxy binary path (required in all modes; must exist on disk) |
+| `--target <path>` | Target proxy binary path (required unless `--self-test`; must exist when given) |
+| `--scenarios <name> [<name> ...]` | Run only scenarios with these exact names |
+| `--report <path>` | Write JSON report (per-scenario diff counts/messages, `target_redline_violations`, self-test control flags) |
+| `--self-test` | Compare `--reference` against itself plus positive/negative controls (does not need `--target`) |
+| `--allow-legacy-diff` | Do not require `total_diffs == 0` (useful when `--reference` is pre-red-line Go `v2026.12.22.1`); **still exits 1 if any `target_redline_violations` are found** |
 
-The script defines 15 scenarios: `anthropic_nonstream_ok`, `anthropic_stream_ok`, `retry_429_then_ok`, `always_429_exhausts_budget`, `instream_200_rate_limit_retry`, `convert_all_to_stream_nonstream_client`, `route_model_and_api_rewrite`, `classifier_thinking_off`, `convert_off_to_low_all_strip_thinking`, `responses_to_anthropic_stream`, `responses_to_anthropic_nonstream`, `chat_completions_stream`, `chat_completions_nonstream`, `url_response_api_native_passthrough`, and `console_endpoints_and_scripts`.
+Exit codes:
+- Normal mode: exit 0 iff (`total_diffs == 0` or `--allow-legacy-diff` was passed) AND `target_redline_violations` is empty; otherwise exit 1.
+- `--self-test`: exit 0 iff all controls pass and `target_redline_violations` is empty — negative control (`reference` vs `reference` yields `total_diffs == 0`), positive control (`max_retries` altered to `0` on `retry_429_then_ok` yields `>0` diffs), and red-line detector controls (`check_step_redline` and timestamp validation demonstrably reject synthetic non-stream 200 SSE keepalive, `created_at: 0` / `created: 0`, `response.completed` with `status:"incomplete"`, `response.failed` with `code:"rate_limit_error"`, and brand-prefixed `encrypted_content`/IDs, and accept a clean control). The synthetic red-line detector controls are unit-level checks on synthetic response objects; also note `check_step_redline` runs on every `--target` scenario response (in `--self-test` mode target = `--reference`).
 
-Exit codes are 0 when `total_diffs` is 0 (or when both self-test controls pass in `--self-test` mode) and 1 otherwise.
+Recommended uses:
+- Self-test the harness (`python -B tools/differential/diff_harness.py --self-test --reference ./release/proxy429.exe --report ./tmp/selftest-report.json`).
+- Compare two builds of **current** Rust (e.g. before and after a refactor expected to preserve wire behavior) with default strict `total_diffs == 0` mode.
+- When inventorying differences against historical Go `v2026.12.22.1`, pass `--allow-legacy-diff` and triage every reported diff: red-line-driven differences are expected and must stay in current Rust; only unexpected divergences on non-red-line behavior warrant investigation.
 
-In `--self-test` mode, `target_exe` is set to `--reference` (the harness compares that binary against itself and does not need `--target`). It expects 0 diffs across the selected scenarios as a negative control, then reruns `retry_429_then_ok` with `max_retries` overridden to `0` and expects more than 0 diffs as a positive control. Before running scenarios it verifies that `--reference` (and `--target` when used) exists on disk and exits with an argparse error if a path is missing. Example self-test:
+`diff_harness.py` always starts each binary with `-no-tray`, so a default Windows tray `proxy429.exe` works as `--target` too. To run a subset of scenarios against an older reference while still enforcing red-line invariants on the target:
 
 ```powershell
-python -B tools/differential/diff_harness.py --self-test --reference ./tmp/ref/Proxy429-windows-x64.exe --report ./tmp/selftest-report.json
-```
-
-To compare a released Go binary against your built Rust binary on Windows, download `Proxy429-windows-x64.exe` from tag `v2026.12.22.1` into an untracked folder such as `tmp/ref/`, build with `bash build.sh --no-tray` (or default `bash build.sh`), and run from Git Bash or PowerShell:
-
-```powershell
-python -B tools/differential/diff_harness.py --reference ./tmp/ref/Proxy429-windows-x64.exe --target ./release/proxy429.exe --report ./tmp/diff-report.json
-```
-
-`diff_harness.py` always starts each binary with `-no-tray`, so a default Windows tray `proxy429.exe` works as `--target` too. To run a subset of scenarios:
-
-```bash
-python -B tools/differential/diff_harness.py \
-  --reference ./tmp/ref/Proxy429-windows-x64.exe \
-  --target ./release/proxy429.exe \
-  --scenarios retry_429_then_ok responses_to_anthropic_stream chat_completions_stream \
-  --report ./tmp/diff-subset.json
+python -B tools/differential/diff_harness.py --allow-legacy-diff --reference ./tmp/ref/Proxy429-windows-x64.exe --target ./release/proxy429.exe --scenarios retry_429_then_ok responses_to_anthropic_stream --report ./tmp/diff-subset.json
 ```
 
 ### Edit embedded console assets

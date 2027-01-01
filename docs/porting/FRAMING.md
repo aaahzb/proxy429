@@ -1,8 +1,35 @@
 # Proxy429 Rust port: framing and definition of done
 
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
 ## Goal
 
-Reimplement the Proxy429 project (`D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源`, Go, HEAD `5393383`) in Rust inside `D:\SVN_Cursor\Proxy429-Rust`, with test cases for every feature so none are missed or forgotten.
+Reimplement the Proxy429 project (`D:\SynologyDrive\LIFE\InProgress\260919老婆机会\proxy429开源`, Go, HEAD `5393383`) in Rust inside `<rust-workspace>`, with test cases for every feature so none are missed or forgotten.
 
 ## Falsifiable definition of done (Phase A predicate)
 
@@ -15,7 +42,7 @@ The port is done when all of these hold on the real artifacts:
    - all 88 config keys and all 35 HTTP endpoints have mapped, existing Rust tests;
    - `cargo test --workspace` passes every test with exit 0.
 3. No manifest entry stays `pending`. Any Go test that is environment-gated/skipped in Go gets an explicit documented Rust equivalent or a `verified_skip` with a concrete reason (only allowed for tests Go itself skips in baseline, never for convenience).
-4. Behavioral fidelity spot-checked against the real running Go binary and the real running Rust binary on localhost: same HTTP status codes, headers, response JSON structures, SSE event sequences, retry/keepalive behavior, and web console payloads for representative scenarios of each major subsystem.
+4. (Historical porting predicate — superseded on `main`) During the initial port, behavior was spot-checked against Go on localhost. On current `main`, Go `v2026.12.22.1` parity is explicitly OVERRIDDEN wherever Go violated `CLAUDE.md` §1 downstream invisibility (non-stream retries, error types/messages, `reasoning` echo, `model` write-back, envelope prefixes, `fast` headers, token-cap removal, timestamps/IDs). Use `tools/differential/diff_harness.py` with `--allow-legacy-diff` and treat `target_redline_violations` as the binding invariant.
 5. Hard rule from `SOURCE-CLAUDE.md` holds: setup scripts and console-generated setup endpoints never write any model name into coding-tool config; `.ps1` and `.sh` variants remain functionally identical (verified by their ported test suites).
 
 ## Scope and effort quantification

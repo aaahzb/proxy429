@@ -49,8 +49,8 @@ fn test_search_envelope_codec() {
 
     let enc = encode_search_envelope(Some(&tri), Some(&use_b), Some(&res_b));
     assert!(
-        enc.starts_with(ti::SEARCH_ENVELOPE_PREFIX),
-        "envelope missing prefix: {enc:?}"
+        !enc.contains("p429") && !enc.contains("proxy429") && !enc.contains(':'),
+        "envelope must be bare base64url without proxy fingerprint: {enc:?}"
     );
     let (dec_tri, blocks, ts) =
         decode_search_envelope(&enc, tri.mask()).expect("round-trip decode failed");
@@ -117,9 +117,7 @@ fn test_search_envelope_codec() {
     );
 
     // Payload obfuscation checks on XOR ciphertext (before de-obfuscation).
-    let b64_part = enc
-        .strip_prefix(ti::SEARCH_ENVELOPE_PREFIX)
-        .expect("prefix present");
+    let b64_part = enc.strip_prefix(ti::SEARCH_ENVELOPE_PREFIX).unwrap_or(&enc);
     let raw = URL_SAFE_NO_PAD
         .decode(b64_part.as_bytes())
         .expect("raw url base64 decodes");
@@ -512,7 +510,8 @@ fn test_anth_to_resp_stream_search_envelope() {
     for it in output {
         if let Some(o) = it.as_object() {
             if obj_str(Some(o), "type") == "reasoning"
-                && obj_str(Some(o), "encrypted_content").starts_with(ti::SEARCH_ENVELOPE_PREFIX)
+                && decode_search_envelope(obj_str(Some(o), "encrypted_content"), tri.mask())
+                    .is_some()
             {
                 env_item = Some(o.clone());
             }
@@ -585,7 +584,8 @@ fn test_anth_to_resp_stream_search_streamed_query() {
                     }
                 }
                 "reasoning" => {
-                    if obj_str(Some(o), "encrypted_content").starts_with(ti::SEARCH_ENVELOPE_PREFIX)
+                    if decode_search_envelope(obj_str(Some(o), "encrypted_content"), tri.mask())
+                        .is_some()
                     {
                         env_item = Some(o.clone());
                     }

@@ -60,8 +60,8 @@ async fn test_responses_effort_echo_pinned_upstream() {
     let r = as_obj(resp.get("reasoning"));
     assert_eq!(
         obj_str(r, "effort"),
-        "max",
-        "reasoning.effort={:?}, want pin 后的 max（实际生效级别）: {}",
+        "low",
+        "reasoning.effort={:?}, want 客户端原值 low（上游 pin 不影响下游回显）: {}",
         obj_str(r, "effort"),
         resp.get("reasoning")
             .map(|v| v.to_string())
@@ -92,8 +92,8 @@ async fn test_responses_effort_echo_pinned_already_at_level() {
     let r = as_obj(resp.get("reasoning"));
     assert_eq!(
         obj_str(r, "effort"),
-        "max",
-        "reasoning.effort={:?}, want 实际生效的 max（pin 未改写但级别已达成）: {}",
+        "xhigh",
+        "reasoning.effort={:?}, want 客户端原值 xhigh（即使上游 pin 到 max）: {}",
         obj_str(r, "effort"),
         resp.get("reasoning")
             .map(|v| v.to_string())
@@ -144,11 +144,22 @@ async fn test_responses_effort_echo_absent() {
             .map(|v| v.to_string())
             .unwrap_or_default()
     );
+
+    let (_upstream, pinned_resp) =
+        run_responses_effort_echo("max", r#"{"model":"fable","input":"hi"}"#).await;
+    assert!(
+        pinned_resp.get("reasoning").is_none(),
+        "客户端未发 reasoning 时即使上游 pin 了 effort 也不得凭空回显: {}",
+        pinned_resp
+    );
 }
 
-/// `TestResponsesEffortEchoClearedByThinkingOffFallback` (responses_effort_echo_e2e_test.go:122-192).
+/// Maps historical Go ID `TestResponsesEffortEchoClearedByThinkingOffFallback`
+/// (responses_effort_echo_e2e_test.go:122-192); Rust name states actual red-line behavior.
+/// Upstream thinking-off fallback never touches downstream `reasoning` echo, so
+/// `effort` stays client-original `"high"` and `summary` stays `"concise"`. Do not revert to Go clear.
 #[tokio::test]
-async fn test_responses_effort_echo_cleared_by_thinking_off_fallback() {
+async fn test_responses_effort_echo_preserved_by_thinking_off_fallback() {
     let hits = Arc::new(AtomicUsize::new(0));
     let hits_in = hits.clone();
     let upstream = spawn_custom_upstream(move |_req: MockReq| {
@@ -208,7 +219,7 @@ async fn test_responses_effort_echo_cleared_by_thinking_off_fallback() {
     assert_eq!(
         first_effort,
         "max",
-        "首次上游应为 pin 后的 max（回显此时为 max）: {}",
+        "首次发往上游请求体的 effort 应为 pin 后的 max（仅上游请求；下游 reasoning 回显见下断言，保持客户端 high）: {}",
         first_body
             .get("output_config")
             .map(|v| v.to_string())
@@ -239,9 +250,10 @@ async fn test_responses_effort_echo_cleared_by_thinking_off_fallback() {
     let resp: Value = serde_json::from_slice(&out.body)
         .unwrap_or_else(|e| panic!("响应不是 JSON: {e} ({})", out.text()));
     let r = as_obj(resp.get("reasoning"));
-    assert!(
-        !r.map(|m| m.contains_key("effort")).unwrap_or(false),
-        "兜底转 thinking-off 后 reasoning.effort 不应残留: {}",
+    assert_eq!(
+        obj_str(r, "effort"),
+        "high",
+        "上游兜底转 thinking-off 不影响下游回显，reasoning.effort 仍为客户端原值 high: {}",
         resp.get("reasoning")
             .map(|v| v.to_string())
             .unwrap_or_default()

@@ -14,6 +14,23 @@ Self-test mode (--self-test) runs:
 Usage:
   python tools/differential/diff_harness.py --reference /path/to/ref-proxy --target /path/to/new-proxy
   python tools/differential/diff_harness.py --self-test --reference /path/to/ref-proxy --report out.json
+
+WARNING — HISTORICAL GO DIFFERENTIAL TOOL, NOT A RED-LINE SPECIFICATION:
+This harness compares against the legacy Go binary (`v2026.12.22.1`). The Go reference predates the project's
+downstream-invisibility red line fixes and exhibits known forbidden behaviors (e.g. non-streaming retry SSE
+keepalive / HTTP 200 `text/event-stream` errors, hardcoded `overloaded_error`, `p429-ant-*` envelope prefixes,
+unconditional fast_route headers, `reasoning` pin echo, `response.completed` on incomplete). Any diff produced
+by this harness that matches a red-line fix in `CLAUDE.md` section 1 / `docs/DESIGN.md` is EXPECTED and CORRECT
+in current Rust. NEVER use diffs from this tool to revert red-line fixes in Rust code, tests, or goldens.
+
+How pass/fail works now:
+- `--target` responses are ALWAYS checked for red-line invariants (no HTTP 200 SSE to non-stream model
+  clients, real live non-zero `created_at`/`created` Unix timestamps within +/-600s checked BEFORE
+  volatile-key normalization drops them, no `p429-ant-*` envelope prefixes or `p429`/`proxy429` brand IDs,
+  `status:"incomplete"` uses `response.incomplete`, `response.failed` `error.code` uses OpenAI vocabulary).
+- Exit code 0 in normal mode requires `target_redline_violations` to be empty AND (`total_diffs == 0` or
+  `--allow-legacy-diff` is explicitly passed). `--allow-legacy-diff` is the mode for inspecting diffs against
+  pre-red-line Go `v2026.12.22.1`: expected red-line diffs vs Go are allowed, target red-line violations are not.
 """
 import argparse
 import http.client
@@ -129,7 +146,7 @@ class MockState:
             return 200, {"Content-Type": "text/event-stream"}, SSE_TEXT
         if m == "responses_passthrough":
             return 200, {"Content-Type": "application/json"}, json_bytes({
-                "id": "resp_passthrough1", "object": "response", "created_at": 1700000000, "status": "completed",
+                "id": "resp_passthrough1", "object": "response", "created_at": int(time.time()), "status": "completed",
                 "model": "upstream-model", "output": [{"type": "message", "id": "m1", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "native ok", "annotations": []}]}],
                 "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
             })
@@ -286,9 +303,93 @@ def normalize_json(val, volatile_keys):
 VOLATILE_KEYS = {
     "first_byte_ms", "ttfb_ms", "duration_ms", "ms", "avg_ms", "avg_first_byte_ms",
     "tps", "tokens_per_sec", "avg_tps", "started_at", "ended_at", "start_ms", "end_ms",
-    "start_time", "end_time", "created_at", "timestamp", "ts", "age_ms", "stage_ms",
+    "start_time", "end_time", "created_at", "created", "timestamp", "ts", "age_ms", "stage_ms",
     "attempt_ms", "elapsed_ms", "rate", "qps", "recent_latencies", "latency_samples",
 }
+
+MODEL_API_PATHS = {
+    "/v1/messages", "/messages", "/v1/responses", "/responses",
+    "/v1/chat/completions", "/chat/completions",
+}
+
+
+def iter_created_fields(val, path="body"):
+    if isinstance(val, dict):
+        for k, v in val.items():
+            p = f"{path}.{k}"
+            if k in ("created_at", "created") and isinstance(v, (int, float)) and not isinstance(v, bool):
+                yield p, v
+            else:
+                yield from iter_created_fields(v, p)
+    elif isinstance(val, list):
+        for i, v in enumerate(val):
+            yield from iter_created_fields(v, f"{path}[{i}]")
+
+
+def iter_keyed_strings(val, wanted_keys):
+    if isinstance(val, dict):
+        for k, v in val.items():
+            if k in wanted_keys and isinstance(v, str):
+                yield k, v
+            else:
+                yield from iter_keyed_strings(v, wanted_keys)
+    elif isinstance(val, list):
+        for v in val:
+            yield from iter_keyed_strings(v, wanted_keys)
+
+
+def check_step_redline(step, r, violations):
+    """Append any downstream-invisibility red-line violations found on target response `r`."""
+    now_s = int(time.time())
+    path = step.get("path", "")
+    is_model_api = path in MODEL_API_PATHS or path.startswith("/v1/")
+    if not is_model_api:
+        return violations
+
+    req_body = step.get("json") if isinstance(step.get("json"), dict) else {}
+    req_stream = req_body.get("stream") is True
+    ct = r.get("content_type", "") or ""
+    if not req_stream and r.get("status") == 200 and "text/event-stream" in ct:
+        violations.append(f"{path}: non-stream client received HTTP 200 text/event-stream")
+
+    payloads = []
+    if isinstance(r.get("json"), (dict, list)):
+        payloads.append(("json", r["json"]))
+    for e in (r.get("sse_events") or []):
+        d = e.get("data")
+        if isinstance(d, (dict, list)):
+            payloads.append((f"sse:{e.get('event')}", d))
+
+    for label, body in payloads:
+        for loc, n in iter_created_fields(body, label):
+            if n == 0 or not (now_s - 600 <= n <= now_s + 600):
+                violations.append(
+                    f"{path} {loc}: created_at/created must be a live current Unix timestamp (now={now_s}), got {n}"
+                )
+        for _k, s in iter_keyed_strings(body, {"encrypted_content"}):
+            if "p429-ant-" in s or "p429" in s or "proxy429" in s:
+                violations.append(f"{path} {label}: proxy brand/prefix in encrypted_content")
+        for _k, s in iter_keyed_strings(body, {"id"}):
+            if "p429" in s or "proxy429" in s:
+                violations.append(f"{path} {label}: brand-marked id leaked downstream ({s})")
+
+    for e in (r.get("sse_events") or []):
+        d = e.get("data")
+        if not isinstance(d, dict):
+            continue
+        t = d.get("type") or e.get("event")
+        if t == "response.completed":
+            resp = d.get("response") if isinstance(d.get("response"), dict) else {}
+            if resp.get("status") == "incomplete":
+                violations.append(f"{path}: response.completed emitted for status='incomplete'")
+        if t == "response.failed":
+            resp = d.get("response") if isinstance(d.get("response"), dict) else {}
+            err = resp.get("error") if isinstance(resp.get("error"), dict) else {}
+            if err.get("code") in ("rate_limit_error", "overloaded_error"):
+                violations.append(
+                    f"{path}: response.failed error.code uses non-OpenAI value {err.get('code')!r}"
+                )
+    return violations
 
 
 def normalize_response(r, replacements=None):
@@ -563,7 +664,7 @@ class ProxyInstance:
             self.tmp.cleanup()
 
 
-def run_scenario(exe_path, scenario, cfg_override=None, tag="run"):
+def run_scenario(exe_path, scenario, cfg_override=None, tag="run", redline_out=None):
     upstream_srv, state = make_upstream(scenario["upstream"])
     upstream_url = f"http://127.0.0.1:{upstream_srv.server_address[1]}"
     cfg_extra = dict(scenario["cfg"])
@@ -590,6 +691,8 @@ def run_scenario(exe_path, scenario, cfg_override=None, tag="run"):
             if step.get("skip_body"):
                 results.append({"status": r["status"], "content_type": r["content_type"]})
                 continue
+            if redline_out is not None:
+                check_step_redline(step, r, redline_out)
             results.append(normalize_response(r, replacements))
         # Small settle for async flight archiving
         time.sleep(0.25)
@@ -634,6 +737,11 @@ def diff_values(a, b, path=""):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--self-test", action="store_true", help="run negative and positive controls against --reference")
+    ap.add_argument(
+        "--allow-legacy-diff",
+        action="store_true",
+        help="allow non-zero reference-vs-target diffs (e.g. against pre-red-line Go v2026.12.22.1); still fails on target red-line violations",
+    )
     ap.add_argument("--target", help="target proxy binary path")
     ap.add_argument("--reference", required=True, help="reference proxy binary path (e.g. a released proxy429 executable)")
     ap.add_argument("--scenarios", nargs="*", help="subset of scenario names")
@@ -654,17 +762,23 @@ def main():
         if not pathlib.Path(exe).is_file():
             ap.error(f"{label} binary not found: {exe}")
 
-    report = {"scenarios": [], "total_diffs": 0, "negative_control_pass": None, "positive_control_pass": None}
+    report = {
+        "scenarios": [],
+        "total_diffs": 0,
+        "target_redline_violations": [],
+        "negative_control_pass": None,
+        "positive_control_pass": None,
+        "redline_control_pass": None,
+    }
 
     for sc in selected:
         print(f"[scenario] {sc['name']} ...", flush=True)
         t0 = time.time()
         ref_res = run_scenario(ref_exe, sc, tag="ref")
-        tgt_override = None
-        if args.self_test and sc["name"] == "retry_429_then_ok":
-            # Positive control arm is run separately below.
-            pass
-        tgt_res = run_scenario(target_exe, sc, tag="tgt")
+        tgt_viol: list[str] = []
+        tgt_res = run_scenario(target_exe, sc, tag="tgt", redline_out=tgt_viol)
+        for v in tgt_viol:
+            report["target_redline_violations"].append(f"{sc['name']}: {v}")
         d = diff_values(ref_res, tgt_res, path=sc["name"])
         dt = time.time() - t0
         print(f"  diffs: {len(d)} ({dt:.2f}s)")
@@ -692,14 +806,63 @@ def main():
         report["positive_control_pass"] = pc_ok
         print(f"[positive control] altered max_retries produced {len(pc_diffs)} diffs -> {'PASS (detected)' if pc_ok else 'FAIL (missed!)'}")
 
+        # Red-line detector controls: synthetic violating responses must be caught and a clean one must pass.
+        v_nonstream_sse: list[str] = []
+        check_step_redline(
+            {"path": "/v1/messages", "json": {"model": "m"}},
+            {"status": 200, "content_type": "text/event-stream", "json": None, "sse_events": [{"event": "ping", "data": {"type": "ping"}}]},
+            v_nonstream_sse,
+        )
+        v_zero_ts: list[str] = []
+        check_step_redline(
+            {"path": "/v1/messages", "json": {}},
+            {"status": 200, "content_type": "application/json", "json": {"created_at": 0}, "sse_events": None},
+            v_zero_ts,
+        )
+        v_zero_created: list[str] = []
+        check_step_redline(
+            {"path": "/v1/chat/completions", "json": {"model": "m", "stream": False}},
+            {"status": 200, "content_type": "application/json", "json": {"id": "chatcmpl_abc", "object": "chat.completion", "created": 0, "choices": []}, "sse_events": None},
+            v_zero_created,
+        )
+        v_incomplete: list[str] = []
+        check_step_redline(
+            {"path": "/v1/responses", "json": {"stream": True}},
+            {"status": 200, "content_type": "text/event-stream", "json": None, "sse_events": [{"event": "response.completed", "data": {"type": "response.completed", "response": {"status": "incomplete"}}}]},
+            v_incomplete,
+        )
+        v_failed_code: list[str] = []
+        check_step_redline(
+            {"path": "/v1/responses", "json": {"stream": True}},
+            {"status": 200, "content_type": "text/event-stream", "json": None, "sse_events": [{"event": "response.failed", "data": {"type": "response.failed", "response": {"status": "failed", "error": {"code": "rate_limit_error"}}}}]},
+            v_failed_code,
+        )
+        v_brand: list[str] = []
+        check_step_redline(
+            {"path": "/v1/responses", "json": {"stream": True}},
+            {"status": 200, "content_type": "application/json", "json": {"id": "resp_p429_1", "output": [{"encrypted_content": "p429-ant-thinking-v1:abc"}]}, "sse_events": None},
+            v_brand,
+        )
+        v_clean: list[str] = []
+        check_step_redline(
+            {"path": "/v1/responses", "json": {"stream": False}},
+            {"status": 200, "content_type": "application/json", "json": {"id": "resp_abc", "created_at": int(time.time()), "status": "completed", "output": []}, "sse_events": None},
+            v_clean,
+        )
+        rc_ok = all(len(x) > 0 for x in (v_nonstream_sse, v_zero_ts, v_zero_created, v_incomplete, v_failed_code, v_brand)) and len(v_clean) == 0
+        report["redline_control_pass"] = rc_ok
+        print(f"[redline detector controls] positive catches + clean pass -> {'PASS' if rc_ok else 'FAIL'}")
+
     if args.report:
         pathlib.Path(args.report).write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    n_redline = len(report["target_redline_violations"])
+    print(f"[target red-line violations] {n_redline}" + (f" (first: {report['target_redline_violations'][0]})" if n_redline else ""))
     ok = True
     if args.self_test:
-        ok = report["negative_control_pass"] and report["positive_control_pass"]
+        ok = bool(report["negative_control_pass"] and report["positive_control_pass"] and report["redline_control_pass"]) and n_redline == 0
     else:
-        ok = report["total_diffs"] == 0
+        ok = (report["total_diffs"] == 0 or args.allow_legacy_diff) and n_redline == 0
     return 0 if ok else 1
 
 

@@ -80,6 +80,7 @@ pub use off2low::{
 pub use responses::{build_responses_usage, encode_search_envelope_with_ts, predict_search_triple};
 pub use responses_stream::{AnthToRespStream, Mode, TranslatingWriter};
 pub use search_endpoint::alpha_time_at_now;
+pub use util::{extract_upstream_error, normalize_anthropic_error_type};
 
 pub use search_endpoint::{
     alpha_find_snippets, alpha_html_title, alpha_html_to_text, alpha_literal_url, alpha_time_at,
@@ -88,8 +89,9 @@ pub use search_endpoint::{
 
 #[doc(hidden)]
 pub mod test_internals {
-    //! Re-exports for Go package-internal tests ported as `tests/*.rs`.
-    //! Exact signatures and Go-to-Rust symbol mapping are documented in `tests/API_SURFACE.md`.
+    //! Re-exports for ported Go package-internal tests (`crates/translate/tests/*.rs`) only.
+    //! Production handlers must use the typed public API and obey the downstream-invisibility red line
+    //! in `CLAUDE.md` section 1 and `docs/DESIGN.md` (client model/reasoning echo, real status/error shape).
 
     pub use crate::{
         adaptive_thinking_is_default, alpha_find_snippets, alpha_html_title, alpha_html_to_text,
@@ -401,7 +403,7 @@ mod tests {
         let res_b = json!({"type": "web_search_tool_result", "tool_use_id": "srvtoolu_999", "content": [{"type": "web_search_result", "url": "https://a.example", "title": "A"}]})
             .as_object().unwrap().clone();
         let env = encode_search_envelope_at(&t, &use_b, &res_b, 1700000000);
-        assert!(env.starts_with("p429-ant-search-v2:"));
+        assert!(!env.contains("p429") && !env.contains("proxy429") && !env.contains(':'));
         let dec = decode_search_envelope(&env, t.mask()).expect("decode");
         assert_eq!(dec.0.key_h, t.key_h);
         assert_eq!(dec.1[0]["id"], "srvtoolu_999");

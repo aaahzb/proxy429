@@ -177,11 +177,11 @@
   },
   "internal/proxy::TestResponsesEffortEchoClearedByThinkingOffFallback": {
     "rust_tests": [
-      "responses_effort_echo::test_responses_effort_echo_cleared_by_thinking_off_fallback"
+      "responses_effort_echo::test_responses_effort_echo_preserved_by_thinking_off_fallback"
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go internal/proxy/responses_effort_echo_e2e_test.go:122-192. Responses lane via support::serve_responses_lane against scripted 400-then-200 custom upstream; asserts 2 upstream calls, first output_config.effort=max, second thinking disabled + no output_config, client reasoning.effort absent + summary concise."
+    "notes": "Mapped to historical Go test TestResponsesEffortEchoClearedByThinkingOffFallback; Rust fn is test_responses_effort_echo_preserved_by_thinking_off_fallback (historical Go line refs only). Current red-line (echo_client_original) assertions: thinking-off fallback disables thinking on UPSTREAM only (2 upstream calls: first output_config.effort=max, second thinking disabled + no output_config), while client downstream reasoning echo stays client-original (effort=\"high\", summary=\"concise\") and is NEVER cleared by fallback. Do NOT reintroduce ctrl.clear_reasoning_effort()."
   },
   "internal/proxy::TestResponsesEffortEchoNoPin": {
     "rust_tests": [
@@ -265,11 +265,11 @@
   },
   "internal/proxy::TestRetryExhaustedSSEError": {
     "rust_tests": [
-      "main_part3::test_retry_exhausted_sse_error"
+      "main_part3::test_retry_exhausted_nonstream_json_and_stream_sse_error"
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go internal/proxy/main_test.go:3382-3427. Real handler + always-429 local upstream; asserts 200 keepalive status, event: error, overloaded_error."
+    "notes": "Mapped to historical Go test TestRetryExhaustedSSEError; Rust fn renamed to test_retry_exhausted_nonstream_json_and_stream_sse_error; assertions intentionally updated for downstream-invisibility red line. Always-429 mock upstream: non-stream client gets NO 200 SSE keepalive and NO event: ping, receives real HTTP 429 application/json with rate_limit_error (\"slow down\"); streaming control gets 200 SSE ping and in-band event: error preserving rate_limit_error (never hardcoded overloaded_error). Do NOT revert to 200 SSE overloaded_error."
   },
   "internal/proxy::TestRetryPingKeepalive": {
     "rust_tests": [
@@ -277,7 +277,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go internal/proxy/main_test.go:3280-3335. Real handler + scripted 429/429/200 upstream; asserts event: ping and message_start in body."
+    "notes": "Function name kept for manifest compatibility. Streaming (stream:true) client gets event: ping keepalive on retry and then message_start on recovery; non-streaming client gets NO ping and NO event: error bytes during silent backoff and receives HTTP 200 application/json complete message JSON (never text/event-stream or SSE data: frames) after upstream success. Non-stream silence is a required red-line invariant, not a missing-keepalive bug."
   },
   "internal/proxy::TestRewriteResponseModel": {
     "rust_tests": [
@@ -396,6 +396,6 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go internal/proxy/main_test.go:3428-3452. Uses support::writeSSEError test_internals adapter; asserts gave_up for both Anthropic and TranslatedResponsesRaw, plus overloaded_error / response.failed bodies."
+    "notes": "Tests the test_internals writeSSEError bare-message fallback adapter and its gave_up flag: msg is sniffed for 429/rate-limit (yields rate_limit_error) and otherwise falls back to overloaded_error. Production retry/error paths use write_typed_sse_error -> sse_error_body_with_type_for preserving real upstream error type/message (normalized via normalize_anthropic_error_type so tokens/requests/code:rate_limit_exceeded -> rate_limit_error and server_error -> api_error). Never wire this bare-message adapter into handler.rs retry paths."
   }
 }

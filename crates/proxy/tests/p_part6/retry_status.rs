@@ -153,10 +153,26 @@ async fn test_retryable_status_still_retries() {
         "a retryable 429 should be retried once (2 attempts), got {}",
         hits
     );
+    assert_eq!(
+        resp.status, 429,
+        "non-stream retry exhaustion must return upstream's real HTTP 429, got {} body: {}",
+        resp.status, text
+    );
     assert!(
-        text.contains("upstream status 429"),
-        "the exhausted 429 must surface in the SSE error, got status {} body: {}",
-        resp.status,
+        resp.header("content-type").contains("application/json"),
+        "non-stream retry exhaustion must keep application/json, got {:?}",
+        resp.header("content-type")
+    );
+    assert!(
+        text.contains("rate_limit_error") && text.contains("slow down"),
+        "non-stream retry exhaustion must pass through the real upstream JSON error, got: {}",
+        text
+    );
+    assert!(
+        !text.contains("event: ping")
+            && !text.contains("event: error")
+            && !text.contains("overloaded_error"),
+        "non-stream retry must never emit SSE keepalive or SSE error frames, got: {}",
         text
     );
 }
@@ -278,16 +294,26 @@ async fn test_fast_fail_after_keepalive_records_upstream_status() {
         "upstream attempts = {}, want 2 (429 retried, 400 fast-failed)",
         hits_now
     );
+    assert_eq!(
+        resp.status, 400,
+        "non-stream fast-fail must pass through real HTTP 400, got {} body: {}",
+        resp.status, text
+    );
     assert!(
-        text.contains("upstream status 400") && text.contains("invalid_request_error"),
-        "the SSE error must carry the upstream verdict and detail, got: {}",
+        text.contains("invalid_request_error") && text.contains("bad thinking history"),
+        "non-stream fast-fail must carry the original upstream JSON body, got: {}",
         text
     );
     let n = text.matches("event: error").count();
     assert_eq!(
-        n, 1,
-        "the client must get exactly one SSE error event, got {}: {}",
+        n, 0,
+        "non-stream client must never receive SSE error frames, got {}: {}",
         n, text
+    );
+    assert!(
+        !text.contains("event: ping"),
+        "non-stream retry before 400 must not emit keepalive pings: {}",
+        text
     );
 
     let row = recent_row_with_model(&rig, "keepalive-400").await;

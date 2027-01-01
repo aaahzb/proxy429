@@ -1067,7 +1067,7 @@ fn doc_example_envelope_codec() {
     let tri = SearchTriple::new("https://api.kimi.com/coding/v1", "kimi-k2", "sk-test-key");
     let (use_b, res_b) = support::test_search_block_pair();
     let enc = encode_search_envelope_at(&tri, &use_b, &res_b, 1_700_000_000);
-    assert!(enc.starts_with(ti::SEARCH_ENVELOPE_PREFIX));
+    assert!(!enc.contains("p429") && !enc.contains(':'));
     let (t2, blocks, ts) = decode_search_envelope(&enc, tri.mask()).expect("valid envelope");
     assert_eq!(t2.key_h, tri.key_h);
     assert_eq!(blocks.len(), 2);

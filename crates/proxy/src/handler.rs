@@ -28,8 +28,8 @@ use tokio_util::sync::CancellationToken;
 use crate::forward::{
     compute_backoff_ns, compute_backoff_ra, copy_headers, duration_from_signed_ns, first_line,
     head_has_error, keepalive_headers, peek_head_cancellable, read_line_cancellable,
-    should_retry_with, sleep_with_ping, sse_error_body, sse_ping_bytes, unix_nanos_now,
-    ForwardOpts, ForwardProcessor, StreamLineReader,
+    should_retry_with, sleep_with_ping, sse_ping_bytes, unix_nanos_now, ForwardOpts,
+    ForwardProcessor, StreamLineReader,
 };
 use crate::main_state::{AppState, MAX_BODY};
 use crate::request::{
@@ -42,10 +42,10 @@ use crate::request::{
     is_standalone_search_request, is_title_refresh_request, lift_anthropic_max_tokens_target,
     log_request_detail, maybe_rewrite_classifier, next_anthropic_max_tokens_fallback,
     next_responses_reasoning_fallback, replace_model_value, responses_api_path,
-    responses_reasoning_effort_word, responses_reasoning_label, restore_title_tools,
-    rewrite_search_thinking, search_marker_query, strip_responses_max_output_tokens,
-    summary_level_config, top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value,
-    wire_effort,
+    responses_reasoning_effort_word, responses_reasoning_label, restore_reasoning_in_json_object,
+    restore_reasoning_in_sse_line, restore_title_tools, rewrite_search_thinking,
+    search_marker_query, strip_responses_max_output_tokens, summary_level_config,
+    top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value, wire_effort,
 };
 use crate::search_guard::SEARCH_GUARD_FIXED_TEXT;
 use p429_translate::UNCAPPED_MAX_TOKENS_TARGET;
@@ -132,12 +132,36 @@ pub async fn proxy_entry(
     req: axum::extract::Request,
 ) -> axum::response::Response {
     let remote_addr = p429_pipeline::peer_addr_from_extensions(req.extensions());
+    let req_path = req.uri().path().to_string();
+    let is_model_api = req_path.starts_with("/v1/") && !req_path.contains("alpha/search");
+    let is_responses_api = req_path.contains("responses") && !req_path.contains("alpha/search");
     match ProxyRequest::from_axum(req, remote_addr, RequestMeta::default(), MAX_BODY).await {
         Ok(preq) => match (main_next_handler(&app))(preq).await {
             Ok(resp) => resp.into_axum(),
-            Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+            Err(e) => {
+                app.recorder
+                    .log_line(&format!("[error] proxy entry error: {e}"));
+                if is_model_api {
+                    native_api_json_error(
+                        502,
+                        is_responses_api,
+                        "api_error",
+                        "Internal server error",
+                    )
+                    .into_axum()
+                } else {
+                    http_plain_error(502, &e.to_string()).into_axum()
+                }
+            }
         },
-        Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+        Err(e) => {
+            if is_model_api {
+                native_api_json_error(502, is_responses_api, "api_error", "Internal server error")
+                    .into_axum()
+            } else {
+                http_plain_error(502, &e.to_string()).into_axum()
+            }
+        }
     }
 }
 
@@ -176,11 +200,11 @@ struct DriverParams {
     orig_anthropic_max_tokens: Option<i64>,
     lifted_anthropic_max_tokens: bool,
     responses_echo_max_output_tokens: Option<i64>,
+    client_stream_requested: bool,
     down_body: Option<Vec<u8>>,
     convert_to_stream: bool,
     n2l_mode: N2LMode,
     downstream_tapped: bool,
-    ctrl: Option<Arc<p429_pipeline::ResponseControl>>,
     f: Arc<Flight>,
     finalizer: FlightFinalizer,
     client_ctx: CancellationToken,
@@ -194,30 +218,151 @@ async fn send_chunk(tx: &mpsc::Sender<DownMsg>, data: &[u8]) {
     }
 }
 
-async fn send_plain_error(
+async fn send_native_json_error(
     tx: &mpsc::Sender<DownMsg>,
+    f: &Flight,
     status: u16,
+    typ: &str,
     msg: &str,
+    gave_up: bool,
     head_sent: &mut bool,
 ) {
-    let pr = http_plain_error(status, msg);
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    let body = if f.responses_raw() {
+        let norm = p429_translate::normalize_anthropic_error_type(typ, "");
+        let code = match norm.as_str() {
+            "rate_limit_error" => "rate_limit_exceeded",
+            "invalid_request_error"
+            | "authentication_error"
+            | "permission_error"
+            | "not_found_error"
+            | "request_too_large" => "invalid_request_error",
+            _ => "server_error",
+        };
+        let http_typ = match norm.as_str() {
+            "rate_limit_error" => "rate_limit_error",
+            "invalid_request_error"
+            | "authentication_error"
+            | "permission_error"
+            | "not_found_error"
+            | "request_too_large" => "invalid_request_error",
+            _ => "server_error",
+        };
+        p429_jsonutil::to_go_json_vec(&serde_json::json!({
+            "error": {"code": code, "message": msg, "param": serde_json::Value::Null, "type": http_typ}
+        }))
+    } else {
+        let norm = p429_translate::normalize_anthropic_error_type(typ, "");
+        p429_jsonutil::to_go_json_vec(&serde_json::json!({
+            "type": "error",
+            "error": {"type": norm, "message": msg},
+        }))
+    };
     if !*head_sent {
-        let _ = tx
-            .send(DownMsg::Head(pr.status.as_u16(), pr.headers.clone()))
-            .await;
+        let _ = tx.send(DownMsg::Head(status, headers)).await;
         *head_sent = true;
     }
-    send_chunk(tx, format!("{msg}\n").as_bytes()).await;
+    f.set_status(status);
+    if gave_up {
+        f.set_gave_up(true);
+    }
+    f.append_content(&body);
+    f.append_content_down(&body);
+    f.bytes.fetch_add(body.len() as i64, Ordering::SeqCst);
+    send_chunk(tx, &body).await;
 }
 
-fn write_sse_error_sync(
-    msg: &str,
+fn write_anthropic_json_error_response(status: u16, typ: &str, msg: &str) -> ProxyResponse {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    let norm = p429_translate::normalize_anthropic_error_type(typ, "");
+    let body = p429_jsonutil::to_go_json_vec(&serde_json::json!({
+        "type": "error",
+        "error": {"type": norm, "message": msg},
+    }));
+    ProxyResponse::from_parts(status, headers, body)
+}
+
+/// Maps an in-band SSE `error` event's `type` to the HTTP status a native provider would have used
+/// had it sent the same error as an HTTP status instead of an HTTP 200 SSE event.
+fn status_for_stream_error_type(typ: &str, fallback_status: u16) -> u16 {
+    let norm = p429_translate::normalize_anthropic_error_type(typ, "");
+    match norm.as_str() {
+        "rate_limit_error" => 429,
+        "overloaded_error" => 503,
+        "invalid_request_error" => 400,
+        "authentication_error" => 401,
+        "permission_error" => 403,
+        "not_found_error" => 404,
+        "request_too_large" => 413,
+        _ => {
+            if fallback_status != 200 {
+                fallback_status
+            } else {
+                502
+            }
+        }
+    }
+}
+
+fn native_api_json_error(status: u16, responses_raw: bool, typ: &str, msg: &str) -> ProxyResponse {
+    if responses_raw {
+        p429_pipeline::write_responses_error(status, typ, msg)
+    } else {
+        write_anthropic_json_error_response(status, typ, msg)
+    }
+}
+
+/// Neutral native-vocabulary fallback messages when upstream gives no parseable error message:
+/// never include internal upstream URLs, reqwest errors, or retry counts ("after retries").
+fn neutral_error_message(typ: &str) -> &'static str {
+    match typ {
+        "rate_limit_error" | "rate_limit_exceeded" => "Rate limit exceeded",
+        "invalid_request_error" => "Invalid request",
+        "overloaded_error" => "Overloaded",
+        _ => "Internal server error",
+    }
+}
+
+fn default_anthropic_error_type_for_status(status: u16) -> &'static str {
+    match status {
+        429 => "rate_limit_error",
+        400..=499 => "invalid_request_error",
+        _ => "overloaded_error",
+    }
+}
+
+fn write_typed_sse_error(
     f: &Flight,
+    head: &[u8],
+    fallback_status: u16,
     gave_up: bool,
     status_override: Option<u16>,
 ) -> Vec<u8> {
-    let data = sse_error_body(msg, f.responses_raw());
+    let fallback_typ = default_anthropic_error_type_for_status(fallback_status);
+    let (typ, msg) = p429_translate::extract_upstream_error(head).unwrap_or_else(|| {
+        (
+            fallback_typ.to_string(),
+            neutral_error_message(fallback_typ).to_string(),
+        )
+    });
+    let msg = if msg.trim().is_empty() {
+        neutral_error_message(&typ).to_string()
+    } else {
+        msg
+    };
+    let orig_model = f.with_inner(|i| i.orig_model.clone());
+    let data =
+        crate::forward::sse_error_body_with_type_for(&typ, &msg, f.responses_raw(), &orig_model);
     f.append_content(&data);
+    f.append_content_down(&data);
     if gave_up {
         f.set_gave_up(true);
     }
@@ -225,6 +370,25 @@ fn write_sse_error_sync(
         f.set_status(st);
     }
     data
+}
+
+fn reasoning_value_differs(a: Option<&[u8]>, b: Option<&[u8]>) -> bool {
+    match (a, b) {
+        (None, None) => false,
+        (Some(x), Some(y)) => {
+            if x == y {
+                return false;
+            }
+            match (
+                serde_json::from_slice::<serde_json::Value>(x),
+                serde_json::from_slice::<serde_json::Value>(y),
+            ) {
+                (Ok(vx), Ok(vy)) => vx != vy,
+                _ => true,
+            }
+        }
+        _ => true,
+    }
 }
 
 fn format_water_time(ts: SystemTime) -> String {
@@ -235,19 +399,51 @@ fn format_water_time(ts: SystemTime) -> String {
 
 struct MaxOutputEchoBuf {
     max_out: i64,
+    reasoning_restore: Option<Option<Vec<u8>>>,
     sse: bool,
     pending: Vec<u8>,
     json_buf: Vec<u8>,
 }
 
 impl MaxOutputEchoBuf {
-    fn new(max_out: i64, sse: bool) -> Self {
-        Self {
-            max_out,
+    fn new(
+        max_out: Option<i64>,
+        reasoning_restore: Option<Option<Vec<u8>>>,
+        sse: bool,
+    ) -> Option<Self> {
+        let mo = max_out.unwrap_or(0);
+        if mo <= 0 && reasoning_restore.is_none() {
+            return None;
+        }
+        Some(Self {
+            max_out: mo.max(0),
+            reasoning_restore,
             sse,
             pending: Vec::new(),
             json_buf: Vec::new(),
+        })
+    }
+
+    fn apply_sse_line(&self, line: &[u8]) -> Vec<u8> {
+        let mut cur = line.to_vec();
+        if self.max_out > 0 {
+            cur = echo_max_output_tokens_in_sse_line(&cur, self.max_out);
         }
+        if let Some(restore) = &self.reasoning_restore {
+            cur = restore_reasoning_in_sse_line(&cur, restore);
+        }
+        cur
+    }
+
+    fn apply_json_bytes(&self, body: &[u8]) -> Vec<u8> {
+        let mut cur = body.to_vec();
+        if self.max_out > 0 {
+            cur = echo_max_output_tokens_in_json_object(&cur, self.max_out);
+        }
+        if let Some(restore) = &self.reasoning_restore {
+            cur = restore_reasoning_in_json_object(&cur, restore);
+        }
+        cur
     }
 
     fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
@@ -259,7 +455,7 @@ impl MaxOutputEchoBuf {
         let mut out = Vec::new();
         while let Some(pos) = self.pending.iter().position(|&c| c == b'\n') {
             let line: Vec<u8> = self.pending.drain(..=pos).collect();
-            out.extend_from_slice(&echo_max_output_tokens_in_sse_line(&line, self.max_out));
+            out.extend_from_slice(&self.apply_sse_line(&line));
         }
         out
     }
@@ -267,14 +463,302 @@ impl MaxOutputEchoBuf {
     fn finish(&mut self) -> Vec<u8> {
         if !self.sse {
             let body = std::mem::take(&mut self.json_buf);
-            return echo_max_output_tokens_in_json_object(&body, self.max_out);
+            return self.apply_json_bytes(&body);
         }
         if self.pending.is_empty() {
             return Vec::new();
         }
         let tail = std::mem::take(&mut self.pending);
-        echo_max_output_tokens_in_sse_line(&tail, self.max_out)
+        self.apply_sse_line(&tail)
     }
+}
+
+fn sse_frame(name: &str, payload: &serde_json::Value) -> Vec<u8> {
+    let data = p429_jsonutil::to_go_json_vec(payload);
+    let mut out = Vec::with_capacity(name.len() + data.len() + 16);
+    out.extend_from_slice(b"event: ");
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(b"\ndata: ");
+    out.extend_from_slice(&data);
+    out.extend_from_slice(b"\n\n");
+    out
+}
+
+/// After SSE keepalive has already committed `200 text/event-stream` to a native client, a later
+/// attempt may still answer with plain JSON. Convert that JSON into well-formed native SSE events
+/// (preserving real usage, real stop reason/status, client model write-back, and reasoning/max_tokens
+/// echoes) instead of streaming bare JSON bytes under an event-stream header.
+fn non_sse_json_to_native_sse(
+    raw: &[u8],
+    f: &Flight,
+    orig_model: &str,
+    target_model: &str,
+    echo_max_out: Option<i64>,
+    reasoning_restore: &Option<Option<Vec<u8>>>,
+) -> Vec<u8> {
+    use serde_json::{json, Map, Value};
+    let mut out = Vec::new();
+    let model_rewrite = !target_model.is_empty() && target_model != orig_model;
+    if f.responses_raw() {
+        let mut patched = raw.to_vec();
+        if let Some(mot) = echo_max_out.filter(|v| *v > 0) {
+            patched = echo_max_output_tokens_in_json_object(&patched, mot);
+        }
+        if let Some(restore) = reasoning_restore {
+            patched = restore_reasoning_in_json_object(&patched, restore);
+        }
+        let parsed: Value = serde_json::from_slice::<Value>(&patched)
+            .ok()
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| {
+                let txt = String::from_utf8_lossy(raw).into_owned();
+                json!({
+                    "object": "response",
+                    "status": "completed",
+                    "output": [{"type": "message", "role": "assistant",
+                        "content": [{"type": "output_text", "text": txt, "annotations": []}]}],
+                })
+            });
+        let mut resp: Map<String, Value> = parsed.as_object().cloned().unwrap_or_default();
+        if model_rewrite {
+            resp.insert("model".into(), Value::String(orig_model.to_string()));
+        }
+        let final_status = resp
+            .get("status")
+            .and_then(|s| s.as_str())
+            .unwrap_or("completed")
+            .to_string();
+        let mut created_resp = resp.clone();
+        created_resp.insert("status".into(), Value::String("in_progress".into()));
+        created_resp.remove("error");
+        created_resp.remove("incomplete_details");
+        if !created_resp.contains_key("id") {
+            created_resp.insert(
+                "id".into(),
+                Value::String(format!("resp_{}", unix_nanos_now() as u64)),
+            );
+        }
+        created_resp
+            .entry("object".to_string())
+            .or_insert(json!("response"));
+        created_resp.insert("output".to_string(), json!([]));
+        out.extend_from_slice(&sse_frame(
+            "response.created",
+            &json!({"type": "response.created", "response": created_resp}),
+        ));
+        if let Some(items) = resp.get("output").and_then(|v| v.as_array()) {
+            for (idx, item) in items.iter().enumerate() {
+                let mut added_item = item.clone();
+                if let Some(m) = added_item.as_object_mut() {
+                    m.insert("status".into(), Value::String("in_progress".into()));
+                }
+                out.extend_from_slice(&sse_frame(
+                    "response.output_item.added",
+                    &json!({"type": "response.output_item.added", "output_index": idx, "item": added_item}),
+                ));
+                out.extend_from_slice(&sse_frame(
+                    "response.output_item.done",
+                    &json!({"type": "response.output_item.done", "output_index": idx, "item": item}),
+                ));
+            }
+        }
+        let (term, term_type) = match final_status.as_str() {
+            "incomplete" => ("response.incomplete", "response.incomplete"),
+            "failed" => ("response.failed", "response.failed"),
+            _ => ("response.completed", "response.completed"),
+        };
+        out.extend_from_slice(&sse_frame(
+            term,
+            &json!({"type": term_type, "response": Value::Object(resp)}),
+        ));
+        return out;
+    }
+
+    let msg: Map<String, Value> = serde_json::from_slice::<Value>(raw)
+        .ok()
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_else(|| {
+            json!({
+                "type": "message",
+                "role": "assistant",
+                "model": orig_model,
+                "content": [{"type": "text", "text": String::from_utf8_lossy(raw).into_owned()}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+        });
+    let usage = msg
+        .get("usage")
+        .cloned()
+        .unwrap_or_else(|| json!({"input_tokens": 0, "output_tokens": 0}));
+    let output_tokens = usage.get("output_tokens").cloned().unwrap_or(json!(0));
+    let orig_blocks = msg
+        .get("content")
+        .and_then(|c| c.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let strip_thinking = f.strip_thinking.load(Ordering::SeqCst);
+    let stop_reason = msg.get("stop_reason").cloned().unwrap_or(json!("end_turn"));
+    let stop_sequence = msg.get("stop_sequence").cloned().unwrap_or(Value::Null);
+
+    let mut start_msg = msg.clone();
+    start_msg.insert("type".into(), Value::String("message".into()));
+    start_msg.insert("role".into(), Value::String("assistant".into()));
+    start_msg.insert("content".into(), Value::Array(Vec::new()));
+    start_msg.insert("stop_reason".into(), Value::Null);
+    start_msg.insert("stop_sequence".into(), Value::Null);
+    start_msg.insert(
+        "usage".into(),
+        json!({
+            "input_tokens": usage.get("input_tokens").cloned().unwrap_or(json!(0)),
+            "output_tokens": 0,
+        }),
+    );
+    if model_rewrite && !orig_model.is_empty() {
+        start_msg.insert("model".into(), Value::String(orig_model.to_string()));
+    }
+    start_msg
+        .entry("id".to_string())
+        .or_insert_with(|| json!(format!("msg_{}", unix_nanos_now() as u64)));
+    out.extend_from_slice(&sse_frame(
+        "message_start",
+        &json!({"type": "message_start", "message": start_msg}),
+    ));
+
+    let mut next_idx = 0usize;
+    for b in &orig_blocks {
+        let btype = b.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        if strip_thinking && (btype == "thinking" || btype == "redacted_thinking") {
+            continue;
+        }
+        let idx = next_idx;
+        match btype {
+            "text" => {
+                out.extend_from_slice(&sse_frame(
+                    "content_block_start",
+                    &json!({
+                        "type": "content_block_start", "index": idx,
+                        "content_block": {"type": "text", "text": ""},
+                    }),
+                ));
+                let txt = b.get("text").and_then(|t| t.as_str()).unwrap_or("");
+                if !txt.is_empty() {
+                    out.extend_from_slice(&sse_frame(
+                        "content_block_delta",
+                        &json!({
+                            "type": "content_block_delta", "index": idx,
+                            "delta": {"type": "text_delta", "text": txt},
+                        }),
+                    ));
+                }
+            }
+            "thinking" => {
+                out.extend_from_slice(&sse_frame(
+                    "content_block_start",
+                    &json!({
+                        "type": "content_block_start", "index": idx,
+                        "content_block": {"type": "thinking", "thinking": ""},
+                    }),
+                ));
+                let th = b.get("thinking").and_then(|t| t.as_str()).unwrap_or("");
+                if !th.is_empty() {
+                    out.extend_from_slice(&sse_frame(
+                        "content_block_delta",
+                        &json!({
+                            "type": "content_block_delta", "index": idx,
+                            "delta": {"type": "thinking_delta", "thinking": th},
+                        }),
+                    ));
+                }
+                if let Some(sig) = b.get("signature").and_then(|s| s.as_str()) {
+                    if !sig.is_empty() {
+                        out.extend_from_slice(&sse_frame(
+                            "content_block_delta",
+                            &json!({
+                                "type": "content_block_delta", "index": idx,
+                                "delta": {"type": "signature_delta", "signature": sig},
+                            }),
+                        ));
+                    }
+                }
+            }
+            "tool_use" => {
+                let mut cb: Map<String, Value> = b.as_object().cloned().unwrap_or_default();
+                let input_val = cb.get("input").cloned().unwrap_or(json!({}));
+                cb.insert("input".into(), Value::Object(Map::new()));
+                out.extend_from_slice(&sse_frame(
+                    "content_block_start",
+                    &json!({
+                        "type": "content_block_start", "index": idx, "content_block": cb,
+                    }),
+                ));
+                let partial = match &input_val {
+                    Value::String(s) if !s.is_empty() => Some(s.clone()),
+                    Value::Object(m) if !m.is_empty() => serde_json::to_string(&input_val).ok(),
+                    _ => None,
+                };
+                if let Some(pj) = partial {
+                    out.extend_from_slice(&sse_frame(
+                        "content_block_delta",
+                        &json!({
+                            "type": "content_block_delta", "index": idx,
+                            "delta": {"type": "input_json_delta", "partial_json": pj},
+                        }),
+                    ));
+                }
+            }
+            _ => {
+                out.extend_from_slice(&sse_frame(
+                    "content_block_start",
+                    &json!({
+                        "type": "content_block_start", "index": idx, "content_block": b,
+                    }),
+                ));
+            }
+        }
+        out.extend_from_slice(&sse_frame(
+            "content_block_stop",
+            &json!({
+                "type": "content_block_stop", "index": idx,
+            }),
+        ));
+        next_idx += 1;
+    }
+    if next_idx == 0 {
+        out.extend_from_slice(&sse_frame(
+            "content_block_start",
+            &json!({
+                "type": "content_block_start", "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            }),
+        ));
+        out.extend_from_slice(&sse_frame(
+            "content_block_delta",
+            &json!({
+                "type": "content_block_delta", "index": 0,
+                "delta": {"type": "text_delta", "text": " "},
+            }),
+        ));
+        out.extend_from_slice(&sse_frame(
+            "content_block_stop",
+            &json!({
+                "type": "content_block_stop", "index": 0,
+            }),
+        ));
+    }
+    out.extend_from_slice(&sse_frame(
+        "message_delta",
+        &json!({
+            "type": "message_delta",
+            "delta": {"stop_reason": stop_reason, "stop_sequence": stop_sequence},
+            "usage": {"output_tokens": output_tokens},
+        }),
+    ));
+    out.extend_from_slice(&sse_frame("message_stop", &json!({"type": "message_stop"})));
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -291,6 +775,7 @@ async fn run_forward_streaming(
     tx: &mpsc::Sender<DownMsg>,
     head_sent_flag: &mut bool,
     echo_max_out: Option<i64>,
+    reasoning_restore: Option<Option<Vec<u8>>>,
 ) -> i64 {
     let opts = ForwardOpts {
         headers_sent,
@@ -303,7 +788,7 @@ async fn run_forward_streaming(
         .unwrap_or("")
         .starts_with("text/event-stream");
     let mut echo_buf = if status == 200 {
-        echo_max_out.map(|m| MaxOutputEchoBuf::new(m, sse_ct))
+        MaxOutputEchoBuf::new(echo_max_out, reasoning_restore, sse_ct)
     } else {
         None
     };
@@ -413,7 +898,16 @@ async fn driver_main(mut p: DriverParams) {
     let mut head_sent = false;
     run_driver_loop(&mut p, &mut head_sent).await;
     if !head_sent {
-        let _ = p.tx.send(DownMsg::Head(200, HeaderMap::new())).await;
+        send_native_json_error(
+            &p.tx,
+            &p.f,
+            502,
+            "api_error",
+            neutral_error_message("api_error"),
+            false,
+            &mut head_sent,
+        )
+        .await;
     }
     // Archive BEFORE dropping `tx` so translate's `tw.finish_conv()` and refresh_archived_down find the row.
     p.finalizer.finish_now();
@@ -435,11 +929,11 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         orig_anthropic_max_tokens,
         lifted_anthropic_max_tokens,
         responses_echo_max_output_tokens,
+        client_stream_requested,
         down_body,
         convert_to_stream,
         n2l_mode,
         downstream_tapped,
-        ctrl,
         f,
         finalizer: _,
         client_ctx,
@@ -455,6 +949,21 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
     let method = method.clone();
     let client_headers = client_headers.clone();
     let convert_to_stream = *convert_to_stream;
+    let client_stream_requested = *client_stream_requested;
+    let keepalive_allowed = client_stream_requested && !convert_to_stream;
+    let reasoning_restore_for_status = |status: u16, body_ref: &[u8]| -> Option<Option<Vec<u8>>> {
+        if status != 200 || !f.responses_raw() {
+            return None;
+        }
+        if reasoning_value_differs(
+            top_reasoning_value(body_ref),
+            orig_client_reasoning.as_deref(),
+        ) {
+            Some(orig_client_reasoning.clone())
+        } else {
+            None
+        }
+    };
     let downstream_tapped = *downstream_tapped;
     let stats = &app.recorder.stats;
 
@@ -486,7 +995,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
 
     macro_rules! start_keepalive {
         ($reason:expr) => {{
-            if !keepalive_sent && !convert_to_stream {
+            if !keepalive_sent && keepalive_allowed {
                 let _ = tx.send(DownMsg::Head(200, keepalive_headers())).await;
                 *head_sent = true;
                 let _ = tx.send(DownMsg::Chunk(ping_bytes.clone())).await;
@@ -502,7 +1011,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
     macro_rules! backoff_sleep {
         ($wait_ns:expr, $reason:expr) => {{
             let wns: i64 = $wait_ns;
-            if !keepalive_sent && !convert_to_stream {
+            if !keepalive_sent && keepalive_allowed {
                 start_keepalive!($reason);
             }
             let pings = if keepalive_sent {
@@ -529,7 +1038,8 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         }};
     }
 
-    while attempt <= cfg.max_retries {
+    let max_retries = cfg.max_retries.max(0);
+    while attempt <= max_retries {
         f.attempt.store((attempt + 1) as i32, Ordering::SeqCst);
         f.set_stage(STAGE_ATTEMPT);
 
@@ -559,7 +1069,16 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             Err(e) => {
                 app.recorder
                     .log_line(&format!("[error] failed to build upstream request: {e}"));
-                send_plain_error(tx, 502, "build request failed", head_sent).await;
+                send_native_json_error(
+                    tx,
+                    f,
+                    502,
+                    "api_error",
+                    neutral_error_message("api_error"),
+                    false,
+                    head_sent,
+                )
+                .await;
                 break;
             }
         };
@@ -603,14 +1122,23 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 ));
                 if client_ctx.is_cancelled() || up_cancel.is_cancelled() {
                     if !keepalive_sent {
-                        send_plain_error(tx, 503, "client canceled", head_sent).await;
+                        send_native_json_error(
+                            tx,
+                            f,
+                            503,
+                            "api_error",
+                            "client canceled",
+                            false,
+                            head_sent,
+                        )
+                        .await;
                     }
                     ping_fwd.abort();
                     return;
                 }
                 let now_ns = unix_nanos_now();
                 let wait_ns = compute_backoff_ra(cfg, None, attempt, app.rand01());
-                if attempt < cfg.max_retries
+                if attempt < max_retries
                     && now_ns < deadline_ns
                     && now_ns.saturating_add(wait_ns) <= deadline_ns
                 {
@@ -630,18 +1158,16 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     "[passthrough] timed out or retries exhausted; passing 503 through to the client: {err}"
                 ));
                 if keepalive_sent {
-                    let data = write_sse_error_sync(
-                        &format!("upstream timeout/error: {err}"),
-                        f,
-                        true,
-                        None,
-                    );
+                    let data = write_typed_sse_error(f, &[], 503, true, None);
                     send_chunk(tx, &data).await;
                 } else {
-                    send_plain_error(
+                    send_native_json_error(
                         tx,
+                        f,
                         503,
-                        &format!("upstream timeout/error: {err}"),
+                        "overloaded_error",
+                        neutral_error_message("overloaded_error"),
+                        true,
                         head_sent,
                     )
                     .await;
@@ -662,7 +1188,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         if should_retry_with(cfg, status) {
             let now_ns = unix_nanos_now();
             let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
-            if attempt < cfg.max_retries
+            if attempt < max_retries
                 && now_ns < deadline_ns
                 && now_ns.saturating_add(wait_ns) <= deadline_ns
             {
@@ -682,9 +1208,10 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 "[passthrough] attempts or budget exhausted; passing through status {status}"
             ));
             if keepalive_sent {
-                drop(up_resp);
-                let data =
-                    write_sse_error_sync(&format!("upstream status {status}"), f, true, None);
+                let mut r = StreamLineReader::new(up_resp.body);
+                let h = peek_head_cancellable(&mut r, 8192, up_cancel).await;
+                drop(r);
+                let data = write_typed_sse_error(f, &h, status, true, None);
                 send_chunk(tx, &data).await;
             } else {
                 let reader = StreamLineReader::new(up_resp.body);
@@ -701,6 +1228,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     tx,
                     head_sent,
                     None,
+                    None,
                 )
                 .await;
             }
@@ -710,8 +1238,32 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
 
         // Case B: status not on retry list — peek head and look for in-body error events.
         let mut reader = StreamLineReader::new(up_resp.body);
-        let head = peek_head_cancellable(&mut reader, 8192, up_cancel).await;
+        let mut head = peek_head_cancellable(&mut reader, 8192, up_cancel).await;
         let t_first_byte = Instant::now();
+        if status == 200 && !head_has_error(&head) {
+            let ct_is_sse = up_headers
+                .get(http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .contains("text/event-stream");
+            if ct_is_sse && (!client_stream_requested || n2l_mode != N2LMode::None) {
+                // Non-stream clients and thinking-off fallback candidates peek past leading
+                // message_start/ping lifecycle blocks so a proxy-induced late `event: error` is not
+                // mistaken for clean content. Plain streaming clients without off->low must receive
+                // upstream `message_start` immediately (never delayed waiting for first content), and
+                // any genuine upstream `event: error` on their stream passes through natively.
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(20),
+                    crate::forward::peek_n2l_head_cancellable(
+                        &mut reader,
+                        &mut head,
+                        65536,
+                        up_cancel,
+                    ),
+                )
+                .await;
+            }
+        }
 
         if f.responses_raw()
             && status == 400
@@ -748,7 +1300,9 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             }
         }
 
-        if head_has_error(&head) {
+        if head_has_error(&head)
+            || (status != 200 && crate::forward::legacy_status_error_scan(&head))
+        {
             if *lifted_anthropic_max_tokens && !f.responses_raw() {
                 if let Some((nb, why)) = next_anthropic_max_tokens_fallback(
                     &body,
@@ -814,7 +1368,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 }
             }
 
-            if n2l_mode != N2LMode::None && contains_subslice(&head, b"thinking") {
+            if n2l_mode != N2LMode::None {
                 if let Some(nb0) = disable_thinking_in_body(&body) {
                     pending_search_water = None;
                     if n2l_mode == N2LMode::TryOn {
@@ -836,9 +1390,6 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     f.set_think(&tm);
                     f.set_think_rewrite("", "");
                     f.strip_thinking.store(false, Ordering::SeqCst);
-                    if let Some(c) = ctrl {
-                        c.clear_reasoning_effort();
-                    }
                     drop(reader);
                     continue;
                 }
@@ -851,8 +1402,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 ));
                 if keepalive_sent {
                     drop(reader);
-                    let msg = format!("upstream status {status}: {}", first_line(&head));
-                    let data = write_sse_error_sync(&msg, f, false, Some(status));
+                    let data = write_typed_sse_error(f, &head, status, false, Some(status));
                     send_chunk(tx, &data).await;
                 } else {
                     let _ = run_forward_streaming(
@@ -868,6 +1418,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                         tx,
                         head_sent,
                         None,
+                        None,
                     )
                     .await;
                 }
@@ -881,7 +1432,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             ));
             let now_ns = unix_nanos_now();
             let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
-            if attempt < cfg.max_retries
+            if attempt < max_retries
                 && now_ns < deadline_ns
                 && now_ns.saturating_add(wait_ns) <= deadline_ns
             {
@@ -901,9 +1452,19 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             );
             if keepalive_sent {
                 drop(reader);
-                let data =
-                    write_sse_error_sync("upstream stream error after retries", f, true, None);
+                let data = write_typed_sse_error(f, &head, 503, true, None);
                 send_chunk(tx, &data).await;
+            } else if status == 200 && !client_stream_requested {
+                let (typ, msg) =
+                    p429_translate::extract_upstream_error(&head).unwrap_or_else(|| {
+                        (
+                            "overloaded_error".to_string(),
+                            neutral_error_message("overloaded_error").to_string(),
+                        )
+                    });
+                drop(reader);
+                let err_http_status = status_for_stream_error_type(&typ, 502);
+                send_native_json_error(tx, f, err_http_status, &typ, &msg, true, head_sent).await;
             } else {
                 let _ = run_forward_streaming(
                     reader,
@@ -917,6 +1478,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     up_cancel,
                     tx,
                     head_sent,
+                    None,
                     None,
                 )
                 .await;
@@ -941,11 +1503,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             attempt + 1
         ));
 
-        if cfg
-            .fast_route
-            .as_ref()
-            .map_or(false, |fr| !fr.url.is_empty())
-        {
+        if *fast_route_hit {
             let now_rfc = chrono::Local::now()
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
                 .to_string();
@@ -977,7 +1535,18 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             .unwrap_or("")
             .contains("text/event-stream");
 
-        if convert_to_stream && is_sse_ct {
+        // A native non-streaming client must never receive `200 text/event-stream` or SSE `data:`
+        // frames, even when `convertAlltoStream` is off and an upstream gateway ignores `stream:false`.
+        // Scope to native non-guard/non-tap lanes: translated lanes already convert SSE to non-stream
+        // JSON inside `tw` (preserving guard callbacks and flight recording), and guard-armed streams
+        // use ForwardProcessor/SearchGuardWriter for early-cut and archive bookkeeping.
+        if (convert_to_stream
+            || (!client_stream_requested
+                && f.translated().is_empty()
+                && !downstream_tapped
+                && !f.with_inner(|i| i.search_guard_armed)))
+            && is_sse_ct
+        {
             let (ok, out, rebuilt) = if f.responses_raw() {
                 crate::forward::collect_responses_stream_to_json_with_cancel(
                     &mut reader,
@@ -1001,9 +1570,25 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             };
             drop(reader);
             if ok {
-                let rebuilt = match responses_echo_max_output_tokens {
-                    Some(mot) => echo_max_output_tokens_in_json_object(&rebuilt, *mot),
-                    None => rebuilt,
+                let rebuilt = if f.responses_raw() {
+                    let buf = MaxOutputEchoBuf::new(
+                        *responses_echo_max_output_tokens,
+                        reasoning_restore_for_status(status, &body),
+                        false,
+                    )
+                    .unwrap_or_else(|| MaxOutputEchoBuf {
+                        max_out: 0,
+                        reasoning_restore: None,
+                        sse: false,
+                        pending: Vec::new(),
+                        json_buf: Vec::new(),
+                    });
+                    buf.apply_json_bytes(&rebuilt)
+                } else {
+                    match responses_echo_max_output_tokens {
+                        Some(mot) => echo_max_output_tokens_in_json_object(&rebuilt, *mot),
+                        None => rebuilt,
+                    }
                 };
                 let mut h = HeaderMap::new();
                 h.insert(
@@ -1015,6 +1600,9 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     *head_sent = true;
                 }
                 send_chunk(tx, &rebuilt).await;
+                stats.push_first_byte(
+                    t_first_byte.saturating_duration_since(t_send).as_millis() as i64
+                );
                 record_latency_and_tps(&app.recorder, f, stats, t_send, t_first_byte, out);
                 app.recorder.log_line(&format!(
                     "[streamify] #{} stream complete; non-streaming JSON returned to client in one piece ({out} output tokens)",
@@ -1031,7 +1619,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             stats.add_model_retry(&f.real_model());
             let now_ns = unix_nanos_now();
             let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
-            if attempt < cfg.max_retries
+            if attempt < max_retries
                 && now_ns < deadline_ns
                 && now_ns.saturating_add(wait_ns) <= deadline_ns
             {
@@ -1059,13 +1647,53 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             app.recorder.log_line(
                 "[passthrough] attempts or budget exhausted; streamified flow incomplete, passing through 502",
             );
-            send_plain_error(
+            send_native_json_error(
                 tx,
+                f,
                 502,
-                "upstream stream interrupted after retries",
+                "api_error",
+                neutral_error_message("api_error"),
+                true,
                 head_sent,
             )
             .await;
+            ping_fwd.abort();
+            return;
+        }
+
+        if keepalive_sent && status == 200 && !is_sse_ct && !downstream_tapped {
+            let mut raw = head.clone();
+            loop {
+                let (line_opt, clean_eof, failed) =
+                    read_line_cancellable(&mut reader, up_cancel).await;
+                if let Some(line) = line_opt {
+                    raw.extend_from_slice(&line);
+                    continue;
+                }
+                let _ = (clean_eof, failed);
+                break;
+            }
+            drop(reader);
+            f.append_content(&raw);
+            let (orig_model, target_model) =
+                f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
+            let sse_bytes = non_sse_json_to_native_sse(
+                &raw,
+                f,
+                &orig_model,
+                &target_model,
+                *responses_echo_max_output_tokens,
+                &reasoning_restore_for_status(status, &body),
+            );
+            let n = sse_bytes.len() as i64;
+            f.bytes.fetch_add(n, Ordering::SeqCst);
+            f.append_content_down(&sse_bytes);
+            send_chunk(tx, &sse_bytes).await;
+            f.delivered.store(true, Ordering::SeqCst);
+            app.recorder.log_line(&format!(
+                "[streamify] #{} upstream returned non-SSE JSON after keepalive; wrapped into native SSE ({n} bytes)",
+                f.id
+            ));
             ping_fwd.abort();
             return;
         }
@@ -1084,6 +1712,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             tx,
             head_sent,
             *responses_echo_max_output_tokens,
+            reasoning_restore_for_status(status, &body),
         )
         .await;
         record_latency_and_tps(&app.recorder, f, stats, t_send, t_first_byte, out);
@@ -1159,11 +1788,19 @@ pub async fn main_pipeline(
 
     macro_rules! early_error {
         ($status:expr, $msg:expr) => {{
+            let msg: &str = $msg;
+            app.recorder
+                .log_line(&format!("[error] #{f_id} {msg}", f_id = f.id));
             if let Some(fg) = finalizer_opt.take() {
                 fg.finish_now();
                 drop(fg);
             }
-            return Ok(http_plain_error($status, $msg));
+            return Ok(native_api_json_error(
+                $status,
+                f.responses_raw(),
+                "api_error",
+                neutral_error_message("api_error"),
+            ));
         }};
     }
 
@@ -1542,9 +2179,6 @@ pub async fn main_pipeline(
                 f.set_think_rewrite(&from, &level);
                 f.set_think(&level);
             }
-            if let Some(c) = &ctrl {
-                c.set_reasoning_effort(&level);
-            }
         }
     }
 
@@ -1578,19 +2212,12 @@ pub async fn main_pipeline(
             if think_from == "off->low" {
                 think_from = "off".to_string();
             }
-            let (nb, applied, ok) = rewrite_search_thinking(&body, &search_think_level);
+            let (nb, _applied, ok) = rewrite_search_thinking(&body, &search_think_level);
             if ok {
                 body = nb;
                 f.set_think_rewrite(&think_from, &search_think_level);
                 if search_think_level != "off" && (think_from.is_empty() || think_from == "off") {
                     f.strip_thinking.store(true, Ordering::SeqCst);
-                }
-                if let Some(c) = &ctrl {
-                    if applied == "off" {
-                        c.clear_reasoning_effort();
-                    } else {
-                        c.set_reasoning_effort(&applied);
-                    }
                 }
             } else {
                 app.recorder.log_line(&format!(
@@ -1829,7 +2456,14 @@ pub async fn main_pipeline(
 
     let finalizer = match finalizer_opt.take() {
         Some(fg) => fg,
-        None => return Ok(http_plain_error(502, "flight already finished")),
+        None => {
+            return Ok(native_api_json_error(
+                502,
+                f.responses_raw(),
+                "api_error",
+                neutral_error_message("api_error"),
+            ));
+        }
     };
 
     let params = DriverParams {
@@ -1847,11 +2481,11 @@ pub async fn main_pipeline(
         orig_anthropic_max_tokens,
         lifted_anthropic_max_tokens,
         responses_echo_max_output_tokens,
+        client_stream_requested: get_bool_field(&client_body, "stream").unwrap_or(false),
         down_body,
         convert_to_stream,
         n2l_mode,
         downstream_tapped,
-        ctrl,
         f: f.clone(),
         finalizer,
         client_ctx: client_ctx.clone(),
@@ -1874,7 +2508,13 @@ pub async fn main_pipeline(
     };
     tokio::spawn(driver_main(params));
 
-    let pr = bh.into_proxy_response().await;
+    let closed_fallback = native_api_json_error(
+        502,
+        f.responses_raw(),
+        "api_error",
+        neutral_error_message("api_error"),
+    );
+    let pr = bh.into_proxy_response_with(closed_fallback).await;
     let watched = ClientWatchStream {
         inner: pr.body,
         client_ctx,

@@ -235,6 +235,9 @@ async fn test_none2low_fallback_retry() {
 }
 
 #[tokio::test]
+// Positive HTTP 400 trigger case; 400-only restriction is NOT the spec. HTTP 200 SSE `event: error`
+// also triggers fallback (sibling `test_none2low_fallback_retry` and redline tests), with or without
+// `"thinking"` in the upstream error message, at most once per request.
 async fn test_none2low_fallback_on_400() {
     let rig = ProxyRig::new();
     reset_stats(&rig.app);

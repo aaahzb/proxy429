@@ -21,10 +21,10 @@ pub use forward::{
     deterministic_4xx_codes, deterministic_4xx_with, first_line, forward_collect, forward_to_sink,
     head_has_error, keepalive_headers, peek_head, peek_head_cancellable, peek_head_from_bytes,
     peek_head_from_slice, read_line_cancellable, should_retry, should_retry_with, sleep_with_ping,
-    sse_error_body, sse_ping_bytes, start_sse_keepalive_to, truncate, truncate_str, unix_nanos_now,
-    unix_secs_now, write_sse_error_body_to, write_sse_error_to, write_sse_ping_to,
-    write_sse_upstream_error_to, ForwardCollectResult, ForwardOpts, ForwardProcessor,
-    StreamLineReader, COUNT_TOKENS_PATH,
+    sse_error_body, sse_error_body_with_type, sse_ping_bytes, start_sse_keepalive_to, truncate,
+    truncate_str, unix_nanos_now, unix_secs_now, write_sse_error_body_to, write_sse_error_to,
+    write_sse_ping_to, write_sse_upstream_error_to, ForwardCollectResult, ForwardOpts,
+    ForwardProcessor, StreamLineReader, COUNT_TOKENS_PATH,
 };
 pub use handler::{
     main_next_handler, main_pipeline, main_router, proxy_entry, ClientWatchStream, FlightFinalizer,
@@ -48,10 +48,12 @@ pub use request::{
     last_user_message_text, lift_anthropic_max_tokens_target, locate_model, locate_response_model,
     maybe_rewrite_classifier, message_text, next_anthropic_max_tokens_fallback,
     next_responses_reasoning_fallback, remove_speed_field, replace_model_value, responses_api_path,
-    responses_reasoning_effort_word, responses_reasoning_label, restore_title_tools,
-    restore_title_tools_rec, rewrite_response_model, rewrite_search_thinking, search_marker_query,
-    strip_responses_max_output_tokens, summary_level_config, summary_level_config_at,
-    top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value, wire_effort,
+    responses_reasoning_effort_word, responses_reasoning_label, restore_reasoning_in_json_object,
+    restore_reasoning_in_sse_line, restore_title_tools, restore_title_tools_rec,
+    rewrite_nonstream_response_model, rewrite_response_model, rewrite_search_thinking,
+    search_marker_query, strip_responses_max_output_tokens, summary_level_config,
+    summary_level_config_at, top_max_output_tokens_value, top_max_tokens_value,
+    top_reasoning_value, wire_effort,
 };
 pub use search_guard::{
     content_blocks_only_empty_search_results, is_empty_search_result_start_line,
@@ -70,8 +72,13 @@ pub use tray::{
 
 #[doc(hidden)]
 pub mod test_internals {
-    //! Internal helpers and Go-name adapters for `internal/proxy/*_test.go` ports and golden suites.
-    //! Exact signatures and Go-to-Rust mapping live in `crates/proxy/tests/API_SURFACE.md`.
+    //! Internal helpers and Go-name adapters for ported integration tests and golden suites ONLY.
+    //! NOT a production API: compatibility adapters here (such as `writeSSEError`, a bare-message
+    //! fallback that infers `rate_limit_error` for 429/rate-limit text and otherwise falls back to
+    //! `overloaded_error`) are called ONLY by tests. Production retry/error paths MUST use
+    //! `sse_error_body_with_type_for` via `handler`'s `write_typed_sse_error` (preserving real
+    //! upstream error types) and the downstream-invisibility rules in `CLAUDE.md` section 1 and
+    //! `docs/DESIGN.md`. Never wire `test_internals` helpers back into `handler.rs` / `main_pipeline`.
 
     pub use crate::forward::*;
     pub use crate::handler::*;

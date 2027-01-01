@@ -1,3 +1,30 @@
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
 ## 10. `p429-mock429` (`crates/mock429/src/main.rs`) and `p429-testkit` (`crates/testkit/src/lib.rs`)
 
 `mock429` bin-only crate (`Cargo.toml` `[[bin]] name = "mock429" path = "src/main.rs"` + `[package] autolib = false`): axum `any` handler on `127.0.0.1:9099` (optional env `MOCK429_LISTEN` to override for parallel smoke runs — smoke passes env `MOCK429_LISTEN=127.0.0.1:<port>`; default 9099 matches Go `test/mock_429.go`). Mode from `?mode=` else path prefix `/ok/` `/think/` `/bodyerr/` `/search/` `/slow/` default `429`; logs `thinking`, `reasoning_effort`, `max_tokens`, top-level key order; echoes request `model` into `message_start.model`; exact SSE bodies per Go `mock_429.go` (`bodyerr` -> 200 SSE `event: error` rate_limit_error; `ok`/`slow` -> normal SSE with 1.5s hold after `message_start` on `slow`; `think` -> leading thinking block; `search` -> `server_tool_use` + `web_search_tool_result` + summary text; default `429` -> HTTP 429 JSON error).
@@ -31,9 +58,9 @@ pub async fn read_chunk_timeout(s: &mut ByteStream, dur: std::time::Duration) ->
 // Child process env & shell discovery (never mutate parent std::env):
 pub fn child_env_base(overrides: &[( &str, &str )]) -> Vec<(std::ffi::OsString, std::ffi::OsString)>; // env_with_overrides case-insensitive (uppercase) dedupe like Go
 pub fn powershell_exe() -> Option<std::path::PathBuf>; // Windows `where powershell.exe` / known System32 path, else None
-pub fn find_msys_sh() -> Option<std::path::PathBuf>; // returns MSYS sh.exe (MinGit sh.exe IS bash 5.3.20 in POSIX mode); never System32 WSL bash
-pub fn find_msys_bash() -> Option<std::path::PathBuf>; // returns the verified MSYS sh.exe (Go's own grokShell sh fallback; BASH_VERSION is set). Never copy sh.exe to another dir (MSYS root/fstab are derived from the executable path under usr/bin).
-// .sh invocation and child env rules: docs/PORTING_GUIDE.md §5 (invoke `<sh> <msys_path(script)>` with script_child_env).
+pub fn find_msys_sh() -> Option<std::path::PathBuf>; // returns first MSYS shell on PATH / git exec dirs passing `-c "[ -d /c/Windows ]"` (never System32 WSL bash; may be GNU bash or POSIX sh — do not assume BASH_VERSION is set)
+pub fn find_msys_bash() -> Option<std::path::PathBuf>; // alias to find_msys_sh(). Never copy sh.exe/bash.exe to another directory (MSYS derives its root/fstab from the executable path under usr/bin).
+// .sh invocation and child env rules: docs/porting/PORTING_GUIDE.md §5 (invoke `<sh> <msys_path(script)>` with script_child_env).
 pub fn script_child_env(home: Option<&std::path::Path>, stub_dirs: &[&std::path::Path], overrides: &[(&str, &str)]) -> Vec<(std::ffi::OsString, std::ffi::OsString)>; // PATH=<stubs>:/usr/local/bin:/usr/bin:/bin in MSYS form, HOME=msys_path(home), preserves SystemRoot/TEMP/TMP via child_env_base
 pub fn run_command_timeout(program: &std::ffi::OsStr, args: &[std::ffi::OsString], env: &[(std::ffi::OsString, std::ffi::OsString)], cwd: Option<&std::path::Path>, stdin_bytes: &[u8], dur: std::time::Duration) -> std::io::Result<std::process::Output>; // async (tokio::process) with kill_on_drop, concurrent stdin write + stdout/stderr drain, timeout kills child and returns ErrorKind::TimedOut
 pub fn toml_python_argv() -> Option<Vec<std::ffi::OsString>>; // [python3|python, -I, -c, "import sys, tomllib; tomllib.load(open(sys.argv[1], 'rb'))"]

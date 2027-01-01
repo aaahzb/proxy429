@@ -171,7 +171,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Polls /__recentflights via recent_flights_json like Go recentRowWithModel."
+    "notes": "Polls /__recentflights and checks non-stream client on deterministic HTTP 400 receives real upstream status 400 + JSON error body (invalid_request_error) with NO event: error, NO SSE ping, row.status == 400 and gave_up == false. Pass-through for non-keepalive requests is required by downstream-invisibility red line."
   },
   "internal/proxy::TestForwardSearchGuardAfterKeepalive": {
     "rust_tests": [
@@ -233,7 +233,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": ""
+    "notes": "Function name kept for manifest mapping. Current fallback triggers under head_has_error on HTTP 400 AND on HTTP 200 SSE in-band event: error (including errors after message_start/ping via the 64KiB/20s lifecycle peek, and errors whose text does NOT contain the word \"thinking\"), at most once per request, disabling thinking ONLY on the upstream body and never touching downstream reasoning echo."
   },
   "internal/proxy::TestNone2LowFallbackRetry": {
     "rust_tests": [

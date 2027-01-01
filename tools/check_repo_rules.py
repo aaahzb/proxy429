@@ -165,9 +165,130 @@ def main():
             EN_BAN_SCRIPT,
             "README.md 是门面，不是开发文档。",
             '[model."<id>"]',
+            "每次收到需求后，必须先复述下游无感红线，再开始处理需求。",
+            "每次都要先复述，再做。",
+            "这个代理对下游绝对无感：一切魔改只发生在代理到上游一侧，下游从返回体和动作上看不出代理改过它的请求，最多只觉得模型不听话。",
+            "Downstream must never be able to tell from the response body or transport behavior that the proxy rewrote the request; at most it may conclude that the model itself disobeyed.",
         ):
             if needle not in claude_md:
                 failures.append(f"CLAUDE.md missing required rule text: {needle!r}")
+        for needle in (
+            "掩盖「上游真实结果」（真实报错、真实截断）= 严禁做",
+            "`reasoning` 回显客户端原始值（`echo_client_original`）",
+            "禁止硬编码成 `overloaded_error`",
+            "窄契约例外绝不外溢",
+            "历史迁移档案绝不当现行规格",
+        ):
+            if needle not in claude_md:
+                failures.append(f"CLAUDE.md missing downstream-invisibility boundary text: {needle!r}")
+        for forbidden in (
+            "优先级高于「把上游错误或截断原样如实转给下游」",
+            "截断漏给下游",
+        ):
+            if forbidden in claude_md:
+                failures.append(
+                    f"CLAUDE.md contains ambiguous phrase that can be misread as licensing fake errors/truncation: {forbidden!r}"
+                )
+    agents_md_p = ROOT / "AGENTS.md"
+    agents_md = agents_md_p.read_text(encoding="utf-8-sig") if agents_md_p.exists() else ""
+    if not agents_md:
+        failures.append("AGENTS.md is missing at repository root (must point agents to CLAUDE.md red lines)")
+    else:
+        for needle in (
+            "CLAUDE.md",
+            "这个代理对下游绝对无感：一切魔改只发生在代理到上游一侧，下游从返回体和动作上看不出代理改过它的请求，最多只觉得模型不听话。",
+            "每次收到需求必须先复述红线",
+            "NEVER write any model name explicitly into a coding tool's configuration",
+        ):
+            if needle not in agents_md:
+                failures.append(f"AGENTS.md missing required red-line marker: {needle!r}")
+
+    porting_root = ROOT / "docs" / "porting"
+    if porting_root.is_dir():
+        porting_md_files = sorted(porting_root.rglob("*.md"))
+        banner_needle = "HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE"
+        banner_priority_line = (
+            "> Current authoritative rules (higher priority than everything in `docs/porting/`):"
+        )
+        for p in porting_md_files:
+            txt = p.read_text(encoding="utf-8")
+            rel = p.relative_to(ROOT).as_posix()
+            if banner_needle not in txt or banner_priority_line not in txt:
+                failures.append(
+                    f"{rel}: historical porting markdown must keep the non-authoritative archive banner and current-precedence block"
+                )
+
+        banned_porting_instructions = (
+            "ctrl.set_reasoning_effort(&level)` (internally no-op",
+            "ctrl.clear_reasoning_effort()` (and sync into local `tw`",
+            "+ base64 URL_SAFE_NO_PAD(to_go_vec(block, true)",
+            "if `!headers_sent && !convert_to_stream` start keepalive (send `Head(200, text/event-stream`",
+            "# Proxy429 Rust architecture (authoritative)",
+            "are binding on every worker",
+            "This file is the standing recipe for workers",
+            "keep it UN-ignored there",
+            "Src Bugs Found",
+            "so `tw` must clear its local override",
+            "to HTTP 502 plain text",
+            "(do not regenerate or edit it)",
+            '{"error":{"type":typ,"message":msg}}',
+            '{"error":{"message":"only POST is supported","type":"invalid_request_error"}}',
+            "exact Go `writeResponsesError` JSON body",
+            "`finish`/`finishBuffered` exactly",
+            "binding — replaces Go",
+            "Do NOT edit `src/` (frozen, shared)",
+            "sort all 281 pairs by descending byte length",
+            "receives clean message_start JSON/SSE",
+            "streams back to the client untouched",
+            "overrides low -> max on created and completed",
+        )
+        for p in porting_md_files:
+            txt = p.read_text(encoding="utf-8")
+            rel = p.relative_to(ROOT).as_posix()
+            for banned_contract in banned_porting_instructions:
+                if banned_contract in txt:
+                    failures.append(
+                        f"{rel}: contains red-line-violating or non-authoritative meta-instruction {banned_contract!r}; remove it (banners may only explain red lines as FORBIDDEN)"
+                    )
+
+        porting_readme = (porting_root / "README.md").read_text(encoding="utf-8") if (porting_root / "README.md").exists() else ""
+        for needle in ("Precedence on any disagreement", "never oracles", "resp_p429", '"created_at":0'):
+            if needle not in porting_readme:
+                failures.append(f"docs/porting/README.md missing non-normative precedence/oracle warning: {needle!r}")
+        ev_readme_p = porting_root / "evidence" / "README.md"
+        ev_readme = ev_readme_p.read_text(encoding="utf-8") if ev_readme_p.exists() else ""
+        for needle in ("resp_p429", "round2-guarded-down-recording.txt", "never"):
+            if needle not in ev_readme:
+                failures.append(f"docs/porting/evidence/README.md missing raw-capture non-oracle warning: {needle!r}")
+        c00 = porting_root / "contracts" / "00-common.md"
+        if c00.exists() and "NON-BINDING" not in c00.read_text(encoding="utf-8"):
+            failures.append("docs/porting/contracts/00-common.md must explicitly label itself NON-BINDING on current main")
+
+    for crate_name in ("proxy", "translate"):
+        src_dir = ROOT / "crates" / crate_name / "src"
+        if not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            txt = rs_file.read_text(encoding="utf-8")
+            rel = rs_file.relative_to(ROOT).as_posix()
+            for bad in (
+                "ctrl.set_reasoning_effort(",
+                "ctrl.clear_reasoning_effort(",
+                '_guard")',
+                "upstream stream error after retries",
+                "upstream timeout/error:",
+                "upstream stream interrupted after retries",
+                '"created_at":0',
+                '"created_at": 0',
+            ):
+                if bad in txt:
+                    failures.append(f"{rel}: forbidden red-line-violating literal/instruction {bad!r} in production source tree")
+            if re.search(r'write_(?:responses|chat)_error\(\s*502\s*,\s*"api_error"\s*,\s*&e\.to_string\(\)\s*\)', txt):
+                failures.append(f"{rel}: proxy-generated 502 api_error must never pass raw e.to_string() into downstream error.message")
+
+    handler_rs_p = ROOT / "crates" / "proxy" / "src" / "handler.rs"
+    if handler_rs_p.exists() and not re.search(r"convert_to_stream\s*\|\|\s*\(!client_stream_requested\s*&&\s*f\.translated\(\)\.is_empty\(\)", handler_rs_p.read_text(encoding="utf-8")):
+        failures.append("crates/proxy/src/handler.rs must collect upstream SSE into non-stream JSON for non-streaming clients (never forward text/event-stream to stream:false)")
 
     expected_scripts = {f"{tool}-setup.{ext}" for tool in ("claude", "codex", "grok") for ext in ("ps1", "sh")}
     scripts_dir = ROOT / "assets" / "scripts"
@@ -215,6 +336,15 @@ def main():
     for doc in ("docs/usage.md", "docs/DESIGN.md", "docs/autostart-setup.md", "docs/windows-quickstart.md"):
         if not (ROOT / doc).exists():
             failures.append(f"missing canonical doc: {doc}")
+    dev_md_p = ROOT / "docs" / "development.md"
+    if dev_md_p.exists() and "--allow-legacy-diff" not in dev_md_p.read_text(encoding="utf-8"):
+        failures.append("docs/development.md must document diff_harness.py --allow-legacy-diff and target red-line checks")
+    diff_py = ROOT / "tools" / "differential" / "diff_harness.py"
+    if diff_py.exists():
+        diff_txt = diff_py.read_text(encoding="utf-8")
+        for needle in ("--allow-legacy-diff", "target_redline_violations", "check_step_redline", "redline_control_pass"):
+            if needle not in diff_txt:
+                failures.append(f"tools/differential/diff_harness.py missing red-line guard: {needle!r}")
 
     readme_p = ROOT / "README.md"
     if not readme_p.exists():

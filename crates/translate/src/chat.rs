@@ -201,7 +201,10 @@ pub(crate) async fn serve_chat_with_core(
 
     match next(r2).await {
         Ok(upstream) => bridge_next_response(tw, upstream).await,
-        Err(e) => Ok(write_chat_error(502, "api_error", &e.to_string())),
+        Err(e) => {
+            log::warn!("[chat] inner pipeline error: {e}");
+            Ok(write_chat_error(502, "api_error", "Internal server error"))
+        }
     }
 }
 

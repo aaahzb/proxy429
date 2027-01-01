@@ -1,3 +1,30 @@
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
 ## 3. `p429-config` (`crates/config/src/{types,godecode,load,effective,lazy_apply,lazy_apply_preview,modelmatch,routes,classifier,state,salvage,lib}.rs`) — zero internal crate deps
 
 Serde rules: every non-`Option` scalar/`Vec` field uses `#[serde(default, deserialize_with = "null_default")]` (`null` -> default, never error, matching Go `null` no-op on zero value; wrong non-null type -> error). `#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]` on all structs. `skip = "..."` `omitempty` helpers: `crate::godecode::is_empty_str(&String)->bool`, `crate::godecode::is_false(&bool)->bool`, `opt_is_none` via `Option::is_none` (so `Some(false)` serializes `"allowNoThinkBlock4Anthropic":false` like Go non-nil `*bool`). Custom `Deserialize` via macro `go_struct!` wrapping field list (canonical tag names + nullable flags) so key lookup does: exact match last-in-input wins; else case-insensitive (`eq_ignore_ascii_case`) last-in-input wins; when decoding via `parse_config` intermediate `BTreeMap` sorted keys match Go `json.Marshal(map)` + `Unmarshal` order. `deny_unknown_fields` is NOT used (Go `encoding/json` ignores unknown fields everywhere except `lazyApply`/`lazyApply.enhance_search`, checked by `check_known_keys` with case-insensitive whitelist so `"URL"` passes and `"Presence"` errors `lazyApply: unknown field "Presence"`).
@@ -36,7 +63,7 @@ pub struct Config {
     #[serde(rename = "responses_listen")] pub responses_listen: String,
     #[serde(rename = "allowNoThinkBlock4Anthropic", default, skip_serializing_if = "Option::is_none")] pub allow_no_think_block4_anthropic: Option<bool>,
     #[serde(rename = "keepMidConversationDeveloper")] pub keep_mid_conversation_developer: bool,
-}
+    #[serde(rename = "noMaxTokenCap", default, skip_serializing_if = "Option::is_none")] pub no_max_token_cap: Option<bool>, // TOP-LEVEL ONLY (not per-route). Effective default via p429_config::no_max_token_cap(c) is c.no_max_token_cap.unwrap_or(true) = TRUE when omitted/null. Under default true, live upstream requests have output caps removed (Anthropic max_tokens lifted >=131072 with 400 step-down ladder; responses-raw max_output_tokens deleted) and Responses echoes client max_output_tokens; "noMaxTokenCap": false restores legacy v2026.12.28.3 caps. Note: manifest.json still has 88 config-key::* IDs (predating noMaxTokenCap) — cover noMaxTokenCap in existing config/red-line tests; NEVER add a new config-key::noMaxTokenCap key to maps/*.json (merge_maps rejects IDs absent from manifest.json).
 // Non-null scalar fields (String, bool, i64, f64, Vec) above carry `default, deserialize_with = "crate::godecode::null_default"`
 // (explicitly shown once to save space: EVERY non-Option field except `presence` has those serde attrs).
 
@@ -152,7 +179,9 @@ pub fn load_config(path: impl AsRef<std::path::Path>) -> Result<(Config, Vec<Str
 // decodeLazyApply strict whitelist (case-insensitive, rejects "Presence") -> Config decode via sorted-key marshal semantics ->
 // attachConfigPresence (raw expanded object keys; null object -> Some empty Keys; programmatic Default -> Untracked) ->
 // applyLazyApplyConnections (url/api/model per presence unless noLazyApply) -> validateConfigEnums (normalizes classifier convertOff2Low "off" -> "") ->
-// defaults ONLY upstream_header_timeout_s<=0 -> 70, ping_interval_s<=0 -> 5, recent_sample_window<=0 -> 20 (retry_status_codes NOT defaulted!).
+// parse_config defaults ONLY upstream_header_timeout_s<=0 -> 70, ping_interval_s<=0 -> 5, recent_sample_window<=0 -> 20 (retry_status_codes NOT defaulted!).
+// noMaxTokenCap is NOT written into Config by parse_config (stays None; effective default true via no_max_token_cap(c)).
+// max_retries is NOT defaulted/clamped in load.rs: run_driver_loop clamps `let max_retries = cfg.max_retries.max(0);` so negative max_retries means 0 retries (still 1 attempt, never an infinite loop or 0 attempts).
 pub fn parse_config(data: &[u8]) -> Result<(Config, Vec<String>), ConfigError> { unimplemented!() }
 pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> { unimplemented!() } // mut: normalizes classifier_route.convert_off2low "off"->""
 pub fn salvage_config(data: &[u8]) -> Config { unimplemented!() } // listen default "127.0.0.1:8080" (trimmed non-empty case-insens key), total_budget_s 10, header timeout 70, ping 5, sample 20; upstream "" empty
@@ -214,11 +243,11 @@ impl ConfigState {
 
 
 
-## Binding config rules (read ARCHITECTURE.md section 6 and these notes)
+## Historical config notes (non-binding — CLAUDE.md §1, docs/DESIGN.md, and crates/config/src win)
 
 - `godecode` module provides `pub fn is_empty_str(s: &String) -> bool`, `pub fn is_false(b: &bool) -> bool`, and generic `pub fn null_default<'de, D, T>(d: D) -> Result<T, D::Error> where D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default`. Every non-`Option` field on every struct above (except `presence`) MUST include `default, deserialize_with = "crate::godecode::null_default"` in its `#[serde(...)]` attribute, and structs also derive `Default`.
 - `is_reserved_route_pattern(p)` exact: `p == "Fallback" || p == "fast_route"` (verified `internal/config/routes.go:7`). `has_catch_all_route(routes)`: any `route.pattern == "*"`.
-- `parse_config` exact 7-step order is specified in `ARCHITECTURE.md` section "Config parse pipeline" (from verified `load.go` and c1's line-level trace). Match Go's exact error strings (run a golden check against `golden/config__parse_load_salvage.jsonl` which records exact `err` / `load_err` strings from Go `ParseConfig` and `LoadConfig`, exact `warns`/`load_warns` vectors, exact `c` / `load_c` JSON objects, and `salvage` JSON). Note: `c` JSON in golden comes from `json.Marshal(c)` where `Config` marshals `vars` omitted when empty (`omitempty`) and `routes` always present (`[]` or array — check Go `Config` tag `json:"routes"` without omitempty, so `Config` `Default` marshals `"routes":[]`... careful: in Go a `nil` `[]RouteRule` marshals to `"routes":null`, whereas `Vec<RouteRule>` serializes `[]`. Check `golden/config__parse_load_salvage.jsonl` for actual `"routes"` value on `{}` input: compare structurally with `serde_json::Value` treating `null` vs `[]` per Go — in your golden test, normalize or inspect actual golden values: if golden has `routes:null` on empty and `routes:[...]` otherwise, store/compare via `serde_json::to_value(&cfg)` with a custom serialization matching Go (`routes` as `Vec` vs nil: simpler is to verify `c` JSON fields equal after normalizing `routes` or compare field-by-field using `serde_json::Value` from `to_value(cfg)`; write a small normalizer in the golden test that checks exact fields and treats Go nil-slice `routes:null` vs Rust `vec![]` explicitly via comparing against the exact JSON `serde_json::to_value` with `Serialize` impl on `Config` if needed — inspect `golden/config__parse_load_salvage.jsonl` first and pick exact matching serialization!). Do NOT alter logic to pass tests by special-casing test inputs; make the model match Go faithfully.
+- `parse_config` exact 7-step order is specified in `ARCHITECTURE.md` section "Config parse pipeline" (from verified `load.go` and c1's line-level trace). Match Go's exact error strings (run a golden check against `golden/config__parse_load_salvage.jsonl` which records exact `err` / `load_err` strings from Go `ParseConfig` and `LoadConfig`, exact `warns`/`load_warns` vectors, exact `c` / `load_c` JSON objects, and `salvage` JSON). Note: `c` JSON in golden comes from `json.Marshal(c)` where `Config` marshals `vars` omitted when empty (`omitempty`) and `routes` always present (`[]` or array — check Go `Config` tag `json:"routes"` without omitempty, so `Config` `Default` marshals `"routes":[]`... careful: in Go a `nil` `[]RouteRule` marshals to `"routes":null`, whereas `Vec<RouteRule>` serializes `[]`. Check `golden/config__parse_load_salvage.jsonl` for actual `"routes"` value on `{}` input: compare structurally with `serde_json::Value` treating `null` vs `[]` per Go — in your golden test, normalize or inspect actual golden values: if golden has `routes:null` on empty and `routes:[...]` otherwise, store/compare via `serde_json::to_value(&cfg)` with a custom serialization matching Go (`routes` as `Vec` vs nil: simpler is to verify `c` JSON fields equal after normalizing `routes` or compare field-by-field using `serde_json::Value` from `to_value(cfg)`; write a small normalizer in the golden test that checks exact fields and treats Go nil-slice `routes:null` vs Rust `vec![]` explicitly via comparing against the exact JSON `serde_json::to_value` with `Serialize` impl on `Config` if needed — inspect `golden/config__parse_load_salvage.jsonl` first and pick exact matching serialization!). Do NOT alter logic to pass tests by special-casing test inputs. Match Go's parse/serialization mechanics EXCEPT where a Go behavior or golden row conflicts with `CLAUDE.md` §1 or current `noMaxTokenCap` default semantics — in those cases current red-line code wins and golden `want` expectations are updated in place (never revert `src/`).
 - Golden files at workspace root `golden/`:
   - `config__match_model.jsonl` (15,222 rows: `pattern`, `name`, `match`, `reserved` -> `match_model(pattern, name)` and `is_reserved_route_pattern(pattern)`).
   - `config__materialize_lazy.jsonl` (533 rows: `in_b64`, `want.{out_b64, err, semantic}` -> `materialize_lazy_apply(&bytes)`; on `Err(e)` assert `!want["err"].is_null()` / `want["err"] != ""` and also match error message text where recorded (`err` is exact string or `""`); when `Ok(out)` assert `err == ""` and compare `out` against `want["out_b64"]` byte-exact — Go's `MaterializeLazyApply` is deterministic byte-surgery).

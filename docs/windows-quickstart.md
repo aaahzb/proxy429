@@ -26,7 +26,7 @@ Quick reference for common fields:
 |------|------|
 | `listen` | listen address, default `127.0.0.1:8080` (the forwarding channel is always localhost-only) |
 | `log_file` | log file path; set `"proxy.log"` first for easier troubleshooting |
-| `ping_interval_s` | 429-retry SSE ping interval, default `5` |
+| `ping_interval_s` | Retry-wait SSE ping interval for streaming (`stream: true`) requests only, default `5`; non-streaming requests get no keep-alive and receive upstream's real HTTP status and error body when retries are exhausted |
 | `max_retries` | maximum retries, default `5` |
 | `retry_status_codes` | status codes that trigger a retry; the example config lists `[429, 500, 502, 503, 504]`; when omitted, nothing is retried by status code alone |
 

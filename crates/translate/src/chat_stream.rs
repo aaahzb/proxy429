@@ -14,6 +14,15 @@ use crate::util::{go_status_text, parse_go_map_bytes};
 
 pub const CHAT_COMPLETION_ID_PREFIX: &str = "chatcmpl-";
 
+pub(crate) fn openai_chat_error_value(typ: &str, msg: &str) -> Value {
+    json!({"error": {
+        "code": p429_pipeline::openai_http_error_code(typ).map(|c| Value::String(c.to_string())).unwrap_or(Value::Null),
+        "message": msg,
+        "param": Value::Null,
+        "type": typ,
+    }})
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum ChatBlockKind {
@@ -79,6 +88,7 @@ pub struct AnthToChatStream {
     pub usage: Map<String, Value>,
     pub stop_reason: String,
     pub strip_thinking: bool,
+    pub created_at: i64,
 }
 
 impl Default for AnthToChatStream {
@@ -97,7 +107,10 @@ impl AnthToChatStream {
             emit_cb: emit,
             outbox: Vec::new(),
             model: model.to_string(),
-            id: format!("{CHAT_COMPLETION_ID_PREFIX}p429"),
+            id: format!(
+                "{CHAT_COMPLETION_ID_PREFIX}{}",
+                crate::util::random_hex_token(12)
+            ),
             include_usage,
             started: false,
             completed: false,
@@ -111,6 +124,7 @@ impl AnthToChatStream {
             usage: Map::new(),
             stop_reason: String::new(),
             strip_thinking: false,
+            created_at: crate::util::unix_secs_now(),
         }
     }
 
@@ -129,7 +143,7 @@ impl AnthToChatStream {
         json!({
             "id": self.id,
             "object": "chat.completion.chunk",
-            "created": 0,
+            "created": self.created_at,
             "model": self.model,
             "choices": [{
                 "index": 0,
@@ -208,10 +222,6 @@ impl AnthToChatStream {
         if !id.is_empty() {
             self.id = format!("{CHAT_COMPLETION_ID_PREFIX}{id}");
         }
-        let m = obj_str(msg, "model");
-        if !m.is_empty() {
-            self.model = m.to_string();
-        }
         if let Some(u) = msg.and_then(|m| m.get("usage")).and_then(|v| v.as_object()) {
             for (k, v) in u {
                 self.usage.insert(k.clone(), v.clone());
@@ -253,7 +263,7 @@ impl AnthToChatStream {
                 bs.kind = ChatBlockKind::ToolUse;
                 bs.call_id = obj_str(Some(cb), "id").to_string();
                 if bs.call_id.is_empty() {
-                    bs.call_id = format!("call_p429_{}", self.next_tool_index);
+                    bs.call_id = format!("call_{}", crate::util::random_hex_token(12));
                 }
                 bs.name = obj_str(Some(cb), "name").to_string();
                 bs.tool_index = self.next_tool_index;
@@ -422,7 +432,7 @@ impl AnthToChatStream {
             let m = json!({
                 "id": self.id,
                 "object": "chat.completion.chunk",
-                "created": 0,
+                "created": self.created_at,
                 "model": self.model,
                 "choices": [],
                 "usage": Value::Object(usage_obj),
@@ -436,24 +446,28 @@ impl AnthToChatStream {
     }
 
     pub fn handle_error(&mut self, data: &Map<String, Value>) {
-        let err_obj = data.get("error").and_then(|v| v.as_object());
+        let err_obj = data.get("error").and_then(|v| v.as_object()).or_else(|| {
+            data.get("response")
+                .and_then(|r| r.get("error"))
+                .and_then(|v| v.as_object())
+        });
         let mut msg = obj_str(err_obj, "message").to_string();
         if msg.is_empty() {
-            msg = "upstream stream error".to_string();
+            msg = "Internal server error".to_string();
         }
-        let mut typ = obj_str(err_obj, "type").to_string();
+        let raw_typ = obj_str(err_obj, "type").to_string();
+        let code = obj_str(err_obj, "code").to_string();
+        let mut typ = crate::util::normalize_anthropic_error_type(&raw_typ, &code);
         if typ.is_empty() {
             typ = "api_error".to_string();
         }
         self.error_type = typ.clone();
         self.error_msg = msg.clone();
         self.completed = true;
-        self.send(
-            json!({"error": {"type": typ, "message": msg}})
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
+        let ev = openai_chat_error_value(&typ, &msg);
+        if let Value::Object(m) = ev {
+            self.send(m);
+        }
     }
 
     pub fn finish_reason(&self) -> &'static str {
@@ -491,7 +505,7 @@ impl AnthToChatStream {
         json!({
             "id": self.id,
             "object": "chat.completion",
-            "created": 0,
+            "created": self.created_at,
             "model": self.model,
             "choices": [{
                 "index": 0,
@@ -735,12 +749,7 @@ impl ChatTranslatingWriter {
         if self.mode == crate::responses_stream::Mode::Buffered {
             return;
         }
-        let mut blocks: Vec<Vec<u8>> = Vec::new();
-        while let Some(idx) = self.buf.windows(2).position(|w| w == b"\n\n") {
-            blocks.push(self.buf[..idx].to_vec());
-            self.buf.drain(..idx + 2);
-        }
-        for block in blocks {
+        for block in crate::responses_stream::drain_complete_sse_blocks(&mut self.buf) {
             self.handle_sse_block(&block);
         }
     }
@@ -816,7 +825,8 @@ impl ChatTranslatingWriter {
     fn write_chat_error_to_sink(&mut self, status: u16, typ: &str, msg: &str) {
         self.sink.set_header("Content-Type", "application/json");
         ByteSink::write_head(&mut self.sink, status);
-        let mut line = to_go_vec(&json!({"error": {"type": typ, "message": msg}}), true);
+        let body = to_go_vec(&openai_chat_error_value(typ, msg), true);
+        let mut line = body;
         line.push(b'\n');
         self.write_client_bytes(&line);
         self.sink.flush();
@@ -826,10 +836,8 @@ impl ChatTranslatingWriter {
         self.sync_from_ctrl();
         match self.mode {
             crate::responses_stream::Mode::SSE => {
-                if !crate::off2low::trim_space_bytes(&self.buf).is_empty() {
-                    let rest = self.buf.clone();
-                    self.handle_sse_block(&rest);
-                    self.buf.clear();
+                for block in crate::responses_stream::drain_remaining_sse_blocks(&mut self.buf) {
+                    self.handle_sse_block(&block);
                 }
                 if !self.conv.completed {
                     if self.head_written {
@@ -856,7 +864,11 @@ impl ChatTranslatingWriter {
                             typ = "api_error".to_string();
                             msg = "upstream stream interrupted".to_string();
                         }
-                        self.write_chat_error_to_sink(502, &typ, &msg);
+                        self.write_chat_error_to_sink(
+                            crate::util::stream_error_http_status(&typ),
+                            &typ,
+                            &msg,
+                        );
                         return;
                     }
                     let b = to_go_vec(&Value::Object(self.conv.build_chat_completion()), true);
@@ -875,7 +887,12 @@ impl ChatTranslatingWriter {
         if self.status != 200 {
             let mut typ = "api_error".to_string();
             let mut msg = String::from_utf8_lossy(&self.buf).trim().to_string();
-            if let Ok(Some(body)) = parse_go_map_bytes(&self.buf) {
+            if let Some((t, m)) = crate::util::extract_upstream_error(&self.buf) {
+                typ = t;
+                if !m.is_empty() {
+                    msg = m;
+                }
+            } else if let Ok(Some(body)) = parse_go_map_bytes(&self.buf) {
                 if let Some(err_obj) = body.get("error").and_then(|v| v.as_object()) {
                     let t = obj_str(Some(err_obj), "type");
                     if !t.is_empty() {
@@ -904,7 +921,19 @@ impl ChatTranslatingWriter {
                 return;
             }
         };
+        if let Some(err_obj) = msg.get("error").and_then(|v| v.as_object()).cloned() {
+            let raw_typ = obj_str(Some(&err_obj), "type");
+            let code = obj_str(Some(&err_obj), "code");
+            let typ = crate::util::normalize_anthropic_error_type(raw_typ, code);
+            let mut m = obj_str(Some(&err_obj), "message").to_string();
+            if m.is_empty() {
+                m = "upstream error".to_string();
+            }
+            self.write_chat_error_to_sink(crate::util::stream_error_http_status(&typ), &typ, &m);
+            return;
+        }
         feed_anthropic_message(&mut self.conv, &msg);
+        self.conv.model = self.model.clone();
         self.drain_conv_outbox();
         if !self.client_stream {
             let b = to_go_vec(&Value::Object(self.conv.build_chat_completion()), true);

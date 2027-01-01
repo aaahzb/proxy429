@@ -126,6 +126,18 @@ fn maybe_upgrade_off_to_low_impl(
 }
 
 #[derive(Clone, Debug)]
+/// Strips upstream thinking blocks so a quiet `off -> low` upgrade stays invisible downstream.
+///
+/// Red-line invariants (do not regress to line-by-line `data:` dropping, see CLAUDE.md section 1):
+/// - SSE mode processes whole blank-line-delimited event blocks: `event:` and `data:` lines are
+///   always kept or dropped together (never an orphan `event:` line, and a bare `event:`-only block
+///   is dropped whole), kept block indices are renumbered contiguously inside `data:` JSON, kept
+///   multi-line `data:` runs are collapsed into one compact `data:` line, and already-clean
+///   single-line blocks whose index is unchanged pass through byte-identical.
+/// - If stripping removed every content block (`stripped > 0 && sse_kept_blocks == 0`), a minimal
+///   `" "` text block is emitted before `message_delta`/`message_stop` (or at `flush`) and the
+///   non-stream JSON `content` array gets a `{"type":"text","text":" "}` item so `content` is never
+///   empty (an empty `content` would be rejected by upstream on the next conversation turn).
 pub struct ThinkingStripper {
     pub sse: bool,
     pub pending: Vec<u8>,
@@ -134,6 +146,23 @@ pub struct ThinkingStripper {
     pub next_new: i64,
     pub buf: Vec<u8>,
     pub stripped: usize,
+    sse_kept_blocks: usize,
+    sse_synthetic_emitted: bool,
+}
+
+fn synthetic_text_block_sse(crlf: bool) -> Vec<u8> {
+    let s = b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" \"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n";
+    if !crlf {
+        return s.to_vec();
+    }
+    let mut out = Vec::with_capacity(s.len() + 32);
+    for &b in s {
+        if b == b'\n' {
+            out.push(b'\r');
+        }
+        out.push(b);
+    }
+    out
 }
 
 impl ThinkingStripper {
@@ -146,6 +175,8 @@ impl ThinkingStripper {
             next_new: 0,
             buf: Vec::new(),
             stripped: 0,
+            sse_kept_blocks: 0,
+            sse_synthetic_emitted: false,
         }
     }
 
@@ -154,111 +185,172 @@ impl ThinkingStripper {
             self.buf.extend_from_slice(data);
             return Vec::new();
         }
-        let mut chunk = std::mem::take(&mut self.pending);
-        chunk.extend_from_slice(data);
-        let Some(last) = chunk.iter().rposition(|&c| c == b'\n') else {
-            self.pending = chunk;
-            return Vec::new();
-        };
-        if last + 1 < chunk.len() {
-            self.pending = chunk[last + 1..].to_vec();
-        } else {
-            self.pending.clear();
-        }
-        let full = &chunk[..last + 1];
+        self.pending.extend_from_slice(data);
         let mut out = Vec::new();
-        for line in full.split_inclusive(|&b| b == b'\n') {
-            if let Some(kept) = self.feed_line(line) {
-                out.extend_from_slice(&kept);
+        let mut block_start = 0usize;
+        let mut offset = 0usize;
+        while offset < self.pending.len() {
+            let Some(rel_nl) = self.pending[offset..].iter().position(|&b| b == b'\n') else {
+                break;
+            };
+            let line_end = offset + rel_nl + 1;
+            let line = &self.pending[offset..line_end];
+            let is_blank = line.iter().all(|b| b.is_ascii_whitespace());
+            if is_blank {
+                let block: Vec<u8> = self.pending[block_start..line_end].to_vec();
+                out.extend_from_slice(&self.process_sse_block(&block));
+                block_start = line_end;
             }
+            offset = line_end;
+        }
+        if block_start > 0 {
+            self.pending.drain(..block_start);
         }
         out
     }
 
-    pub fn feed_line(&mut self, line: &[u8]) -> Option<Vec<u8>> {
-        if !line.starts_with(b"data:") || !contains_subslice(line, b"content_block_") {
-            return Some(line.to_vec());
+    fn process_sse_block(&mut self, block: &[u8]) -> Vec<u8> {
+        let mut first_data_start: Option<usize> = None;
+        let mut last_data_end: usize = 0;
+        let mut data_count: usize = 0;
+        let mut has_event_line = false;
+        let mut payload = Vec::new();
+        let mut offset = 0usize;
+        for line in block.split_inclusive(|&b| b == b'\n') {
+            let raw = &line[..line.len() - if line.ends_with(b"\n") { 1 } else { 0 }];
+            let raw = if raw.ends_with(b"\r") {
+                &raw[..raw.len() - 1]
+            } else {
+                raw
+            };
+            if raw.starts_with(b"event:") {
+                has_event_line = true;
+            } else if raw.starts_with(b"data:") {
+                if data_count > 0 {
+                    payload.push(b'\n');
+                }
+                payload.extend_from_slice(trim_space_bytes(&raw[5..]));
+                if first_data_start.is_none() {
+                    first_data_start = Some(offset);
+                }
+                data_count += 1;
+                last_data_end = offset + line.len();
+            }
+            offset += line.len();
         }
-        let trimmed = trim_space_bytes(&line[5..]);
-        // Validate with Go scanner first so malformed JSON passes through byte-identical.
-        if compact_json(trimmed).is_err() {
-            return Some(line.to_vec());
+        let Some(ds) = first_data_start else {
+            // Never emit an orphan `event:` line with no `data:` in the same event block.
+            // Pure `:` comment blocks carry no `event:` field and pass through unchanged.
+            if has_event_line {
+                return Vec::new();
+            }
+            return block.to_vec();
+        };
+        let de = last_data_end;
+        let crlf = block.windows(2).any(|w| w == b"\r\n");
+        let payload_trim = trim_space_bytes(&payload);
+        if payload_trim.is_empty()
+            || payload_trim == b"[DONE]"
+            || compact_json(payload_trim).is_err()
+        {
+            if data_count == 1 {
+                return block.to_vec();
+            }
+            return rewrite_block_data_raw(block, ds, de, payload_trim, crlf);
         }
-        let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(trimmed) else {
-            return Some(line.to_vec());
+        let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(payload_trim) else {
+            if data_count == 1 {
+                return block.to_vec();
+            }
+            return rewrite_block_data_raw(block, ds, de, payload_trim, crlf);
         };
         let typ = match obj.get("type") {
             None | Some(Value::Null) => "",
             Some(Value::String(s)) => s.as_str(),
-            _ => return Some(line.to_vec()),
+            _ => {
+                return emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf);
+            }
         };
         let idx: Option<i64> = match obj.get("index") {
             None | Some(Value::Null) => None,
             Some(v) => match v.as_i64() {
                 Some(n) => Some(n),
-                None => return Some(line.to_vec()),
+                None => {
+                    return emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf);
+                }
             },
-        };
-        let cb_type = match obj.get("content_block") {
-            None | Some(Value::Null) => "",
-            Some(Value::Object(cb)) => match cb.get("type") {
-                None | Some(Value::Null) => "",
-                Some(Value::String(s)) => s.as_str(),
-                _ => return Some(line.to_vec()),
-            },
-            _ => return Some(line.to_vec()),
         };
 
         match typ {
             "content_block_start" => {
                 let Some(idx) = idx else {
-                    return Some(line.to_vec());
+                    self.sse_kept_blocks += 1;
+                    return emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf);
                 };
+                let cb_type = obj
+                    .get("content_block")
+                    .and_then(|cb| cb.as_object())
+                    .and_then(|cb| cb.get("type"))
+                    .and_then(|t| t.as_str())
+                    .unwrap_or("");
                 if cb_type == "thinking" || cb_type == "redacted_thinking" {
                     self.dropped.insert(idx);
                     self.stripped += 1;
-                    return None;
+                    return Vec::new();
                 }
+                self.sse_kept_blocks += 1;
                 let new_idx = self.next_new;
                 self.renum.insert(idx, new_idx);
                 self.next_new += 1;
-                if new_idx == idx {
-                    Some(line.to_vec())
-                } else {
-                    Some(rewrite_block_index(line, new_idx))
-                }
+                emit_kept_data_block(block, ds, de, data_count, &obj, Some(new_idx), crlf)
             }
             "content_block_delta" | "content_block_stop" => {
-                let Some(idx) = idx else {
-                    return Some(line.to_vec());
-                };
-                if self.dropped.contains(&idx) {
-                    return None;
-                }
-                if let Some(&new_idx) = self.renum.get(&idx) {
-                    if new_idx != idx {
-                        return Some(rewrite_block_index(line, new_idx));
+                if let Some(idx) = idx {
+                    if self.dropped.contains(&idx) {
+                        return Vec::new();
                     }
                 }
-                Some(line.to_vec())
+                let new_idx = idx.and_then(|i| self.renum.get(&i).copied());
+                emit_kept_data_block(block, ds, de, data_count, &obj, new_idx, crlf)
             }
-            _ => Some(line.to_vec()),
+            "message_delta" | "message_stop" => {
+                let kept = emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf);
+                if self.stripped > 0 && self.sse_kept_blocks == 0 && !self.sse_synthetic_emitted {
+                    self.sse_synthetic_emitted = true;
+                    let mut out = synthetic_text_block_sse(crlf);
+                    out.extend_from_slice(&kept);
+                    return out;
+                }
+                kept
+            }
+            _ => emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf),
         }
     }
 
     pub fn flush(&mut self) -> Vec<u8> {
         if self.sse {
-            return self.pending.clone();
+            let tail = std::mem::take(&mut self.pending);
+            let tail_crlf = tail.windows(2).any(|w| w == b"\r\n") || tail.ends_with(b"\r");
+            let mut out = if tail.is_empty() {
+                Vec::new()
+            } else {
+                self.process_sse_block(&tail)
+            };
+            if self.stripped > 0 && self.sse_kept_blocks == 0 && !self.sse_synthetic_emitted {
+                self.sse_synthetic_emitted = true;
+                out.extend_from_slice(&synthetic_text_block_sse(tail_crlf));
+            }
+            return out;
         }
         if self.buf.is_empty() {
             return Vec::new();
         }
         let mut obj = match parse_go_value(&self.buf) {
             Some(Value::Object(m)) => m,
-            _ => return self.buf.clone(),
+            _ => return std::mem::take(&mut self.buf),
         };
         let Some(arr) = obj.get("content").and_then(|v| v.as_array()) else {
-            return self.buf.clone();
+            return std::mem::take(&mut self.buf);
         };
         let mut kept: Vec<Value> = Vec::with_capacity(arr.len());
         for b in arr {
@@ -272,11 +364,58 @@ impl ThinkingStripper {
             kept.push(b.clone());
         }
         if self.stripped == 0 {
-            return self.buf.clone();
+            return std::mem::take(&mut self.buf);
+        }
+        if kept.is_empty() {
+            kept.push(serde_json::json!({"type": "text", "text": " "}));
         }
         obj.insert("content".to_string(), Value::Array(kept));
         to_go_vec(&Value::Object(obj), true)
     }
+}
+
+fn emit_kept_data_block(
+    block: &[u8],
+    ds: usize,
+    de: usize,
+    data_count: usize,
+    obj: &Map<String, Value>,
+    new_idx: Option<i64>,
+    crlf: bool,
+) -> Vec<u8> {
+    let index_changed = match new_idx {
+        Some(n) => obj.get("index").and_then(|v| v.as_i64()) != Some(n),
+        None => false,
+    };
+    if data_count == 1 && !index_changed {
+        return block.to_vec();
+    }
+    let mut m = obj.clone();
+    if let Some(n) = new_idx {
+        m.insert("index".to_string(), Value::from(n));
+    }
+    let compact = to_go_vec(&Value::Object(m), true);
+    rewrite_block_data_raw(block, ds, de, &compact, crlf)
+}
+
+fn rewrite_block_data_raw(
+    block: &[u8],
+    ds: usize,
+    de: usize,
+    compact_json_bytes: &[u8],
+    crlf: bool,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ds + compact_json_bytes.len() + 8 + (block.len() - de));
+    out.extend_from_slice(&block[..ds]);
+    out.extend_from_slice(b"data: ");
+    out.extend_from_slice(compact_json_bytes);
+    if crlf {
+        out.extend_from_slice(b"\r\n");
+    } else {
+        out.push(b'\n');
+    }
+    out.extend_from_slice(&block[de..]);
+    out
 }
 
 pub fn rewrite_block_index(line: &[u8], new_idx: i64) -> Vec<u8> {
@@ -302,13 +441,6 @@ pub fn rewrite_block_index(line: &[u8], new_idx: i64) -> Vec<u8> {
         out.push(b'\n');
     }
     out
-}
-
-pub(crate) fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
-    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 pub(crate) fn trim_space_bytes(mut b: &[u8]) -> &[u8] {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Rust port of the Proxy429 end-to-end smoke suite: drives the built release/proxy429.exe against the
-# built release/mock429.exe. Derived from assets/smoke/smoke-reference.sh (Go baseline); only host
+# built release/mock429.exe. Historically derived from assets/smoke/smoke-reference.sh on Go tag v2026.12.22.1
+# (not on main; assertions here track current red-line behavior). Only host
 # bootstrap differs (MSYS PATH, staged config/mock in the scratch dir, no `go build`). Run with MSYS
 # sh.exe after `bash build.sh`:  sh.exe test/smoke/smoke.sh
 # Lineage smoke v3 (cross-platform, CI-ready): chained same-session requests on Anthropic (18083) + Responses (18084) ports.
@@ -11,7 +12,7 @@
 # Requires a fresh build first (bash build.sh). CI runs this on ubuntu/windows/macos; locally: bash test/smoke/smoke.sh
 # Search: s1 routes via search_fallback (the smoke-sf route's own claudeSearchSummary=forceHigh overrides sf's forceMid
 # per field; sf's thinking=low still applies); s2 via enhance_search (legacy summary_*). Both must reach the mock exactly
-# once (single-request summary injection, no step1/step2) and stream its search answer back untouched.
+# once (single-request summary injection, no step1/step2) and return its search answer in one pass (standard client model write-back and thinking-strip exit rules still apply).
 # History-quote negatives: s3 quotes the search marker in an earlier user turn (and still carries a web_search tool),
 # h1 quotes the compaction prompt in an earlier user turn. Their final user message is ordinary talk, so neither may arm
 # search/compaction: no upstream injection, badge fields stay false, and the global searchMarker=true count stays 2.

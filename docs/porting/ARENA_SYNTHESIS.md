@@ -1,5 +1,32 @@
 # Architecture arena synthesis note
 
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
 ## Setup and runners
 
 - Brief shared identically with both runners: `.arena/arch/BRIEF.md` (candidate task contract, grounding facts, 10 design questions, required deliverables).
@@ -33,17 +60,17 @@ Weighted: C1 = 4.55, C2 = 4.90.
 
 ## Base and grafts
 
-- **Base**: C2's un-trimmed `CONTRACTS.rs.md` (`v00`, 114.5 KB) — a single author and internally consistent type/signature set across all 10 crates — split into `docs/contracts/01..10*.md`.
-- **Grafts from C1 (folded coherently into `ARCHITECTURE.md`, `docs/PORTING_GUIDE.md`, and per-crate contract patches)**:
+- **Base**: C2's un-trimmed `CONTRACTS.rs.md` (`v00`, 114.5 KB) — a single author and internally consistent type/signature set across all 10 crates — split into `docs/porting/contracts/01..10*.md`.
+- **Grafts from C1 (folded coherently into `ARCHITECTURE.md`, `docs/porting/PORTING_GUIDE.md`, and per-crate contract patches)**:
   1. `parse_config` exact 7-step pipeline and `normalize_go_value` case-fold/null-drop/presence rules (`ARCHITECTURE.md` section 4).
   2. `gojson` exact float64 formatting, HTML escaping `<>&` (off for `canonicalJSON`, on for `json.Marshal`/`json.Encoder`), U+2028/2029 escaping, and `json.Encoder` trailing `\n` (`jsonutil` contract + `ARCHITECTURE.md` section 5).
   3. Native `forward` line-by-line `writeAndCount` order and `content_down` single-owner rule on translated vs native lanes (resolved cleanly in `ARCHITECTURE.md` section 2 point 5 so `tw` never double-counts or races with `proxy`).
   4. `RequestMeta.cancel` token addition for disconnect cancellation through `next(r2)` (added to `pipeline`).
-  5. Script child env hygiene and MSYS `sh.exe` discovery so `.sh` tests run on this host (in `testkit` and `docs/PORTING_GUIDE.md`).
+  5. Script child env hygiene and MSYS `sh.exe` discovery so `.sh` tests run on this host (in `testkit` and `docs/porting/PORTING_GUIDE.md`).
 - **Rejected from candidates**:
-  - C1's `NextHandler` without `Result` (inconsistent with C2's entire contract surface; errors modeled as `Ok(http_plain_error(...))` or `Err(ProxyError)`).
+  - C1's `NextHandler` without `Result` (inconsistent with C2's entire contract surface; errors modeled as `Ok(http_plain_error(...))` or `Err(ProxyError)` — historical candidate design note; on current `main` model error paths return native JSON errors, never `text/plain`).
   - C1's three-mutex split inside `Flight` (`meta`, `content`, `tools`) — C2's single `Mutex<FlightInner>` with explicit narrow accessors and never-lock-across-`.await` rule has fewer lock-order paths. (Kept `with_inner` for compound field updates.)
-  - C2's `docs/contracts` filename guess `page_zh.html` (fixed to `assets/console/page.html`).
+  - C2's `docs/porting/contracts` filename guess `page_zh.html` (fixed to `assets/console/page.html`).
 - **Corrections verified directly against Go source and golden outputs** (not in either candidate's draft or where they conflicted):
   - `SearchTriple.key_h` = first 16 hex chars of lowercase `sha256(api)` (`responses.go:1772-1775`).
   - `classify_cache_observation` and `fmt_cache_age` take/return **nanoseconds** (`int64` Go `time.Duration`), returning `kind` `0/1/2` (`cacheobs.go:27-29, 55`) so `recorder__cache_obs.jsonl` matches directly.
@@ -58,4 +85,4 @@ Weighted: C1 = 4.55, C2 = 4.90.
 ## Verification
 
 - Both un-trimmed deliverables were read in full by the parent (53.7 KB and 115.5 KB) and cross-checked against Go source files and the 29 golden JSONL suites (45,261 deterministic records generated from the real Go code via `go test -overlay` without touching the Go repo).
-- `docs/contracts/*.md` files are generated from C2's un-trimmed contracts with every verified correction above applied (`gen_contracts_docs.py`), and cross-checked with `ARCHITECTURE.md` binding overrides.
+- `docs/porting/contracts/*.md` files are generated from C2's un-trimmed contracts with every verified correction above applied (`gen_contracts_docs.py`), and cross-checked with `ARCHITECTURE.md` historical overrides (non-binding on current `main`).

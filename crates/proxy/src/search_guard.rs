@@ -79,6 +79,12 @@ pub fn only_empty_search_results(raw: &[u8]) -> bool {
     seen
 }
 
+fn guard_message_id(id: u64) -> String {
+    let h1 = id ^ 0x9E37_79B9_7F4A_7C15u64;
+    let h2 = id.wrapping_mul(0xBF58_476D_1CE4_E5B9u64) ^ 0x94D0_49BB_1331_11EBu64;
+    format!("msg_{h1:016x}{:08x}", h2 & 0xffff_ffff)
+}
+
 pub fn synthesize_search_guard_sse(id: u64, model: &str, usage: SearchGuardUsage) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut write_ev = |name: &str, payload: Value| {
@@ -92,7 +98,7 @@ pub fn synthesize_search_guard_sse(id: u64, model: &str, usage: SearchGuardUsage
         json!({
             "type": "message_start",
             "message": {
-                "id": format!("msg_proxy429_search_guard_{id}"),
+                "id": guard_message_id(id),
                 "type": "message",
                 "role": "assistant",
                 "model": model,
@@ -205,7 +211,7 @@ pub fn only_empty_search_message_json(raw: &[u8]) -> bool {
 
 pub fn synthesize_search_guard_json(id: u64, model: &str, usage: SearchGuardUsage) -> Vec<u8> {
     to_go_json_vec(&json!({
-        "id": format!("msg_proxy429_search_guard_{id}"),
+        "id": guard_message_id(id),
         "type": "message",
         "role": "assistant",
         "model": model,

@@ -80,7 +80,6 @@ fn test_synthesize_search_guard_sse() {
     let text = String::from_utf8_lossy(&raw).into_owned();
 
     for want in [
-        r#""id":"msg_proxy429_search_guard_1222""#,
         r#""model":"claude-fable-5-1""#,
         r#""input_tokens":101"#,
         r#""cache_read_input_tokens":23"#,
@@ -93,6 +92,21 @@ fn test_synthesize_search_guard_sse() {
             "synthetic stream missing {want:?}:\n{text}"
         );
     }
+    assert!(
+        !text.contains("proxy429") && !text.contains("p429"),
+        "synthetic stream must not leak proxy brand in ids:\n{text}"
+    );
+    let msg_id = text
+        .split(r#""id":""#)
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .unwrap_or("");
+    assert!(
+        msg_id.starts_with("msg_")
+            && msg_id.len() == 28
+            && msg_id[4..].chars().all(|c| c.is_ascii_hexdigit()),
+        "guard message id should be a clean msg_<hex> id, got {msg_id:?}"
+    );
     assert!(
         !text.contains("web_search_tool_result") && !text.contains("thinking_delta"),
         "synthetic stream must contain only the fixed text block:\n{text}"

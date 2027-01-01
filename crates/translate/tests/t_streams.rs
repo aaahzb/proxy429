@@ -709,7 +709,7 @@ fn test_chat_translating_writer_buffered_error() {
     );
     assert_eq!(
         String::from_utf8_lossy(&tw.sink().body),
-        "{\"error\":{\"message\":\"nope\",\"type\":\"invalid_request_error\"}}\n"
+        "{\"error\":{\"code\":null,\"message\":\"nope\",\"param\":null,\"type\":\"invalid_request_error\"}}\n"
     );
     let m = parse_json_obj(&tw.sink().body);
     let err_obj = m.get("error").and_then(|v| v.as_object());
@@ -1102,7 +1102,7 @@ async fn chat_lane_client_headers_meta_ctrl_and_errors() {
             429u16,
             "rate_limit_error",
             "slow down",
-            "{\"error\":{\"message\":\"slow down\",\"type\":\"rate_limit_error\"}}\n",
+            "{\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"slow down\",\"param\":null,\"type\":\"rate_limit_error\"}}\n",
         ),
         (
             400,
@@ -1111,7 +1111,7 @@ async fn chat_lane_client_headers_meta_ctrl_and_errors() {
             400,
             "invalid_request_error",
             "bad field",
-            "{\"error\":{\"message\":\"bad field\",\"type\":\"invalid_request_error\"}}\n",
+            "{\"error\":{\"code\":null,\"message\":\"bad field\",\"param\":null,\"type\":\"invalid_request_error\"}}\n",
         ),
         (
             502,
@@ -1120,7 +1120,7 @@ async fn chat_lane_client_headers_meta_ctrl_and_errors() {
             502,
             "api_error",
             "upstream exploded",
-            "{\"error\":{\"message\":\"upstream exploded\",\"type\":\"api_error\"}}\n",
+            "{\"error\":{\"code\":\"server_error\",\"message\":\"upstream exploded\",\"param\":null,\"type\":\"api_error\"}}\n",
         ),
     ] {
         let next_err = support::mock_next(MockNextReply::bytes(
@@ -1190,12 +1190,46 @@ async fn chat_lane_client_headers_meta_ctrl_and_errors() {
     let tem = parse_json_obj(&teb);
     assert_eq!(
         obj_str(tem.get("error").and_then(|v| v.as_object()), "message"),
-        "dial upstream failed"
+        "Internal server error"
+    );
+    assert!(
+        !String::from_utf8_lossy(&teb).contains("dial upstream failed"),
+        "proxy-generated transport error message must not leak internal error strings downstream: {}",
+        String::from_utf8_lossy(&teb)
     );
     assert_eq!(
         obj_str(tem.get("error").and_then(|v| v.as_object()), "type"),
         "api_error"
     );
+
+    // Responses lane: inner next transport error -> 502 api_error JSON with neutral message (no internal string leak).
+    let next_resp_err = support::mock_next(MockNextReply::error(
+        "dial tcp 10.1.2.3:443 failed for url (http://secret-up/v1/messages)",
+    ));
+    let req_rte = support::proxy_req(
+        "POST",
+        "/v1/responses",
+        r#"{"model":"grok-4.6","input":"hi","stream":false}"#,
+    );
+    let r_rte = tokio::time::timeout(
+        Duration::from_secs(10),
+        p429_translate::serve_responses(state.clone(), next_resp_err, req_rte),
+    )
+    .await
+    .expect("responses transport error timeout")
+    .expect("responses transport error mapped to HTTP response");
+    let (rst, rch, rbb) = collect_resp(r_rte).await;
+    assert_eq!(rst, 502);
+    assert_eq!(
+        rch.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+        Some("application/json")
+    );
+    let rj = parse_json_obj(&rbb);
+    assert_eq!(
+        obj_str(rj.get("error").and_then(|v| v.as_object()), "message"),
+        "Internal server error"
+    );
+    assert!(!String::from_utf8_lossy(&rbb).contains("secret-up"));
 
     // chat_completions_handler local-only 403 for remote peer (positive local control already above).
     let r403 = handler(support::proxy_req_with_remote(
@@ -1761,26 +1795,30 @@ fn test_reasoning_echo_streaming() {
 }
 
 #[test]
+// Name retained for manifest ID compatibility; assertions were intentionally INVERTED for the downstream-invisibility
+// red line (echo_client_original): pin effort must NOT override downstream client reasoning. Do not 'fix' back to pin override.
 fn test_reasoning_effort_override() {
     let mut tw = new_resp_writer_with_head(true, "fable", "text/event-stream", 200);
     tw.set_reasoning_echo(Some(obj_map(
         json!({"effort": "low", "summary": "concise"}),
     )));
-    tw.set_reasoning_effort("max");
+    let ctrl = Arc::new(ResponseControl::new(WriterKind::ResponsesTranslate));
+    ctrl.set_reasoning_effort("max");
+    tw.set_ctrl(ctrl);
     tw.write(effort_echo_sse().as_bytes());
     tw.finish();
 
     let body = tw.sink().body_str();
     assert!(
-        !body.contains(r#""effort":"low""#),
-        "客户端 effort 应被实际生效的 pin 覆盖:\n{body}"
+        !body.contains(r#""effort":"max""#),
+        "下游 reasoning.effort 不得被 pin 覆盖:\n{body}"
     );
     let n = body
-        .matches(r#""reasoning":{"effort":"max","summary":"concise"}"#)
+        .matches(r#""reasoning":{"effort":"low","summary":"concise"}"#)
         .count();
     assert!(
         n >= 2,
-        "created/completed 都应回传 pin 后的 effort=max（命中 {n} 次）:\n{body}"
+        "created/completed 都应原样回显客户端 effort=low（命中 {n} 次）:\n{body}"
     );
 
     let (names, datas) = support::resp_stream_events(&body);
@@ -1795,32 +1833,38 @@ fn test_reasoning_effort_override() {
                 .get("response")
                 .and_then(|v| v.get("reasoning"))
                 .unwrap_or(&Value::Null),
-            &json!({"effort": "max", "summary": "concise"})
+            &json!({"effort": "low", "summary": "concise"})
         ));
     }
 }
 
+// Maps historical Go ID TestReasoningEffortOverrideCreatesEcho; Rust name states the red-line rule:
+// pin must NEVER fabricate reasoning echo when client sent none. Do not 'fix' back to pin-generated echo.
 #[test]
-fn test_reasoning_effort_override_creates_echo() {
+fn test_reasoning_effort_override_does_not_create_echo() {
     let mut tw = new_resp_writer_with_head(true, "fable", "text/event-stream", 200);
-    tw.set_reasoning_effort("max");
+    let ctrl = Arc::new(ResponseControl::new(WriterKind::ResponsesTranslate));
+    ctrl.set_reasoning_effort("max");
+    tw.set_ctrl(ctrl);
     tw.write(effort_echo_sse().as_bytes());
     tw.finish();
     let body = tw.sink().body_str();
     assert!(
-        body.contains(r#""reasoning":{"effort":"max"}"#),
-        "无客户端 reasoning 时 pin 应单独建立 echo:\n{body}"
+        !body.contains(r#""reasoning""#),
+        "客户端未发 reasoning 时，pin 不得凭空捏造 reasoning 回显:\n{body}"
     );
 
-    // Negative controls: no pin and no client reasoning -> no reasoning field; empty pin is a no-op.
-    for empty_pin in [false, true] {
+    // Negative controls: no client reasoning -> no reasoning field even with pin.
+    for with_pin in [false, true] {
         let mut w = new_resp_writer_with_head(true, "fable", "text/event-stream", 200);
-        if empty_pin {
-            w.set_reasoning_effort("");
+        if with_pin {
+            let c = Arc::new(ResponseControl::new(WriterKind::ResponsesTranslate));
+            c.set_reasoning_effort("max");
+            w.set_ctrl(c);
         }
         assert!(
             w.conv.reasoning.is_none(),
-            "conv.reasoning must stay None without non-empty pin"
+            "conv.reasoning must stay None without client reasoning"
         );
         w.write(effort_echo_sse().as_bytes());
         w.finish();
@@ -1835,7 +1879,7 @@ fn test_reasoning_effort_override_creates_echo() {
                     .get("response")
                     .and_then(|v| v.get("reasoning"))
                     .is_none(),
-                "无 pin 无客户端 reasoning 时不应有 reasoning echo: {:?}",
+                "无客户端 reasoning 时不应有 reasoning echo: {:?}",
                 datas[idx].get("response")
             );
         }
@@ -2048,7 +2092,8 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
             .reasoning
             .as_ref()
             .map(|r| obj_str(Some(r), "effort")),
-        Some("high")
+        Some("low"),
+        "下游 reasoning.effort 必须保持客户端原值 low，不受 ctrl override 影响"
     );
     assert_eq!(
         tw.conv
@@ -2058,9 +2103,10 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
         Some("concise")
     );
 
-    // Stage A contract (responses_stream.rs:1117-1125): an already-applied ctrl value is not re-applied
-    // on later syncs, so a subsequent local writer change is preserved by repeated syncs.
-    tw.set_reasoning_effort("medium");
+    // Explicit local echo setter is the only writer of conv.reasoning after initialization.
+    tw.set_reasoning_echo(Some(obj_map(
+        json!({"effort": "medium", "summary": "concise"}),
+    )));
     tw.sync_from_ctrl();
     tw.sync_from_ctrl();
     assert_eq!(
@@ -2071,9 +2117,7 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
         Some("medium")
     );
 
-    // Empty level via ctrl is ignored (matches Go SetReasoningEffort("") no-op).
     ctrl.set_reasoning_effort("");
-    assert_eq!(ctrl.peek_reasoning_effort(), Some(Some("high".to_string())));
 
     ctrl.set_reasoning_effort("max");
     tw.sync_from_ctrl();
@@ -2082,18 +2126,18 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
             .reasoning
             .as_ref()
             .map(|r| obj_str(Some(r), "effort")),
-        Some("max")
+        Some("medium"),
+        "ctrl pin 不得改写下游回显"
     );
 
-    // clear_reasoning_effort removes effort but keeps summary; idempotent on repeat.
     ctrl.clear_reasoning_effort();
     assert_eq!(ctrl.peek_reasoning_effort(), Some(None));
     tw.sync_from_ctrl();
     tw.sync_from_ctrl();
     assert_eq!(
         tw.conv.reasoning.as_ref().map(|r| r.len()),
-        Some(1),
-        "summary retained after clear: {:?}",
+        Some(2),
+        "下游 reasoning 不得被 ctrl clear 抹掉: {:?}",
         tw.conv.reasoning
     );
     assert_eq!(
@@ -2108,18 +2152,17 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
             .reasoning
             .as_ref()
             .map(|r| obj_str(Some(r), "effort")),
-        Some("")
+        Some("medium")
     );
 
-    // Clearing the only field drops the reasoning map to nil like Go ClearReasoningEffort.
     let mut tw2 = new_resp_writer_with_head(true, "fable", "text/event-stream", 200);
     tw2.set_reasoning_echo(Some(obj_map(json!({"effort": "max"}))));
     let ctrl2 = Arc::new(ResponseControl::new(WriterKind::ResponsesTranslate));
     ctrl2.clear_reasoning_effort();
     tw2.set_ctrl(ctrl2);
     assert!(
-        tw2.conv.reasoning.is_none(),
-        "effort-only reasoning cleared -> nil"
+        tw2.conv.reasoning.is_some(),
+        "client reasoning must survive ctrl clear"
     );
 
     // Observable SSE output checks for each ctrl configuration on fresh writers.
@@ -2157,16 +2200,16 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
     let b_pin = run_with_ctrl(Some(json!({"effort": "low", "summary": "concise"})), &|c| {
         c.set_reasoning_effort("max")
     });
-    assert!(!b_pin.contains(r#""effort":"low""#));
+    assert!(!b_pin.contains(r#""effort":"max""#));
     assert!(
         b_pin
-            .matches(r#""reasoning":{"effort":"max","summary":"concise"}"#)
+            .matches(r#""reasoning":{"effort":"low","summary":"concise"}"#)
             .count()
             >= 2
     );
     assert_events_reasoning(
         &b_pin,
-        Some(&json!({"effort": "max", "summary": "concise"})),
+        Some(&json!({"effort": "low", "summary": "concise"})),
     );
 
     let b_cleared = run_with_ctrl(Some(json!({"effort": "max"})), &|c| {
@@ -2174,21 +2217,22 @@ fn reasoning_effort_ctrl_sync_and_idempotency() {
         c.clear_reasoning_effort();
     });
     assert!(
-        !b_cleared.contains(r#""reasoning":{"effort""#),
-        "cleared effort must not echo: {b_cleared}"
+        b_cleared.contains(r#""reasoning":{"effort":"max"}"#),
+        "client effort must not be cleared from echo: {b_cleared}"
     );
-    assert_events_reasoning(&b_cleared, None);
+    assert_events_reasoning(&b_cleared, Some(&json!({"effort": "max"})));
 
     let b_create = run_with_ctrl(None, &|c| c.set_reasoning_effort("high"));
-    assert!(b_create.matches(r#""reasoning":{"effort":"high"}"#).count() >= 2);
-    assert_events_reasoning(&b_create, Some(&json!({"effort": "high"})));
+    assert!(!b_create.contains(r#""reasoning""#));
+    assert_events_reasoning(&b_create, None);
 }
 
 #[tokio::test]
 async fn responses_handler_reasoning_echo_and_local_guards() {
     let state = support::test_translate_state();
 
-    // 1. Route pin set inside next via meta.ctrl overrides low -> max on created and completed.
+    // 1. Route pin set inside next via meta.ctrl changes upstream effort only; created and completed
+    //    must keep echoing the client's original `low` (never `max`).
     let captured_a: support::CapturedRequests = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let next_a = {
         let captured = captured_a.clone();
@@ -2228,18 +2272,18 @@ async fn responses_handler_reasoning_echo_and_local_guards() {
     );
     let body_a = String::from_utf8_lossy(&b_a);
     assert!(
-        !body_a.contains(r#""effort":"low""#),
-        "pin overrides client low effort: {body_a}"
+        !body_a.contains(r#""effort":"max""#) && body_a.contains(r#""effort":"low""#),
+        "pin inside next must not change client echo low: {body_a}"
     );
     assert!(
         body_a
-            .matches(r#""reasoning":{"effort":"max","summary":"concise"}"#)
+            .matches(r#""reasoning":{"effort":"low","summary":"concise"}"#)
             .count()
             >= 2
     );
     assert_events_reasoning(
         &body_a,
-        Some(&json!({"effort": "max", "summary": "concise"})),
+        Some(&json!({"effort": "low", "summary": "concise"})),
     );
     {
         let caps = captured_a.lock();
@@ -2253,7 +2297,8 @@ async fn responses_handler_reasoning_echo_and_local_guards() {
         assert_eq!(caps[0].header("anthropic-version"), "2023-06-01");
     }
 
-    // 2. One-shot thinking-off fallback clear inside next removes effort and keeps summary.
+    // 2. One-shot thinking-off fallback clear inside next affects upstream thinking only; client
+    //    reasoning echo keeps both `effort: "high"` and `summary` unchanged.
     let next_b = support::mock_next_async(|req: p429_translate::ProxyRequest| async move {
         if let Some(ctrl) = &req.meta.ctrl {
             ctrl.clear_reasoning_effort();
@@ -2280,16 +2325,20 @@ async fn responses_handler_reasoning_echo_and_local_guards() {
     let (_, _, b_b) = collect_resp(resp_b).await;
     let body_b = String::from_utf8_lossy(&b_b);
     assert!(
-        !body_b.contains(r#""effort":"high""#),
-        "cleared effort must not appear: {body_b}"
+        body_b.contains(r#""effort":"high""#),
+        "cleared ctrl effort must not remove client's own effort: {body_b}"
     );
     assert!(
-        body_b.matches(r#""reasoning":{"summary":"auto"}"#).count() >= 2,
-        "summary echo kept after effort clear: {body_b}"
+        body_b
+            .matches(r#""reasoning":{"effort":"high","summary":"auto"}"#)
+            .count()
+            >= 2,
+        "client reasoning echo kept after ctrl clear: {body_b}"
     );
-    assert_events_reasoning(&body_b, Some(&json!({"summary": "auto"})));
+    assert_events_reasoning(&body_b, Some(&json!({"effort": "high", "summary": "auto"})));
 
-    // 3. Non-stream lane pin override through responses_handler -> write JSON reasoning echo.
+    // 3. Non-stream lane pin inside next applies to upstream effort only; JSON `reasoning` field
+    //    still echoes the client's original `{"effort":"high","summary":"auto"}`.
     let next_c = support::mock_next_async(|req: p429_translate::ProxyRequest| async move {
         if let Some(ctrl) = &req.meta.ctrl {
             ctrl.set_reasoning_effort("xhigh");
@@ -2322,7 +2371,7 @@ async fn responses_handler_reasoning_echo_and_local_guards() {
     assert_eq!(mc["object"], "response");
     assert!(json_eq_go(
         &mc["reasoning"],
-        &json!({"effort": "xhigh", "summary": "auto"})
+        &json!({"effort": "high", "summary": "auto"})
     ));
 
     // 4. Negative control: absent reasoning with no pin produces no reasoning config in response objects.

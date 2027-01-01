@@ -392,7 +392,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestWriteSSEErrorRawShape in crates/proxy/tests/p_part5/responses_raw.rs."
+    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestWriteSSEErrorRawShape in crates/proxy/tests/p_part5/responses_raw.rs, updated for red-line Responses error shape: sse_error_body_with_type_for emits event: response.failed with response.status=\"failed\", OpenAI error.code (rate_limit_exceeded when normalized type is rate_limit_error, else server_error — so \"upstream status 429\" bare message or rate_limit_error yields rate_limit_exceeded), model when non-empty, output: [], real created_at, clean resp_<hex> id, and never an upstream model or overloaded_error code for rate limits."
   },
   "internal/proxy::TestWriteSSEPingRawShape": {
     "rust_tests": [

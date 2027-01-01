@@ -174,6 +174,9 @@ pub struct AnthToRespStream {
     pub response_id: String,
     pub response_started: bool,
     pub completed: bool,
+    pub error_type: String,
+    pub error_msg: String,
+    pub created_at: i64,
     pub next_output_index: i64,
     pub blocks: BTreeMap<i64, BlockState>,
     pub items: Vec<Map<String, Value>>,
@@ -204,9 +207,12 @@ impl AnthToRespStream {
             outbox: Vec::new(),
             model: model.to_string(),
             reg,
-            response_id: "resp_p429".to_string(),
+            response_id: format!("resp_{}", crate::util::random_hex_token(12)),
             response_started: false,
             completed: false,
+            error_type: String::new(),
+            error_msg: String::new(),
+            created_at: crate::util::unix_secs_now(),
             next_output_index: 0,
             blocks: BTreeMap::new(),
             items: Vec::new(),
@@ -272,7 +278,7 @@ impl AnthToRespStream {
         let mut skeleton = json!({
             "id": self.response_id,
             "object": "response",
-            "created_at": 0,
+            "created_at": self.created_at,
             "status": status,
             "model": self.model,
             "output": [],
@@ -336,16 +342,12 @@ impl AnthToRespStream {
     pub fn handle_message_start(&mut self, msg: Option<&Map<String, Value>>) {
         let id = obj_str(msg, "id");
         self.response_id = if id.is_empty() {
-            "resp_p429".to_string()
+            format!("resp_{}", crate::util::random_hex_token(12))
         } else if id.starts_with("resp_") {
             id.to_string()
         } else {
             format!("resp_{id}")
         };
-        let m = obj_str(msg, "model");
-        if !m.is_empty() {
-            self.model = m.to_string();
-        }
         if let Some(u) = msg.and_then(|m| m.get("usage")).and_then(|v| v.as_object()) {
             for (k, v) in u {
                 self.usage.insert(k.clone(), v.clone());
@@ -385,7 +387,7 @@ impl AnthToRespStream {
             return;
         }
         if bs.output_index < 0 {
-            bs.output_index = self.alloc_output_index();
+            bs.output_index = self.items.len() as i64;
         }
         if bs.item_id.is_empty() {
             bs.item_id = format!("{}_msg_{}", self.response_id, bs.output_index);
@@ -488,11 +490,7 @@ impl AnthToRespStream {
                 DsmlEventKind::Text => self.emit_text_chunk(bs, &ev.text),
                 DsmlEventKind::Call => {
                     self.finish_text_item(bs);
-                    let idx = if bs.output_index < 0 {
-                        self.alloc_output_index()
-                    } else {
-                        bs.output_index
-                    };
+                    let idx = self.items.len() as i64;
                     bs.output_index = -1;
                     bs.item_id.clear();
                     self.emit_dsml_call(&ev.call, idx);
@@ -581,6 +579,7 @@ impl AnthToRespStream {
         match obj_str(Some(cb), "type") {
             "text" => {
                 bs.kind = BlockKind::Text;
+                bs.output_index = -1;
                 bs.held_text = true;
                 bs.raw_text = obj_str(Some(cb), "text").to_string();
                 if dsml_recovery_enabled(self.reg.as_ref()) {
@@ -603,6 +602,7 @@ impl AnthToRespStream {
                     bs.signature = obj_str(Some(cb), "data").to_string();
                 }
                 bs.item_id = format!("rs_{}_{}", self.response_id, item_num);
+                bs.output_index = self.items.len() as i64;
                 let s1 = self.output_item_added(
                     bs.output_index,
                     json!({
@@ -633,6 +633,7 @@ impl AnthToRespStream {
             }
             "tool_use" => {
                 bs.kind = BlockKind::ToolUse;
+                bs.output_index = self.items.len() as i64;
                 bs.call_id = obj_str(Some(cb), "id").to_string();
                 bs.name = obj_str(Some(cb), "name").to_string();
                 bs.item_id = tool_call_item_id(self.reg.as_ref(), &bs.call_id, &bs.name);
@@ -683,9 +684,10 @@ impl AnthToRespStream {
                 if let Some(item) =
                     web_search_call_item(cb, &self.response_id, item_num, &paired_query)
                 {
-                    let s1 = self.output_item_added(bs.output_index, &item);
+                    let ws_idx = self.items.len() as i64;
+                    let s1 = self.output_item_added(ws_idx, &item);
                     self.send(s1);
-                    let s2 = self.output_item_done(bs.output_index, &item);
+                    let s2 = self.output_item_done(ws_idx, &item);
                     self.send(s2);
                     self.items.push(item);
                 }
@@ -705,7 +707,7 @@ impl AnthToRespStream {
                         .as_object()
                         .unwrap()
                         .clone();
-                        let env_idx = self.alloc_output_index();
+                        let env_idx = self.items.len() as i64;
                         let s1 = self.output_item_added(env_idx, &env_item);
                         self.send(s1);
                         let s2 = self.output_item_done(env_idx, &env_item);
@@ -908,9 +910,10 @@ impl AnthToRespStream {
                     web_search_call_item(blk, &self.response_id, bs.output_index, "")
                 });
                 if let Some(item) = item_opt {
-                    let s1 = self.output_item_added(bs.output_index, &item);
+                    let ws_idx = self.items.len() as i64;
+                    let s1 = self.output_item_added(ws_idx, &item);
                     self.send(s1);
-                    let s2 = self.output_item_done(bs.output_index, &item);
+                    let s2 = self.output_item_done(ws_idx, &item);
                     self.send(s2);
                     self.items.push(item);
                 }
@@ -981,28 +984,139 @@ impl AnthToRespStream {
             return;
         }
         self.completed = true;
+        if self.strip_thinking && self.items.is_empty() {
+            self.emit_minimal_text_item();
+        }
         let final_resp = self.build_final_response();
+        let event_name = match final_resp.get("status").and_then(|s| s.as_str()) {
+            Some("incomplete") => "response.incomplete",
+            _ => "response.completed",
+        };
         let s = self.event(
-            "response.completed",
-            json!({"type": "response.completed", "response": Value::Object(final_resp)})
+            event_name,
+            json!({"type": event_name, "response": Value::Object(final_resp)})
                 .as_object()
                 .unwrap(),
         );
         self.send(s);
     }
 
+    /// Emits a minimal non-empty `" "` assistant message through the full native item lifecycle
+    /// (`added` -> `content_part.added` -> `delta` -> `done` -> `content_part.done` -> `output_item.done`)
+    /// and records it in `self.items` so `response.completed`/`response.incomplete` never contains an
+    /// output item that the live SSE stream never announced.
+    pub fn emit_minimal_text_item(&mut self) {
+        let seed = format!("{}_min_text", self.response_id);
+        let item_id = format!(
+            "msg_{}",
+            crate::util::deterministic_hex_suffix(seed.as_bytes())
+        );
+        let (final_status, _) = map_stop_reason_to_status(&self.stop_reason);
+        let item_status = if final_status == "incomplete" {
+            "incomplete"
+        } else {
+            "completed"
+        };
+        let output_index = self.items.len() as i64;
+        let added_item = json!({
+            "id": item_id,
+            "type": "message",
+            "status": "in_progress",
+            "role": "assistant",
+            "content": [],
+        });
+        let s1 = self.output_item_added(output_index, added_item.as_object().unwrap());
+        self.send(s1);
+        let s2 = self.event(
+            "response.content_part.added",
+            json!({
+                "type": "response.content_part.added",
+                "item_id": item_id,
+                "output_index": output_index,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": "", "annotations": []},
+            })
+            .as_object()
+            .unwrap(),
+        );
+        self.send(s2);
+        let s3 = self.event(
+            "response.output_text.delta",
+            json!({
+                "type": "response.output_text.delta",
+                "item_id": item_id,
+                "output_index": output_index,
+                "content_index": 0,
+                "delta": " ",
+            })
+            .as_object()
+            .unwrap(),
+        );
+        self.send(s3);
+        let s4 = self.event(
+            "response.output_text.done",
+            json!({
+                "type": "response.output_text.done",
+                "item_id": item_id,
+                "output_index": output_index,
+                "content_index": 0,
+                "text": " ",
+            })
+            .as_object()
+            .unwrap(),
+        );
+        self.send(s4);
+        let s5 = self.event(
+            "response.content_part.done",
+            json!({
+                "type": "response.content_part.done",
+                "item_id": item_id,
+                "output_index": output_index,
+                "content_index": 0,
+                "part": {"type": "output_text", "text": " ", "annotations": []},
+            })
+            .as_object()
+            .unwrap(),
+        );
+        self.send(s5);
+        let item = json!({
+            "id": item_id,
+            "type": "message",
+            "status": item_status,
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": " ", "annotations": []}],
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let s6 = self.output_item_done(output_index, &item);
+        self.send(s6);
+        self.items.push(item);
+    }
+
     pub fn handle_error(&mut self, data: &Map<String, Value>) {
-        let err_obj = data.get("error").and_then(|v| v.as_object());
+        let err_obj = data.get("error").and_then(|v| v.as_object()).or_else(|| {
+            data.get("response")
+                .and_then(|r| r.get("error"))
+                .and_then(|v| v.as_object())
+        });
         let mut msg = obj_str(err_obj, "message").to_string();
         if msg.is_empty() {
-            msg = "upstream stream error".to_string();
+            msg = "Internal server error".to_string();
         }
-        let mut typ = obj_str(err_obj, "type").to_string();
+        let raw_typ = obj_str(err_obj, "type").to_string();
+        let code = obj_str(err_obj, "code").to_string();
+        let mut typ = crate::util::normalize_anthropic_error_type(&raw_typ, &code);
         if typ.is_empty() {
             typ = "api_error".to_string();
         }
+        self.error_type = typ.clone();
+        self.error_msg = msg.clone();
         let mut resp = self.response_skeleton("failed");
-        resp.insert("error".to_string(), json!({"code": typ, "message": msg}));
+        resp.insert(
+            "error".to_string(),
+            json!({"code": crate::util::openai_response_error_code(&typ), "message": msg}),
+        );
         self.completed = true;
         let s = self.event(
             "response.failed",
@@ -1019,11 +1133,26 @@ impl AnthToRespStream {
 
     pub fn build_final_response(&self) -> Map<String, Value> {
         let (status, incomplete_reason) = map_stop_reason_to_status(&self.stop_reason);
-        let output: Vec<Value> = self.items.iter().cloned().map(Value::Object).collect();
+        let mut output: Vec<Value> = self.items.iter().cloned().map(Value::Object).collect();
+        if self.strip_thinking && output.is_empty() {
+            let seed = format!("{}_min_text", self.response_id);
+            let item_status = if status == "incomplete" {
+                "incomplete"
+            } else {
+                "completed"
+            };
+            output.push(json!({
+                "id": format!("msg_{}", crate::util::deterministic_hex_suffix(seed.as_bytes())),
+                "type": "message",
+                "status": item_status,
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": " ", "annotations": []}],
+            }));
+        }
         let mut result = json!({
             "id": self.response_id,
             "object": "response",
-            "created_at": 0,
+            "created_at": self.created_at,
             "status": status,
             "model": self.model,
             "output": Value::Array(output),
@@ -1068,7 +1197,6 @@ pub struct TranslatingWriter {
     pub ctrl: Option<Arc<ResponseControl>>,
     pub echo_max_output_tokens: Option<i64>,
     last_applied_triple: Option<(String, String, String)>,
-    last_applied_effort: Option<Option<String>>,
     guard_applied_from_ctrl: bool,
 }
 
@@ -1093,7 +1221,6 @@ impl TranslatingWriter {
             ctrl: None,
             echo_max_output_tokens: None,
             last_applied_triple: None,
-            last_applied_effort: None,
             guard_applied_from_ctrl: false,
         }
     }
@@ -1123,23 +1250,6 @@ impl TranslatingWriter {
 
     pub fn set_reasoning_echo(&mut self, reasoning: Option<Map<String, Value>>) {
         self.conv.reasoning = reasoning;
-    }
-
-    pub fn set_reasoning_effort(&mut self, level: &str) {
-        if level.is_empty() {
-            return;
-        }
-        let r = self.conv.reasoning.get_or_insert_with(Map::new);
-        r.insert("effort".to_string(), Value::String(level.to_string()));
-    }
-
-    pub fn clear_reasoning_effort(&mut self) {
-        if let Some(r) = self.conv.reasoning.as_mut() {
-            r.remove("effort");
-            if r.is_empty() {
-                self.conv.reasoning = None;
-            }
-        }
     }
 
     pub fn arm_search_guard(
@@ -1177,20 +1287,14 @@ impl TranslatingWriter {
         if ctrl.supports_resp_hooks() {
             self.echo_max_output_tokens = ctrl.peek_max_output_tokens_echo();
             self.conv.max_output_tokens_echo = self.echo_max_output_tokens;
+            // Never sync `ctrl.peek_reasoning_effort()` into `self.conv.reasoning`: route pins and
+            // thinking-off fallbacks must not overwrite the client's original `reasoning` echo
+            // (`echo_client_original` downstream-invisibility red line, see CLAUDE.md section 1).
             if let Some((url, api, model)) = ctrl.peek_triple() {
                 let next_t = (url.clone(), api.clone(), model.clone());
                 if self.last_applied_triple.as_ref() != Some(&next_t) {
                     self.set_search_triple(&url, &api, &model);
                     self.last_applied_triple = Some(next_t);
-                }
-            }
-            if let Some(new_eff) = ctrl.peek_reasoning_effort() {
-                if self.last_applied_effort.as_ref() != Some(&new_eff) {
-                    match &new_eff {
-                        Some(l) => self.set_reasoning_effort(l),
-                        None => self.clear_reasoning_effort(),
-                    }
-                    self.last_applied_effort = Some(new_eff);
                 }
             }
             if !self.guard_applied_from_ctrl {
@@ -1256,12 +1360,7 @@ impl TranslatingWriter {
         if self.mode == Mode::Buffered {
             return;
         }
-        let mut blocks: Vec<Vec<u8>> = Vec::new();
-        while let Some(idx) = self.buf.windows(2).position(|w| w == b"\n\n") {
-            blocks.push(self.buf[..idx].to_vec());
-            self.buf.drain(..idx + 2);
-        }
-        for block in blocks {
+        for block in drain_complete_sse_blocks(&mut self.buf) {
             self.handle_sse_block(&block);
         }
     }
@@ -1337,7 +1436,13 @@ impl TranslatingWriter {
     fn write_responses_error_to_sink(&mut self, status: u16, typ: &str, msg: &str) {
         self.sink.set_header("Content-Type", "application/json");
         ByteSink::write_head(&mut self.sink, status);
-        let body = to_go_vec(&json!({"error": {"type": typ, "message": msg}}), true);
+        let code = p429_pipeline::openai_http_error_code(typ)
+            .map(|c| Value::String(c.to_string()))
+            .unwrap_or(Value::Null);
+        let body = to_go_vec(
+            &json!({"error": {"code": code, "message": msg, "param": Value::Null, "type": typ}}),
+            true,
+        );
         let mut line = body;
         line.push(b'\n');
         self.write_client_bytes(&line);
@@ -1348,47 +1453,58 @@ impl TranslatingWriter {
         self.sync_from_ctrl();
         match self.mode {
             Mode::SSE => {
-                if !crate::off2low::trim_space_bytes(&self.buf).is_empty() {
-                    let rest = self.buf.clone();
-                    self.handle_sse_block(&rest);
-                    self.buf.clear();
+                for block in drain_remaining_sse_blocks(&mut self.buf) {
+                    self.handle_sse_block(&block);
+                }
+                if self.client_stream {
+                    if !self.conv.completed {
+                        if self.head_written {
+                            self.conv.handle_error(
+                                json!({"error": {"type": "api_error", "message": "upstream stream interrupted"}})
+                                    .as_object()
+                                    .unwrap(),
+                            );
+                            self.drain_conv_outbox();
+                        } else {
+                            self.write_responses_error_to_sink(
+                                502,
+                                "api_error",
+                                "upstream stream interrupted",
+                            );
+                        }
+                    }
+                    return;
+                }
+                if !self.conv.error_type.is_empty() {
+                    let typ = self.conv.error_type.clone();
+                    let mut msg = self.conv.error_msg.clone();
+                    if msg.is_empty() {
+                        msg = "Internal server error".to_string();
+                    }
+                    self.write_responses_error_to_sink(
+                        crate::util::stream_error_http_status(&typ),
+                        &typ,
+                        &msg,
+                    );
+                    return;
                 }
                 if !self.conv.completed {
-                    if self.head_written {
-                        self.conv.handle_error(
-                            json!({"error": {"type": "api_error", "message": "upstream stream interrupted"}})
-                                .as_object()
-                                .unwrap(),
-                        );
-                        self.drain_conv_outbox();
-                    } else if self.client_stream {
-                        self.write_responses_error_to_sink(
-                            502,
-                            "api_error",
-                            "upstream stream interrupted",
-                        );
-                        return;
-                    }
+                    self.write_responses_error_to_sink(
+                        502,
+                        "api_error",
+                        "upstream stream interrupted",
+                    );
+                    return;
                 }
-                if !self.client_stream {
-                    if !self.conv.completed {
-                        self.write_responses_error_to_sink(
-                            502,
-                            "api_error",
-                            "upstream stream interrupted",
-                        );
-                        return;
-                    }
-                    let resp_obj = self.conv.build_final_response();
-                    let orig = to_go_vec(&Value::Object(resp_obj.clone()), true);
-                    let b = if self.conv.empty_search() {
-                        self.guard_body(resp_obj, &orig)
-                    } else {
-                        orig
-                    };
-                    self.write_dst_header(200, "application/json");
-                    self.write_client_bytes(&b);
-                }
+                let resp_obj = self.conv.build_final_response();
+                let orig = to_go_vec(&Value::Object(resp_obj.clone()), true);
+                let b = if self.conv.empty_search() {
+                    self.guard_body(resp_obj, &orig)
+                } else {
+                    orig
+                };
+                self.write_dst_header(200, "application/json");
+                self.write_client_bytes(&b);
             }
             Mode::Buffered => self.finish_buffered(),
             Mode::Undecided => {
@@ -1401,7 +1517,12 @@ impl TranslatingWriter {
         if self.status != 200 {
             let mut typ = "api_error".to_string();
             let mut msg = String::from_utf8_lossy(&self.buf).trim().to_string();
-            if let Ok(Some(body)) = parse_go_map_bytes(&self.buf) {
+            if let Some((t, m)) = crate::util::extract_upstream_error(&self.buf) {
+                typ = t;
+                if !m.is_empty() {
+                    msg = m;
+                }
+            } else if let Ok(Some(body)) = parse_go_map_bytes(&self.buf) {
                 if let Some(err_obj) = body.get("error").and_then(|v| v.as_object()) {
                     let t = obj_str(Some(err_obj), "type");
                     if !t.is_empty() {
@@ -1430,12 +1551,27 @@ impl TranslatingWriter {
                 return;
             }
         };
+        if msg.get("type").and_then(|v| v.as_str()) != Some("message") {
+            if let Some((t, m)) = crate::util::extract_upstream_error(&self.buf) {
+                self.write_responses_error_to_sink(
+                    crate::util::stream_error_http_status(&t),
+                    &t,
+                    &m,
+                );
+                return;
+            }
+        }
         let mut resp_obj = anthropic_to_responses_object_opt(
             &msg,
             &self.model,
             self.reg.as_ref(),
             self.triple.as_ref(),
             self.strip_thinking,
+        );
+        resp_obj.insert("model".to_string(), Value::String(self.model.clone()));
+        resp_obj.insert(
+            "created_at".to_string(),
+            Value::from(crate::util::unix_secs_now()),
         );
         if let Some(r) = &self.conv.reasoning {
             resp_obj.insert("reasoning".to_string(), Value::Object(r.clone()));
@@ -1458,7 +1594,7 @@ impl TranslatingWriter {
         let mut created = json!({
             "id": resp_obj.get("id").cloned().unwrap_or(Value::Null),
             "object": "response",
-            "created_at": 0,
+            "created_at": resp_obj.get("created_at").cloned().unwrap_or(Value::from(crate::util::unix_secs_now())),
             "status": "in_progress",
             "model": resp_obj.get("model").cloned().unwrap_or(Value::Null),
             "output": [],
@@ -1491,12 +1627,24 @@ impl TranslatingWriter {
             let done = self.conv.output_item_done(i as i64, &item);
             self.emit_client_str(&done);
         }
-        let ev_completed = self.conv.event(
-            "response.completed",
-            json!({"type": "response.completed", "response": Value::Object(resp_obj)})
-                .as_object()
-                .unwrap(),
-        );
+        let ev_completed = {
+            let final_status = resp_obj
+                .get("status")
+                .and_then(|s| s.as_str())
+                .unwrap_or("completed")
+                .to_string();
+            let event_name = if final_status == "incomplete" {
+                "response.incomplete"
+            } else {
+                "response.completed"
+            };
+            self.conv.event(
+                event_name,
+                json!({"type": event_name, "response": Value::Object(resp_obj)})
+                    .as_object()
+                    .unwrap(),
+            )
+        };
         self.emit_client_str(&ev_completed);
     }
 
@@ -1513,7 +1661,7 @@ impl TranslatingWriter {
         resp.insert(
             "output".to_string(),
             json!([{
-                "id": format!("msg_{id_str}_guard"),
+                "id": format!("msg_{}", crate::util::deterministic_hex_suffix(format!("{id_str}_fixed_item_{orig_len}").as_bytes())),
                 "type": "message",
                 "status": "completed",
                 "role": "assistant",
@@ -1531,6 +1679,49 @@ impl TranslatingWriter {
         }
         to_go_vec(&Value::Object(resp), true)
     }
+}
+
+/// Splits a partially buffered SSE byte stream into complete blank-line-delimited event blocks.
+/// Handles both LF (`\n\n`) and CRLF (`\r\n\r\n`) framing, including mixed line endings and chunks
+/// split anywhere (partial trailing lines and unclosed trailing blocks stay in `buf` for the next
+/// feed). Each returned block excludes the separating blank line and keeps per-line newlines.
+pub(crate) fn drain_complete_sse_blocks(buf: &mut Vec<u8>) -> Vec<Vec<u8>> {
+    let mut blocks = Vec::new();
+    let mut line_start = 0usize;
+    let mut block_start = 0usize;
+    while let Some(rel) = buf[line_start..].iter().position(|&b| b == b'\n') {
+        let line_end = line_start + rel + 1;
+        let mut bare_end = line_end - 1;
+        if bare_end > line_start && buf[bare_end - 1] == b'\r' {
+            bare_end -= 1;
+        }
+        if buf[line_start..bare_end]
+            .iter()
+            .all(|b| b.is_ascii_whitespace())
+        {
+            if block_start < line_start {
+                blocks.push(buf[block_start..line_start].to_vec());
+            }
+            block_start = line_end;
+        }
+        line_start = line_end;
+    }
+    if block_start > 0 {
+        buf.drain(..block_start);
+    }
+    blocks
+}
+
+/// At EOF, emits any complete blocks plus a final non-empty trailing block missing its blank line.
+pub(crate) fn drain_remaining_sse_blocks(buf: &mut Vec<u8>) -> Vec<Vec<u8>> {
+    let mut blocks = drain_complete_sse_blocks(buf);
+    let tail_non_empty = !crate::off2low::trim_space_bytes(buf).is_empty();
+    if tail_non_empty {
+        blocks.push(std::mem::take(buf));
+    } else {
+        buf.clear();
+    }
+    blocks
 }
 
 pub fn feed_sse_to_conv(conv: &mut AnthToRespStream, sse: &str) {

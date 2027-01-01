@@ -361,10 +361,12 @@ async fn test_search_guard_unmarked_passes_and_marked_non_sse_json_replaced() {
         &unmarked_json,
     )
     .await;
+    let expected_unmarked_json =
+        unmarked_json.replacen(r#""model":"k3.2-flash""#, r#""model":"claude-opus-4-8""#, 1);
     assert_eq!(
-        got_unmarked_json.client, unmarked_json,
-        "unmarked non-SSE JSON changed under the guard:\n got: {}\nwant: {}",
-        got_unmarked_json.client, unmarked_json
+        got_unmarked_json.client, expected_unmarked_json,
+        "unmarked non-SSE JSON must pass through unchanged apart from model writeback to client's model:\n got: {}\nwant: {}",
+        got_unmarked_json.client, expected_unmarked_json
     );
 
     // Marked standalone searches are guarded on non-streaming upstream JSON too.
@@ -444,7 +446,9 @@ async fn test_search_guard_unmarked_passes_and_marked_non_sse_json_replaced() {
         non_empty_json,
     )
     .await;
-    assert_eq!(got_non_empty_json.client, non_empty_json);
+    let expected_non_empty_json =
+        non_empty_json.replacen(r#""model":"k3.2-flash""#, r#""model":"claude-opus-4-8""#, 1);
+    assert_eq!(got_non_empty_json.client, expected_non_empty_json);
     assert!(!got_non_empty_json.flight.search_guard);
 }
 

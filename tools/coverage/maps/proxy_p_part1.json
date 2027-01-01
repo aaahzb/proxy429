@@ -5,7 +5,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go handler.go:21-42 main native Anthropic lane contract: 200 SSE byte-exact passthrough, route model/effort rewrite, non-stream JSON passthrough, convertAlltoStream stream rewrite, Accept-Encoding: identity + auth forwarding, non-local 403 / HEAD 200 empty / favicon.ico 204 guards, flight/stats/heat recorded."
+    "notes": "Main native Anthropic lane contract: clean 200 SSE passthrough without proxy rewrite preserves upstream SSE bytes/framing; when proxy rewrote model, SSE data and non-stream JSON model are written back to client's model (JSON-escaped); off->low ThinkingStripper rewrites whole SSE blocks with contiguous indices and no orphan event: lines; route model/effort pin affects upstream only (reasoning/thinking echo per red line); convertAlltoStream rebuilds complete non-stream application/json (502 JSON on incomplete); non-stream retry failures return real HTTP status + JSON or native JSON error (never text/plain or non-stream ping); non-local 403 local-only / HEAD 200 empty / favicon.ico 204 guards; flight/stats/heat recorded."
   },
   "endpoint::POST /v1/messages/count_tokens": {
     "rust_tests": [

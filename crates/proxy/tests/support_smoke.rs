@@ -435,7 +435,7 @@ async fn smoke_retry_status_keepalive_and_exhaustion() {
     assert!(!rows[0].gave_up);
     assert_eq!(rows[0].attempts, 2);
 
-    // Exhaustion after keepalive -> SSE overloaded_error with gave_up=true.
+    // Exhaustion after keepalive -> stream client gets SSE error preserving real upstream type/message.
     let up_fail = spawn_sync_upstream(|_req| {
         MockResp::json(
             429,
@@ -463,8 +463,15 @@ async fn smoke_retry_status_keepalive_and_exhaustion() {
     .await;
     assert_eq!(out2.status, 200);
     assert!(
-        out2.text().contains("overloaded_error"),
-        "body: {}",
+        out2.text().contains("event: ping"),
+        "stream keepalive should still emit ping before exhaustion: {}",
+        out2.text()
+    );
+    assert!(
+        out2.text().contains("rate_limit_error")
+            && out2.text().contains("still busy")
+            && !out2.text().contains("overloaded_error"),
+        "in-band SSE error must preserve real upstream error type and message: {}",
         out2.text()
     );
     assert_eq!(up_fail.hit_count(), 2);

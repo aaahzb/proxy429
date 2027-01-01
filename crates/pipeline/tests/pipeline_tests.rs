@@ -223,6 +223,13 @@ async fn bridge_delivers_head_and_chunks_in_order_and_handles_disconnect() {
     drop(tx);
     let resp = bh.into_proxy_response().await;
     assert_eq!(resp.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        resp.headers
+            .get("content-type")
+            .map(|v| v.to_str().unwrap()),
+        Some("application/json"),
+        "bridge closed before head must return JSON 502, never text/plain"
+    );
 }
 
 #[test]
@@ -247,6 +254,6 @@ fn http_error_shapes_match_go() {
     assert_eq!(h.get("content-type").unwrap(), "application/json");
     assert_eq!(
         String::from_utf8(b2).unwrap(),
-        "{\"error\":{\"message\":\"bad \\u003ctag\\u003e \\u0026 \\\"quote\\\"\",\"type\":\"invalid_request_error\"}}\n"
+        "{\"error\":{\"code\":null,\"message\":\"bad \\u003ctag\\u003e \\u0026 \\\"quote\\\"\",\"param\":null,\"type\":\"invalid_request_error\"}}\n"
     );
 }

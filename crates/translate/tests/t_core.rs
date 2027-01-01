@@ -238,13 +238,13 @@ fn assert_nonstream_response(
     let v: Value = serde_json::from_slice(body).expect("non-stream body is valid JSON");
     if is_chat {
         assert_eq!(str_at(&v, "object"), "chat.completion");
-        assert_eq!(str_at(&v, "model"), "deepseek-v4-flash");
+        assert_eq!(str_at(&v, "model"), "grok-4.6");
         assert_eq!(v["choices"][0]["message"]["content"], json!(want_text));
         assert_eq!(v["choices"][0]["finish_reason"], json!("stop"));
     } else {
         assert_eq!(str_at(&v, "object"), "response");
         assert_eq!(str_at(&v, "status"), "completed");
-        assert_eq!(v["model"], json!("deepseek-v4-flash"));
+        assert_eq!(v["model"], json!("gpt-5-codex"));
         assert_eq!(responses_output_texts(&v), vec![want_text.to_string()]);
         if expect_all_blocks {
             assert_eq!(val_arr(&v, "output").len(), 5, "all-blocks output count");
@@ -255,7 +255,7 @@ fn assert_nonstream_response(
 }
 
 const ERR_405_BODY: &[u8] =
-    b"{\"error\":{\"message\":\"only POST is supported\",\"type\":\"invalid_request_error\"}}\n";
+    b"{\"error\":{\"code\":null,\"message\":\"only POST is supported\",\"param\":null,\"type\":\"invalid_request_error\"}}\n";
 const FORBIDDEN_403_BODY: &[u8] = b"forbidden (local only)\n";
 
 fn assert_405(st: u16, h: &HeaderMap, body: &[u8]) {
@@ -1007,8 +1007,14 @@ fn test_thinking_envelope_round_trip() {
     }));
     let enc = encode_thinking_envelope(&blk);
     assert!(
-        enc.starts_with(ti::THINKING_ENVELOPE_PREFIX),
-        "enc={enc:?} missing prefix"
+        !enc.contains("p429") && !enc.contains("proxy429") && !enc.contains(':'),
+        "enc={enc:?} must be opaque base64url without proxy fingerprint"
+    );
+    let legacy_enc = format!("{}{}", ti::THINKING_ENVELOPE_PREFIX, enc);
+    assert_eq!(
+        decode_thinking_envelope(&legacy_enc).expect("legacy prefix decode"),
+        decode_thinking_envelope(&enc).expect("bare decode"),
+        "legacy prefixed and bare envelopes must decode to the same block"
     );
     let dec = decode_thinking_envelope(&enc).expect("decode thinking envelope");
     assert_eq!(obj_str(Some(&dec), "thinking"), "先想一想");
@@ -1040,7 +1046,7 @@ fn test_anthropic_to_responses_object() {
     assert_eq!(obj_str(Some(&out), "id"), "resp_msg_1");
     assert_eq!(obj_str(Some(&out), "object"), "response");
     assert_eq!(obj_str(Some(&out), "status"), "completed");
-    assert_eq!(obj_str(Some(&out), "model"), "deepseek-v4-flash");
+    assert_eq!(obj_str(Some(&out), "model"), "gpt-5-codex");
     let output = m_arr(&out, "output");
     assert_eq!(
         output.len(),

@@ -30,6 +30,10 @@ pub const N2L_NONE: i32 = 0;
 pub const N2L_STEALTH: i32 = 1;
 pub const N2L_TRY_ON: i32 = 2;
 
+// LEGACY DECODE-ONLY prefixes: kept ONLY so history envelopes written by older proxy versions still
+// decode on input (`decode_thinking_envelope` / `decode_search_envelope_inner`). NEVER prepend them
+// when encoding — encoded `encrypted_content` is bare base64url with no prefix (red line: no proxy
+// brand literals in downstream payloads; see CLAUDE.md section 1).
 pub const THINKING_ENVELOPE_PREFIX: &str = "p429-ant-thinking-v1:";
 pub const SEARCH_ENVELOPE_PREFIX: &str = "p429-ant-search-v2:";
 pub const DEFAULT_RESPONSES_MAX_TOKENS: i64 = 32000;
@@ -1626,14 +1630,13 @@ pub fn encode_thinking_envelope(block: &Map<String, Value>) -> String {
         _ => return String::new(),
     }
     let b = to_go_vec(&Value::Object(block.clone()), true);
-    format!(
-        "{THINKING_ENVELOPE_PREFIX}{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
-    )
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
 pub fn decode_thinking_envelope(s: &str) -> Option<Map<String, Value>> {
-    let rest = s.strip_prefix(THINKING_ENVELOPE_PREFIX)?;
+    // New envelopes are pure base64url (no proxy-identifying prefix, matching OpenAI's opaque
+    // encrypted_content shape). Legacy envelopes with the prefix remain readable for replay.
+    let rest = s.strip_prefix(THINKING_ENVELOPE_PREFIX).unwrap_or(s);
     let b = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(rest.as_bytes())
         .ok()?;
@@ -1728,10 +1731,7 @@ fn encode_search_envelope_core(
     }
     let payload = search_envelope_payload_bytes(t, &use_blk_eff, res_blk, ts, include_ts);
     let xored = xor_search_mask(mask, &payload);
-    format!(
-        "{SEARCH_ENVELOPE_PREFIX}{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(xored)
-    )
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(xored)
 }
 
 pub fn encode_search_envelope_at(
@@ -1764,8 +1764,8 @@ pub(crate) fn decode_search_envelope_inner(
     s: &str,
     mask: &[u8],
 ) -> Option<(SearchTriple, Vec<Map<String, Value>>, Option<SystemTime>)> {
-    let rest = s.strip_prefix(SEARCH_ENVELOPE_PREFIX)?;
-    if mask.is_empty() {
+    let rest = s.strip_prefix(SEARCH_ENVELOPE_PREFIX).unwrap_or(s);
+    if mask.is_empty() || rest.is_empty() {
         return None;
     }
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -2000,18 +2000,12 @@ pub fn anthropic_to_responses_object_opt(
 ) -> Map<String, Value> {
     let id = obj_str(Some(msg), "id");
     let response_id = if id.is_empty() {
-        "resp_p429".to_string()
+        crate::util::fallback_response_id(msg)
     } else if id.starts_with("resp_") {
         id.to_string()
     } else {
         format!("resp_{id}")
     };
-    let mut model = model.to_string();
-    let m_up = obj_str(Some(msg), "model");
-    if !m_up.is_empty() {
-        model = m_up.to_string();
-    }
-
     let mut output: Vec<Value> = Vec::new();
     let mut text_parts: Vec<Value> = Vec::new();
     let mut last_search_use: Option<Map<String, Value>> = None;
@@ -2153,12 +2147,22 @@ pub fn anthropic_to_responses_object_opt(
         }
     }
     flush_object_text(&mut output, &mut text_parts, &response_id);
+    if strip_thinking && output.is_empty() {
+        let seed = format!("{response_id}_min_text");
+        output.push(json!({
+            "id": format!("msg_{}", crate::util::deterministic_hex_suffix(seed.as_bytes())),
+            "type": "message",
+            "status": "completed",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": " ", "annotations": []}],
+        }));
+    }
 
     let (status, incomplete_reason) = map_stop_reason_to_status(obj_str(Some(msg), "stop_reason"));
     let mut result = json!({
         "id": response_id,
         "object": "response",
-        "created_at": 0,
+        "created_at": crate::util::unix_secs_now(),
         "status": status,
         "model": model,
         "output": Value::Array(output),

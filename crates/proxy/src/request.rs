@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use p429_config::{ClassifierSource, Config};
 use p429_jsonutil::{
-    locate_top_fields, parse_go_value, set_top_level_json_value, to_go_vec, FieldSpan,
+    compact_json, locate_top_fields, parse_go_value, set_top_level_json_value, to_go_vec, FieldSpan,
 };
 use p429_recorder::{FinishedStore, FlightRegistry, LiveStats, RecorderState};
 use serde_json::Value;
@@ -1480,6 +1480,15 @@ pub fn locate_response_model(payload: &[u8]) -> (String, usize, usize, bool) {
     (String::new(), 0, 0, false)
 }
 
+pub fn json_escaped_inner_bytes(s: &str) -> Vec<u8> {
+    let enc = serde_json::to_vec(s).unwrap_or_default();
+    if enc.len() >= 2 {
+        enc[1..enc.len() - 1].to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn rewrite_response_model(line: &[u8], orig_model: &str) -> (Vec<u8>, String, bool) {
     let prefix = b"data:";
     if !line.starts_with(prefix) {
@@ -1493,10 +1502,11 @@ pub fn rewrite_response_model(line: &[u8], orig_model: &str) -> (Vec<u8>, String
     if !ok || cur_model == orig_model {
         return (line.to_vec(), String::new(), false);
     }
-    let mut out = Vec::with_capacity(line.len() - (end - start) + orig_model.len());
+    let inner = json_escaped_inner_bytes(orig_model);
+    let mut out = Vec::with_capacity(line.len() - (end - start) + inner.len());
     out.extend_from_slice(&line[..json_start]);
     out.extend_from_slice(&line[json_start..json_start + start]);
-    out.extend_from_slice(orig_model.as_bytes());
+    out.extend_from_slice(&inner);
     out.extend_from_slice(&line[json_start + end..]);
     (out, cur_model, true)
 }
@@ -1861,8 +1871,8 @@ pub fn strip_responses_max_output_tokens(body: &[u8]) -> (Vec<u8>, bool) {
 }
 
 /// Restores the client's original `max_output_tokens` into a Responses response JSON object
-/// sent downstream (so downstream sees its parameter echoed, a normal completed status, and
-/// whatever real output/usage the model produced).
+/// sent downstream (so downstream sees its parameter echoed, with upstream `status`,
+/// `incomplete_details`, and real `output`/`usage` preserved truthfully).
 pub fn echo_max_output_tokens_in_json_object(body: &[u8], max_out: i64) -> Vec<u8> {
     if max_out <= 0 {
         return body.to_vec();
@@ -1934,5 +1944,141 @@ pub fn echo_max_output_tokens_in_sse_line(line: &[u8], max_out: i64) -> Vec<u8> 
     out.extend_from_slice(b"\"max_output_tokens\":");
     out.extend_from_slice(val_bytes.as_bytes());
     out.extend_from_slice(&line[close_pos..]);
+    out
+}
+
+/// Rewrites the `model` field of a plain (non-SSE) JSON response body back to the client's
+/// original model name, preserving byte positions, whitespace, and key order elsewhere.
+pub fn rewrite_nonstream_response_model(
+    payload: &[u8],
+    orig_model: &str,
+) -> (Vec<u8>, String, bool) {
+    if orig_model.is_empty() {
+        return (payload.to_vec(), String::new(), false);
+    }
+    let mut off = 0usize;
+    while off < payload.len() && payload[off].is_ascii_whitespace() {
+        off += 1;
+    }
+    if off >= payload.len() || payload[off] != b'{' {
+        return (payload.to_vec(), String::new(), false);
+    }
+    if !matches!(parse_go_value(&payload[off..]), Some(Value::Object(_))) {
+        return (payload.to_vec(), String::new(), false);
+    }
+    let (cur_model, start, end, ok) = locate_response_model(&payload[off..]);
+    if !ok || cur_model == orig_model {
+        return (payload.to_vec(), cur_model, false);
+    }
+    let abs_s = off + start;
+    let abs_e = off + end;
+    if abs_e <= abs_s || abs_e > payload.len() {
+        return (payload.to_vec(), cur_model, false);
+    }
+    let mut out = Vec::with_capacity(payload.len() + orig_model.len() - (abs_e - abs_s));
+    out.extend_from_slice(&payload[..abs_s]);
+    out.extend_from_slice(&json_escaped_inner_bytes(orig_model));
+    out.extend_from_slice(&payload[abs_e..]);
+    (out, cur_model, true)
+}
+
+fn splice_reasoning_compact(obj_bytes: &[u8], restore: &Option<Vec<u8>>) -> Vec<u8> {
+    let mut trimmed_end = obj_bytes.len();
+    while trimmed_end > 0 && obj_bytes[trimmed_end - 1].is_ascii_whitespace() {
+        trimmed_end -= 1;
+    }
+    if trimmed_end < 2 || obj_bytes[0] != b'{' || obj_bytes[trimmed_end - 1] != b'}' {
+        return obj_bytes.to_vec();
+    }
+    let close_pos = trimmed_end - 1;
+    let val_compact: Option<Vec<u8>> = match restore {
+        Some(rv) => Some(compact_json(rv).unwrap_or_else(|_| rv.clone())),
+        None => None,
+    };
+    let Some(spans) = locate_top_fields(&obj_bytes[..trimmed_end]) else {
+        return obj_bytes.to_vec();
+    };
+    if let Some(existing) = spans.iter().find(|sp| sp.name == "reasoning") {
+        return match val_compact {
+            Some(vc) => {
+                if compact_json(&obj_bytes[existing.val_start..existing.val_end])
+                    .ok()
+                    .as_deref()
+                    == Some(vc.as_slice())
+                {
+                    return obj_bytes.to_vec();
+                }
+                let mut out = Vec::with_capacity(
+                    obj_bytes.len() + vc.len() - (existing.val_end - existing.val_start),
+                );
+                out.extend_from_slice(&obj_bytes[..existing.val_start]);
+                out.extend_from_slice(&vc);
+                out.extend_from_slice(&obj_bytes[existing.val_end..]);
+                out
+            }
+            None => set_top_level_json_value(obj_bytes, "reasoning", None)
+                .and_then(|removed| compact_json(&removed).ok())
+                .unwrap_or_else(|| obj_bytes.to_vec()),
+        };
+    }
+    let Some(vc) = val_compact else {
+        return obj_bytes.to_vec();
+    };
+    let inner_trimmed_empty = obj_bytes[1..close_pos]
+        .iter()
+        .all(|b| b.is_ascii_whitespace());
+    let sep: &[u8] = if inner_trimmed_empty { b"" } else { b"," };
+    let extra = sep.len() + b"\"reasoning\":".len() + vc.len();
+    let mut out = Vec::with_capacity(obj_bytes.len() + extra);
+    out.extend_from_slice(&obj_bytes[..close_pos]);
+    out.extend_from_slice(sep);
+    out.extend_from_slice(b"\"reasoning\":");
+    out.extend_from_slice(&vc);
+    out.extend_from_slice(&obj_bytes[close_pos..]);
+    out
+}
+
+pub fn restore_reasoning_in_json_object(body: &[u8], restore: &Option<Vec<u8>>) -> Vec<u8> {
+    splice_reasoning_compact(body, restore)
+}
+
+pub fn restore_reasoning_in_sse_line(line: &[u8], restore: &Option<Vec<u8>>) -> Vec<u8> {
+    if !line.starts_with(b"data:") || !contains_subslice(line, b"\"response\"") {
+        return line.to_vec();
+    }
+    let mut eol_start = line.len();
+    while eol_start > 0 && (line[eol_start - 1] == b'\n' || line[eol_start - 1] == b'\r') {
+        eol_start -= 1;
+    }
+    let mut json_start = 5usize;
+    while json_start < eol_start && (line[json_start] == b' ' || line[json_start] == b'\t') {
+        json_start += 1;
+    }
+    if json_start >= eol_start {
+        return line.to_vec();
+    }
+    let json_part = &line[json_start..eol_start];
+    let Some(spans) = locate_top_fields(json_part) else {
+        return line.to_vec();
+    };
+    let Some(s) = spans.iter().find(|s| {
+        s.name == "response" && trim_go_bytes(span_slice(json_part, s)).starts_with(b"{")
+    }) else {
+        return line.to_vec();
+    };
+    let resp_start_abs = json_start + s.val_start;
+    let resp_end_abs = json_start + s.val_end;
+    if resp_end_abs <= resp_start_abs + 1 {
+        return line.to_vec();
+    }
+    let resp_bytes = &line[resp_start_abs..resp_end_abs];
+    let new_resp = splice_reasoning_compact(resp_bytes, restore);
+    if new_resp == resp_bytes {
+        return line.to_vec();
+    }
+    let mut out = Vec::with_capacity(line.len() + new_resp.len().saturating_sub(resp_bytes.len()));
+    out.extend_from_slice(&line[..resp_start_abs]);
+    out.extend_from_slice(&new_resp);
+    out.extend_from_slice(&line[resp_end_abs..]);
     out
 }

@@ -132,7 +132,9 @@ fn test_contract_envelope_ts_unmarshal_and_mask_rules() {
 
     // Tampered XOR ciphertext and wrong block type strings are rejected.
     let valid = encode_search_envelope(Some(&tri), Some(&use_b), Some(&res_b));
-    let b64_part = valid.strip_prefix(ti::SEARCH_ENVELOPE_PREFIX).unwrap();
+    let b64_part = valid
+        .strip_prefix(ti::SEARCH_ENVELOPE_PREFIX)
+        .unwrap_or(&valid);
     let mut cipher = URL_SAFE_NO_PAD.decode(b64_part.as_bytes()).unwrap();
     cipher[0] ^= 0x5a;
     let tampered_env = format!(

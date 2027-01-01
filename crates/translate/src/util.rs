@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
-use p429_jsonutil::{compact_json, parse_go_value};
+use p429_jsonutil::{compact_json, obj_str, parse_go_value};
 
 pub fn go_json_type_name(v: &Value) -> &'static str {
     match v {
@@ -104,4 +104,164 @@ pub fn system_time_unix_secs(ts: SystemTime) -> i64 {
 
 pub fn unix_secs_now() -> i64 {
     system_time_unix_secs(SystemTime::now())
+}
+
+pub(crate) fn random_hex_token(bytes: usize) -> String {
+    let mut out = String::with_capacity(bytes * 2);
+    for _ in 0..bytes {
+        let b: u8 = rand::random();
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+pub(crate) fn deterministic_hex_suffix(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+pub(crate) fn fallback_response_id(msg: &Map<String, Value>) -> String {
+    let raw = crate::responses_tools::canonical_json(Some(msg));
+    format!("resp_{}", deterministic_hex_suffix(raw.as_bytes()))
+}
+
+/// OpenAI Responses `response.error.code` vocabulary (distinct from HTTP `error.type`).
+pub(crate) fn openai_response_error_code(typ: &str) -> &'static str {
+    match typ {
+        "rate_limit_error" | "rate_limit_exceeded" | "tokens" | "requests" => "rate_limit_exceeded",
+        _ => "server_error",
+    }
+}
+
+/// Maps provider error `type`/`code` pairs into Anthropic's native `error.type` vocabulary so
+/// emitted downstream error bodies never carry foreign type strings such as OpenAI's `"tokens"` or
+/// `"requests"` (a rate-limit error stays a rate-limit error, never `overloaded_error`).
+pub fn normalize_anthropic_error_type(typ: &str, code: &str) -> String {
+    if code == "rate_limit_exceeded"
+        || matches!(
+            typ,
+            "rate_limit_error" | "rate_limit_exceeded" | "tokens" | "requests"
+        )
+    {
+        return "rate_limit_error".to_string();
+    }
+    match typ {
+        "invalid_request_error"
+        | "authentication_error"
+        | "permission_error"
+        | "not_found_error"
+        | "timeout_error"
+        | "api_error"
+        | "overloaded_error"
+        | "request_too_large"
+        | "billing_error" => typ.to_string(),
+        _ => "api_error".to_string(),
+    }
+}
+
+pub(crate) fn stream_error_http_status(typ: &str) -> u16 {
+    match typ {
+        "rate_limit_error" => 429,
+        "overloaded_error" => 503,
+        "invalid_request_error" => 400,
+        "authentication_error" => 401,
+        "permission_error" => 403,
+        "not_found_error" => 404,
+        "request_too_large" => 413,
+        _ => 502,
+    }
+}
+
+fn error_pair_from_json(obj: &Map<String, Value>) -> Option<(String, String)> {
+    let err = obj.get("error").and_then(|v| v.as_object());
+    if let Some(err) = err {
+        let typ = obj_str(Some(err), "type").to_string();
+        let code = obj_str(Some(err), "code").to_string();
+        let norm = normalize_anthropic_error_type(&typ, &code);
+        let msg = obj_str(Some(err), "message").to_string();
+        return Some((norm, msg));
+    }
+    if obj.get("type").and_then(|v| v.as_str()) == Some("error") {
+        let msg = obj_str(Some(obj), "message").to_string();
+        let code = obj_str(Some(obj), "code").to_string();
+        return Some((normalize_anthropic_error_type("", &code), msg));
+    }
+    if let Some(resp_err) = obj
+        .get("response")
+        .and_then(|v| v.as_object())
+        .and_then(|r| r.get("error"))
+        .and_then(|v| v.as_object())
+    {
+        let code = obj_str(Some(resp_err), "code").to_string();
+        let typ = obj_str(Some(resp_err), "type").to_string();
+        return Some((
+            normalize_anthropic_error_type(&typ, &code),
+            obj_str(Some(resp_err), "message").to_string(),
+        ));
+    }
+    None
+}
+
+pub fn extract_upstream_error(payload: &[u8]) -> Option<(String, String)> {
+    for line in payload.split(|&c| c == b'\n') {
+        let line = trim_go_slice(line);
+        if let Some(rest) = line.strip_prefix(b"data:") {
+            let rest = trim_go_slice(rest);
+            if let Some(Value::Object(obj)) = parse_go_value(rest) {
+                if let Some((typ, mut msg)) = error_pair_from_json(&obj) {
+                    if msg.is_empty() {
+                        msg = "Internal server error".to_string();
+                    }
+                    return Some((typ, msg));
+                }
+            }
+        }
+    }
+    let trimmed = trim_go_slice(payload);
+    if let Some(Value::Object(obj)) = parse_go_value(trimmed) {
+        if let Some((typ, mut msg)) = error_pair_from_json(&obj) {
+            if msg.is_empty() {
+                msg = "upstream error".to_string();
+            }
+            return Some((typ, msg));
+        }
+    }
+    if let (Some(a), Some(b)) = (
+        payload.iter().position(|&c| c == b'{'),
+        payload.iter().rposition(|&c| c == b'}'),
+    ) {
+        if b > a {
+            if let Some(Value::Object(obj)) = parse_go_value(&payload[a..=b]) {
+                if let Some((typ, mut msg)) = error_pair_from_json(&obj) {
+                    if msg.is_empty() {
+                        msg = "upstream error".to_string();
+                    }
+                    return Some((typ, msg));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn trim_go_slice(mut b: &[u8]) -> &[u8] {
+    while let Some((first, rest)) = b.split_first() {
+        if first.is_ascii_whitespace() {
+            b = rest;
+        } else {
+            break;
+        }
+    }
+    while let Some((last, rest)) = b.split_last() {
+        if last.is_ascii_whitespace() {
+            b = rest;
+        } else {
+            break;
+        }
+    }
+    b
 }

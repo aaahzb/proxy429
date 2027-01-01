@@ -29,6 +29,46 @@ use serde_json::{json, Value};
 
 use support::json_eq_go;
 
+fn normalize_live_created_fields(input: &[u8], check_live: bool) -> Vec<u8> {
+    let now = system_time_unix_secs(std::time::SystemTime::now());
+    let mut out = Vec::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < input.len() {
+        let rest = &input[i..];
+        let matched = [b"\"created_at\":".as_slice(), b"\"created\":".as_slice()]
+            .into_iter()
+            .find(|pat| rest.starts_with(pat));
+        if let Some(pat) = matched {
+            let mut j = i + pat.len();
+            if j < input.len() && input[j] == b'-' {
+                j += 1;
+            }
+            let digit_start = j;
+            while j < input.len() && input[j].is_ascii_digit() {
+                j += 1;
+            }
+            assert!(j > digit_start, "non-numeric created field at {i}");
+            let n: i64 = std::str::from_utf8(&input[digit_start..j])
+                .unwrap()
+                .parse()
+                .expect("created field integer");
+            if check_live {
+                assert!(
+                    (now - 600..=now + 600).contains(&n),
+                    "created_at/created must be a real current Unix timestamp (now={now}), got {n}"
+                );
+            }
+            out.extend_from_slice(pat);
+            out.push(b'0');
+            i = j;
+        } else {
+            out.push(input[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 fn row_map(row: &Value, key: &str) -> Map {
     row.get(key)
         .and_then(|v| v.as_object())
@@ -200,11 +240,15 @@ fn golden_translate_anthropic_to_responses_object() {
         let model = r["model"].as_str().unwrap();
         let strip = r["strip_thinking"].as_bool().unwrap();
         let out = anthropic_to_responses_object(&msg, model, &reg, None, strip);
-        let got = Value::Object(out.clone());
-        assert!(
-            json_eq_go(&got, &r["want"]),
+        let got_norm = normalize_live_created_fields(canonical_json(Some(&out)).as_bytes(), true);
+        let want_map = r["want"].as_object().unwrap();
+        let want_norm =
+            normalize_live_created_fields(canonical_json(Some(want_map)).as_bytes(), false);
+        assert_eq!(
+            got_norm,
+            want_norm,
             "anthropic_to_responses_object row {i} mismatch\n got: {}\nwant: {}",
-            got,
+            Value::Object(out),
             r["want"]
         );
     }
@@ -254,29 +298,27 @@ fn golden_translate_thinking_stripper() {
         if r.get("body_b64").is_some() {
             shape_a += 1;
             let b = b64_decode(&b64_str(r, "body_b64"));
-            let mut emitted: Vec<String> = Vec::new();
             let mut all: Vec<u8> = Vec::new();
+            let mut emitted: Vec<Vec<u8>> = Vec::new();
             for chunk in b.chunks(chunk_size) {
-                let out = s.feed(chunk);
-                emitted.push(b64_encode(&out));
-                all.extend_from_slice(&out);
+                let e = s.feed(chunk);
+                all.extend_from_slice(&e);
+                emitted.push(e);
             }
             let fl = s.flush();
             all.extend_from_slice(&fl);
             let want = &r["want"];
-            let want_emitted = want["emitted_b64"].as_array().expect("emitted_b64 array");
+            let want_emitted: Vec<Vec<u8>> = want
+                .get("emitted_b64")
+                .and_then(|v| v.as_array())
+                .expect("emitted_b64 array")
+                .iter()
+                .map(|v| b64_decode(v.as_str().unwrap()))
+                .collect();
             assert_eq!(
-                emitted.len(),
-                want_emitted.len(),
-                "thinking_stripper row {i} emitted count"
+                emitted, want_emitted,
+                "thinking_stripper row {i} emitted_b64 per-chunk mismatch"
             );
-            for (j, (g, w)) in emitted.iter().zip(want_emitted.iter()).enumerate() {
-                assert_eq!(
-                    g,
-                    w.as_str().unwrap(),
-                    "thinking_stripper row {i} emitted[{j}] mismatch"
-                );
-            }
             assert_eq!(
                 b64_encode(&fl),
                 want["flush_b64"].as_str().unwrap(),
@@ -287,6 +329,9 @@ fn golden_translate_thinking_stripper() {
                 want["all_out_b64"].as_str().unwrap(),
                 "thinking_stripper row {i} all_out_b64 mismatch"
             );
+            if ct.contains("text/event-stream") {
+                assert_clean_stripper_sse(&all, i, "Shape A");
+            }
         } else {
             shape_b += 1;
             let sample = r["corpus_sample"].as_str().unwrap();
@@ -301,11 +346,35 @@ fn golden_translate_thinking_stripper() {
                 r["want"]["all_out_b64"].as_str().unwrap(),
                 "thinking_stripper row {i} Shape B all_out_b64 mismatch"
             );
+            if ct.contains("text/event-stream") {
+                assert_clean_stripper_sse(&all, i, "Shape B");
+            }
         }
     }
     assert_eq!(shape_a, 30, "thinking_stripper Shape A rows");
     assert_eq!(shape_b, 273, "thinking_stripper Shape B rows");
     assert_eq!(shape_a + shape_b, 303);
+}
+
+fn assert_clean_stripper_sse(all: &[u8], row: usize, shape: &str) {
+    let text = String::from_utf8_lossy(all).replace("\r\n", "\n");
+    for blk in text.split("\n\n").filter(|b| !b.trim().is_empty()) {
+        let has_event = blk.lines().any(|l| l.starts_with("event:"));
+        let data_lines = blk.lines().filter(|l| l.starts_with("data:")).count();
+        assert!(
+            !has_event || data_lines > 0,
+            "thinking_stripper {shape} row {row} emitted an orphan event without data: {blk:?}"
+        );
+        assert!(
+            data_lines <= 1,
+            "thinking_stripper {shape} row {row} emitted multi-line data: {blk:?}"
+        );
+        assert!(
+            !blk.contains("\"type\":\"thinking\"")
+                && !blk.contains("\"type\":\"redacted_thinking\""),
+            "thinking_stripper {shape} row {row} leaked a thinking block: {blk:?}"
+        );
+    }
 }
 
 #[test]
@@ -672,11 +741,85 @@ fn check_writer_want(sink: &p429_pipeline::BufferSink, want: &Value, label: &str
             "{label} ByteSink::header({k}) mismatch"
         );
     }
+    let want_body = b64_decode(want["body_b64"].as_str().unwrap());
+    assert_output_index_matches_final_output(&sink.body, label);
     assert_eq!(
-        b64_encode(&sink.body),
-        want["body_b64"].as_str().unwrap(),
-        "{label} body_b64 mismatch"
+        normalize_live_created_fields(&sink.body, true),
+        normalize_live_created_fields(&want_body, false),
+        "{label} body mismatch"
     );
+}
+
+fn assert_output_index_matches_final_output(body: &[u8], label: &str) {
+    use std::collections::BTreeMap;
+    let text = String::from_utf8_lossy(body).replace("\r\n", "\n");
+    let mut events: Vec<(String, Value)> = Vec::new();
+    for blk in text.split("\n\n").filter(|b| !b.trim().is_empty()) {
+        for line in blk.lines() {
+            if let Some(rest) = line.strip_prefix("data:") {
+                if let Some(v) = parse_go_value(rest.trim().as_bytes()) {
+                    let t = v
+                        .get("type")
+                        .and_then(|t| t.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    events.push((t, v));
+                }
+            }
+        }
+    }
+    let final_out: Option<Vec<Value>> = events
+        .iter()
+        .find(|(t, _)| t == "response.completed" || t == "response.incomplete")
+        .and_then(|(_, v)| v.get("response"))
+        .and_then(|r| r.get("output"))
+        .and_then(|o| o.as_array())
+        .cloned();
+    let Some(final_out) = final_out else { return };
+
+    let mut added_items: BTreeMap<i64, String> = BTreeMap::new();
+    for (t, v) in &events {
+        if let Some(x) = v.get("output_index") {
+            let oi = p429_jsonutil::to_int64(x);
+            assert!(
+                oi >= 0 && (oi as usize) < final_out.len(),
+                "{label} event {t} output_index {oi} out of bounds for final response.output len {}",
+                final_out.len()
+            );
+        }
+        if t == "response.output_item.added" {
+            let oi = v
+                .get("output_index")
+                .map(p429_jsonutil::to_int64)
+                .unwrap_or(-1);
+            let id = v
+                .get("item")
+                .and_then(|it| it.get("id"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            assert!(
+                added_items.insert(oi, id).is_none(),
+                "{label} duplicate response.output_item.added for output_index {oi}"
+            );
+        }
+    }
+    let indices: Vec<i64> = added_items.keys().copied().collect();
+    let expected: Vec<i64> = (0..final_out.len() as i64).collect();
+    assert_eq!(
+        indices, expected,
+        "{label} output_item.added output_index sequence must be 0..len(response.output)"
+    );
+    for (oi, id) in &added_items {
+        let final_id = final_out[*oi as usize]
+            .get("id")
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        assert_eq!(
+            id, final_id,
+            "{label} item added at output_index {oi} differs from response.output[{oi}]"
+        );
+    }
 }
 
 #[test]

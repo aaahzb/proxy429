@@ -403,7 +403,12 @@ pub fn build_dsml_tool_call_item(
     call: &DsmlCall,
 ) -> DsmlToolCallItem {
     let trimmed_id = response_id.strip_prefix("resp_").unwrap_or(response_id);
-    let call_id = format!("call_p429_{trimmed_id}_{seq}");
+    let trimmed_id = if trimmed_id.is_empty() {
+        crate::util::deterministic_hex_suffix(response_id.as_bytes())
+    } else {
+        trimmed_id.to_string()
+    };
+    let call_id = format!("call_{trimmed_id}_{seq}");
     let mut args = canonical_json_value(&Value::Object(call.args.clone()));
     if args.is_empty() {
         args = "{}".to_string();

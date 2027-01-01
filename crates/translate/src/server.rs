@@ -11,9 +11,9 @@ use p429_config::{
 };
 use p429_jsonutil::{obj_str, to_go_json_vec, to_int64};
 use p429_pipeline::{
-    bridge, http_plain_error, write_responses_error, BufferSink, DownMsg, FlightTap, N2LMode,
-    NextHandler, ProxyError, ProxyRequest, ProxyResponse, RequestMeta, ResponseControl,
-    SearchReplayCtx, TranslatedKind, WriterKind,
+    bridge, http_plain_error, write_chat_error, write_responses_error, BufferSink, DownMsg,
+    FlightTap, N2LMode, NextHandler, ProxyError, ProxyRequest, ProxyResponse, RequestMeta,
+    ResponseControl, SearchReplayCtx, TranslatedKind, WriterKind,
 };
 use p429_platform::is_local_remote;
 
@@ -457,7 +457,14 @@ pub(crate) async fn serve_responses_with_core(
         let r2 = req.internal_child("/v1/responses", req.body.clone(), req.headers.clone(), meta);
         return match next(r2).await {
             Ok(resp) => Ok(resp),
-            Err(e) => Ok(http_plain_error(502, &e.to_string())),
+            Err(e) => {
+                log::warn!("[responses-raw] passthrough inner handler error: {e}");
+                Ok(write_responses_error(
+                    502,
+                    "api_error",
+                    "Internal server error",
+                ))
+            }
         };
     }
 
@@ -582,7 +589,14 @@ pub(crate) async fn serve_responses_with_core(
 
     match next(r2).await {
         Ok(upstream) => bridge_next_response(tw, upstream).await,
-        Err(e) => Ok(write_responses_error(502, "api_error", &e.to_string())),
+        Err(e) => {
+            log::warn!("[responses] inner pipeline error: {e}");
+            Ok(write_responses_error(
+                502,
+                "api_error",
+                "Internal server error",
+            ))
+        }
     }
 }
 
@@ -626,9 +640,14 @@ async fn axum_responses(
     match ProxyRequest::from_axum(req, remote, RequestMeta::default(), ROUTER_MAX_BODY).await {
         Ok(pr) => match serve_responses_with_core(&ctx.core, ctx.next.clone(), pr).await {
             Ok(r) => r.into_axum(),
-            Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+            Err(e) => {
+                log::warn!("[responses] handler error: {e}");
+                write_responses_error(502, "api_error", "Internal server error").into_axum()
+            }
         },
-        Err(_) => http_plain_error(400, "read body failed").into_axum(),
+        Err(_) => {
+            write_responses_error(400, "invalid_request_error", "read body failed").into_axum()
+        }
     }
 }
 
@@ -658,9 +677,12 @@ async fn axum_chat(
     match ProxyRequest::from_axum(req, remote, RequestMeta::default(), ROUTER_MAX_BODY).await {
         Ok(pr) => match crate::chat::serve_chat_with_core(&ctx.core, ctx.next.clone(), pr).await {
             Ok(r) => r.into_axum(),
-            Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+            Err(e) => {
+                log::warn!("[chat] handler error: {e}");
+                write_chat_error(502, "api_error", "Internal server error").into_axum()
+            }
         },
-        Err(_) => http_plain_error(400, "read body failed").into_axum(),
+        Err(_) => write_chat_error(400, "invalid_request_error", "read body failed").into_axum(),
     }
 }
 

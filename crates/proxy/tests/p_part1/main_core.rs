@@ -72,7 +72,7 @@ fn test_cache_hit_rate() {
 
 #[tokio::test]
 async fn test_handler_latency_sampling() {
-    // Mock upstream: returns an SSE stream with usage (message_start -> message_delta -> [DONE]).
+    // Mock upstream: returns a complete SSE stream (message_start -> message_delta -> message_stop).
     // The sleeps simulate real first-byte latency and streaming duration.
     let up = spawn_custom_upstream(|_req| async move {
         tokio::time::sleep(Duration::from_millis(15)).await;
@@ -82,13 +82,26 @@ async fn test_handler_latency_sampling() {
             body: Vec::new(),
             chunks: vec![
                 (
-                    b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"output_tokens\":1}}}\n\n".to_vec(),
+                    b"data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_lat\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"up\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n".to_vec(),
+                    Duration::ZERO,
+                ),
+                (
+                    b"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n".to_vec(),
+                    Duration::ZERO,
+                ),
+                (
+                    b"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n".to_vec(),
+                    Duration::from_millis(10),
+                ),
+                (
+                    b"data: {\"type\":\"content_block_stop\",\"index\":0}\n\n".to_vec(),
                     Duration::ZERO,
                 ),
                 (
                     b"data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":50}}\n\n".to_vec(),
                     Duration::from_millis(25),
                 ),
+                (b"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n".to_vec(), Duration::ZERO),
                 (b"data: [DONE]\n\n".to_vec(), Duration::ZERO),
             ],
             close_early: false,
@@ -111,7 +124,22 @@ async fn test_handler_latency_sampling() {
         r#"{"model":"x","messages":[{"role":"user","content":"hi"}]}"#,
     )
     .await;
-    let _ = resp.body;
+    assert_eq!(
+        resp.status,
+        200,
+        "status={}, body={}",
+        resp.status,
+        String::from_utf8_lossy(&resp.body)
+    );
+    assert!(
+        resp.header("content-type").contains("application/json"),
+        "non-stream client must get JSON ct"
+    );
+    let v: Value = serde_json::from_slice(&resp.body).expect("complete message JSON");
+    assert_eq!(
+        v["type"], "message",
+        "non-stream body must be message JSON: {v}"
+    );
 
     let (avg_fb, tps) = rig.app.recorder.stats.recent_latency();
     assert!(avg_fb > 0.0, "avgFB={avg_fb} want >0（应采样到首字延迟）");
@@ -1100,7 +1128,7 @@ async fn test_fast_route_not_configured() {
         r#"{"model":"claude-opus-4-8","speed":"fast","messages":[]}"#,
     )
     .await;
-    let _ = resp.body;
+    let _ = &resp.body;
 
     assert_eq!(
         model_up.hit_count(),
@@ -1118,6 +1146,11 @@ async fn test_fast_route_not_configured() {
         bytes_contains(&req.body, br#""speed":"fast""#),
         "未配 fast_route 时 speed 字段应原样透传，got: {}",
         String::from_utf8_lossy(&req.body)
+    );
+    assert_eq!(
+        resp.header("anthropic-fast-output-tokens-remaining"),
+        "",
+        "未命中 fast_route 时不应注入伪造的 fast 响应头"
     );
 }
 
@@ -1159,7 +1192,7 @@ async fn test_fast_route_classifier_priority() {
         r#"{"model":"claude-opus-4-8","speed":"fast","system":"You are a security monitor. Check this.","messages":[]}"#,
     )
     .await;
-    let _ = resp.body;
+    let _ = &resp.body;
 
     assert_eq!(
         clf_up.hit_count(),
@@ -1167,8 +1200,20 @@ async fn test_fast_route_classifier_priority() {
         "应命中分类器路由（分类器优先于 fast）"
     );
     assert_eq!(fast_up.hit_count(), 0, "不应命中 fast 路由（分类器应优先）");
+    assert_eq!(
+        resp.header("anthropic-fast-output-tokens-remaining"),
+        "",
+        "未命中 fast_route 的请求不应收到伪造的 fast 限流头"
+    );
+    assert_eq!(
+        resp.header("anthropic-fast-input-tokens-remaining"),
+        "",
+        "未命中 fast_route 的请求不应收到伪造的 fast 限流头"
+    );
 }
 
+// ---------------------------------------------------------------------------
+// TestFastRouteHeaderOnly (main_test.go:2418-2476)
 // ---------------------------------------------------------------------------
 // TestFastRouteHeaderOnly (main_test.go:2418-2476)
 // ---------------------------------------------------------------------------
@@ -1514,6 +1559,27 @@ async fn run_classifier_low_case(body: &str) -> (Value, Vec<u8>, i64) {
 
 #[tokio::test]
 async fn test_classifier_low_off_then_upgrade() {
+    let assert_stripped_nonstream_json = |label: &str, body: &[u8]| {
+        let v: Value = serde_json::from_slice(body).unwrap_or_else(|e| {
+            panic!(
+                "{label}: expected non-stream JSON message, got {e}: {}",
+                String::from_utf8_lossy(body)
+            )
+        });
+        assert_eq!(v["type"], "message", "{label}: not a message object: {v}");
+        let content = v["content"].as_array().expect("content array");
+        assert!(
+            content.iter().all(|b| b["type"] != "thinking"),
+            "{label}: thinking block leaked: {v}"
+        );
+        assert!(
+            content
+                .iter()
+                .any(|b| b["type"] == "text" && !b["text"].as_str().unwrap_or("").is_empty()),
+            "{label}: missing non-empty text block: {v}"
+        );
+    };
+
     // "adaptive model: upgraded to adaptive low and stripped"
     let (up, resp_body, _) = run_classifier_low_case(
         r#"{"model":"claude-fable-5","system":"You are a security monitor.","thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"max_tokens":4096,"messages":[{"role":"user","content":"hi"}]}"#,
@@ -1539,11 +1605,7 @@ async fn test_classifier_low_off_then_upgrade() {
         "response should be stripped of thinking blocks, got: {}",
         String::from_utf8_lossy(&resp_body)
     );
-    assert!(
-        bytes_contains(&resp_body, b"text_delta"),
-        "response should keep the text block, got: {}",
-        String::from_utf8_lossy(&resp_body)
-    );
+    assert_stripped_nonstream_json("adaptive low", &resp_body);
 
     // "budget model: upgraded to enabled 2048 and stripped"
     let (up, resp_body, _) = run_classifier_low_case(
@@ -1595,7 +1657,8 @@ async fn test_classifier_low_off_then_upgrade() {
         up["reasoning_effort"]
     );
     assert!(
-        !bytes_contains(&resp_body_tiny, b"thinking_delta"),
+        !bytes_contains(&resp_body_tiny, b"thinking_delta")
+            && !bytes_contains(&resp_body_tiny, b"\"type\":\"thinking\""),
         "upgraded tiny-ceiling response must still strip thinking from the client"
     );
 
@@ -1682,11 +1745,17 @@ async fn test_classifier_low_off_then_upgrade() {
         "pass-through must not append reasoning_effort, got {}",
         up["reasoning_effort"]
     );
-    assert!(
-        bytes_contains(&resp_body, b"thinking_delta"),
-        "the client asked for thinking (low): the response must keep thinking blocks, got: {}",
-        String::from_utf8_lossy(&resp_body)
-    );
+    {
+        let v: Value = serde_json::from_slice(&resp_body).expect("non-stream JSON message");
+        assert!(
+            v["content"]
+                .as_array()
+                .map(|arr| arr.iter().any(|b| b["type"] == "thinking"))
+                .unwrap_or(false),
+            "the client asked for thinking (low): non-stream response must keep thinking blocks, got: {}",
+            String::from_utf8_lossy(&resp_body)
+        );
+    }
     assert_eq!(
         rewrites, 0,
         "classifierRewrites={rewrites} want 0 (no rewrite happened)"

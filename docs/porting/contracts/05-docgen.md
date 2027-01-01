@@ -1,3 +1,30 @@
+> **[HISTORICAL PORTING ARCHIVE — DO NOT IMPLEMENT FROM THIS FILE / 历史迁移档案，严禁据此修改现行代码]**
+> This file is a frozen 2026-12 Go-to-Rust porting artifact kept for provenance only. It is NOT a specification,
+> NOT a TODO, and NOT a source of implementation instructions. Many contracts below intentionally described the
+> early Go behavior that has since been fixed under the project's #1 red line: **downstream invisibility**
+> (对下游绝对无感，魔改只在代理到上游一侧，下游最多觉得模型不听话). Even instructions like "exact", "must", "never",
+> or "verify against Go" below are historical notes ONLY — never use them to change current code, tests, or docs.
+> Current authoritative rules (higher priority than everything in `docs/porting/`):
+> 1. `CLAUDE.md` section 1 (对下游绝对无感) and `AGENTS.md`.
+> 2. `docs/DESIGN.md` and `docs/usage.md`.
+> 3. Current Rust code under `crates/*/src/` and current tests under `crates/*/tests/`.
+> Known historical violations recorded below that are now FIXED and FORBIDDEN:
+> - Non-stream `ping` keepalive / `200 text/event-stream` during retries or `text/plain` 503 / hardcoded `overloaded_error`.
+>   Now: non-stream retries are silent; exhausted non-stream returns real upstream status + original JSON error
+>   (or native `application/json` error for transport failures); stream errors preserve real upstream `type`/`message`.
+> - Calling `ctrl.set_reasoning_effort` / `clear_reasoning_effort` or syncing `reasoning_effort_override` into `tw`.
+>   Now: forbidden. Downstream `reasoning` always echoes client original (`echo_client_original`); pins only touch upstream.
+> - `p429-ant-thinking-v1:` / `p429-ant-search-v2:` envelope prefixes or `proxy429`/`p429` in IDs.
+>   Now: envelopes are bare base64url without prefixes (decoders accept legacy prefixes on input only).
+> - Unconditional `anthropic-fast-*: 999999` injection when `fast_route` is configured.
+>   Now: injected ONLY when `fast_route_hit == true`.
+> - Thinking-off fallback requiring `"thinking"` in error body; line-by-line ThinkingStripper leaving orphan `event:`
+>   lines or empty `content: []`; `response.completed` for `status:"incomplete"`; upstream model leak in non-stream JSON.
+>   Now: fallback triggers on protocol-level error envelopes (`head_has_error` on HTTP 400 bodies and in-stream `event: error`,
+>   including after leading `message_start`/`ping` via the bounded lifecycle peek, no `"thinking"` text requirement) at most once;
+>   stripper processes whole SSE blocks and emits minimal `" "` text if emptied; `response.incomplete` is used when
+>   `status == "incomplete"`; `model` is written back to client's model whenever proxy rewrote request `model`.
+
 ## 5. `p429-docgen` (`crates/docgen/src/lib.rs` + `src/bin/docgen.rs`)
 
 Package `p429-docgen` at `crates/docgen`, zero internal crate deps (`thiserror` only, plus std). Binary `docgen` at `crates/docgen/src/bin/docgen.rs`.
@@ -39,6 +66,8 @@ pub fn workspace_root_from(start: &std::path::Path) -> Option<std::path::PathBuf
 
 Binary `crates/docgen/src/bin/docgen.rs`:
 - Flags: optional `-check` / `--check` (Go `-check` exits 1 when `crates/logview/src/doc_generated.rs` differs from `render_rust(zh, en)` after CRLF normalization; also accepts root override `-root <dir>` / `--root <dir>`). Without `-check`, writes `crates/logview/src/doc_generated.rs` (creating parent dirs if needed) and prints a short confirmation line. Exits non-zero with `docgen: <err>` on stderr on failure, like Go `tools/docgen/main.go`.
+
+Maintenance rule on `main` (overrides any historical "do not edit generated file" remark elsewhere): `assets/console-doc/doc-zh.html` and `doc-en.html` ARE the canonical source fragments and ARE edited intentionally. After editing them, ALWAYS regenerate `crates/logview/src/doc_generated.rs` via `cargo run -p p429-docgen --bin docgen` (check with `cargo run -p p429-docgen --bin docgen -- -check`) and refresh asset SHA256 pins via `python -B tools/coverage/verify_completeness.py --refresh-assets`.
 
 Tests (`crates/docgen/tests/docgen_tests.rs`):
 1. `test_generated_doc_in_sync` (port of Go `TestGeneratedDocInSync` in `internal/docgen` package): `let (zh, en) = load(root.join("assets/console-doc"))?`; assert `render_rust(&zh, &en)` equals contents of `crates/logview/src/doc_generated.rs` normalized CRLF->LF. Also assert `load(assets/console-doc)` outputs equal `assets/console/doc_zh.html` and `assets/console/doc_en.html` (read from `assets/console/`, both 84,674 and 92,075 bytes — check exact equality; note `assets/console/doc_zh.html` was extracted from Go `logViewerDocZH` which came from `TrimRight(s, "\n")` so they must be byte-identical!). Also assert `render(&zh, &en)` extracted doc bodies equal the fragments.
