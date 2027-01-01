@@ -1,0 +1,48 @@
+{
+  "tag": "v2027.1.1.1",
+  "sha": "984a2b519d323e22053a74d3fb3d2ffe6af79f1b",
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "config.example.json": [
+          2933,
+          "0o644",
+          true
+        ],
+        "proxy429": [
+          15963072,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          111924,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "size": 5466109,
+      "usage_md_no_max_token_cap_doc": true,
+      "usage_md_rate_limit_doc": true,
+      "config_example_no_max_token_cap_true": true
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "udif_magic": "koly",
+      "size": 5761914,
+      "ok": true
+    },
+    "Proxy429-windows-x64.exe": {
+      "cli_version": "proxy429 release v2027.1.1.1",
+      "http_version": "release v2027.1.1.1",
+      "http_200": true,
+      "console_page_ok": true,
+      "e2e_nonstream_429_silent_retry_ok": true,
+      "e2e_nonstream_upstream_sse_assembled_json_ok": true,
+      "e2e_chat_transport_error_four_key_no_url_ok": true,
+      "size": 12580864,
+      "ok": true
+    }
+  }
+}
