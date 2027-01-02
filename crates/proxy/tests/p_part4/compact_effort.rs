@@ -120,12 +120,10 @@ async fn test_compact_effort_mid_uses_wire_medium_e2e() {
     );
     let up = String::from_utf8_lossy(&bodies[0]).into_owned();
     assert!(
-        up.contains(r#""effort":"medium""#)
-            && !up.contains(r#""effort":"mid""#)
-            && !up.contains(r#""effort":"max""#),
-        "compactEffort mid must reach the upstream as medium: {up}"
+        up.contains(r#""effort":"mid""#) && !up.contains(r#""effort":"medium""#),
+        "compactEffort mid must reach the upstream verbatim as mid: {up}"
     );
-    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"medium""#] {
+    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"mid""#] {
         assert!(
             recent.contains(sub),
             "recent flight should carry {sub:?}: {recent}"
@@ -133,8 +131,8 @@ async fn test_compact_effort_mid_uses_wire_medium_e2e() {
     }
     let models = recent_models(&recent);
     assert!(
-        has_model(&models, "claude-opus-4-8 [medium]"),
-        "the [level] slot should carry the wire form (mid reads medium), got {models:?}"
+        has_model(&models, "claude-opus-4-8 [mid]"),
+        "the [level] slot should carry the literal configured string (mid), got {models:?}"
     );
 }
 

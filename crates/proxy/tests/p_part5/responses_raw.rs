@@ -617,17 +617,33 @@ fn test_responses_reasoning_effort_pure_helpers() {
 
     let body = br#"{"model":"k3","reasoning":{"effort":"low","summary":"auto"},"input":"hi"}"#;
     let (nb, level, changed) = force_responses_reasoning_effort(body, "max");
-    assert!(changed && level == "xhigh");
+    assert!(changed && level == "max");
     let v: Value = serde_json::from_slice(&nb).unwrap();
-    assert_eq!(v["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(v["reasoning"]["effort"], json!("max"));
     assert_eq!(v["reasoning"]["summary"], json!("auto"));
     assert_eq!(v["input"], json!("hi"));
     assert!(!v.as_object().unwrap().contains_key("thinking"));
     assert!(!v.as_object().unwrap().contains_key("output_config"));
 
-    let same_body = br#"{"model":"k3","reasoning":{"effort":"medium"}}"#;
+    let abc_body = br#"{"model":"k3","reasoning":{"effort":"high"},"input":"hi"}"#;
+    let (nb_abc, lvl_abc, ch_abc) = force_responses_reasoning_effort(abc_body, "abc");
+    assert!(ch_abc && lvl_abc == "abc");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&nb_abc).unwrap()["reasoning"]["effort"],
+        json!("abc")
+    );
+
+    let mid_body = br#"{"model":"k3","reasoning":{"effort":"high"}}"#;
+    let (nb_mid, lvl_mid, ch_mid) = force_responses_reasoning_effort(mid_body, "mid");
+    assert!(ch_mid && lvl_mid == "mid");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&nb_mid).unwrap()["reasoning"]["effort"],
+        json!("mid")
+    );
+
+    let same_body = br#"{"model":"k3","reasoning":{"effort":"mid"}}"#;
     let (nb_same, lvl_same, ch_same) = force_responses_reasoning_effort(same_body, "mid");
-    assert!(!ch_same && lvl_same == "medium" && nb_same == same_body);
+    assert!(!ch_same && lvl_same == "mid" && nb_same == same_body);
 
     let no_r = br#"{"model":"k3","input":"hi"}"#;
     let (nb_nr, lvl_nr, ch_nr) = force_responses_reasoning_effort(no_r, "high");
@@ -818,7 +834,7 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
     assert_eq!(reqs[0].header("authorization"), "Bearer raw-key");
     let body: Value = serde_json::from_slice(&reqs[0].body).unwrap();
     assert_eq!(body["model"], json!("upstream-raw-model"));
-    assert_eq!(body["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(body["reasoning"]["effort"], json!("max"));
     assert_eq!(body["reasoning"]["summary"], json!("auto"));
     assert_eq!(
         body["speed"],
@@ -841,9 +857,9 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
     let rows = rig.app.recorder.finished.snapshot();
     let ff = &rows[rows.len() - 1];
     assert_eq!(ff.translated, TRANSLATED_RESPONSES_RAW);
-    assert_eq!(ff.think, "xhigh");
+    assert_eq!(ff.think, "max");
     assert_eq!(ff.think_from, "low");
-    assert_eq!(ff.think_to, "xhigh");
+    assert_eq!(ff.think_to, "max");
 }
 
 #[tokio::test]
@@ -1002,10 +1018,26 @@ async fn test_responses_raw_reasoning_400_fallback_exhausted_passthrough() {
         "400 body must be intact: {}",
         resp.text()
     );
+    let got_bodies = mock.bodies();
     assert_eq!(
-        mock.bodies().len(),
-        3,
-        "pin xhigh on client medium: initial -> revert medium -> drop effort: exactly 3 upstream calls expected"
+        got_bodies.len(),
+        6,
+        "pin max on client medium: max -> high -> medium -> low -> revert medium -> drop effort: 6 upstream calls expected: {got_bodies:?}"
+    );
+    let effs: Vec<String> = got_bodies
+        .iter()
+        .map(|b| {
+            let v: Value = serde_json::from_slice(b).unwrap();
+            v["reasoning"]["effort"]
+                .as_str()
+                .unwrap_or("<none>")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        effs,
+        vec!["max", "high", "medium", "low", "medium", "<none>"],
+        "monotonic effort step-down sequence before late fallback"
     );
 }
 
@@ -1386,8 +1418,8 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
     );
     let r2_efforts = sse_response_reasoning_efforts(&r2_out);
     assert!(
-        r2_efforts.is_empty(),
-        "pin max maps to xhigh which already equals client's xhigh, so upstream reasoning request is untouched and response.reasoning passes through verbatim (absent here): {r2_efforts:?}"
+        r2_efforts.iter().all(|e| e == "xhigh"),
+        "pin max writes literal max (differs from client xhigh), so client original xhigh is echoed downstream: {r2_efforts:?}"
     );
     assert!(
         sse_responses_with_echoed_max_out(&r3.text(), 1024) >= 2,
@@ -1409,14 +1441,14 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
         v1.get("max_output_tokens").is_none(),
         "max_output_tokens must be stripped: {v1}"
     );
-    assert_eq!(v1["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(v1["reasoning"]["effort"], json!("max"));
 
     let v2: Value = serde_json::from_slice(&bs[1]).unwrap();
     assert!(
         v2.get("max_output_tokens").is_none(),
         "already-at-pin bodies must still have max_output_tokens stripped: {v2}"
     );
-    assert_eq!(v2["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(v2["reasoning"]["effort"], json!("max"));
 
     let v3: Value = serde_json::from_slice(&bs[2]).unwrap();
     assert!(
@@ -1426,9 +1458,9 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
     assert_eq!(v3["reasoning"]["effort"], json!("none"));
 
     assert_eq!(
-        recent.matches(r#""thinkTo":"xhigh""#).count(),
-        1,
-        "only the first row should carry a rewrite badge: {recent}"
+        recent.matches(r#""thinkTo":"max""#).count(),
+        2,
+        "r1 (low->max) and r2 (xhigh->max) both rewrite upstream effort to literal max: {recent}"
     );
 
     let rig_no_pin = ProxyRig::new();
@@ -1681,7 +1713,7 @@ async fn test_responses_chat_and_raw_uncapped_ignores_removed_cap_switch() {
         let u_n2l: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
         assert_eq!(u_n2l["max_tokens"], json!(131072));
         assert_eq!(u_n2l["thinking"]["type"], json!("enabled"));
-        assert_eq!(u_n2l["thinking"]["budget_tokens"], json!(2048));
+        assert_eq!(u_n2l["thinking"]["budget_tokens"], json!(131071));
 
         // Native responses-raw: max_output_tokens deleted upstream and echoed on completed response.
         let r_raw = http_post_json(

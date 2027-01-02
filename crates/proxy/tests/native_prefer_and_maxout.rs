@@ -2171,7 +2171,7 @@ async fn native_claude_search_thinking_effort_mapping_and_strip() {
 
 #[tokio::test]
 async fn native_reasoning_pin_restore_vs_passthrough_and_incomplete_max_output_carveout() {
-    // Case 1: route effort "max" pins upstream to xhigh; downstream gets client's original reasoning back.
+    // Case 1: route effort "max" pins upstream verbatim to "max"; downstream gets client's original reasoning back.
     let sse_pin = resp_sse_items(
         "up-native",
         "xhigh",
@@ -2188,7 +2188,7 @@ async fn native_reasoning_pin_restore_vs_passthrough_and_incomplete_max_output_c
     let r1 = post_srv(&srv1, "/v1/responses", r#"{"model":"np-pin","input":"hi","stream":true,"reasoning":{"effort":"medium","summary":"concise"}}"#).await;
     assert_eq!(r1.status, 200, "{}", r1.text());
     let u1: Value = serde_json::from_slice(&m1.bodies()[0]).unwrap();
-    assert_eq!(u1["reasoning"]["effort"], json!("xhigh"));
+    assert_eq!(u1["reasoning"]["effort"], json!("max"));
     let p1 = parse_resp_sse_strict(&r1.text());
     let last1 = p1.datas.last().unwrap();
     assert_eq!(
@@ -2261,10 +2261,10 @@ async fn native_reasoning_pin_restore_vs_passthrough_and_incomplete_max_output_c
 }
 
 #[tokio::test]
-async fn translated_low_effort_keeps_low_2048_and_classifier_low_is_idempotent() {
+async fn translated_low_effort_uses_uncapped_budget_and_classifier_low_is_idempotent() {
     let mock = spawn_sync_upstream(|_req| MockResp::sse(&anth_think_sse())).await;
 
-    // A) Ordinary budget-only model (route thinking="budget") with explicit effort low -> budget_tokens 2048,
+    // A) Ordinary budget-only model (route thinking="budget") with explicit effort low -> budget_tokens = max_tokens - 1,
     //    client thinking NOT stripped (client asked for low).
     let rig_a = ProxyRig::new_with_cfg(cfg_from_json(&format!(
         r#"{{
@@ -2288,8 +2288,8 @@ async fn translated_low_effort_keeps_low_2048_and_classifier_low_is_idempotent()
     assert_eq!(ua["thinking"]["type"], json!("enabled"));
     assert_eq!(
         ua["thinking"]["budget_tokens"],
-        json!(2048),
-        "explicit low effort keeps low budget 2048: {ua}"
+        json!(131071),
+        "explicit low effort uses uncapped budget_tokens = max_tokens - 1: {ua}"
     );
     assert!(
         ra.text().contains("thinking") || ra.text().contains("reasoning"),
@@ -2326,8 +2326,8 @@ async fn translated_low_effort_keeps_low_2048_and_classifier_low_is_idempotent()
     );
     assert_eq!(
         ub["thinking"]["budget_tokens"],
-        json!(2048),
-        "upstream budget stays low 2048: {ub}"
+        json!(131071),
+        "upstream budget is uncapped max_tokens - 1: {ub}"
     );
     assert!(
         rb.text().contains(r#""type":"reasoning""#),
@@ -2355,5 +2355,580 @@ async fn translated_low_effort_keeps_low_2048_and_classifier_low_is_idempotent()
         st.classifier_rewrites_codex.load(Ordering::SeqCst),
         0,
         "already-low must not count codex rewrite"
+    );
+}
+
+#[tokio::test]
+async fn all_uncapped_translation_budgets_equal_final_max_tokens_minus_one() {
+    let cases = [
+        (
+            "explicit low",
+            r#""thinking":"budget""#,
+            r#""reasoning":{"effort":"low"}"#,
+            99999i64,
+            false,
+        ),
+        (
+            "explicit minimal",
+            r#""thinking":"budget""#,
+            r#""reasoning":{"effort":"minimal"}"#,
+            77777,
+            false,
+        ),
+        (
+            "explicit medium",
+            r#""thinking":"budget""#,
+            r#""reasoning":{"effort":"medium"}"#,
+            88888,
+            false,
+        ),
+        (
+            "off->low Stealth",
+            r#""thinking":"budget","convertOff2Low":"translate""#,
+            r#""reasoning":{"effort":"none"}"#,
+            123456,
+            true,
+        ),
+        (
+            "default 131072 low",
+            r#""thinking":"budget""#,
+            r#""reasoning":{"effort":"low"}"#,
+            131072,
+            false,
+        ),
+        (
+            "TryOn tool continuation",
+            r#""thinking":"budget""#,
+            "",
+            98765,
+            false,
+        ),
+    ];
+    for (name, route_extra, body_extra, target_mt, expect_strip) in cases {
+        let mock = spawn_sync_upstream(|_req| MockResp::sse(&anth_think_sse())).await;
+        let raw_cfg = format!(
+            r#"{{"upstream":"{u}","max_retries":0,"retry_status_codes":[],"total_budget_s":15,"routes":[{{"pattern":"u-*","url":"{u}","model":"budget-target","maxOutputToken":{mt},{rextra}}}]}}"#,
+            u = mock.base_url,
+            mt = target_mt,
+            rextra = route_extra
+        );
+        let cfg = cfg_from_json(&raw_cfg);
+        let rig = ProxyRig::new_with_cfg(cfg);
+        let srv = serve_responses_router(&rig.app).await;
+        let input_part = if name == "TryOn tool continuation" {
+            r#""input":[{"type":"function_call","call_id":"c1","name":"get_weather","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"sunny"}],"reasoning":{"effort":"low"}"#.to_string()
+        } else {
+            format!("\"input\":\"hi\"")
+                + &if body_extra.is_empty() {
+                    String::new()
+                } else {
+                    format!(",{body_extra}")
+                }
+        };
+        let body = format!(r#"{{"model":"u-1","stream":false,{input_part}}}"#);
+        let r = post_srv(&srv, "/v1/responses", &body).await;
+        assert_eq!(r.status, 200, "{name} failed: {}", r.text());
+        let u: Value = serde_json::from_slice(&mock_last(&mock)).unwrap();
+        assert_eq!(
+            u["max_tokens"],
+            json!(target_mt),
+            "{name} upstream max_tokens: {u}"
+        );
+        assert_eq!(
+            u["thinking"]["type"],
+            json!("enabled"),
+            "{name} thinking enabled: {u}"
+        );
+        assert_eq!(
+            u["thinking"]["budget_tokens"],
+            json!(target_mt - 1),
+            "{name} budget_tokens must equal max_tokens - 1: {u}"
+        );
+        let has_reasoning_item = r.text().contains(r#""type":"reasoning""#);
+        assert_eq!(
+            has_reasoning_item,
+            !expect_strip,
+            "{name} leak/strip mismatch: {}",
+            r.text()
+        );
+        assert_eq!(
+            r.json()["status"],
+            json!("completed"),
+            "{name} status truth"
+        );
+    }
+}
+
+fn mock_last(mock: &RunningMockServer) -> Vec<u8> {
+    let bs = mock.bodies();
+    bs.last().cloned().expect("at least one upstream request")
+}
+
+#[tokio::test]
+async fn native_route_effort_pin_survives_first_400_by_stepping_down_not_reverting_to_client() {
+    let sse_ok = resp_sse_items(
+        "up-native",
+        "high",
+        vec![r_reason_item(), r_msg_item("pin stepped down answer")],
+        "completed",
+        0,
+    );
+    let mock = spawn_sync_upstream(move |req| {
+        let b = req.json().unwrap_or(Value::Null);
+        let eff = b["reasoning"]["effort"].as_str().unwrap_or("");
+        if eff == "max" {
+            assert!(b.get("temperature").is_none(), "pin must strip temperature when thinking enabled: {b}");
+            return MockResp::json(
+                400,
+                r#"{"error":{"message":"Unsupported value: reasoning.effort max is not supported","param":"reasoning.effort","code":"unsupported_value","type":"invalid_request_error"}}"#,
+            );
+        }
+        MockResp::sse(&sse_ok)
+    })
+    .await;
+    let cfg = cfg_from_json(&format!(
+        r#"{{"preferNativeProtocol":true,"upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}","model":"up-native","effort":"max"}}]}}"#,
+        mock.base_url
+    ));
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let srv = serve_responses_router(&rig.app).await;
+    let r = post_srv(
+        &srv,
+        "/v1/responses",
+        r#"{"model":"np-keep","input":"hi","stream":true,"temperature":0.5,"top_p":0.9,"reasoning":{"effort":"medium","summary":"auto"}}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let bs = mock.bodies();
+    assert_eq!(
+        bs.len(),
+        2,
+        "exactly 1 initial literal max + 1 stepped high retry: {bs:?}"
+    );
+    let b0: Value = serde_json::from_slice(&bs[0]).unwrap();
+    let b1: Value = serde_json::from_slice(&bs[1]).unwrap();
+    assert_eq!(b0["reasoning"]["effort"], json!("max"));
+    assert_eq!(
+        b1["reasoning"]["effort"],
+        json!("high"),
+        "must keep pin at high, not revert to medium: {b1}"
+    );
+    assert!(b1.get("temperature").is_none() && b1.get("top_p").is_none());
+
+    let parsed = parse_resp_sse_strict(&r.text());
+    let last = parsed.datas.last().unwrap();
+    assert_eq!(last["type"], json!("response.completed"));
+    assert_eq!(last["response"]["model"], json!("np-keep"));
+    assert_eq!(
+        last["response"]["reasoning"]["effort"],
+        json!("medium"),
+        "downstream echoes client's original reasoning.effort: {last}"
+    );
+}
+
+#[tokio::test]
+async fn native_pin_never_turns_thinking_on_when_client_reasoning_absent_or_off() {
+    let sse_ok = resp_sse_items("up-native", "high", vec![r_msg_item("ok")], "completed", 0);
+    let mock = spawn_sync_upstream(move |_req| MockResp::sse(&sse_ok)).await;
+    let cfg = cfg_from_json(&format!(
+        r#"{{"preferNativeProtocol":true,"upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}","effort":"max"}}]}}"#,
+        mock.base_url
+    ));
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let srv = serve_responses_router(&rig.app).await;
+    for body in [
+        r#"{"model":"np-plain","input":"hi","stream":false}"#,
+        r#"{"model":"np-none","input":"hi","stream":false,"reasoning":{"effort":"none"}}"#,
+    ] {
+        let r = post_srv(&srv, "/v1/responses", body).await;
+        assert_eq!(r.status, 200, "{body}: {}", r.text());
+        let u: Value = serde_json::from_slice(&mock_last(&mock)).unwrap();
+        if body.contains(r#""none""#) {
+            assert_eq!(
+                u["reasoning"]["effort"],
+                json!("none"),
+                "client off stays off: {u}"
+            );
+        } else {
+            assert!(
+                u.get("reasoning").is_none(),
+                "absent reasoning must NOT be fabricated by pin: {u}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn native_search_thinking_nonoff_levels_drop_sampling() {
+    for (level, want_eff) in [
+        ("mid", "medium"),
+        ("high", "high"),
+        ("max", "xhigh"),
+        ("off", "none"),
+    ] {
+        let body_items = if level == "off" {
+            vec![r_msg_item("search done")]
+        } else {
+            vec![r_reason_item(), r_msg_item("search done")]
+        };
+        let sse_text = resp_sse_items("up-native", want_eff, body_items, "completed", 0);
+        let mock = spawn_sync_upstream(move |_req| MockResp::sse(&sse_text)).await;
+        let cfg = cfg_from_json(&format!(
+            r#"{{"preferNativeProtocol":true,"upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}","claudeSearchThinking":"{level}"}}]}}"#,
+            mock.base_url
+        ));
+        let rig = ProxyRig::new_with_cfg(cfg);
+        let srv = serve_responses_router(&rig.app).await;
+        let r = post_srv(
+            &srv,
+            "/v1/responses",
+            r#"{"model":"np-search","tools":[{"type":"web_search"}],"temperature":0.4,"top_p":0.8,"input":"Perform a web search for the query: latest news","stream":true}"#,
+        )
+        .await;
+        assert_eq!(r.status, 200, "level {level}: {}", r.text());
+        let u: Value = serde_json::from_slice(&mock_last(&mock)).unwrap();
+        assert_eq!(
+            u["reasoning"]["effort"],
+            json!(want_eff),
+            "level {level}: {u}"
+        );
+        if level != "off" {
+            assert!(
+                u.get("temperature").is_none() && u.get("top_p").is_none(),
+                "level {level} must drop temperature/top_p: {u}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn native_tryon_tool_continuation_retries_thinking_off_on_rejection_without_strip() {
+    let err_sse = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"r_e\",\"object\":\"response\",\"status\":\"in_progress\",\"model\":\"up-native\",\"output\":[],\"reasoning\":{\"effort\":\"high\"}}}\n\n",
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":\"invalid_request_error\",\"message\":\"thinking requires signed history\"}}\n\n"
+    );
+    let ok_sse = resp_sse_items(
+        "up-native",
+        "none",
+        vec![r_msg_item("continued answer")],
+        "completed",
+        0,
+    );
+    let mock = spawn_sync_upstream(move |req| {
+        let b = req.json().unwrap_or(Value::Null);
+        let eff = b["reasoning"]["effort"].as_str().unwrap_or("");
+        if eff == "high" {
+            MockResp::sse(err_sse)
+        } else {
+            MockResp::sse(&ok_sse)
+        }
+    })
+    .await;
+    let cfg = cfg_from_json(&format!(
+        r#"{{"preferNativeProtocol":true,"upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}"}}]}}"#,
+        mock.base_url
+    ));
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let srv = serve_responses_router(&rig.app).await;
+    let r = post_srv(
+        &srv,
+        "/v1/responses",
+        r#"{"model":"np-tryon","input":[{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":"res"}],"reasoning":{"effort":"high"},"stream":true}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "tryon fallback should succeed: {}", r.text());
+    let bs = mock.bodies();
+    assert_eq!(
+        bs.len(),
+        2,
+        "one TryOn attempt + one thinking-off retry: {bs:?}"
+    );
+    let u0: Vec<u8> = bs[0].clone();
+    let u1: Vec<u8> = bs[1].clone();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&u0).unwrap()["reasoning"]["effort"],
+        json!("high")
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&u1).unwrap()["reasoning"]["effort"],
+        json!("none")
+    );
+    let parsed = parse_resp_sse_strict(&r.text());
+    let last = parsed.datas.last().unwrap();
+    assert_eq!(last["type"], json!("response.completed"));
+    assert_eq!(
+        last["response"]["reasoning"]["effort"],
+        json!("high"),
+        "client original reasoning echoed even after TryOn fallback: {last}"
+    );
+    assert_eq!(
+        last["response"]["output"][0]["content"][0]["text"],
+        json!("continued answer"),
+        "non-stripped fallback answer passes through without placeholder: {last}"
+    );
+}
+
+#[tokio::test]
+async fn route_and_compact_effort_abc_pass_verbatim_on_translate_and_native() {
+    for pin_kind in ["route", "compact"] {
+        for native in [false, true] {
+            let mock = if native {
+                let sse_up = resp_sse_items(
+                    "up-secret",
+                    "abc",
+                    vec![r_reason_item(), r_msg_item("literal abc answer")],
+                    "completed",
+                    0,
+                );
+                spawn_sync_upstream(move |_req| MockResp::sse(&sse_up)).await
+            } else {
+                let sse_up = anth_think_sse();
+                spawn_sync_upstream(move |_req| MockResp::sse(&sse_up)).await
+            };
+            let model = if native {
+                "np-lit"
+            } else {
+                "claude-fable-5-abc"
+            };
+            let mut route = json!({
+                "pattern": if native { "np-*" } else { "claude-fable-5*" },
+                "model": "up-secret",
+            });
+            if native {
+                route["responseAPI_URL"] = json!(mock.base_url);
+            } else {
+                route["url"] = json!(mock.base_url);
+            }
+            if pin_kind == "route" {
+                route["effort"] = json!("abc");
+            }
+            let mut cfg_obj = json!({
+                "preferNativeProtocol": native,
+                "upstream": "http://unused.invalid",
+                "max_retries": 0,
+                "retry_status_codes": [],
+                "routes": [route],
+            });
+            if pin_kind == "compact" {
+                cfg_obj["compactEffort"] = json!("abc");
+            }
+            let rig = ProxyRig::new_with_cfg(cfg_from_json(&cfg_obj.to_string()));
+            let srv = serve_responses_router(&rig.app).await;
+            let body = if pin_kind == "compact" {
+                json!({
+                    "model": model,
+                    "input": "CRITICAL: Respond with TEXT ONLY. Summarize.",
+                    "stream": true,
+                    "reasoning": {"effort": "medium"}
+                })
+                .to_string()
+            } else {
+                json!({
+                    "model": model,
+                    "input": "hi",
+                    "stream": true,
+                    "reasoning": {"effort": "medium"}
+                })
+                .to_string()
+            };
+            let r = post_srv(&srv, "/v1/responses", &body).await;
+            assert_eq!(
+                r.status,
+                200,
+                "pin={pin_kind} native={native}: {}",
+                r.text()
+            );
+            assert_eq!(mock.bodies().len(), 1);
+            let ub: Value = serde_json::from_slice(&mock.bodies()[0]).unwrap();
+            if native {
+                assert_eq!(
+                    ub["reasoning"]["effort"],
+                    json!("abc"),
+                    "native reasoning.effort must be literal abc: {ub}"
+                );
+                assert_eq!(ub["model"], json!("up-secret"));
+                assert_eq!(
+                    ub["input"],
+                    body_value_input(&body),
+                    "native upstream input stays verbatim"
+                );
+            } else {
+                assert_eq!(
+                    ub["output_config"]["effort"],
+                    json!("abc"),
+                    "translated output_config.effort must be literal abc: {ub}"
+                );
+                assert_eq!(ub["thinking"]["type"], json!("adaptive"));
+            }
+            let parsed = parse_resp_sse_strict(&r.text());
+            let term = parsed.datas.last().unwrap();
+            assert_eq!(term["type"], json!("response.completed"));
+            assert_eq!(term["response"]["model"], json!(model));
+            assert_eq!(
+                term["response"]["reasoning"]["effort"],
+                json!("medium"),
+                "downstream echoes client original reasoning.effort=medium: {term}"
+            );
+        }
+    }
+}
+
+fn body_value_input(body: &str) -> Value {
+    serde_json::from_str::<Value>(body).unwrap()["input"].clone()
+}
+
+#[tokio::test]
+async fn native_keep_mid_conversation_developer_demotes_late_developer_items() {
+    let sse_up = resp_sse_items(
+        "up-native",
+        "high",
+        vec![r_msg_item("ok native dev")],
+        "completed",
+        0,
+    );
+    let mock = spawn_sync_upstream(move |_req| MockResp::sse(&sse_up)).await;
+    let cfg = cfg_from_json(&format!(
+        r#"{{"preferNativeProtocol":true,"keepMidConversationDeveloper":true,"upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}","model":"up-native"}}]}}"#,
+        mock.base_url
+    ));
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let srv = serve_responses_router(&rig.app).await;
+    let body = r#"{"model":"np-dev","stream":true,"input":[{"type":"message","role":"developer","content":"early rules"},{"type":"message","role":"user","content":"turn 1"},{"type":"message","role":"assistant","content":"reply 1"},{"type":"message","role":"developer","content":"<command_sessions>snap</command_sessions>"},{"type":"message","role":"user","content":"turn 2"}]}"#;
+    let r = post_srv(&srv, "/v1/responses", body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(mock.bodies().len(), 1);
+    let ub: Value = serde_json::from_slice(&mock.bodies()[0]).unwrap();
+    let input = ub["input"].as_array().expect("input array");
+    assert_eq!(input.len(), 5);
+    assert_eq!(input[0]["role"], json!("developer"));
+    assert_eq!(input[0]["content"], json!("early rules"));
+    assert_eq!(input[3]["role"], json!("user"));
+    let text3 = input[3]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(
+        text3.contains("<command_sessions>snap</command_sessions>")
+            && text3.contains(p429_translate::MID_CONVERSATION_SYSTEM_NOTE),
+        "late developer item must become an in-place user text block with operator note: {input:?}"
+    );
+    assert_eq!(input[4]["content"], json!("turn 2"));
+    let parsed = parse_resp_sse_strict(&r.text());
+    assert_eq!(
+        parsed.datas.last().unwrap()["response"]["model"],
+        json!("np-dev")
+    );
+}
+
+#[tokio::test]
+async fn native_compact_effort_detects_developer_instructions_and_trailing_tool_outputs() {
+    let sse_up = resp_sse_items(
+        "up-native",
+        "medium",
+        vec![r_msg_item("summary result")],
+        "completed",
+        0,
+    );
+    let mock = spawn_sync_upstream(move |_req| MockResp::sse(&sse_up)).await;
+    let cfg = cfg_from_json(&format!(
+        r#"{{"preferNativeProtocol":true,"compactEffort":"max","upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}","effort":"low"}}]}}"#,
+        mock.base_url
+    ));
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let srv = serve_responses_router(&rig.app).await;
+
+    // 1. Compact prompt with developer role prefix + trailing function_call_output after user item.
+    let body1 = json!({
+        "model": "np-c1",
+        "stream": false,
+        "reasoning": {"effort": "low"},
+        "input": [
+            {"type": "message", "role": "developer", "content": "You are Codex"},
+            {"type": "message", "role": "user", "content": "You are performing a CONTEXT CHECKPOINT COMPACTION. Write a summary."},
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "c1", "output": "ok"}
+        ]
+    })
+    .to_string();
+    let r1 = post_srv(&srv, "/v1/responses", &body1).await;
+    assert_eq!(r1.status, 200, "{}", r1.text());
+    let u1: Value = serde_json::from_slice(&mock_last(&mock)).unwrap();
+    assert_eq!(
+        u1["reasoning"]["effort"],
+        json!("max"),
+        "compactEffort must beat route effort and pin literally as max on native compaction with developer + tool items: {u1}"
+    );
+
+    // 2. Summarizer side-call via instructions + closing tag user text on native.
+    let body2 = json!({
+        "model": "np-c2",
+        "stream": true,
+        "reasoning": {"effort": "medium"},
+        "instructions": "You are an intelligent assistant, tasked with summarizing the following conversation. Use tags.",
+        "input": [
+            {"type": "message", "role": "user", "content": "history...\n<summarization_request>\nsummary\n</summarization_request>"}
+        ]
+    })
+    .to_string();
+    let r2 = post_srv(&srv, "/v1/responses", &body2).await;
+    assert_eq!(r2.status, 200, "{}", r2.text());
+    let u2: Value = serde_json::from_slice(&mock_last(&mock)).unwrap();
+    assert_eq!(
+        u2["reasoning"]["effort"],
+        json!("max"),
+        "compactEffort must trigger on native summarizer side call via instructions: {u2}"
+    );
+}
+
+#[tokio::test]
+async fn native_forced_tool_choice_with_thinking_400_retries_with_reasoning_none() {
+    let sse_ok = resp_sse_items(
+        "up-native",
+        "none",
+        vec![r_msg_item("forced tool fallback answer")],
+        "completed",
+        0,
+    );
+    let mock = spawn_sync_upstream(move |req| {
+        let b = req.json().unwrap_or(Value::Null);
+        if b["reasoning"]["effort"] == json!("high") {
+            MockResp::json(
+                400,
+                r#"{"error":{"message":"Tool choice is incompatible with thinking enabled (tool_choice)","type":"invalid_request_error","param":"tool_choice"}}"#,
+            )
+        } else {
+            MockResp::sse(&sse_ok)
+        }
+    })
+    .await;
+    let cfg = cfg_from_json(&format!(
+        r#"{{"preferNativeProtocol":true,"upstream":"http://unused.invalid","max_retries":0,"retry_status_codes":[],"routes":[{{"pattern":"np-*","responseAPI_URL":"{}"}}]}}"#,
+        mock.base_url
+    ));
+    let rig = ProxyRig::new_with_cfg(cfg);
+    let srv = serve_responses_router(&rig.app).await;
+    let r = post_srv(
+        &srv,
+        "/v1/responses",
+        r#"{"model":"np-tc","stream":true,"tool_choice":"required","reasoning":{"effort":"high"},"input":"call a tool"}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let bs = mock.bodies();
+    assert_eq!(
+        bs.len(),
+        2,
+        "1 initial thinking attempt + 1 reasoning-off retry: {}",
+        bs.len()
+    );
+    let b0: Value = serde_json::from_slice(&bs[0]).unwrap();
+    let b1: Value = serde_json::from_slice(&bs[1]).unwrap();
+    assert_eq!(b0["reasoning"]["effort"], json!("high"));
+    assert_eq!(b1["reasoning"]["effort"], json!("none"));
+    assert_eq!(b1["tool_choice"], json!("required"));
+    let parsed = parse_resp_sse_strict(&r.text());
+    let term = parsed.datas.last().unwrap();
+    assert_eq!(term["type"], json!("response.completed"));
+    assert_eq!(term["response"]["reasoning"]["effort"], json!("high"));
+    assert_eq!(
+        term["response"]["output"][0]["content"][0]["text"],
+        json!("forced tool fallback answer")
     );
 }

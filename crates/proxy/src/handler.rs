@@ -9,12 +9,12 @@ use std::time::{Duration, Instant, SystemTime};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method};
 use p429_config::{
-    classifier_convert_off2low, classifier_thinking_mode_for, effective_convert_off2low,
-    effective_direct_search_settings, effective_fallback_search_settings,
-    effective_route_no_search, effective_route_text_only, effective_route_thinking,
-    effective_search_guard, is_reserved_route_pattern, match_model, match_route_rule,
-    model_max_output_token, model_response_api_url, resolve_search_behavior, ClassifierSource,
-    Config, DEFAULT_MAX_OUTPUT_TOKEN,
+    allow_no_think_block4_anthropic, classifier_convert_off2low, classifier_thinking_mode_for,
+    effective_convert_off2low, effective_direct_search_settings,
+    effective_fallback_search_settings, effective_route_no_search, effective_route_text_only,
+    effective_route_thinking, effective_search_guard, is_reserved_route_pattern, match_model,
+    match_route_rule, model_max_output_token, model_response_api_url, resolve_search_behavior,
+    ClassifierSource, Config, DEFAULT_MAX_OUTPUT_TOKEN,
 };
 use p429_jsonutil::set_top_level_json_value;
 use p429_pipeline::{
@@ -39,16 +39,16 @@ use crate::request::{
     echo_max_output_tokens_in_sse_line, extract_conv_id, extract_model, extract_think_mode,
     force_adaptive_effort, force_responses_reasoning_effort, force_stream_true, get_bool_field,
     has_image, has_search_subagent_marker, has_web_search, inject_after_marker,
-    is_compaction_request, is_deepseek_harness_ua, is_legacy_title_refresh_request,
-    is_standalone_search_request, is_title_refresh_request, lift_anthropic_max_tokens_target,
-    log_request_detail, maybe_rewrite_classifier, next_anthropic_max_tokens_fallback,
-    next_anthropic_thinking_budget_fallback, next_responses_reasoning_fallback,
-    reconcile_thinking_budget_with_max_tokens, responses_api_path, responses_reasoning_effort_word,
-    responses_reasoning_label, restore_reasoning_in_json_object, restore_reasoning_in_sse_line,
-    restore_title_tools, rewrite_search_thinking, search_marker_query,
-    search_thinking_level_to_responses_effort, set_responses_reasoning_effort_word_any,
+    inject_summary_into_responses_body, is_compaction_request_for_body, is_deepseek_harness_ua,
+    is_legacy_title_refresh_request, is_standalone_search_request, is_title_refresh_request,
+    lift_anthropic_max_tokens_target, log_request_detail,
+    maybe_rewrite_classifier_with_client_effort, next_anthropic_max_tokens_fallback,
+    next_anthropic_thinking_budget_fallback, next_responses_reasoning_fallback_mode,
+    reconcile_thinking_budget_with_max_tokens_mode, responses_api_path, responses_reasoning_label,
+    restore_reasoning_in_json_object, restore_reasoning_in_sse_line, restore_title_tools,
+    rewrite_search_thinking, search_marker_query, set_responses_reasoning_effort_strip_sampling,
     strip_responses_max_output_tokens, summary_level_config, top_chat_max_tokens_value,
-    top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value, wire_effort,
+    top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value,
 };
 use crate::search_guard::SEARCH_GUARD_FIXED_TEXT;
 
@@ -196,6 +196,7 @@ struct DriverParams {
     fast_route_hit: bool,
     body: Vec<u8>,
     orig_client_reasoning: Option<Vec<u8>>,
+    pin_effort: String,
     orig_anthropic_max_tokens: Option<i64>,
     lifted_anthropic_max_tokens: bool,
     responses_echo_max_output_tokens: Option<i64>,
@@ -1504,6 +1505,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         fast_route_hit,
         body,
         orig_client_reasoning,
+        pin_effort,
         orig_anthropic_max_tokens,
         lifted_anthropic_max_tokens,
         responses_echo_max_output_tokens,
@@ -1571,6 +1573,9 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
     let mut pending_search_water: Option<SystemTime> = None;
     let mut attempt: i64 = 0;
     let mut reasoning_fb_stage: u8 = 0;
+    let mut pin_ladder_locked = false;
+    let mut tool_choice_off_once = false;
+    let mut n2l_reverted_once = false;
     let mut budget_fb_steps: u32 = 0;
     let mut cap_drop_from: i64 = 0;
 
@@ -1864,11 +1869,22 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             && !up_cancel.is_cancelled()
             && !client_ctx.is_cancelled()
         {
-            if let Some((nb, why)) = next_responses_reasoning_fallback(
+            let pin_active_now = if reasoning_fb_stage > 0 {
+                pin_ladder_locked
+            } else {
+                let off = p429_translate::client_reasoning_is_explicitly_off(
+                    orig_client_reasoning.as_deref(),
+                );
+                let on = !pin_effort.is_empty() && n2l_mode == N2LMode::None && !off;
+                pin_ladder_locked = on;
+                on
+            };
+            if let Some((nb, why)) = next_responses_reasoning_fallback_mode(
                 &body,
                 orig_client_reasoning.as_deref(),
                 &head,
                 status,
+                pin_active_now,
                 &mut reasoning_fb_stage,
             ) {
                 app.recorder.log_line(&format!(
@@ -1990,11 +2006,18 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 }
             }
 
-            if n2l_mode != N2LMode::None {
+            if n2l_mode != N2LMode::None && !n2l_reverted_once {
                 let nb_candidate: Option<Vec<u8>> = if f.responses_raw() {
-                    match orig_client_reasoning.as_deref() {
-                        Some(raw) => set_top_level_json_value(&body, "reasoning", Some(raw)),
-                        None => set_top_level_json_value(&body, "reasoning", None),
+                    if n2l_mode == N2LMode::TryOn {
+                        Some(crate::native_effort::set_native_reasoning_off(
+                            &body,
+                            orig_client_reasoning.as_deref(),
+                        ))
+                    } else {
+                        Some(crate::native_effort::restore_orig_reasoning(
+                            &body,
+                            orig_client_reasoning.as_deref(),
+                        ))
                     }
                 } else {
                     disable_thinking_in_body(&body).map(|nb0| {
@@ -2004,8 +2027,13 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 };
                 if let Some(nb) = nb_candidate {
                     pending_search_water = None;
+                    n2l_reverted_once = true;
                     if f.responses_raw() {
-                        app.recorder.log_line(&format!("[fallback] #{} upstream rejected native reasoning effort upgrade (HTTP {status}); restored client original reasoning and retried", f.id));
+                        if n2l_mode == N2LMode::TryOn {
+                            app.recorder.log_line(&format!("[fallback] #{} upstream rejected thinking over a no-thinking-block history; reverted to thinking-off on native Responses and retried", f.id));
+                        } else {
+                            app.recorder.log_line(&format!("[fallback] #{} upstream rejected native reasoning effort upgrade; restored client original reasoning and retried", f.id));
+                        }
                     } else if n2l_mode == N2LMode::TryOn {
                         app.recorder.log_line(&format!("[fallback] #{} upstream rejected thinking over a no-thinking-block history (HTTP {status}); reverted to thinking-off and retried", f.id));
                     } else {
@@ -2028,6 +2056,39 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     }
                     drop(reader);
                     continue;
+                }
+            }
+
+            let head_lower = String::from_utf8_lossy(&head).to_lowercase();
+            if f.responses_raw()
+                && status == 400
+                && !tool_choice_off_once
+                && head_lower.contains("tool_choice")
+                && (head_lower.contains("thinking")
+                    || head_lower.contains("reasoning")
+                    || head_lower.contains("effort"))
+            {
+                let cur_eff = top_reasoning_value(&body)
+                    .map(crate::native_effort::reasoning_effort_of_bytes)
+                    .unwrap_or_default();
+                if !cur_eff.is_empty() && cur_eff != "none" {
+                    let cur_r = top_reasoning_value(&body).map(|r| r.to_vec());
+                    let nb =
+                        crate::native_effort::set_native_reasoning_off(&body, cur_r.as_deref());
+                    if nb != body {
+                        tool_choice_off_once = true;
+                        app.recorder.log_line(&format!(
+                            "[fallback] #{} upstream rejected forced tool_choice together with reasoning (HTTP {status}); retried with upstream reasoning.effort=none while echoing client reasoning downstream",
+                            f.id
+                        ));
+                        stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                        stats.add_model_retry(&f.real_model());
+                        body = nb;
+                        f.set_think("关");
+                        f.set_effort("");
+                        drop(reader);
+                        continue;
+                    }
                 }
             }
 
@@ -2554,17 +2615,14 @@ pub async fn main_pipeline(
         client_body = body.clone();
     }
 
-    f.compaction
-        .store(is_compaction_request(&client_body), Ordering::SeqCst);
+    f.compaction.store(
+        is_compaction_request_for_body(&client_body),
+        Ordering::SeqCst,
+    );
     f.title_refresh
         .store(is_title_refresh_request(&client_body), Ordering::SeqCst);
     if f.compaction.load(Ordering::SeqCst) && !cfg.compact_effort.is_empty() {
-        let ce = if f.responses_raw() {
-            responses_reasoning_effort_word(&cfg.compact_effort)
-        } else {
-            wire_effort(&cfg.compact_effort)
-        };
-        f.set_compact_effort(&ce);
+        f.set_compact_effort(&cfg.compact_effort);
     }
     if f.conv_id().is_empty() {
         let cid = extract_conv_id(&body);
@@ -2643,7 +2701,14 @@ pub async fn main_pipeline(
     let (nb_cls, cls_rewrote) = if f.responses_raw() {
         (body.clone(), false)
     } else {
-        maybe_rewrite_classifier(Some(&cfg), &app.recorder.stats, &body)
+        let client_eff_hint =
+            (!meta.client_think_effort.is_empty()).then_some(meta.client_think_effort.as_str());
+        maybe_rewrite_classifier_with_client_effort(
+            Some(&cfg),
+            &app.recorder.stats,
+            &body,
+            client_eff_hint,
+        )
     };
     body = nb_cls;
 
@@ -2765,6 +2830,7 @@ pub async fn main_pipeline(
                 upstream = native_resp_url.clone();
                 auth_token = rr.api.clone();
                 route_effort = rr.effort.clone();
+                route_think_style = effective_route_thinking(Some(&cfg), Some(rr));
                 conv_flag = effective_convert_off2low(
                     Some(&cfg),
                     &rr.convert_off2low,
@@ -2782,23 +2848,24 @@ pub async fn main_pipeline(
                     }
                 }
                 search_guard_enabled = effective_search_guard(Some(&cfg), Some(rr), None);
-                if has_web_search(&body)
+                let has_res_search = crate::native_effort::body_json_has_web_search_tool(&body);
+                let has_res_img = crate::native_effort::body_json_has_input_image(&body);
+                let synth = effective_direct_search_settings(Some(&cfg), Some(rr));
+                if has_res_search
                     && !effective_route_no_search(Some(&cfg), Some(rr))
-                    && !(effective_route_text_only(Some(&cfg), Some(rr)) && has_image(&body))
+                    && !(effective_route_text_only(Some(&cfg), Some(rr)) && has_res_img)
                 {
-                    let synth = effective_direct_search_settings(Some(&cfg), Some(rr));
                     let (inj, thk) = resolve_search_behavior(Some(&synth));
                     search_inject_level = inj;
                     search_think_level = thk;
-                } else if !rr.claude_search_thinking.is_empty() {
-                    let synth = effective_direct_search_settings(Some(&cfg), Some(rr));
+                } else if !synth.claude_search_thinking.is_empty() {
                     let (inj, thk) = resolve_search_behavior(Some(&synth));
                     if !thk.is_empty() {
                         search_inject_level = inj;
                         search_think_level = thk;
                     }
                 }
-                f.set_effort(&responses_reasoning_effort_word(&rr.effort));
+                f.set_effort(&rr.effort);
                 app.recorder.log_line(&format!(
                     "[route] #{} {} -> {} (Responses native, model {} -> {})",
                     f.id, orig_model, native_resp_url, orig_model, rr.model
@@ -2908,7 +2975,7 @@ pub async fn main_pipeline(
             );
             route_think_style = effective_route_thinking(Some(&cfg), Some(rr));
             route_effort = rr.effort.clone();
-            f.set_effort(&wire_effort(&rr.effort));
+            f.set_effort(&rr.effort);
             search_guard_enabled = effective_search_guard(Some(&cfg), Some(rr), None);
             if has_web_search(&body)
                 && !effective_route_no_search(Some(&cfg), Some(rr))
@@ -2946,8 +3013,22 @@ pub async fn main_pipeline(
     } else {
         route_effort.clone()
     };
+    if f.responses_raw() && cfg.keep_mid_conversation_developer {
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_slice::<serde_json::Value>(&body)
+        {
+            let demoted = p429_translate::demote_mid_conversation_developer_responses(&m);
+            if demoted != m {
+                if let Ok(nb) = serde_json::to_vec(&serde_json::Value::Object(demoted)) {
+                    body = nb;
+                }
+            }
+        }
+    }
     if f.responses_raw() {
-        if !pin_effort.is_empty() {
+        let native_pin_allowed = !pin_effort.is_empty()
+            && n2l_mode != N2LMode::Stealth
+            && crate::native_effort::client_reasoning_is_on(&body);
+        if native_pin_allowed {
             let (nb, level, changed) = force_responses_reasoning_effort(&body, &pin_effort);
             if !level.is_empty() {
                 if changed {
@@ -2963,7 +3044,9 @@ pub async fn main_pipeline(
                             f.id
                         ));
                     }
-                    body = nb;
+                    let (clean_nb, _) =
+                        set_responses_reasoning_effort_strip_sampling(&nb, &level, true);
+                    body = clean_nb;
                     f.set_think_rewrite(&from, &level);
                     f.set_think(&level);
                 }
@@ -3024,11 +3107,13 @@ pub async fn main_pipeline(
                 think_from = "off".to_string();
             }
             let (nb, ok) = if f.responses_raw() {
-                let eff = search_thinking_level_to_responses_effort(&search_think_level);
+                let eff = crate::native_effort::native_search_effort_wire(&search_think_level);
                 if eff.is_empty() {
                     (body.clone(), false)
                 } else {
-                    let (nb, _) = set_responses_reasoning_effort_word_any(&body, eff);
+                    let strip_sampling = search_think_level != "off";
+                    let (nb, _) =
+                        set_responses_reasoning_effort_strip_sampling(&body, eff, strip_sampling);
                     (nb, true)
                 }
             } else {
@@ -3039,7 +3124,13 @@ pub async fn main_pipeline(
                 body = nb;
                 f.set_think_rewrite(&think_from, &search_think_level);
                 let client_had_no_think = if f.responses_raw() {
-                    think_from.is_empty() || think_from == "off" || think_from == "关"
+                    match orig_client_reasoning.as_deref() {
+                        None => true,
+                        Some(raw) => {
+                            let e = crate::native_effort::reasoning_effort_of_bytes(raw);
+                            e.is_empty() || matches!(e.as_str(), "none" | "off" | "disabled")
+                        }
+                    }
                 } else {
                     think_from.is_empty() || think_from == "off"
                 };
@@ -3067,7 +3158,11 @@ pub async fn main_pipeline(
             }
             if !instructions.is_empty() {
                 let instr = instructions.join("\n\n");
-                let (nb, ok) = inject_after_marker(&body, &instr);
+                let (nb, ok) = if f.responses_raw() {
+                    inject_summary_into_responses_body(&body, &instr)
+                } else {
+                    inject_after_marker(&body, &instr)
+                };
                 if ok {
                     body = nb;
                     f.set_search_prompt(&instr);
@@ -3204,26 +3299,71 @@ pub async fn main_pipeline(
         }
     }
 
-    if f.responses_raw()
-        && (conv_flag == "translate" || conv_flag == "all")
-        && n2l_mode == N2LMode::None
-        && p429_translate::client_reasoning_is_explicitly_off(orig_client_reasoning.as_deref())
-    {
-        let (nb, _) = set_responses_reasoning_effort_word_any(&body, "low");
-        app.recorder.log_line(&format!(
-            "[off->low] #{} native Responses reasoning.effort quietly upgraded to low (body {}->{} bytes); reasoning items stripped on return",
-            f.id,
-            body.len(),
-            nb.len()
-        ));
-        body = nb;
-        n2l_mode = N2LMode::Stealth;
-        f.set_think("off->low");
-        f.set_think_rewrite("", "low");
-        f.set_effort("low");
-        f.strip_thinking.store(true, Ordering::SeqCst);
-        if let Some(c) = &ctrl {
-            c.set_strip_thinking(true);
+    if f.responses_raw() {
+        use crate::native_effort::NativeThinkAction;
+        let plan = crate::native_effort::plan_native_think(
+            &body,
+            orig_client_reasoning.as_deref(),
+            &conv_flag,
+            allow_no_think_block4_anthropic(Some(&cfg)),
+        );
+        match plan {
+            NativeThinkAction::Keep => {}
+            NativeThinkAction::StealthLow => {
+                let (nb, _) = set_responses_reasoning_effort_strip_sampling(&body, "low", true);
+                app.recorder.log_line(&format!(
+                    "[off->low] #{} native Responses reasoning.effort quietly upgraded to low (body {}->{} bytes); reasoning items stripped on return",
+                    f.id,
+                    body.len(),
+                    nb.len()
+                ));
+                body = nb;
+                n2l_mode = N2LMode::Stealth;
+                f.set_think("off->low");
+                f.set_think_rewrite("", "low");
+                f.set_effort("low");
+                f.strip_thinking.store(true, Ordering::SeqCst);
+                if let Some(c) = &ctrl {
+                    c.set_strip_thinking(true);
+                }
+            }
+            NativeThinkAction::TryOn => {
+                if n2l_mode == N2LMode::None {
+                    let client_eff = orig_client_reasoning
+                        .as_deref()
+                        .map(crate::native_effort::reasoning_effort_of_bytes)
+                        .unwrap_or_default();
+                    let cur_eff_is_off_or_absent = client_eff.is_empty()
+                        || matches!(client_eff.as_str(), "none" | "off" | "disabled");
+                    if cur_eff_is_off_or_absent {
+                        let wire = {
+                            let w = crate::request::responses_reasoning_effort_word(
+                                &meta.client_think_effort,
+                            );
+                            if w.is_empty() {
+                                "low".to_string()
+                            } else {
+                                w
+                            }
+                        };
+                        let (nb, _) =
+                            set_responses_reasoning_effort_strip_sampling(&body, &wire, true);
+                        body = nb;
+                    }
+                    n2l_mode = N2LMode::TryOn;
+                    f.set_think("TryOn");
+                }
+            }
+            NativeThinkAction::DisableForHistory => {
+                let nb = crate::native_effort::set_native_reasoning_off(
+                    &body,
+                    orig_client_reasoning.as_deref(),
+                );
+                if nb != body {
+                    body = nb;
+                    f.set_think("关");
+                }
+            }
         }
     }
 
@@ -3270,7 +3410,7 @@ pub async fn main_pipeline(
                 "max_tokens",
                 Some(effective_mt.to_string().as_bytes()),
             ) {
-                body = reconcile_thinking_budget_with_max_tokens(&nb_mt, effective_mt);
+                body = reconcile_thinking_budget_with_max_tokens_mode(&nb_mt, effective_mt, true);
             }
             lifted_anthropic_max_tokens = true;
             app.recorder.log_line(&format!(
@@ -3359,6 +3499,7 @@ pub async fn main_pipeline(
         fast_route_hit,
         body,
         orig_client_reasoning,
+        pin_effort: pin_effort.clone(),
         orig_anthropic_max_tokens,
         lifted_anthropic_max_tokens,
         responses_echo_max_output_tokens,

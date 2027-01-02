@@ -21,47 +21,53 @@ pub const CLASSIFIER_PREFIX_GROK: &str =
 
 pub const SEARCH_SUBAGENT_MARKER_TEXT: &str = "Perform a web search for the query";
 
-fn content_text_segments(content: &Value) -> Vec<String> {
-    match content {
-        Value::String(s) => vec![s.clone()],
-        Value::Array(parts) => {
-            let mut out = Vec::new();
-            for p in parts {
-                if let Some(m) = p.as_object() {
-                    if let Some(txt) = m.get("text").and_then(|v| v.as_str()) {
-                        out.push(txt.to_string());
+fn item_text_segments(item: &Map<String, Value>) -> Vec<String> {
+    match item.get("content") {
+        Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|p| {
+                let pm = p.as_object()?;
+                let typ = obj_str(Some(pm), "type");
+                if typ == "input_text" || typ == "output_text" || typ == "text" {
+                    let t = pm.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                    if !t.trim().is_empty() {
+                        Some(t.trim().to_string())
+                    } else {
+                        None
                     }
+                } else {
+                    None
                 }
-            }
-            out
-        }
+            })
+            .collect(),
         _ => Vec::new(),
     }
 }
 
-fn item_text_segments(item: &Map<String, Value>) -> Vec<String> {
-    item.get("content")
-        .map(content_text_segments)
-        .unwrap_or_default()
-}
-
 fn detect_classifier_on_responses(body: &Map<String, Value>) -> ClassifierSource {
-    let mut segments: Vec<String> = Vec::new();
+    // Mirror translation's `system` assembly (instructions first, then system/developer
+    // parts joined by "\n\n") and its `starts_with` check so native-gate classification
+    // matches `detect_classifier` on the translated body.
+    let mut parts: Vec<String> = Vec::new();
     if let Some(ins) = body.get("instructions").and_then(|v| v.as_str()) {
-        segments.push(ins.to_string());
+        if !ins.trim().is_empty() {
+            parts.push(ins.trim().to_string());
+        }
     }
     if let Some(Value::Array(items)) = body.get("input") {
         for it in items {
             if let Some(m) = it.as_object() {
                 let role = obj_str(Some(m), "role");
                 if role == "system" || role == "developer" {
-                    segments.extend(item_text_segments(m));
+                    parts.extend(item_text_segments(m));
                 }
             }
         }
     }
+    let joined = parts.join("\n\n");
 
-    let has_prefix = |prefix: &str| segments.iter().any(|s| s.starts_with(prefix));
+    let has_prefix = |prefix: &str| joined.starts_with(prefix);
     if has_prefix(CLASSIFIER_PREFIX_CC) {
         return ClassifierSource::Cc;
     }
@@ -83,7 +89,8 @@ fn classifier_takes_on_responses(cfg: &Config, body: &Map<String, Value>) -> boo
         .classifier_route
         .as_ref()
         .is_some_and(|cr| !cr.url.is_empty());
-    let cls_thinking_nonempty = !classifier_thinking_mode_for(Some(cfg), cls).is_empty()
+    let cls_mode = classifier_thinking_mode_for(Some(cfg), cls);
+    let cls_thinking_nonempty = !cls_mode.is_empty() && cls_mode != "inherit"
         || cfg.classifier_route.as_ref().is_some_and(|cr| {
             !cr.classifier_thinking.is_empty()
                 || !cr.classifier_thinking_cc.is_empty()
@@ -431,6 +438,84 @@ fn items_contain_self_envelope(items: &[Value], masks: &[Vec<u8>]) -> bool {
             .and_then(|v| v.as_str())
             .is_some_and(|enc| is_proxy_minted_envelope(enc, masks))
     })
+}
+
+/// Native Responses counterpart of translation's `trailing_turn_supports_thinking`:
+/// the last input item is a user message (or the last turn is plain text), or the tail is
+/// `function_call_output` items paired with preceding `function_call` items that follow a
+/// replayed `reasoning` item (signed thinking continuity). Items without `role` (tool calls
+/// and outputs) are skipped when locating the last message-like turn, matching how OpenAI
+/// Responses clients serialize trailing tool outputs.
+pub fn responses_history_supports_thinking(body: &Map<String, Value>) -> bool {
+    let items = match body.get("input") {
+        Some(Value::String(_)) | None => return true,
+        Some(Value::Array(arr)) if !arr.is_empty() => arr,
+        _ => return true,
+    };
+    // Find trailing run of function_call_output items and the preceding call items.
+    let mut last_call_or_out_end = items.len();
+    while last_call_or_out_end > 0 {
+        let last = &items[last_call_or_out_end - 1];
+        let typ = last.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        if typ == "function_call_output"
+            || typ == "custom_tool_call_output"
+            || typ == "computer_call_output"
+        {
+            last_call_or_out_end -= 1;
+            continue;
+        }
+        break;
+    }
+    if last_call_or_out_end == items.len() {
+        // No trailing tool output: ordinary turns (user/system/developer messages, or bodies
+        // without an input array) are valid; thinking continuity is not constrained here.
+        return true;
+    }
+    // Trailing tool outputs: pair them with immediately preceding function_call items
+    // (possibly interleaved with reasoning items), and require a reasoning item in the
+    // assistant tool-call turn.
+    let mut call_ids: Vec<String> = Vec::new();
+    for it in &items[last_call_or_out_end..] {
+        let Some(m) = it.as_object() else {
+            return false;
+        };
+        let id = m.get("call_id").and_then(|v| v.as_str()).unwrap_or("");
+        if id.is_empty() {
+            return false;
+        }
+        call_ids.push(id.to_string());
+    }
+    let mut idx = last_call_or_out_end;
+    let mut found_call_ids: Vec<String> = Vec::new();
+    let mut has_reasoning = false;
+    while idx > 0 {
+        idx -= 1;
+        let Some(m) = items[idx].as_object() else {
+            return false;
+        };
+        let typ = obj_str(Some(m), "type");
+        let role = obj_str(Some(m), "role");
+        if typ == "reasoning" {
+            has_reasoning = true;
+            continue;
+        }
+        if typ == "function_call" || typ == "custom_tool_call" || typ == "computer_call" {
+            let cid = m.get("call_id").and_then(|v| v.as_str()).unwrap_or("");
+            if cid.is_empty() {
+                return false;
+            }
+            found_call_ids.push(cid.to_string());
+            continue;
+        }
+        if role == "assistant" {
+            // Assistant message inside same turn before reasoning items: keep scanning turn.
+            continue;
+        }
+        break;
+    }
+    has_reasoning
+        && call_ids.len() == found_call_ids.len()
+        && call_ids.iter().all(|id| found_call_ids.contains(id))
 }
 
 /// Extracts the client's `reasoning.effort` word (lowercase) from an optional raw `reasoning` JSON

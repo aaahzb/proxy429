@@ -8,6 +8,7 @@ use p429_jsonutil::{
 
 use crate::responses::{
     effort_to_thinking_budget, reasoning_explicitly_disabled, uses_adaptive_thinking,
+    UNCAPPED_MAX_TOKENS_TARGET,
 };
 
 pub const LOW_BUDGET_FLOOR: i64 = 1024;
@@ -36,7 +37,7 @@ pub fn maybe_upgrade_off_to_low(
 
 /// Same off->low upgrade for live routing where a tiny downstream `max_tokens` must not
 /// abandon the upgrade: the downstream ceiling is lifted separately on the upstream body,
-/// so the low budget is never halved into nothing and never skipped.
+/// and uncapped `budget_tokens` is set to the theoretical maximum (`max_tokens - 1`).
 pub fn maybe_upgrade_off_to_low_uncapped(
     body: &[u8],
     eff_model: &str,
@@ -87,7 +88,11 @@ fn maybe_upgrade_off_to_low_impl(
         "budget" => adaptive_shape = false,
         _ => {}
     }
-    let budget_ceiling_tokens = if uncap { 0 } else { max_tokens };
+    let budget_ceiling_tokens = if uncap {
+        max_tokens.max(UNCAPPED_MAX_TOKENS_TARGET)
+    } else {
+        max_tokens
+    };
     let (thinking_json, output_config_json): (Vec<u8>, Option<Vec<u8>>) = if adaptive_shape {
         if !uncap && max_tokens > 0 && max_tokens < 2 * LOW_BUDGET_FLOOR {
             return (body.to_vec(), false, true);
@@ -97,7 +102,12 @@ fn maybe_upgrade_off_to_low_impl(
             Some(br#"{"effort":"low"}"#.to_vec()),
         )
     } else {
-        let (b, ok) = low_thinking_budget(budget_ceiling_tokens);
+        let (b, ok) = if uncap {
+            let b = budget_ceiling_tokens - 1;
+            (b, b >= LOW_BUDGET_FLOOR)
+        } else {
+            low_thinking_budget(budget_ceiling_tokens)
+        };
         if !ok {
             return (body.to_vec(), false, true);
         }

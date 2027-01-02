@@ -978,7 +978,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Port of Go internal/config/TestValidateCompactEffortEnum (see tests/config_tests.rs::test_validate_compact_effort_enum). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+    "notes": "Updated to verbatim-string semantics: compactEffort accepts any string (abc, mid, max, medium, off, MAX, etc.) and passes it upstream unchanged; non-string JSON values fail decode."
   },
   "internal/config::TestValidateRouteEffortEnum": {
     "rust_tests": [
@@ -986,6 +986,6 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Port of Go internal/config/TestValidateRouteEffortEnum (see tests/config_tests.rs::test_validate_route_effort_enum). ParseConfig semantics verified against Go 1.26.4 overlay probes (exact-key map dedup then sorted-key struct decode)."
+    "notes": "Ports Go TestValidateRouteEffortEnum with verbatim-string pin semantics: route effort and compactEffort accept ANY string (including 'abc', 'mid', 'max', 'medium', 'off') and pass it verbatim upstream with no word-list translation; '' means unset and non-string JSON values fail."
   }
 }

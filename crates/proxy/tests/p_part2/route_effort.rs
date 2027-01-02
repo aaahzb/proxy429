@@ -87,10 +87,19 @@ force_adaptive_case!(
     test_force_adaptive_effort_mid_target_equals_a_medium_body,
     r#"{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"medium"},"messages":[]}"#,
     "mid",
-    false,
-    "medium",
-    [],
-    []
+    true,
+    "mid",
+    [r#""effort":"mid""#],
+    [r#""effort":"medium""#]
+);
+force_adaptive_case!(
+    test_force_adaptive_effort_mid_target_is_written_upstream_as_medium,
+    r#"{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[]}"#,
+    "mid",
+    true,
+    "mid",
+    [r#""effort":"mid""#],
+    [r#""effort":"high""#, r#""effort":"medium""#]
 );
 force_adaptive_case!(
     test_force_adaptive_effort_medium_body_is_raised_to_high,
@@ -100,15 +109,6 @@ force_adaptive_case!(
     "high",
     [r#""effort":"high""#],
     [r#""effort":"medium""#]
-);
-force_adaptive_case!(
-    test_force_adaptive_effort_mid_target_is_written_upstream_as_medium,
-    r#"{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[]}"#,
-    "mid",
-    true,
-    "medium",
-    [r#""effort":"medium""#],
-    [r#""effort":"high""#, r#""effort":"mid""#]
 );
 force_adaptive_case!(
     test_force_adaptive_effort_enabled_budget_passes_through,
@@ -176,10 +176,19 @@ force_adaptive_case!(
 force_adaptive_case!(
     test_force_adaptive_effort_unknown_level_never_touches_the_body,
     r#"{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[]}"#,
-    "bogus",
-    false,
-    "",
-    [],
+    "abc",
+    true,
+    "abc",
+    [r#""effort":"abc""#],
+    [r#""effort":"high""#]
+);
+force_adaptive_case!(
+    test_force_adaptive_effort_escaped_string_is_safely_json_encoded,
+    r#"{"model":"M","thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[]}"#,
+    "cu\"stom\\x",
+    true,
+    "cu\"stom\\x",
+    [r#""effort":"cu\"stom\\x""#],
     []
 );
 force_adaptive_case!(
@@ -427,11 +436,11 @@ async fn test_route_effort_skips_stealth_upgrade_e2e() {
 
 // TestRouteEffortShownInModelColumnE2E locks the model-column display: a route with effort shows [level] before
 // the target model (appended when the model is not rewritten), whether or not the body-side rewrite applied, and
-// the level is the wire form (mid shows as medium). The API column's [from->to] badge stays rewrite-only.
+// the level shown is the literal configured string (mid stays mid). The API column's [from->to] badge stays rewrite-only.
 #[tokio::test]
 async fn test_route_effort_shown_in_model_column_e2e_rewritten_model() {
     let rig = ProxyRig::new();
-    let (_bodies, _fb_bodies, _route_called, recent) = run_effort_e2e(
+    let (bodies, _fb_bodies, _route_called, recent) = run_effort_e2e(
         &rig,
         |route_url, _| {
             let mut c = effort_base_config(route_url);
@@ -442,14 +451,19 @@ async fn test_route_effort_shown_in_model_column_e2e_rewritten_model() {
         EFFORT_ADAPTIVE_HIGH,
     )
     .await;
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bodies[0]).unwrap()["output_config"]["effort"],
+        json!("mid"),
+        "mid pin must be sent upstream verbatim as mid"
+    );
     let models = recent_models(&recent);
     assert!(
-        has_model(&models, "claude-opus-4-8 -> [medium] deepseek-test"),
+        has_model(&models, "claude-opus-4-8 -> [mid] deepseek-test"),
         "model column should read {:?}, got {:?}",
-        "claude-opus-4-8 -> [medium] deepseek-test",
+        "claude-opus-4-8 -> [mid] deepseek-test",
         models
     );
-    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"medium""#] {
+    for sub in [r#""thinkFrom":"high""#, r#""thinkTo":"mid""#] {
         assert!(
             recent.contains(sub),
             "recent flight should carry {sub:?}: {recent}"
@@ -1144,6 +1158,6 @@ async fn test_removed_no_max_token_cap_key_still_uncaps_messages_and_off2low() {
         let b4: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
         assert_eq!(b4["max_tokens"], json!(131072));
         assert_eq!(b4["thinking"]["type"], json!("enabled"));
-        assert_eq!(b4["thinking"]["budget_tokens"], json!(2048));
+        assert_eq!(b4["thinking"]["budget_tokens"], json!(131071));
     }
 }

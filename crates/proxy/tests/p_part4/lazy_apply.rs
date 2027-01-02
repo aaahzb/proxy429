@@ -707,11 +707,11 @@ async fn run_responses_convert_off2low_case(
     if want_translate {
         // Adaptive route models upgrade a disabled request to adaptive thinking; budget models (fast_route)
         // get the low floor. Either shape proves convertOff2Low reached the translation layer.
-        let budget_ok =
-            got_type == "enabled" && json_to_int64(th.and_then(|t| t.get("budget_tokens"))) == 2048;
+        let budget_ok = got_type == "enabled"
+            && json_to_int64(th.and_then(|t| t.get("budget_tokens"))) == 131071;
         assert!(
             got_type == "adaptive" || budget_ok,
-            "thinking={th:?}, want adaptive or enabled/2048"
+            "thinking={th:?}, want adaptive or enabled/131071"
         );
     } else {
         assert!(

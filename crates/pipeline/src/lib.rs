@@ -358,6 +358,7 @@ pub struct RequestMeta {
     pub translated: TranslatedKind,
     pub conv_id: String,
     pub think: String,
+    pub client_think_effort: String,
     pub n2l: N2LMode,
     pub req_down: Option<Bytes>,
     pub search_replay: Option<SearchReplayCtx>,
@@ -372,6 +373,7 @@ impl Default for RequestMeta {
             translated: TranslatedKind::Native,
             conv_id: String::new(),
             think: String::new(),
+            client_think_effort: String::new(),
             n2l: N2LMode::None,
             req_down: None,
             search_replay: None,
@@ -388,6 +390,7 @@ impl fmt::Debug for RequestMeta {
             .field("translated", &self.translated)
             .field("conv_id", &self.conv_id)
             .field("think", &self.think)
+            .field("client_think_effort", &self.client_think_effort)
             .field("n2l", &self.n2l)
             .field("req_down_len", &self.req_down.as_ref().map(|b| b.len()))
             .field("has_search_replay", &self.search_replay.is_some())

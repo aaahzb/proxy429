@@ -19,7 +19,7 @@
 # Route effort: e1/e3 on a route with effort:max get output_config.effort forced (adaptive shape only), e2 (budget) and
 # e4 (route without effort) must reach the mock byte-identical; thinkFrom/thinkTo/think fields drive the model-column effort tags.
 # Compact effort: e5 is a genuine compaction request on the same effort:max route and the top-level compactEffort=mid
-# must beat that route pin (upstream medium, not max) and show max->medium tags after the model name; h1
+# must beat that route pin (upstream literal mid, not max or medium) and show max->mid tags after the model name; h1
 # (a history quote) must stay unflagged with empty compact result fields.
 # Token column: completed rows carry "tokens":"18/50"; the /slow mock holds 1.5s after message_start so a live row and
 # a downstream-cancelled row both read 18/- (input seen, tail not yet); the served page swaps the finished table's
@@ -201,12 +201,12 @@ done
 cat > "$OUT/g1.json" <<'EOF'
 {"model":"claude-fable-5","stream":true,"instructions":"You are judging one planned coding-agent action.\nAssess it.","reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
 EOF
-# g2 (id 11): Responses port, bare fable (not adaptive-classified), no reasoning -> off-normalized (fields appended), then quietly upgraded to enabled+2048 (rewrite).
+# g2 (id 11): Responses port, bare fable (not adaptive-classified), no reasoning -> off-normalized (fields appended), then quietly upgraded to enabled + budget_tokens=max_tokens-1 (131071, rewrite).
 cat > "$OUT/g2.json" <<'EOF'
 {"model":"fable","stream":true,"instructions":"You are judging one planned coding-agent action.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"approve?"}]}]}
 EOF
 # g3 (id 14, fired after k2 to keep the id order): guardian prefix + budget-class bare fable + max_output_tokens=64 ->
-# the low upgrade runs with uncapped budget (enabled + budget_tokens 2048) and upstream max_tokens is lifted to 131072;
+# the upgrade runs with uncapped budget (enabled + budget_tokens 131071 = max_tokens - 1) and upstream max_tokens is lifted to 131072;
 # thinking blocks are stripped before returning to the client, whose response still echoes "max_output_tokens":64
 # with status "completed" (the upstream cap removal is invisible to the client).
 cat > "$OUT/g3.json" <<'EOF'
@@ -290,7 +290,7 @@ for n in e1 e2 e3 e4; do
   echo "anthropic $n -> HTTP $code"
 done
 # e5 (id 25): a genuine compaction request on smoke-effort (effort:max) — the top-level compactEffort=mid beats the
-# route pin: adaptive+max is rewritten to medium, not max, and only this row carries the compaction flag.
+# route pin: adaptive+max is rewritten verbatim to "mid", not max or medium, and only this row carries the compaction flag.
 cat > "$OUT/e5.json" <<'EOF'
 {"model":"smoke-effort","max_tokens":64,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"max"},"messages":[{"role":"user","content":"CRITICAL: Respond with TEXT ONLY. Do not call any tools. Your task is to create a detailed summary of the conversation so far."}]}
 EOF
@@ -330,13 +330,13 @@ echo "$g1up" | grep -q '"type":"adaptive"' && echo "$g1up" | grep -q '"effort":"
 k1up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=12&side=up")
 echo "$k1up" | grep -q '"type":"disabled"' || { echo "K1 OFF REWRITE MISSING"; clsok=0; }
 g2up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=11&side=up")
-echo "$g2up" | grep -q '"budget_tokens":2048' || { echo "G2 LOW UPGRADE MISSING (want enabled+2048)"; clsok=0; }
+echo "$g2up" | grep -q '"budget_tokens":131071' || { echo "G2 LOW UPGRADE MISSING (want enabled+budget_tokens=131071)"; clsok=0; }
 ! echo "$g2up" | grep -q 'output_config' || { echo "G2 UNEXPECTED output_config"; clsok=0; }
 k2up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=13&side=up")
 echo "$k2up" | grep -q '"type":"disabled"' && ! echo "$k2up" | grep -q 'budget_tokens' || { echo "K2 OFF REWRITE WRONG"; clsok=0; }
 g3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=14&side=up")
 ! echo "$g3up" | grep -q '"type":"disabled"' || { echo "G3 LOW UPGRADE SHOULD NOT STAY DISABLED"; clsok=0; }
-echo "$g3up" | grep -q '"budget_tokens":2048' || { echo "G3 LOW UPGRADE BUDGET 2048 MISSING (uncapped budget)"; clsok=0; }
+echo "$g3up" | grep -q '"budget_tokens":131071' || { echo "G3 UPGRADE BUDGET MISSING (uncapped budget 131071 = max_tokens-1)"; clsok=0; }
 echo "$g3up" | grep -q '"max_tokens":131072' || { echo "G3 UPSTREAM MAX_TOKENS MUST BE LIFTED TO 131072"; clsok=0; }
 k3up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=15&side=up")
 echo "$k3up" | grep -q '"type":"disabled"' || { echo "K3 THINKING LOST (pass-through must keep disabled)"; clsok=0; }
@@ -457,17 +457,17 @@ eno_eff=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"origModel":"smoke-noeff
 echo "effort model column fields: e1 think=max/from=high/to=max x$emodel, e2 think=on 2048 x$e2model, e4 think=high x$eno_eff (want 1/1/1)"
 [ "$emodel" = "1" ] && [ "$e2model" = "1" ] && [ "$eno_eff" = "1" ] || { echo "EFFORT MODEL COLUMN FIELDS WRONG"; efok=0; }
 # e5 (id 25): compactEffort=mid beats the route's effort:max on a genuine compaction request. The upstream body must
-# carry medium (neither max nor high), the row must carry compaction, origModel=smoke-effort with thinkFrom=max,
-# thinkTo=medium and think=medium (modelChainHtml renders two-tone smoke-effort[max->medium] on the model name, with no
-# override by the route [max]), and the compact [effort] log line appears exactly once.
+# carry literal mid verbatim (neither max nor medium nor high), the row must carry compaction, origModel=smoke-effort
+# with thinkFrom=max, thinkTo=mid and think=mid (modelChainHtml renders two-tone smoke-effort[max->mid] on the model
+# name, with no override by the route [max]), and the compact [effort] log line appears exactly once.
 e5up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=25&side=up")
-echo "$e5up" | grep -q '"effort":"medium"' && ! echo "$e5up" | grep -q '"effort":"max"' || { echo "E5 COMPACTEFFORT DID NOT BEAT ROUTE MAX"; efok=0; }
+echo "$e5up" | grep -q '"effort":"mid"' && ! echo "$e5up" | grep -q '"effort":"max"' && ! echo "$e5up" | grep -q '"effort":"medium"' || { echo "E5 COMPACTEFFORT DID NOT BEAT ROUTE MAX VERBATIM"; efok=0; }
 echo "$e5up" | grep -q '"max_tokens":131072' || { echo "E5 COMPACTEFFORT PIN MUST LIFT TINY MAX_TOKENS TO 131072"; efok=0; }
 e5row=$(sed 's/},{/}\n{/g' "$OUT/recent.json" | grep '"id":25,')
 echo "$e5row" | grep -q '"compaction":true' || { echo "E5 COMPACTION FLAG MISSING"; efok=0; }
-echo "$e5row" | grep -q '"origModel":"smoke-effort"' && echo "$e5row" | grep -q '"think":"medium"' || { echo "E5 COMPACTEFFORT MODEL TAG FIELDS MISSING"; efok=0; }
-echo "$e5row" | grep -q '"thinkFrom":"max"' && echo "$e5row" | grep -q '"thinkTo":"medium"' || { echo "E5 MODEL EFFORT PAIR WRONG (want max->medium)"; efok=0; }
-echo "$e5row" | grep -q '"think":"max"' && { echo "E5 ACTUAL THINK STILL MAX INSTEAD OF MEDIUM"; efok=0; }
+echo "$e5row" | grep -q '"origModel":"smoke-effort"' && echo "$e5row" | grep -q '"think":"mid"' || { echo "E5 COMPACTEFFORT MODEL TAG FIELDS MISSING"; efok=0; }
+echo "$e5row" | grep -q '"thinkFrom":"max"' && echo "$e5row" | grep -q '"thinkTo":"mid"' || { echo "E5 MODEL EFFORT PAIR WRONG (want max->mid)"; efok=0; }
+echo "$e5row" | grep -q '"think":"max"' && { echo "E5 ACTUAL THINK STILL MAX INSTEAD OF MID"; efok=0; }
 clog=$(grep -o 'compact adaptive thinking effort forced' "$OUT/data.json" | wc -l | tr -d ' ')
 echo "compact effort log lines: $clog (want 1)"
 [ "$clog" = "1" ] || { echo "E5 COMPACT EFFORT LOG LINE WRONG"; efok=0; }

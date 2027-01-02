@@ -452,10 +452,7 @@ pub fn force_adaptive_effort(body: &[u8], effort: &str) -> (Vec<u8>, String, boo
     if effort.is_empty() {
         return (body.to_vec(), String::new(), false);
     }
-    let wire = wire_effort(effort);
-    if !matches!(wire.as_str(), "low" | "medium" | "high" | "max") {
-        return (body.to_vec(), String::new(), false);
-    }
+    let wire = effort;
     if !contains_subslice(body, b"\"adaptive\"") {
         return (body.to_vec(), String::new(), false);
     }
@@ -478,17 +475,27 @@ pub fn force_adaptive_effort(body: &[u8], effort: &str) -> (Vec<u8>, String, boo
     if think_type != "adaptive" {
         return (body.to_vec(), String::new(), false);
     }
-    if !oc_val.is_empty() && effort_word_of(oc_val) == wire {
-        return (body.to_vec(), wire, false);
+    if !oc_val.is_empty() && effort_word_exact_of(oc_val) == wire {
+        return (body.to_vec(), wire.to_string(), false);
     }
     if parse_go_value(body).is_none() {
         return (body.to_vec(), String::new(), false);
     }
-    let raw_val = format!("{{\"effort\":\"{wire}\"}}");
+    let Ok(raw_eff) = serde_json::to_string(wire) else {
+        return (body.to_vec(), String::new(), false);
+    };
+    let raw_val = format!("{{\"effort\":{raw_eff}}}");
     let Some(nb) = set_top_level_json_value(body, "output_config", Some(raw_val.as_bytes())) else {
         return (body.to_vec(), String::new(), false);
     };
-    (nb, wire, true)
+    (nb, wire.to_string(), true)
+}
+
+fn effort_word_exact_of(v: &[u8]) -> String {
+    match struct_str_field(v, "effort") {
+        Ok(e) => e,
+        Err(()) => String::new(),
+    }
 }
 
 fn bump_classifier_rewrites(stats: &LiveStats, kind: ClassifierSource) {
@@ -519,6 +526,15 @@ pub fn maybe_rewrite_classifier(
     stats: &LiveStats,
     body: &[u8],
 ) -> (Vec<u8>, bool) {
+    maybe_rewrite_classifier_with_client_effort(cfg, stats, body, None)
+}
+
+pub fn maybe_rewrite_classifier_with_client_effort(
+    cfg: Option<&Config>,
+    stats: &LiveStats,
+    body: &[u8],
+    client_orig_effort: Option<&str>,
+) -> (Vec<u8>, bool) {
     let kind = detect_classifier(body);
     if kind == ClassifierSource::None {
         return (body.to_vec(), false);
@@ -530,9 +546,17 @@ pub fn maybe_rewrite_classifier(
     let Some(spans) = locate_top_fields(body) else {
         return (body.to_vec(), false);
     };
+    let client_asked_low = client_orig_effort
+        .map(|e| {
+            let e = e.trim().to_ascii_lowercase();
+            e == "low" || e == "minimal"
+        })
+        .unwrap_or(false);
+    let cur_not_off = !contains_subslice(body, b"\"reasoning_effort\":\"none\"");
     match classifier_thinking_shape(body, &spans).as_str() {
         "off" => return (body.to_vec(), false),
         "low" if mode == "low" => return (body.to_vec(), false),
+        _ if mode == "low" && client_asked_low && cur_not_off => return (body.to_vec(), false),
         _ => {}
     }
     let nb = apply_classifier_edits(body, &spans);
@@ -1221,6 +1245,156 @@ pub fn is_compaction_request(body: &[u8]) -> bool {
     false
 }
 
+fn responses_item_content_text(c: Option<&Value>) -> String {
+    match c {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => {
+            let mut out = Vec::new();
+            for p in parts {
+                if let Some(pm) = p.as_object() {
+                    let ty = pm.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    if ty == "text" || ty == "input_text" || ty == "output_text" || ty.is_empty() {
+                        if let Some(t) = pm.get("text").and_then(|v| v.as_str()) {
+                            out.push(t.to_string());
+                        }
+                    }
+                }
+            }
+            out.join("\n")
+        }
+        _ => String::new(),
+    }
+}
+
+fn responses_compaction_texts(body: &[u8]) -> Option<(String, String)> {
+    let v = parse_go_parse_or_none(body)?;
+    let Value::Object(m) = v else {
+        return None;
+    };
+    let input = m.get("input")?;
+    let mut sys_parts: Vec<String> = Vec::new();
+    if let Some(ins) = m.get("instructions").and_then(|v| v.as_str()) {
+        if !ins.trim().is_empty() {
+            sys_parts.push(ins.trim().to_string());
+        }
+    }
+    let mut last_user = String::new();
+    match input {
+        Value::String(s) => {
+            last_user = s.trim().to_string();
+        }
+        Value::Array(items) => {
+            for it in items {
+                let Some(o) = it.as_object() else {
+                    continue;
+                };
+                let role = o.get("role").and_then(|v| v.as_str()).unwrap_or("");
+                let ty = o.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if role.is_empty() && ty != "message" {
+                    continue;
+                }
+                if role == "system" || role == "developer" {
+                    let t = responses_item_content_text(o.get("content"));
+                    if !t.trim().is_empty() {
+                        sys_parts.push(t.trim().to_string());
+                    }
+                } else if role == "user" {
+                    last_user = responses_item_content_text_owned(o.get("content"))
+                        .trim()
+                        .to_string();
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some((sys_parts.join("\n\n"), last_user))
+}
+
+fn responses_item_content_text_owned(c: Option<&Value>) -> String {
+    responses_item_content_text(c)
+}
+
+fn parse_go_parse_or_none(body: &[u8]) -> Option<Value> {
+    parse_go_value(body)
+}
+
+pub fn is_compaction_request_for_body(body: &[u8]) -> bool {
+    if !contains_subslice(body, b"\"input\"") {
+        return is_compaction_request(body);
+    }
+    let Some((sys_text, last_user)) = responses_compaction_texts(body) else {
+        return is_compaction_request(body);
+    };
+    if sys_text.starts_with(COMPACTION_SIDE_CALL_SYSTEM)
+        && last_user.ends_with(COMPACTION_SIDE_CALL_CLOSE)
+    {
+        return true;
+    }
+    if last_user.is_empty() {
+        return false;
+    }
+    for marker in COMPACTION_MARKERS {
+        if last_user.starts_with(marker) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn inject_summary_into_responses_body(body: &[u8], instruction: &str) -> (Vec<u8>, bool) {
+    if instruction.is_empty() {
+        return (body.to_vec(), false);
+    }
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return (body.to_vec(), false);
+    };
+    let mut m = match v {
+        Value::Object(m) => m,
+        _ => return (body.to_vec(), false),
+    };
+    let suffix = format!("\n\n{instruction}");
+    match m.get_mut("input") {
+        Some(Value::String(s)) => {
+            s.push_str(&suffix);
+        }
+        Some(Value::Array(items)) => {
+            let mut done = false;
+            for it in items.iter_mut().rev() {
+                let Some(o) = it.as_object_mut() else {
+                    continue;
+                };
+                if o.get("role").and_then(|r| r.as_str()) != Some("user") {
+                    continue;
+                }
+                match o.get_mut("content") {
+                    Some(Value::String(cs)) => {
+                        cs.push_str(&suffix);
+                        done = true;
+                    }
+                    Some(Value::Array(parts)) => {
+                        parts.push(serde_json::json!({
+                            "type": "input_text",
+                            "text": suffix,
+                        }));
+                        done = true;
+                    }
+                    _ => {}
+                }
+                break;
+            }
+            if !done {
+                return (body.to_vec(), false);
+            }
+        }
+        _ => return (body.to_vec(), false),
+    }
+    let mut compact = Vec::new();
+    if serde_json::to_writer(&mut compact, &Value::Object(m)).is_err() {
+        return (body.to_vec(), false);
+    }
+    (compact, true)
+}
+
 pub fn is_title_refresh_request(body: &[u8]) -> bool {
     let first_prompt = contains_subslice(body, TITLE_FIRST_PROMPT_SYSTEM.as_bytes());
     let conversation = contains_subslice(body, TITLE_CONVERSATION_SYSTEM.as_bytes());
@@ -1698,6 +1872,14 @@ pub fn responses_reasoning_label(body: &[u8]) -> String {
 }
 
 pub fn set_responses_reasoning_effort_word_any(body: &[u8], wire: &str) -> (Vec<u8>, bool) {
+    set_responses_reasoning_effort_strip_sampling(body, wire, matches!(wire, "low" | "none"))
+}
+
+pub fn set_responses_reasoning_effort_strip_sampling(
+    body: &[u8],
+    wire: &str,
+    strip_sampling: bool,
+) -> (Vec<u8>, bool) {
     if wire.is_empty() {
         return (body.to_vec(), false);
     }
@@ -1706,14 +1888,16 @@ pub fn set_responses_reasoning_effort_word_any(body: &[u8], wire: &str) -> (Vec<
         Some(r) if r.starts_with(b"{") => r,
         _ => b"{}",
     };
-    let raw_eff = format!("\"{wire}\"");
+    let Ok(raw_eff) = serde_json::to_string(wire) else {
+        return (body.to_vec(), false);
+    };
     let Some(nr) = set_top_level_json_value(base_r, "effort", Some(raw_eff.as_bytes())) else {
         return (body.to_vec(), false);
     };
     let Some(mut nb) = set_top_level_json_value(body, "reasoning", Some(&nr)) else {
         return (body.to_vec(), false);
     };
-    if matches!(wire, "low" | "none") {
+    if strip_sampling {
         if let Some(b2) = set_top_level_json_value(&nb, "temperature", None) {
             nb = b2;
         }
@@ -1737,23 +1921,27 @@ pub fn search_thinking_level_to_responses_effort(level: &str) -> &'static str {
 }
 
 pub fn force_responses_reasoning_effort(body: &[u8], effort: &str) -> (Vec<u8>, String, bool) {
-    let wire = responses_reasoning_effort_word(effort);
-    if wire.is_empty() {
+    if effort.is_empty() {
         return (body.to_vec(), String::new(), false);
     }
+    let wire = effort;
     let cur_r = top_reasoning_value(body);
-    let cur_effort = cur_r.map(reasoning_effort_of).unwrap_or_default();
+    let cur_effort = cur_r
+        .and_then(|r| struct_str_field(r, "effort").ok())
+        .unwrap_or_default();
     if matches!(cur_effort.as_str(), "none" | "off" | "disabled") {
         return (body.to_vec(), String::new(), false);
     }
     if cur_effort == wire {
-        return (body.to_vec(), wire, false);
+        return (body.to_vec(), wire.to_string(), false);
     }
     let base_r: &[u8] = match cur_r {
         Some(r) if r.starts_with(b"{") => r,
         _ => b"{}",
     };
-    let raw_eff = format!("\"{wire}\"");
+    let Ok(raw_eff) = serde_json::to_string(wire) else {
+        return (body.to_vec(), String::new(), false);
+    };
     let Some(nr) = set_top_level_json_value(base_r, "effort", Some(raw_eff.as_bytes())) else {
         return (body.to_vec(), String::new(), false);
     };
@@ -1761,7 +1949,7 @@ pub fn force_responses_reasoning_effort(body: &[u8], effort: &str) -> (Vec<u8>, 
         return (body.to_vec(), String::new(), false);
     };
     let changed = nb != body;
-    (nb, wire, changed)
+    (nb, wire.to_string(), changed)
 }
 
 fn has_top_field(obj: &[u8], key: &str) -> bool {
@@ -1780,6 +1968,24 @@ pub fn next_responses_reasoning_fallback(
     status: u16,
     stage: &mut u8,
 ) -> Option<(Vec<u8>, String)> {
+    next_responses_reasoning_fallback_mode(body, orig_reasoning, head, status, false, stage)
+}
+
+/// Bounded monotonic ladder for HTTP 400s blaming `reasoning`/`effort` on native Responses.
+/// Advances `stage` past inapplicable steps in the same call and never returns the unchanged
+/// body. When `pin_active` is false (client-owned reasoning): stages 0..5 are
+/// revert-original -> drop summary -> step xhigh/minimal -> drop effort -> remove reasoning.
+/// When `pin_active` is true (route `effort` / `compactEffort` forced `reasoning`): an
+/// unsupported top level steps down progressively `xhigh` -> `high` -> `medium` -> `low`
+/// BEFORE reverting to client original, so a first 400 never silently drops the route pin.
+pub fn next_responses_reasoning_fallback_mode(
+    body: &[u8],
+    orig_reasoning: Option<&[u8]>,
+    head: &[u8],
+    status: u16,
+    pin_active: bool,
+    stage: &mut u8,
+) -> Option<(Vec<u8>, String)> {
     if status != 400 {
         return None;
     }
@@ -1788,13 +1994,100 @@ pub fn next_responses_reasoning_fallback(
         return None;
     }
     let orig_r = orig_reasoning.map(trim_go_bytes).filter(|r| *r != b"null");
-    while *stage < 5 {
+
+    if !pin_active {
+        while *stage < 5 {
+            let cur_stage = *stage;
+            *stage += 1;
+            let cur_r = top_reasoning_value(body);
+            let candidate: Option<(Vec<u8>, String)> = match cur_stage {
+                0 => {
+                    let differs = match (cur_r, orig_r) {
+                        (None, None) => false,
+                        (Some(a), Some(b)) => {
+                            a != b
+                                || serde_json::from_slice::<Value>(a).ok()
+                                    != serde_json::from_slice::<Value>(b).ok()
+                        }
+                        _ => true,
+                    };
+                    if differs {
+                        set_top_level_json_value(body, "reasoning", orig_r).map(|nb| {
+                            (
+                                nb,
+                                "reverted reasoning override to client original".to_string(),
+                            )
+                        })
+                    } else {
+                        None
+                    }
+                }
+                1 => {
+                    let r = cur_r.filter(|r| has_top_field(r, "summary"));
+                    r.and_then(|r| set_top_level_json_value(r, "summary", None))
+                        .and_then(|nr| set_top_level_json_value(body, "reasoning", Some(&nr)))
+                        .map(|nb| (nb, "dropped reasoning.summary".to_string()))
+                }
+                2 => {
+                    let eff = cur_r.map(reasoning_effort_of).unwrap_or_default();
+                    let target = match eff.as_str() {
+                        "xhigh" | "max" | "ultra" => Some("high"),
+                        "minimal" => Some("low"),
+                        _ => None,
+                    };
+                    match (cur_r, target) {
+                        (Some(r), Some(t)) => {
+                            let raw_eff = format!("\"{t}\"");
+                            set_top_level_json_value(r, "effort", Some(raw_eff.as_bytes()))
+                                .and_then(|nr| {
+                                    set_top_level_json_value(body, "reasoning", Some(&nr))
+                                })
+                                .map(|nb| (nb, format!("stepped reasoning.effort down to {t}")))
+                        }
+                        _ => None,
+                    }
+                }
+                3 => drop_reasoning_effort_step(body, cur_r),
+                _ => {
+                    if has_top_field(body, "reasoning") {
+                        set_top_level_json_value(body, "reasoning", None)
+                            .map(|nb| (nb, "removed reasoning parameter".to_string()))
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some((nb, label)) = candidate {
+                if nb != body {
+                    return Some((nb, label));
+                }
+            }
+        }
+        return None;
+    }
+
+    // Pin-active ladder: stage 0 revert only if client asked thinking off; stages 1..=4
+    // step xhigh -> high -> medium -> low (stage 1 steps xhigh, 2 steps high, 3 steps medium);
+    // stage 4 drops summary; stage 5 reverts to original; 6 drops effort; 7 removes reasoning.
+    let orig_eff = orig_r.map(reasoning_effort_of).unwrap_or_default();
+    let orig_is_off = matches!(orig_eff.as_str(), "none" | "off" | "disabled");
+    while *stage < 8 {
         let cur_stage = *stage;
         *stage += 1;
         let cur_r = top_reasoning_value(body);
+        let cur_eff = cur_r.map(reasoning_effort_of).unwrap_or_default();
         let candidate: Option<(Vec<u8>, String)> = match cur_stage {
-            0 => {
-                if cur_r != orig_r {
+            0 if orig_is_off => {
+                let d = match (cur_r, orig_r) {
+                    (None, None) => false,
+                    (Some(a), Some(b)) => {
+                        a != b
+                            || serde_json::from_slice::<Value>(a).ok()
+                                != serde_json::from_slice::<Value>(b).ok()
+                    }
+                    _ => true,
+                };
+                if d {
                     set_top_level_json_value(body, "reasoning", orig_r).map(|nb| {
                         (
                             nb,
@@ -1805,44 +2098,54 @@ pub fn next_responses_reasoning_fallback(
                     None
                 }
             }
+            0 => None,
             1 => {
+                let target = match cur_eff.as_str() {
+                    "xhigh" | "max" | "ultra" => Some("high"),
+                    _ => None,
+                };
+                effort_step_bytes(body, cur_r, target, "stepped reasoning.effort down to ")
+            }
+            2 => {
+                let target = if cur_eff == "high" {
+                    Some("medium")
+                } else {
+                    None
+                };
+                effort_step_bytes(body, cur_r, target, "stepped reasoning.effort down to ")
+            }
+            3 => {
+                let target = if cur_eff == "medium" {
+                    Some("low")
+                } else {
+                    None
+                };
+                effort_step_bytes(body, cur_r, target, "stepped reasoning.effort down to ")
+            }
+            4 => {
                 let r = cur_r.filter(|r| has_top_field(r, "summary"));
                 r.and_then(|r| set_top_level_json_value(r, "summary", None))
                     .and_then(|nr| set_top_level_json_value(body, "reasoning", Some(&nr)))
                     .map(|nb| (nb, "dropped reasoning.summary".to_string()))
             }
-            2 => {
-                let eff = cur_r.map(reasoning_effort_of).unwrap_or_default();
-                let target = match eff.as_str() {
-                    "xhigh" | "max" | "ultra" => Some("high"),
-                    "minimal" => Some("low"),
-                    _ => None,
+            5 => {
+                let differs = match (cur_r, orig_r) {
+                    (None, None) => false,
+                    (Some(a), Some(b)) => a != b,
+                    _ => true,
                 };
-                match (cur_r, target) {
-                    (Some(r), Some(t)) => {
-                        let raw_eff = format!("\"{t}\"");
-                        set_top_level_json_value(r, "effort", Some(raw_eff.as_bytes()))
-                            .and_then(|nr| set_top_level_json_value(body, "reasoning", Some(&nr)))
-                            .map(|nb| (nb, format!("stepped reasoning.effort down to {t}")))
-                    }
-                    _ => None,
+                if differs {
+                    set_top_level_json_value(body, "reasoning", orig_r).map(|nb| {
+                        (
+                            nb,
+                            "reverted reasoning override to client original".to_string(),
+                        )
+                    })
+                } else {
+                    None
                 }
             }
-            3 => {
-                let r = cur_r.filter(|r| has_top_field(r, "effort"));
-                r.and_then(|r| set_top_level_json_value(r, "effort", None))
-                    .and_then(|nr| {
-                        let empty_obj = locate_top_fields(&nr)
-                            .map(|spans| spans.is_empty())
-                            .unwrap_or(true);
-                        if empty_obj {
-                            set_top_level_json_value(body, "reasoning", None)
-                        } else {
-                            set_top_level_json_value(body, "reasoning", Some(&nr))
-                        }
-                    })
-                    .map(|nb| (nb, "dropped reasoning.effort".to_string()))
-            }
+            6 => drop_reasoning_effort_step(body, cur_r),
             _ => {
                 if has_top_field(body, "reasoning") {
                     set_top_level_json_value(body, "reasoning", None)
@@ -1859,6 +2162,40 @@ pub fn next_responses_reasoning_fallback(
         }
     }
     None
+}
+
+fn effort_step_bytes(
+    body: &[u8],
+    cur_r: Option<&[u8]>,
+    target: Option<&str>,
+    label_prefix: &str,
+) -> Option<(Vec<u8>, String)> {
+    let t = target?;
+    let r = cur_r.unwrap_or(b"{}");
+    let raw_eff = format!("\"{t}\"");
+    let nb = set_top_level_json_value(r, "effort", Some(raw_eff.as_bytes()))
+        .and_then(|nr| set_top_level_json_value(body, "reasoning", Some(&nr)))?;
+    if nb == body {
+        return None;
+    }
+    Some((nb, format!("{label_prefix}{t}")))
+}
+
+fn drop_reasoning_effort_step(body: &[u8], cur_r: Option<&[u8]>) -> Option<(Vec<u8>, String)> {
+    let r = cur_r.filter(|r| has_top_field(r, "effort"))?;
+    let nr = set_top_level_json_value(r, "effort", None)?;
+    let empty_obj = locate_top_fields(&nr)
+        .map(|spans| spans.is_empty())
+        .unwrap_or(true);
+    let nb = if empty_obj {
+        set_top_level_json_value(body, "reasoning", None)?
+    } else {
+        set_top_level_json_value(body, "reasoning", Some(&nr))?
+    };
+    if nb == body {
+        return None;
+    }
+    Some((nb, "dropped reasoning.effort".to_string()))
 }
 
 fn parse_clean_json_int(raw: &[u8]) -> Option<i64> {
@@ -2037,46 +2374,71 @@ pub fn next_anthropic_max_tokens_fallback(
     ))
 }
 
-pub fn reconcile_thinking_budget_with_max_tokens(body: &[u8], max_tokens: i64) -> Vec<u8> {
+/// On proxy-generated enabled-budget Anthropic bodies (`set_budget_tokens_to_max`), sets every
+/// enabled `thinking.budget_tokens` to the theoretical maximum `max(max_tokens - 1, 1024)`.
+/// Without `set_to_max` (direct native passthrough where the client supplied its own budget),
+/// only lowers `budget_tokens` when it would violate `budget_tokens <= max_tokens - 1`.
+pub fn reconcile_thinking_budget_with_max_tokens_mode(
+    body: &[u8],
+    max_tokens: i64,
+    set_to_max: bool,
+) -> Vec<u8> {
     if max_tokens <= 1024 {
         return body.to_vec();
     }
-    let max_allowed = max_tokens - 1;
+    let max_allowed = if set_to_max {
+        (max_tokens - 1).max(1024)
+    } else {
+        max_tokens - 1
+    };
     let Some(spans) = locate_top_fields(body) else {
         return body.to_vec();
     };
-    for s in &spans {
+    let mut out = body.to_vec();
+    for s in spans.iter().rev() {
         if s.name != "thinking" {
             continue;
         }
-        let raw = &body[s.val_start..s.val_end];
+        let raw = &out[s.val_start..s.val_end];
         if struct_str_field(raw, "type").ok().as_deref() != Some("enabled") {
             continue;
         }
         let Ok(bt) = struct_i64_field(raw, "budget_tokens") else {
             continue;
         };
-        if bt <= max_allowed {
+        if !set_to_max && bt <= max_allowed {
+            continue;
+        }
+        if bt == max_allowed {
             continue;
         }
         let Some(inner_spans) = locate_top_fields(raw) else {
-            return body.to_vec();
+            return out;
         };
-        for ins in &inner_spans {
+        let mut replaced = false;
+        for ins in inner_spans.iter().rev() {
             if ins.name == "budget_tokens" {
                 let start = s.val_start + ins.val_start;
                 let end = s.val_start + ins.val_end;
-                if end <= body.len() && start < end {
-                    let mut out = Vec::with_capacity(body.len());
-                    out.extend_from_slice(&body[..start]);
-                    out.extend_from_slice(max_allowed.to_string().as_bytes());
-                    out.extend_from_slice(&body[end..]);
-                    return out;
+                if end <= out.len() && start < end {
+                    out.splice(
+                        start..end,
+                        max_allowed.to_string().as_bytes().iter().copied(),
+                    );
+                    replaced = true;
                 }
+                break;
             }
         }
+        if !replaced {
+            return body.to_vec();
+        }
     }
-    body.to_vec()
+    out
+}
+
+pub fn reconcile_thinking_budget_with_max_tokens(body: &[u8], max_tokens: i64) -> Vec<u8> {
+    reconcile_thinking_budget_with_max_tokens_mode(body, max_tokens, false)
 }
 
 pub fn top_thinking_budget_tokens(body: &[u8]) -> Option<i64> {

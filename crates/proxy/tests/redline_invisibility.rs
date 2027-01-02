@@ -450,8 +450,8 @@ async fn redline_responses_raw_reasoning_conditional_echo_and_model_writeback() 
     let up_req: Value = serde_json::from_slice(&up_bodies[0]).unwrap();
     assert_eq!(
         up_req["reasoning"]["effort"],
-        json!("xhigh"),
-        "upstream must still receive pinned xhigh effort"
+        json!("max"),
+        "upstream must receive pinned max effort verbatim"
     );
 
     // Non-stream JSON passthrough on responses-raw: model and reasoning both client-original.
@@ -497,7 +497,7 @@ async fn redline_responses_raw_reasoning_conditional_echo_and_model_writeback() 
     );
     assert_eq!(vj["reasoning"]["summary"], json!("concise"));
 
-    // Pin creates upstream reasoning when client sent none: downstream must NOT see fabricated reasoning.
+    // Client omitted reasoning so pin does not rewrite; upstream response reasoning passes through verbatim.
     let rj_none = post_json_to_server(
         &srv_j,
         "/v1/responses",
@@ -507,8 +507,7 @@ async fn redline_responses_raw_reasoning_conditional_echo_and_model_writeback() 
     assert_eq!(rj_none.status, 200, "{}", rj_none.text());
     let vj_none: Value = serde_json::from_str(&rj_none.text()).unwrap();
     assert_eq!(vj_none["model"], json!("client-resp"));
-    assert!(vj_none.get("reasoning").is_none(), "client sent no reasoning so downstream reasoning must be removed when our pin fabricated it: {vj_none}");
-
+    assert_eq!(vj_none["reasoning"]["effort"], json!("xhigh"), "when client omitted reasoning and upstream request reasoning was not rewritten, upstream reasoning passes through verbatim: {vj_none}");
     // No pin: upstream request reasoning untouched -> response.reasoning passes through upstream-verbatim.
     let mock_np = spawn_sync_upstream(|_req| {
         MockResp::sse(

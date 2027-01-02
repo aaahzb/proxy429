@@ -456,6 +456,7 @@ pub(crate) async fn serve_responses_with_core(
         meta.translated = TranslatedKind::ResponsesRaw;
         meta.conv_id = conv_id.clone();
         meta.think = think.clone();
+        meta.client_think_effort = crate::responses::responses_think_effort_raw(&body);
         meta.ctrl = None;
         meta.req_down = None;
         meta.n2l = N2LMode::None;
@@ -565,6 +566,7 @@ pub(crate) async fn serve_responses_with_core(
     meta.translated = TranslatedKind::Responses;
     meta.conv_id = conv_id;
     meta.think = String::new();
+    meta.client_think_effort = crate::responses::responses_think_effort_raw(&body);
     meta.n2l = n2l;
     meta.req_down = Some(req.body.clone());
     meta.search_replay = Some(replay);

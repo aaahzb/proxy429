@@ -1607,20 +1607,20 @@ async fn test_classifier_low_off_then_upgrade() {
     );
     assert_stripped_nonstream_json("adaptive low", &resp_body);
 
-    // "budget model: upgraded to enabled 2048 and stripped"
+    // "budget model: upgraded to enabled max_tokens-1 and stripped"
     let (up, resp_body, _) = run_classifier_low_case(
         r#"{"model":"x","system":"You are a security monitor.","thinking":{"type":"enabled","budget_tokens":8192},"max_tokens":4096,"messages":[{"role":"user","content":"hi"}]}"#,
     )
     .await;
     assert_eq!(
         up["thinking"]["type"], "enabled",
-        "upstream thinking={} want enabled/2048",
+        "upstream thinking={} want enabled/131071",
         up["thinking"]
     );
     assert_eq!(
         p429_jsonutil::to_int64(&up["thinking"]["budget_tokens"]),
-        2048,
-        "upstream thinking={} want enabled/2048",
+        131071,
+        "upstream thinking={} want enabled/131071",
         up["thinking"]
     );
     assert!(
@@ -1641,8 +1641,8 @@ async fn test_classifier_low_off_then_upgrade() {
     );
     assert_eq!(
         p429_jsonutil::to_int64(&up["thinking"]["budget_tokens"]),
-        2048,
-        "upstream budget_tokens want 2048 (not halved by tiny ceiling): {}",
+        131071,
+        "upstream budget_tokens want 131071 (not halved by tiny ceiling): {}",
         up["thinking"]
     );
     assert_eq!(
@@ -1674,8 +1674,8 @@ async fn test_classifier_low_off_then_upgrade() {
     );
     assert_eq!(
         p429_jsonutil::to_int64(&up["thinking"]["budget_tokens"]),
-        2048,
-        "upstream thinking={} want enabled/2048",
+        131071,
+        "upstream thinking={} want enabled/131071",
         up["thinking"]
     );
     assert_eq!(

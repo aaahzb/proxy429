@@ -457,7 +457,7 @@ fn responses_to_anthropic_triple_cutoff_inner(
     let history_valid = trailing_turn_supports_thinking(&msgs);
     let mut thinking_enabled = false;
     let mut budget = if uncap_max_tokens && effort_to_thinking_budget(&effort) > 0 {
-        uncapped_budget_for_effort(&effort, max_tokens)
+        uncapped_budget_for_effort(max_tokens)
     } else {
         effort_to_thinking_budget(&effort)
     };
@@ -621,10 +621,7 @@ fn upgrade_none_to_low(
         return true;
     }
     let (b, ok) = if uncap {
-        let mut b = effort_to_thinking_budget("low");
-        if max_tokens > 0 && b >= max_tokens {
-            b = max_tokens - 1;
-        }
+        let b = uncapped_budget_for_effort(max_tokens);
         (b, b >= LOW_BUDGET_FLOOR)
     } else {
         low_thinking_budget(max_tokens)
@@ -637,19 +634,9 @@ fn upgrade_none_to_low(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
-fn uncapped_budget_for_effort(effort: &str, max_tokens: i64) -> i64 {
-    let low_base = effort_to_thinking_budget("low");
-    let req = effort_to_thinking_budget(effort);
-    let mut b = if req == low_base || req <= 0 {
-        low_base
-    } else {
-        max_tokens - 1
-    };
-    if max_tokens > 0 && b >= max_tokens {
-        b = max_tokens - 1;
-    }
-    b
+fn uncapped_budget_for_effort(max_tokens: i64) -> i64 {
+    let target = max_tokens.max(UNCAPPED_MAX_TOKENS_TARGET);
+    target - 1
 }
 
 fn try_requested_thinking(
@@ -674,7 +661,7 @@ fn try_requested_thinking(
         return true;
     }
     if uncap {
-        let b = uncapped_budget_for_effort(effort, max_tokens);
+        let b = uncapped_budget_for_effort(max_tokens);
         if b < LOW_BUDGET_FLOOR {
             return false;
         }
@@ -1544,6 +1531,13 @@ pub fn responses_reasoning_echo(body: &Map<String, Value>) -> Option<Map<String,
     } else {
         Some(echo)
     }
+}
+
+pub fn responses_think_effort_raw(body: &Map<String, Value>) -> String {
+    let Some(rm) = body.get("reasoning").and_then(|v| v.as_object()) else {
+        return String::new();
+    };
+    obj_str(Some(rm), "effort").trim().to_lowercase()
 }
 
 pub fn responses_think_mode(body: &Map<String, Value>) -> String {

@@ -63,12 +63,13 @@ pub use responses::{
     encode_search_envelope, encode_search_envelope_at, encode_thinking_envelope,
     hold_search_query_echo_text, hold_search_query_echo_text as hold_search_echo,
     match_search_triple_for_request, new_search_triple, normalize_thinking_model_name,
-    reasoning_explicitly_disabled, responses_has_web_search, responses_think_mode,
-    responses_to_anthropic, responses_to_anthropic_triple, responses_to_anthropic_triple_uncapped,
-    responses_to_anthropic_triple_uncapped_cutoff, responses_tools, strip_kimi_search_preamble,
-    strip_kimi_search_preamble as strip_kimi_preamble, strip_search_blocks_in_body,
-    strip_search_query_echo, strip_search_query_echo as strip_search_echo,
-    thinking_cannot_be_disabled, uses_adaptive_thinking, UNCAPPED_MAX_TOKENS_TARGET,
+    reasoning_explicitly_disabled, responses_has_web_search, responses_think_effort_raw,
+    responses_think_mode, responses_to_anthropic, responses_to_anthropic_triple,
+    responses_to_anthropic_triple_uncapped, responses_to_anthropic_triple_uncapped_cutoff,
+    responses_tools, strip_kimi_search_preamble, strip_kimi_search_preamble as strip_kimi_preamble,
+    strip_search_blocks_in_body, strip_search_query_echo,
+    strip_search_query_echo as strip_search_echo, thinking_cannot_be_disabled,
+    uses_adaptive_thinking, UNCAPPED_MAX_TOKENS_TARGET,
 };
 
 pub use chat::chat_to_responses;
@@ -76,16 +77,21 @@ pub use chat_stream::{AnthToChatStream, ChatTranslatingWriter};
 pub use dsml::{dsml_event_json, split_dsml_text, DsmlCall, DsmlEvent, DsmlEventKind, DsmlScanner};
 pub use native_gate::{
     client_reasoning_is_explicitly_off, input_has_proxy_minted_envelopes,
-    should_prefer_native_responses,
+    responses_history_supports_thinking, should_prefer_native_responses,
 };
 pub use native_strip::{strip_reasoning_in_responses_json, ResponsesReasoningStripper};
 pub use off2low::{
     low_thinking_budget, maybe_upgrade_off_to_low, maybe_upgrade_off_to_low_uncapped,
     ThinkingStripper,
 };
+pub use responses::MID_CONVERSATION_SYSTEM_NOTE;
 pub use responses::{
     build_responses_usage, build_responses_usage_with_strip, encode_search_envelope_with_ts,
     predict_search_triple,
+};
+pub use responses::{
+    demote_mid_conversation_system as demote_mid_conversation_developer_responses,
+    strip_search_query_echo as strip_search_query_echo_lines,
 };
 pub use responses_stream::{AnthToRespStream, Mode, TranslatingWriter};
 pub use search_endpoint::alpha_time_at_now;

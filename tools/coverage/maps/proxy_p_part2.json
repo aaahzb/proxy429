@@ -43,7 +43,7 @@
       "TestForceAdaptiveEffort/unknown_level_never_touches_the_body": "route_effort::test_force_adaptive_effort_unknown_level_never_touches_the_body"
     },
     "status": "verified",
-    "notes": "Golden suite golden_proxy_body_analysis also covers force_adaptive_high."
+    "notes": "Verbatim effort pin contract: force_adaptive_effort writes the configured effort string unchanged into output_config.effort (mid stays mid, abc stays abc, safely JSON-escaped). Legacy Go subtest IDs mid_target_equals_a_medium_body / mid_target_is_written_upstream_as_medium / unknown_level_never_touches_the_body are retained and assert the strict verbatim string behavior."
   },
   "internal/proxy::TestGrokCompactionBadgeResponsesLane": {
     "rust_tests": [

@@ -189,8 +189,8 @@ async fn test_none2low_fallback_retry() {
     let captured = bodies.lock().clone();
     let first = &captured[0];
     assert!(
-        thinking_type(first) == "enabled" && thinking_budget(first) == 2048,
-        "首请求 thinking={:?}, want enabled/2048",
+        thinking_type(first) == "enabled" && thinking_budget(first) == 131071,
+        "首请求 thinking={:?}, want enabled/131071",
         first.get("thinking")
     );
 
@@ -393,8 +393,8 @@ async fn test_none2low_all_also_translates() {
     let captured = bodies.lock().clone();
     let got_body = &captured[0];
     assert!(
-        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 2048,
-        "convertOff2Low:\"all\" 在翻译口也应升级: thinking={:?}, want enabled/2048",
+        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 131071,
+        "convertOff2Low:\"all\" 在翻译口也应升级: thinking={:?}, want enabled/131071",
         got_body.get("thinking")
     );
 }
@@ -438,8 +438,8 @@ async fn test_none2low_fast_route_flag() {
     let captured = bodies.lock().clone();
     let got_body = &captured[0];
     assert!(
-        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 2048,
-        "fast_route 自带 convertOff2Low 应升级: thinking={:?}, want enabled/2048",
+        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 131071,
+        "fast_route 自带 convertOff2Low 应升级: thinking={:?}, want enabled/131071",
         got_body.get("thinking")
     );
 }

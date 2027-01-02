@@ -696,40 +696,57 @@ fn test_program_settings_round_trip() {
 
 #[test]
 fn test_validate_route_effort_enum() {
-    for ok in ["", "low", "mid", "high", "max"] {
+    for ok in [
+        "",
+        "low",
+        "mid",
+        "high",
+        "max",
+        "medium",
+        "off",
+        "MAX",
+        "abc",
+        "ultra_custom",
+    ] {
         let body = format!(
             r#"{{"upstream":"http://u","routes":[{{"pattern":"x","url":"http://r","effort":"{ok}"}}]}}"#
         );
-        assert!(
-            parse_config(body.as_bytes()).is_ok(),
-            "effort={ok:?} should load"
-        );
+        let (c, _) = parse_config(body.as_bytes())
+            .unwrap_or_else(|e| panic!("effort={ok:?} must load verbatim, got {e}"));
+        assert_eq!(c.routes[0].effort, ok, "effort must be preserved verbatim");
     }
-    let body =
-        r#"{"upstream":"http://u","routes":[{"pattern":"x","url":"http://r","effort":"bogus"}]}"#;
-    let err = parse_config(body.as_bytes()).unwrap_err().to_string();
-    assert!(
-        err.contains("effort") && err.contains(r#"pattern "x""#),
-        "got: {err}"
-    );
+    for non_str in [
+        r#"{"upstream":"http://u","routes":[{"pattern":"x","url":"http://r","effort":123}]}"#,
+        r#"{"upstream":"http://u","routes":[{"pattern":"x","url":"http://r","effort":true}]}"#,
+    ] {
+        assert!(parse_config(non_str.as_bytes()).is_err());
+    }
 }
 
 #[test]
 fn test_validate_compact_effort_enum() {
-    for ok in ["", "low", "mid", "high", "max"] {
+    for ok in [
+        "",
+        "low",
+        "mid",
+        "high",
+        "max",
+        "medium",
+        "off",
+        "MAX",
+        "abc",
+        "ultra_custom",
+    ] {
         let body = format!(r#"{{"upstream":"http://u","compactEffort":"{ok}"}}"#);
-        assert!(
-            parse_config(body.as_bytes()).is_ok(),
-            "compactEffort={ok:?} should load"
+        let (c, _) = parse_config(body.as_bytes())
+            .unwrap_or_else(|e| panic!("compactEffort={ok:?} must load verbatim, got {e}"));
+        assert_eq!(
+            c.compact_effort, ok,
+            "compactEffort must be preserved verbatim"
         );
     }
-    for bad in ["medium", "off", "MAX", "bogus"] {
-        let body = format!(r#"{{"upstream":"http://u","compactEffort":"{bad}"}}"#);
-        let err = parse_config(body.as_bytes()).unwrap_err().to_string();
-        assert!(
-            err.contains("compactEffort"),
-            "compactEffort={bad:?} error: {err}"
-        );
+    for non_str in [r#"{"compactEffort":123}"#, r#"{"compactEffort":["low"]}"#] {
+        assert!(parse_config(non_str.as_bytes()).is_err());
     }
 }
 
@@ -2490,11 +2507,13 @@ fn extra_removed_keys_warnings_and_enum_validations() {
     assert!(config_key_notice_en("translateNone2Low").contains("inert"));
     assert!(!removed_key_warning_en("unknown_key").contains("inert"));
 
-    // Route and fallback enum checks and defaults.
-    for bad in ["medium", "off", "MAX"] {
-        let body = format!(r#"{{"routes":[{{"pattern":"a","effort":"{bad}"}}]}}"#);
-        assert!(parse_config(body.as_bytes()).is_err());
+    // Route effort pin accepts any string verbatim; non-string types still fail.
+    for ok in ["medium", "off", "MIN", "MAX", "mid", "abc"] {
+        let body = format!(r#"{{"routes":[{{"pattern":"a","effort":"{ok}"}}]}}"#);
+        let (c, _) = parse_config(body.as_bytes()).unwrap();
+        assert_eq!(c.routes[0].effort, ok);
     }
+    assert!(parse_config(br#"{"routes":[{"pattern":"a","effort":7}]}"#).is_err());
     for bad in [
         r#"{"fast_route":{"convertOff2Low":"off"}}"#,
         r#"{"search_fallback":{"thinking":"turbo"}}"#,

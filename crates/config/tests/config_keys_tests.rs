@@ -897,12 +897,13 @@ fn config_key_compactEffort() {
                 "compactEffort always serialized"
             );
             assert!(vo.get("compact_effort").is_none());
-            for ok in ["", "low", "mid", "high", "max"] {
-                assert!(pj_opt(jv("compactEffort", json!(ok))).is_ok());
+            for ok in [
+                "", "low", "mid", "high", "max", "medium", "off", "MAX", "abc",
+            ] {
+                let c = pj_opt(jv("compactEffort", json!(ok))).unwrap();
+                assert_eq!(c.compact_effort, ok);
             }
-            for bad in ["medium", "off", "MAX"] {
-                assert!(pj_opt(jv("compactEffort", json!(bad))).is_err());
-            }
+            assert!(pj_opt(jv("compactEffort", json!(42))).is_err());
         },
     };
     assert_eq!(spec.key, "compactEffort");
@@ -1054,12 +1055,13 @@ fn config_key_effort() {
     let c_owned = pj((spec.doc)());
     let c: &Config = &c_owned;
     let _ = c;
-    for ok in ["", "low", "mid", "high", "max"] {
-        assert!(pj_opt(json!({"routes": [{"effort": ok}]})).is_ok());
+    for ok in [
+        "", "low", "mid", "high", "max", "medium", "off", "MAX", "abc",
+    ] {
+        let c = pj_opt(json!({"routes": [{"effort": ok}]})).unwrap();
+        assert_eq!(c.routes[0].effort, ok);
     }
-    for bad in ["medium", "off", "MAX"] {
-        assert!(pj_opt(json!({"routes": [{"effort": bad}]})).is_err());
-    }
+    assert!(pj_opt(json!({"routes": [{"effort": 1}]})).is_err());
     verify_key_case(&spec);
 }
 

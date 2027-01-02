@@ -3,6 +3,7 @@
 pub mod forward;
 pub mod handler;
 pub mod main_state;
+pub mod native_effort;
 pub mod request;
 pub mod search_guard;
 pub mod tray;
@@ -44,11 +45,13 @@ pub use request::{
     extract_model, extract_think_mode, final_user_message_content, first_system_item_text,
     force_adaptive_effort, force_responses_reasoning_effort, force_stream_true, get_bool_field,
     get_string_field, has_image, has_search_subagent_marker, has_web_search, inject_after_marker,
-    is_compaction_request, is_deepseek_harness_ua, is_fast_request, is_fast_request_req,
-    is_legacy_title_refresh_request, is_standalone_search_request, is_title_refresh_request,
-    last_user_message_text, lift_anthropic_max_tokens_target, locate_model, locate_response_model,
-    maybe_rewrite_classifier, message_text, next_anthropic_max_tokens_fallback,
-    next_responses_reasoning_fallback, remove_speed_field, replace_model_value,
+    inject_summary_into_responses_body, is_compaction_request, is_compaction_request_for_body,
+    is_deepseek_harness_ua, is_fast_request, is_fast_request_req, is_legacy_title_refresh_request,
+    is_standalone_search_request, is_title_refresh_request, last_user_message_text,
+    lift_anthropic_max_tokens_target, locate_model, locate_response_model,
+    maybe_rewrite_classifier, maybe_rewrite_classifier_with_client_effort, message_text,
+    next_anthropic_max_tokens_fallback, next_responses_reasoning_fallback,
+    next_responses_reasoning_fallback_mode, remove_speed_field, replace_model_value,
     replace_request_model_value, responses_api_path, responses_reasoning_effort_word,
     responses_reasoning_label, restore_reasoning_in_json_object, restore_reasoning_in_sse_line,
     restore_title_tools, restore_title_tools_rec, rewrite_nonstream_response_model,

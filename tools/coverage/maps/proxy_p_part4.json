@@ -101,7 +101,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": ""
+    "notes": "Updated expectation: compactEffort mid is sent upstream verbatim as effort=mid (no translation to medium) and shown as [mid] in the model column. Subtest/function name retained for mapping stability."
   },
   "internal/proxy::TestCompactEffortNoRouteE2E": {
     "rust_tests": [

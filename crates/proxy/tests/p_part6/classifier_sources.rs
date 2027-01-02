@@ -344,8 +344,8 @@ async fn test_classifier_inherit_takes_convert_off2low() {
     let budget = th.get("budget_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
         budget,
-        2048,
-        "upstream budget={:?} want 2048 (half of 4096); body={}",
+        131071,
+        "upstream budget={:?} want 131071 (max_tokens-1); body={}",
         th.get("budget_tokens"),
         up
     );
@@ -868,8 +868,8 @@ async fn test_classifier_inherit_declared_budget_shape() {
     let budget = th.get("budget_tokens").map(to_int64).unwrap_or(0);
     assert_eq!(
         budget,
-        2048,
-        "budget={:?} want 2048; body={}",
+        131071,
+        "budget={:?} want 131071 (max_tokens-1); body={}",
         th.get("budget_tokens"),
         up
     );

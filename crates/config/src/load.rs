@@ -445,15 +445,6 @@ fn attach_config_presence(top: &BTreeMap<String, JsonNode>, c: &mut Config) {
 }
 
 pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> {
-    match c.compact_effort.as_str() {
-        "" | "low" | "mid" | "high" | "max" => {}
-        v => {
-            return Err(ConfigError::Parse(format!(
-                "compactEffort has invalid value {}: only low / mid / high / max are supported (unset = leave compaction requests' effort untouched)",
-                go_quote(v)
-            )))
-        }
-    }
     if let Some(la) = c.lazy_apply.as_ref() {
         validate_lazy_apply_enums(la).map_err(ConfigError::Parse)?;
         check_max_output_token("lazyApply", la.max_output_token)?;
@@ -529,15 +520,6 @@ pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> {
             v => {
                 return Err(ConfigError::Parse(format!(
                     "{owner} has invalid thinking value {}: only auto / adaptive / budget are supported",
-                    go_quote(v)
-                )))
-            }
-        }
-        match rr.effort.as_str() {
-            "" | "low" | "mid" | "high" | "max" => {}
-            v => {
-                return Err(ConfigError::Parse(format!(
-                    "{owner} has invalid effort value {}: only low / mid / high / max are supported (unset = leave the request's effort untouched)",
                     go_quote(v)
                 )))
             }
