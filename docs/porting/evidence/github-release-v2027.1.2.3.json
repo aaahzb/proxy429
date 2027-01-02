@@ -1,0 +1,53 @@
+{
+  "tag": "v2027.1.2.3",
+  "target_commitish": "main",
+  "tag_ref_object_sha": "dc8285e002cfb03e9b91cbeb03b0107e554a336e",
+  "tag_ref_type": "commit",
+  "target_sha": "dc8285e002cfb03e9b91cbeb03b0107e554a336e",
+  "target_sha_type": "commit",
+  "html_url": "https://github.com/aaahzb/proxy429/releases/tag/v2027.1.2.3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2027-01-02T12:29:27Z",
+  "body": "## What changed since v2027.1.2.2\n\n- feat(proxy): add per-model maxOutputToken and preferNativeProtocol native Responses lane (dc8285e)\n- chore(porting): record v2027.1.2.2 release evidence (local only) (d09c129)\n\n**Full diff**: https://github.com/aaahzb/proxy429/compare/v2027.1.2.2...v2027.1.2.3\n\n## Download\n\n| Platform | File |\n|---|---|\n| Windows x64 | `Proxy429-windows-x64.exe` (tray app, windowless) |\n| Linux x64 | `Proxy429-linux-x64.tar.gz` (headless proxy + usage.md + config.example.json; tar.gz keeps the executable bit) |\n| macOS Apple Silicon (arm64) | `Proxy429-macOS-AppleSilicon-arm64.dmg` (`Proxy429.app` menu-bar app) |\n\n> **First launch warning (expected, not a defect)**: the builds carry no paid code-signing certificate (macOS is ad-hoc signed without Apple notarization; Windows has no Authenticode certificate), so the OS warns on first launch. macOS: System Settings > Privacy & Security > Open Anyway, or run `xattr -d com.apple.quarantine /Applications/Proxy429.app` once. Windows SmartScreen: More info > Run anyway. The warning returns after every update that replaces the app.\n\n> Linux release binary runs headless: after launch open `http://127.0.0.1:8080/__logs` for the web console, or stop it with Ctrl+C.\n",
+  "assets": [
+    {
+      "name": "Proxy429-linux-x64.tar.gz",
+      "size": 5632291,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2027.1.2.3/Proxy429-linux-x64.tar.gz"
+    },
+    {
+      "name": "Proxy429-macOS-AppleSilicon-arm64.dmg",
+      "size": 5916100,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2027.1.2.3/Proxy429-macOS-AppleSilicon-arm64.dmg"
+    },
+    {
+      "name": "Proxy429-windows-x64.exe",
+      "size": 12887040,
+      "download_count": 0,
+      "browser_download_url": "https://github.com/aaahzb/proxy429/releases/download/v2027.1.2.3/Proxy429-windows-x64.exe"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 53296958493,
+      "name": "CI",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/53296958493"
+    },
+    {
+      "id": 53296962236,
+      "name": "Release",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "html_url": "https://github.com/aaahzb/proxy429/actions/runs/53296962236"
+    }
+  ]
+}

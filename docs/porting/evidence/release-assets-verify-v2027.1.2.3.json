@@ -1,0 +1,41 @@
+{
+  "tag": "v2027.1.2.3",
+  "sha": "dc8285e002cfb03e9b91cbeb03b0107e554a336e",
+  "all_ok": true,
+  "results": {
+    "metadata_and_runs_ok": true,
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "size": 5632291,
+      "proxy429_mode": "0o755",
+      "elf_magic": "7f454c46",
+      "usage_md_new_features_documented": true,
+      "config_example_prefer_native_false": true,
+      "config_example_no_url_response_api": true
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "ok": true,
+      "udif_magic": "koly",
+      "size": 5916100
+    },
+    "Proxy429-windows-x64.exe": {
+      "cli_version": "proxy429 release v2027.1.2.3",
+      "size": 12887040,
+      "http_200": true,
+      "size_ok": true,
+      "http_version": "release v2027.1.2.3",
+      "console_reports_expected_version": true,
+      "console_page_ok": true,
+      "max_output_token_54321_lift_ok": true,
+      "upstream_seen_max_tokens": 54321,
+      "default_131072_lift_ok": true,
+      "native_full_blood_ok": true,
+      "envelope_cut_translation_fallback_ok": true,
+      "native_off2low_stream_ok": true,
+      "native_404_truthful_no_fallback_ok": true,
+      "nonstream_429_json_no_sse_ok": true,
+      "ok": true
+    },
+    "production_pid_95264_untouched_alive": true
+  }
+}
