@@ -69,7 +69,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate Go source (TestLowThinkingBudget); pure low_thinking_budget capped helper assertions preserved (golden_compared). Scope note: under default top-level noMaxTokenCap: true, live handler uses maybe_upgrade_off_to_low_uncapped and live translation uses uncapped budget helpers so small client max_tokens do not starve thinking; capped low_thinking_budget applies under noMaxTokenCap: false."
+    "notes": "Ported from internal/translate Go source (TestLowThinkingBudget); pure low_thinking_budget capped helper assertions preserved (golden_compared). Live handler uses maybe_upgrade_off_to_low_uncapped and live translation uses uncapped budget helpers so small client max_tokens do not starve thinking; capped low_thinking_budget is retained only on pure golden/test helpers."
   },
   "internal/translate::TestMidConversationDeveloperHoistedByDefault": {
     "rust_tests": [

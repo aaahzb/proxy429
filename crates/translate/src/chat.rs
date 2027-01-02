@@ -117,27 +117,15 @@ pub(crate) async fn serve_chat_with_core(
     }
 
     let chat_body = chat_to_responses(&body);
-    let triple_res = if p429_config::no_max_token_cap(Some(cfg)) {
-        responses_to_anthropic_triple_uncapped(
-            &chat_body,
-            None,
-            None,
-            &think_style,
-            off2_low == "translate" || off2_low == "all",
-            allow_no_think_block4_anthropic(Some(cfg)),
-            cfg.keep_mid_conversation_developer,
-        )
-    } else {
-        crate::responses::responses_to_anthropic_triple(
-            &chat_body,
-            None,
-            None,
-            &think_style,
-            off2_low == "translate" || off2_low == "all",
-            allow_no_think_block4_anthropic(Some(cfg)),
-            cfg.keep_mid_conversation_developer,
-        )
-    };
+    let triple_res = responses_to_anthropic_triple_uncapped(
+        &chat_body,
+        None,
+        None,
+        &think_style,
+        off2_low == "translate" || off2_low == "all",
+        allow_no_think_block4_anthropic(Some(cfg)),
+        cfg.keep_mid_conversation_developer,
+    );
     let (mut anth, _reg, n2l) = match triple_res {
         Ok(v) => v,
         Err(e) => {

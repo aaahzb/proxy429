@@ -1483,7 +1483,7 @@ async fn test_responses_translated_and_raw_downstream_token_cap_stealth_e2e() {
 }
 
 #[tokio::test]
-async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
+async fn test_responses_chat_and_raw_uncapped_ignores_removed_cap_switch() {
     let anth_mock = spawn_sync_upstream(move |req: MockReq| {
         let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
         let mt = v.get("max_tokens").and_then(|x| x.as_i64()).unwrap_or(32000);
@@ -1498,32 +1498,41 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
     let raw_resp_json = r#"{"id":"resp_raw_1","object":"response","created_at":1,"status":"completed","model":"k3-coding","output":[],"usage":{"input_tokens":5,"output_tokens":50,"total_tokens":55}}"#;
     let raw_mock = spawn_sync_upstream(move |_req| MockResp::text(200, raw_resp_json)).await;
 
-    for (no_cap, is_legacy) in [(Some(false), true), (None, false)] {
-        let rig = ProxyRig::new_with_cfg(Config {
-            upstream: anth_mock.base_url.clone(),
-            max_retries: 0,
-            total_budget_s: 10.0,
-            no_max_token_cap: no_cap,
-            routes: vec![
-                RouteRule {
-                    pattern: "gpt-5*".to_string(),
-                    model: "deepseek-flash".to_string(),
-                    thinking: "budget".to_string(),
-                    convert_off2low: "translate".to_string(),
-                    ..Default::default()
-                },
-                RouteRule {
-                    pattern: "k3*".to_string(),
-                    url_response_api: raw_mock.base_url.clone(),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        });
+    let base_cfg = Config {
+        upstream: anth_mock.base_url.clone(),
+        max_retries: 0,
+        total_budget_s: 10.0,
+        routes: vec![
+            RouteRule {
+                pattern: "gpt-5*".to_string(),
+                model: "deepseek-flash".to_string(),
+                thinking: "budget".to_string(),
+                convert_off2low: "translate".to_string(),
+                ..Default::default()
+            },
+            RouteRule {
+                pattern: "k3*".to_string(),
+                url_response_api: raw_mock.base_url.clone(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let mut legacy_json: Value = serde_json::to_value(&base_cfg).unwrap();
+    legacy_json
+        .as_object_mut()
+        .unwrap()
+        .insert("noMaxTokenCap".to_string(), json!(false));
+    let legacy_cfg = p429_config::parse_config(legacy_json.to_string().as_bytes())
+        .expect("legacy config parses")
+        .0;
+
+    for cfg in [base_cfg, legacy_cfg] {
+        let rig = ProxyRig::new_with_cfg(cfg);
         reset_stats(&rig.app);
         let srv = serve_responses_router(&rig.app).await;
 
-        // Translated Responses: budget clamp and max_tokens pass-through on legacy.
+        // Translated Responses: uncapped budget ceiling and lifted max_tokens.
         let r_mid = http_post_json(
             &srv.endpoint("/v1/responses"),
             r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":3000,"reasoning":{"effort":"medium"}}"#,
@@ -1534,29 +1543,11 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         let bs = anth_mock.bodies();
         let u_mid: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
         assert_eq!(c_mid["status"], json!("completed"));
-        if is_legacy {
-            assert_eq!(
-                u_mid["max_tokens"],
-                json!(3000),
-                "legacy passes cap: {u_mid}"
-            );
-            assert_eq!(
-                u_mid["thinking"]["budget_tokens"],
-                json!(1500),
-                "legacy clamps budget to max_tokens/2: {u_mid}"
-            );
-            assert!(
-                !c_mid.as_object().unwrap().contains_key("max_output_tokens"),
-                "v2026.12.28.3 translated response carries no max_output_tokens field: {c_mid}"
-            );
-        } else {
-            assert_eq!(u_mid["max_tokens"], json!(131072));
-            assert_eq!(u_mid["thinking"]["budget_tokens"], json!(8192));
-            assert_eq!(c_mid["max_output_tokens"], json!(3000));
-        }
+        assert_eq!(u_mid["max_tokens"], json!(131072));
+        assert_eq!(u_mid["thinking"]["budget_tokens"], json!(8192));
+        assert_eq!(c_mid["max_output_tokens"], json!(3000));
 
-        // Tiny max_output_tokens: legacy disables budget 500 (<1024) and stops with max_tokens ->
-        // downstream status incomplete / reason max_output_tokens; uncapped keeps 8192 and completed.
+        // Tiny max_output_tokens: uncapped ceiling keeps the full 8192 medium budget and completed status.
         let r_tiny = http_post_json(
             &srv.endpoint("/v1/responses"),
             r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":1000,"reasoning":{"effort":"medium"}}"#,
@@ -1566,25 +1557,12 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         let c_tiny: Value = serde_json::from_str(&r_tiny.text()).unwrap();
         let bs = anth_mock.bodies();
         let u_tiny: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
-        if is_legacy {
-            assert_eq!(u_tiny["max_tokens"], json!(1000));
-            assert!(
-                u_tiny.get("thinking").is_none(),
-                "legacy 500 budget (<1024) disables thinking: {u_tiny}"
-            );
-            assert_eq!(c_tiny["status"], json!("incomplete"));
-            assert_eq!(
-                c_tiny["incomplete_details"]["reason"],
-                json!("max_output_tokens")
-            );
-        } else {
-            assert_eq!(u_tiny["max_tokens"], json!(131072));
-            assert_eq!(u_tiny["thinking"]["budget_tokens"], json!(8192));
-            assert_eq!(c_tiny["status"], json!("completed"));
-            assert_eq!(c_tiny["max_output_tokens"], json!(1000));
-        }
+        assert_eq!(u_tiny["max_tokens"], json!(131072));
+        assert_eq!(u_tiny["thinking"]["budget_tokens"], json!(8192));
+        assert_eq!(c_tiny["status"], json!("completed"));
+        assert_eq!(c_tiny["max_output_tokens"], json!(1000));
 
-        // Translated stream SSE with stream:true: no synthetic max_output_tokens when legacy.
+        // Translated stream SSE with stream:true echoes the client's max_output_tokens.
         let r_sse = http_post_json(
             &srv.endpoint("/v1/responses"),
             r#"{"model":"gpt-5-codex","input":"hi","stream":true,"max_output_tokens":3000,"reasoning":{"effort":"medium"}}"#,
@@ -1593,16 +1571,9 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         assert_eq!(r_sse.status, 200);
         let sse_txt = r_sse.text();
         assert!(sse_txt.contains(r#""status":"completed""#), "{sse_txt}");
-        if is_legacy {
-            assert!(
-                !sse_txt.contains(r#""max_output_tokens":"#),
-                "legacy stream must not inject max_output_tokens: {sse_txt}"
-            );
-        } else {
-            assert!(sse_txt.contains(r#""max_output_tokens":3000"#), "{sse_txt}");
-        }
+        assert!(sse_txt.contains(r#""max_output_tokens":3000"#), "{sse_txt}");
 
-        // Translated off->low (none2low) on tiny cap: legacy abandons low budget (<1024).
+        // Translated off->low (none2low) on tiny cap: uncapped budget keeps full 2048 low thinking.
         let r_n2l = http_post_json(
             &srv.endpoint("/v1/responses"),
             r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":1000,"reasoning":{"effort":"none"}}"#,
@@ -1611,20 +1582,11 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         assert_eq!(r_n2l.status, 200);
         let bs = anth_mock.bodies();
         let u_n2l: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
-        if is_legacy {
-            assert_eq!(u_n2l["max_tokens"], json!(1000));
-            assert_eq!(
-                u_n2l["thinking"]["type"],
-                json!("disabled"),
-                "tiny n2l budget abandoned, stays disabled: {u_n2l}"
-            );
-        } else {
-            assert_eq!(u_n2l["max_tokens"], json!(131072));
-            assert_eq!(u_n2l["thinking"]["type"], json!("enabled"));
-            assert_eq!(u_n2l["thinking"]["budget_tokens"], json!(2048));
-        }
+        assert_eq!(u_n2l["max_tokens"], json!(131072));
+        assert_eq!(u_n2l["thinking"]["type"], json!("enabled"));
+        assert_eq!(u_n2l["thinking"]["budget_tokens"], json!(2048));
 
-        // Native responses-raw: max_output_tokens untouched upstream and no echo rewrite on legacy.
+        // Native responses-raw: max_output_tokens deleted upstream and echoed on completed response.
         let r_raw = http_post_json(
             &srv.endpoint("/v1/responses"),
             r#"{"model":"k3-coding","input":"hi","stream":false,"max_output_tokens":1024}"#,
@@ -1634,18 +1596,10 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         let rbs = raw_mock.bodies();
         let u_raw: Value = serde_json::from_slice(&rbs[rbs.len() - 1]).unwrap();
         let c_raw: Value = serde_json::from_str(&r_raw.text()).unwrap();
-        if is_legacy {
-            assert_eq!(u_raw["max_output_tokens"], json!(1024), "{u_raw}");
-            assert!(
-                !c_raw.as_object().unwrap().contains_key("max_output_tokens"),
-                "legacy responses-raw passes upstream JSON without echo injection: {c_raw}"
-            );
-        } else {
-            assert!(u_raw.get("max_output_tokens").is_none(), "{u_raw}");
-            assert_eq!(c_raw["max_output_tokens"], json!(1024));
-        }
+        assert!(u_raw.get("max_output_tokens").is_none(), "{u_raw}");
+        assert_eq!(c_raw["max_output_tokens"], json!(1024));
 
-        // Chat Completions lane: legacy max_tokens cap + finish_reason "length" + default 32000.
+        // Chat Completions lane: uncapped max_tokens and stop finish_reason.
         let chat_srv = serve_chat_lane(&rig.app).await;
         let c_explicit = http_post_json(
             &chat_srv.endpoint("/v1/chat/completions"),
@@ -1656,13 +1610,8 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         let cj_e: Value = serde_json::from_str(&c_explicit.text()).unwrap();
         let cbs = anth_mock.bodies();
         let uc: Value = serde_json::from_slice(&cbs[cbs.len() - 1]).unwrap();
-        if is_legacy {
-            assert_eq!(uc["max_tokens"], json!(1000));
-            assert_eq!(cj_e["choices"][0]["finish_reason"], json!("length"));
-        } else {
-            assert_eq!(uc["max_tokens"], json!(131072));
-            assert_eq!(cj_e["choices"][0]["finish_reason"], json!("stop"));
-        }
+        assert_eq!(uc["max_tokens"], json!(131072));
+        assert_eq!(cj_e["choices"][0]["finish_reason"], json!("stop"));
 
         let c_omit = http_post_json(
             &chat_srv.endpoint("/v1/chat/completions"),
@@ -1674,8 +1623,8 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         let uco: Value = serde_json::from_slice(&cbs[cbs.len() - 1]).unwrap();
         assert_eq!(
             uco["max_tokens"],
-            json!(if is_legacy { 32000 } else { 131072 }),
-            "Chat omitted max_tokens: legacy default 32000 vs uncapped 131072: {uco}"
+            json!(131072),
+            "Chat omitted max_tokens uses uncapped 131072: {uco}"
         );
     }
 }

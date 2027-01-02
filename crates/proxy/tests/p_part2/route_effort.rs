@@ -862,7 +862,7 @@ async fn test_adaptive_uncap_400_max_tokens_fallback_and_stealth_downstream_e2e(
 }
 
 #[tokio::test]
-async fn test_token_cap_drop_multi_step_ladder_and_disabled_switch_e2e() {
+async fn test_token_cap_drop_multi_step_ladder_e2e() {
     // Mock allows max_tokens <= 16000 for model "m": first 400 states limit 64000, second 400 states limit 16000.
     // Other models (like plain-ok) never get a max_tokens 400.
     let make_mock = || async {
@@ -972,15 +972,19 @@ async fn test_token_cap_drop_multi_step_ladder_and_disabled_switch_e2e() {
         "no downgrade on untouched request"
     );
 
-    // noMaxTokenCap=false: upstream gets client's 80000 untouched, 400 passes straight back, no cap-drop badge.
+    // A legacy config file still containing "noMaxTokenCap": false cannot disable cap removal:
+    // key is ignored at parse time, lift and 400 step-downs still run with cap-drop badge.
     let mock_l = make_mock().await;
-    let rig_l = ProxyRig::new_with_cfg(Config {
-        upstream: mock_l.base_url.clone(),
-        max_retries: 0,
-        total_budget_s: 10.0,
-        no_max_token_cap: Some(false),
-        ..Default::default()
-    });
+    let legacy_cfg = p429_config::parse_config(
+        format!(
+            r#"{{"listen":"127.0.0.1:0","upstream":"{}","max_retries":0,"total_budget_s":10,"noMaxTokenCap":false}}"#,
+            mock_l.base_url
+        )
+        .as_bytes(),
+    )
+    .expect("legacy config parses")
+    .0;
+    let rig_l = ProxyRig::new_with_cfg(legacy_cfg);
     reset_stats(&rig_l.app);
     let srv_l = serve_main_router(&rig_l.app).await;
     let rl = http_post_json(
@@ -990,24 +994,48 @@ async fn test_token_cap_drop_multi_step_ladder_and_disabled_switch_e2e() {
     .await;
     assert_eq!(
         rl.status,
-        400,
-        "legacy cap 400 passes through: {}",
+        200,
+        "removed switch cannot disable cap ladder: {}",
         rl.text()
     );
+    let bs_l = mock_l.bodies();
+    assert_eq!(bs_l.len(), 3, "lift plus two step-downs: {bs_l:?}");
+    let mts_l: Vec<i64> = bs_l
+        .iter()
+        .map(|b| {
+            serde_json::from_slice::<Value>(b).unwrap()["max_tokens"]
+                .as_i64()
+                .unwrap()
+        })
+        .collect();
     assert_eq!(
-        mock_l.bodies().len(),
-        1,
-        "no fallback retry when switch is false"
+        mts_l,
+        vec![131072, 64000, 16000],
+        "legacy key ignored: {mts_l:?}"
     );
-    let recent_l = recent_flights_json(&rig_l.app).await;
-    assert!(
-        !recent_l.contains("131072->"),
-        "legacy mode never produces a tokenCapDrop badge: {recent_l}"
-    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let recent = recent_flights_json(&rig_l.app).await;
+        let parsed: Value = serde_json::from_str(&recent).unwrap_or(Value::Null);
+        if parsed["list"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .any(|r| r["tokenCapDrop"] == json!("131072->16000"))
+            })
+            .unwrap_or(false)
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!("tokenCapDrop 131072->16000 missing when legacy key present: {recent}");
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
 }
 
 #[tokio::test]
-async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
+async fn test_removed_no_max_token_cap_key_still_uncaps_messages_and_off2low() {
     let mock = spawn_sync_upstream(move |req: MockReq| {
         let v: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
         let mt = v.get("max_tokens").and_then(|x| x.as_i64()).unwrap_or(0);
@@ -1028,7 +1056,7 @@ async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
     })
     .await;
 
-    let build = |no_cap: Option<bool>, up_url: &str| {
+    let build = || {
         let mut budget_route = RouteRule {
             pattern: "deepseek*".to_string(),
             thinking: "budget".to_string(),
@@ -1037,10 +1065,9 @@ async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
         };
         budget_route.url = String::new();
         Config {
-            upstream: up_url.to_string(),
+            upstream: mock.base_url.clone(),
             max_retries: 0,
             total_budget_s: 10.0,
-            no_max_token_cap: no_cap,
             routes: vec![
                 RouteRule {
                     pattern: "claude-opus*".to_string(),
@@ -1054,10 +1081,18 @@ async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
         }
     };
 
-    // Explicit false: v2026.12.28.3 token caps, legacy off->low clamps/abandons, no 400 cap ladder;
-    // route effort pin is independent and still pins adaptive effort.
-    {
-        let rig = ProxyRig::new_with_cfg(build(Some(false), &mock.base_url));
+    let base_cfg = build();
+    let mut legacy_json: Value = serde_json::to_value(&base_cfg).unwrap();
+    legacy_json
+        .as_object_mut()
+        .unwrap()
+        .insert("noMaxTokenCap".to_string(), json!(false));
+    let legacy_cfg = p429_config::parse_config(legacy_json.to_string().as_bytes())
+        .expect("legacy config with removed key parses")
+        .0;
+
+    for cfg in [base_cfg, legacy_cfg] {
+        let rig = ProxyRig::new_with_cfg(cfg);
         reset_stats(&rig.app);
         let srv = serve_handler(&rig.app).await;
 
@@ -1067,86 +1102,6 @@ async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
         )
         .await;
         assert_eq!(r1.status, 200, "{}", r1.text());
-        let j1: Value = serde_json::from_str(&r1.text()).unwrap();
-        assert_eq!(
-            j1["stop_reason"],
-            json!("max_tokens"),
-            "downstream truthfully sees upstream max_tokens stop: {j1}"
-        );
-        let bs = mock.bodies();
-        let b1: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
-        assert_eq!(b1["max_tokens"], json!(1024), "client cap untouched: {b1}");
-        assert_eq!(
-            b1["output_config"]["effort"],
-            json!("high"),
-            "route effort pin still applies when noMaxTokenCap=false: {b1}"
-        );
-
-        let r2 = http_post_json(
-            &srv.endpoint("/v1/messages"),
-            r#"{"model":"claude-opus-4-8","max_tokens":64,"stream":false,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
-        )
-        .await;
-        assert_eq!(r2.status, 200);
-        let bs = mock.bodies();
-        let b2: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
-        assert_eq!(b2["max_tokens"], json!(64), "tiny ceiling untouched: {b2}");
-        assert_eq!(
-            b2["thinking"]["type"],
-            json!("disabled"),
-            "v2026.12.28.3 off->low abandoned below 2048 on adaptive models: {b2}"
-        );
-
-        let before = mock.bodies().len();
-        let r3 = http_post_json(
-            &srv.endpoint("/v1/messages"),
-            r#"{"model":"claude-opus-400","max_tokens":80000,"stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
-        )
-        .await;
-        assert_eq!(
-            r3.status,
-            400,
-            "400 passes through without cap ladder when noMaxTokenCap=false: {}",
-            r3.text()
-        );
-        let bs = mock.bodies();
-        assert_eq!(
-            bs.len() - before,
-            1,
-            "no non-backoff max_tokens step-down retry"
-        );
-        let b3: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
-        assert_eq!(b3["max_tokens"], json!(80000));
-
-        let r4 = http_post_json(
-            &srv.endpoint("/v1/messages"),
-            r#"{"model":"deepseek-chat","max_tokens":3000,"stream":false,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hi"}]}"#,
-        )
-        .await;
-        assert_eq!(r4.status, 200);
-        let bs = mock.bodies();
-        let b4: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
-        assert_eq!(b4["max_tokens"], json!(3000));
-        assert_eq!(b4["thinking"]["type"], json!("enabled"));
-        assert_eq!(
-            b4["thinking"]["budget_tokens"],
-            json!(1500),
-            "legacy low budget clamped to max_tokens/2: {b4}"
-        );
-    }
-
-    // Default (unset) keeps the silent cap removal.
-    {
-        let rig = ProxyRig::new_with_cfg(build(None, &mock.base_url));
-        reset_stats(&rig.app);
-        let srv = serve_handler(&rig.app).await;
-
-        let r1 = http_post_json(
-            &srv.endpoint("/v1/messages"),
-            r#"{"model":"claude-opus-4-8","max_tokens":1024,"stream":false,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"},"messages":[{"role":"user","content":"hi"}]}"#,
-        )
-        .await;
-        assert_eq!(r1.status, 200);
         let j1: Value = serde_json::from_str(&r1.text()).unwrap();
         assert_eq!(j1["stop_reason"], json!("end_turn"));
         let bs = mock.bodies();
@@ -1188,6 +1143,7 @@ async fn test_no_max_token_cap_false_restores_v2026_12_28_3_messages_e2e() {
         let bs = mock.bodies();
         let b4: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
         assert_eq!(b4["max_tokens"], json!(131072));
+        assert_eq!(b4["thinking"]["type"], json!("enabled"));
         assert_eq!(b4["thinking"]["budget_tokens"], json!(2048));
     }
 }

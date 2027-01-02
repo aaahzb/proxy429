@@ -3055,7 +3055,6 @@ pub async fn main_pipeline(
     };
     let cls_low = cls_mode == "low";
     let inherit_cls = cls_mode == "inherit";
-    let no_max_token_cap = p429_config::no_max_token_cap(Some(cfg.as_ref()));
     if !f.responses_raw()
         && (cls_low
             || (conv_flag == "all"
@@ -3068,11 +3067,11 @@ pub async fn main_pipeline(
         } else {
             orig_model.clone()
         };
-        let (nb, upgraded, abandoned) = if no_max_token_cap {
-            p429_translate::maybe_upgrade_off_to_low_uncapped(&body, &eff_model, &route_think_style)
-        } else {
-            p429_translate::maybe_upgrade_off_to_low(&body, &eff_model, &route_think_style)
-        };
+        let (nb, upgraded, _) = p429_translate::maybe_upgrade_off_to_low_uncapped(
+            &body,
+            &eff_model,
+            &route_think_style,
+        );
         if upgraded {
             if cls_low && !cls_rewrote {
                 count_classifier_rewrite_counters(&app.recorder.stats, cls_kind);
@@ -3090,27 +3089,21 @@ pub async fn main_pipeline(
             if let Some(c) = &ctrl {
                 c.set_strip_thinking(true);
             }
-        } else if abandoned {
-            app.recorder.log_line(&format!(
-                "[off->low] #{} upgrade abandoned: max_tokens too small for low thinking (client's ceiling left untouched); request stays thinking-off",
-                f.id
-            ));
         }
     }
 
-    // With noMaxTokenCap=true (default), quietly remove every downstream hard output-token
-    // ceiling on requests going upstream (only count_tokens probes are exempt). Anthropic
-    // requires a numeric max_tokens, so omitting it is impossible and we lift it to the allowed
-    // maximum target (falling back monotonically on HTTP 400 over-limit errors). Native Responses
-    // has an optional max_output_tokens, so we delete it. Downstream responses look as if the
-    // client limit was simply sent and the model overran it and finished normally.
-    // With noMaxTokenCap=false, keep the v2026.12.28.3 token-cap behavior verbatim.
+    // Quietly remove every downstream hard output-token ceiling on requests going upstream
+    // (only count_tokens probes are exempt). Anthropic requires a numeric max_tokens, so omitting
+    // it is impossible and we lift it to the allowed maximum target (falling back monotonically
+    // on HTTP 400 over-limit errors). Native Responses has an optional max_output_tokens, so we
+    // delete it. Downstream responses look as if the client limit was simply sent and the model
+    // overran it and finished normally.
     let mut orig_anthropic_max_tokens: Option<i64> = None;
     let mut lifted_anthropic_max_tokens = false;
     let mut responses_echo_max_output_tokens: Option<i64> = None;
     let is_count_tokens_probe = req.path() == COUNT_TOKENS_PATH;
-    if is_count_tokens_probe || !no_max_token_cap {
-        // Telemetry probes and noMaxTokenCap=false keep the client's ceiling untouched.
+    if is_count_tokens_probe {
+        // Telemetry probes keep the client's ceiling untouched.
     } else if f.responses_raw() {
         responses_echo_max_output_tokens =
             top_max_output_tokens_value(&client_body).filter(|v| *v > 0);

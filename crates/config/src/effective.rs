@@ -11,13 +11,6 @@ pub fn allow_no_think_block4_anthropic(c: Option<&Config>) -> bool {
     }
 }
 
-pub fn no_max_token_cap(c: Option<&Config>) -> bool {
-    match c {
-        None => true,
-        Some(c) => c.no_max_token_cap.unwrap_or(true),
-    }
-}
-
 /// Returns `(inject_level, think_level)`.
 pub fn resolve_search_behavior(sf: Option<&SearchRoute>) -> (String, String) {
     let Some(sf) = sf else {

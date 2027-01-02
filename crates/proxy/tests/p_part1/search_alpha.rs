@@ -187,36 +187,39 @@ async fn test_codex_alpha_search_web_run_token_budget_uncapped_by_claude_search_
 }
 
 #[tokio::test]
-async fn test_codex_alpha_search_no_max_token_cap_false_restores_legacy_cap() {
+async fn test_codex_alpha_search_removed_cap_key_still_uncaps_web_run_budget() {
     let rig = ProxyRig::new();
     for budget in [1024i64, 10000] {
         let mut v: Value = serde_json::from_str(ALPHA_SEARCH_REQ_WITH_HISTORY).unwrap();
         v["max_output_tokens"] = json!(budget);
         let client_body = v.to_string();
 
-        let cfg_legacy = Config {
-            max_retries: 0,
-            total_budget_s: 10.0,
-            no_max_token_cap: Some(false),
-            routes: vec![RouteRule {
-                pattern: "gpt-5*".into(),
-                model: "deepseek-flash".into(),
-                claude_search_thinking: "max".into(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let (up_body, _out, _r) = run_alpha_search_lane(&rig, &cfg_legacy, &client_body).await;
+        let cfg_raw = serde_json::json!({
+            "upstream": "http://placeholder-upstream.invalid",
+            "max_retries": 0,
+            "total_budget_s": 10,
+            "noMaxTokenCap": false,
+            "routes": [{
+                "pattern": "gpt-5*",
+                "model": "deepseek-flash",
+                "claudeSearchThinking": "max"
+            }]
+        })
+        .to_string();
+        let cfg = p429_config::parse_config(cfg_raw.as_bytes())
+            .expect("legacy config parses")
+            .0;
+        let (up_body, _out, _r) = run_alpha_search_lane(&rig, &cfg, &client_body).await;
         let up: Value = serde_json::from_str(&up_body).unwrap();
         assert_eq!(
             up["max_tokens"],
-            json!(budget),
-            "noMaxTokenCap=false restores v2026.12.28.3 forwarding of web.run budget: {up}"
+            json!(131072),
+            "removed switch cannot restore legacy cap forwarding of web.run budget: {up}"
         );
         assert_eq!(
             up["output_config"]["effort"],
             json!("max"),
-            "claudeSearchThinking still applies when cap switch is false: {up}"
+            "claudeSearchThinking still applies with legacy key present: {up}"
         );
     }
 }

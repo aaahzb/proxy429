@@ -518,30 +518,16 @@ pub(crate) async fn serve_responses_with_core(
         .get("max_output_tokens")
         .map(to_int64)
         .filter(|v| *v > 0);
-    let uncap_tokens = p429_config::no_max_token_cap(Some(cfg));
-    let triple_res = if uncap_tokens {
-        responses_to_anthropic_triple_uncapped_cutoff(
-            &body,
-            req_triple.as_ref(),
-            Some(&mut replay),
-            &think_style,
-            off2_low == "translate" || off2_low == "all",
-            allow_no_think_block4_anthropic(Some(cfg)),
-            cfg.keep_mid_conversation_developer,
-            cutoff,
-        )
-    } else {
-        crate::responses::responses_to_anthropic_triple_cutoff(
-            &body,
-            req_triple.as_ref(),
-            Some(&mut replay),
-            &think_style,
-            off2_low == "translate" || off2_low == "all",
-            allow_no_think_block4_anthropic(Some(cfg)),
-            cfg.keep_mid_conversation_developer,
-            cutoff,
-        )
-    };
+    let triple_res = responses_to_anthropic_triple_uncapped_cutoff(
+        &body,
+        req_triple.as_ref(),
+        Some(&mut replay),
+        &think_style,
+        off2_low == "translate" || off2_low == "all",
+        allow_no_think_block4_anthropic(Some(cfg)),
+        cfg.keep_mid_conversation_developer,
+        cutoff,
+    );
     let (mut anth, reg, n2l) = match triple_res {
         Ok(v) => v,
         Err(e) => {
@@ -565,10 +551,8 @@ pub(crate) async fn serve_responses_with_core(
 
     let headers = fresh_anthropic_headers(&req);
     let ctrl = Arc::new(ResponseControl::new(WriterKind::ResponsesTranslate));
-    if uncap_tokens {
-        if let Some(mot) = client_max_output_tokens {
-            ctrl.set_max_output_tokens_echo(mot);
-        }
+    if let Some(mot) = client_max_output_tokens {
+        ctrl.set_max_output_tokens_echo(mot);
     }
     let mut meta = req.meta.clone();
     meta.translated = TranslatedKind::Responses;

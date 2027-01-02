@@ -29,7 +29,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Responses endpoint via responses_router oneshot + real 127.0.0.1:0 HTTP: POST stream/non-stream via responses_handler/serve_responses, inner /v1/messages meta.translated=Responses, 200 SSE or application/json on success with client model, real current created_at (never 0), echo_client_original reasoning and max_output_tokens echo (default noMaxTokenCap), output_index contiguous from 0 matching response.output position (minimal \" \" item full lifecycle if strip empties output), response.incomplete for status incomplete, non-stream upstream error never wrapped as 200 success (returns real non-200 OpenAI four-key JSON error), 405 four-key OpenAI JSON, HEAD 200, remote 403 local-only (locked narrow plain-text contract), invalid JSON 400 OpenAI four-key JSON."
+    "notes": "Responses endpoint via responses_router oneshot + real 127.0.0.1:0 HTTP: POST stream/non-stream via responses_handler/serve_responses, inner /v1/messages meta.translated=Responses, 200 SSE or application/json on success with client model, real current created_at (never 0), echo_client_original reasoning and max_output_tokens echo, output_index contiguous from 0 matching response.output position (minimal \" \" item full lifecycle if strip empties output), response.incomplete for status incomplete, non-stream upstream error never wrapped as 200 success (returns real non-200 OpenAI four-key JSON error), 405 four-key OpenAI JSON, HEAD 200, remote 403 local-only (locked narrow plain-text contract), invalid JSON 400 OpenAI four-key JSON."
   },
   "internal/translate::TestAnthToRespStreamAllBlocks": {
     "rust_tests": [
