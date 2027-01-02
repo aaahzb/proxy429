@@ -1098,3 +1098,72 @@ async fn test_codex_scripts_write_features_standalone_web_search() {
         "sh rerun must be byte-identical\nout1={out1}\nout2={out2}"
     );
 }
+
+#[tokio::test]
+async fn redline_cc6_codex_manifest_base_url_trimmed_both_variants() {
+    let rig = new_rig();
+    let seed = "[model_providers.proxy429]\nname = \"Proxy429 Local Proxy\"\n";
+    let manifest = "script_version=2.2.0\nmodel_slug=__keep__\ncatalog_value=\noriginal_config_existed=1\nbase_url= http://127.0.0.1:8081/v1 \n";
+    if !sh::skip_no_powershell("redline codex manifest trim ps1") {
+        let home = tempfile::tempdir().unwrap();
+        sh::write_sh_stubs(home.path()).ok();
+        helpers::write_text(&home.path().join("config.toml"), seed);
+        std::fs::create_dir_all(home.path().join("backup-proxy429")).unwrap();
+        helpers::write_text(
+            &home.path().join("backup-proxy429").join("manifest.txt"),
+            manifest,
+        );
+        let script = helpers::bake_body(&rig.state, "/__codexsetup.ps1").await;
+        let out = sh::must_run_codex_ps1(&script, home.path(), "").await;
+        let cfg = helpers::read_text(&home.path().join("config.toml"));
+        assert!(
+            cfg.contains("base_url = \"http://127.0.0.1:8081/v1\""),
+            "ps1 must accept trimmed manifest base_url:\n{cfg}\n{out}"
+        );
+        assert!(
+            sh::manifest_has_line(
+                &home.path().join("backup-proxy429").join("manifest.txt"),
+                "base_url=http://127.0.0.1:8081/v1"
+            ),
+            "ps1 manifest must record trimmed base_url"
+        );
+    }
+    sh::test_msys_sh_available();
+    let home = tempfile::tempdir().unwrap();
+    sh::write_sh_stubs(home.path()).ok();
+    helpers::write_text(&home.path().join("config.toml"), seed);
+    std::fs::create_dir_all(home.path().join("backup-proxy429")).unwrap();
+    helpers::write_text(
+        &home.path().join("backup-proxy429").join("manifest.txt"),
+        manifest,
+    );
+    let script = helpers::bake_body(&rig.state, "/__codexsetup.sh").await;
+    let home_s = home.path().to_string_lossy().to_string();
+    let overrides = [
+        ("CODEX_HOME", home_s.as_str()),
+        ("PROXY429_SKIP_PROXY_FIX", "1"),
+    ];
+    let (out, ok) = sh::run_sh_script(
+        &script,
+        "codex-setup-baked.sh",
+        home.path(),
+        &[],
+        &overrides,
+        "",
+        120,
+    )
+    .await;
+    assert!(ok, "sh must accept trimmed manifest base_url:\n{out}");
+    let cfg = helpers::read_text(&home.path().join("config.toml"));
+    assert!(
+        cfg.contains("base_url = \"http://127.0.0.1:8081/v1\""),
+        "sh must rewrite provider base_url from trimmed manifest:\n{cfg}\n{out}"
+    );
+    assert!(
+        sh::manifest_has_line(
+            &home.path().join("backup-proxy429").join("manifest.txt"),
+            "base_url=http://127.0.0.1:8081/v1"
+        ),
+        "sh manifest must record trimmed base_url"
+    );
+}

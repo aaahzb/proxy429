@@ -1906,6 +1906,14 @@ pub fn merge_same_role_messages(msgs: Vec<Value>) -> Vec<Value> {
     out
 }
 
+pub(crate) fn is_incomplete_max_output_tokens_map(m: &Map<String, Value>) -> bool {
+    m.get("status").and_then(|s| s.as_str()) == Some("incomplete")
+        && m.get("incomplete_details")
+            .and_then(|d| d.get("reason"))
+            .and_then(|r| r.as_str())
+            == Some("max_output_tokens")
+}
+
 pub fn map_stop_reason_to_status(stop: &str) -> (&'static str, &'static str) {
     match stop {
         "max_tokens" | "model_context_window_exceeded" => ("incomplete", "max_output_tokens"),
@@ -1915,6 +1923,17 @@ pub fn map_stop_reason_to_status(stop: &str) -> (&'static str, &'static str) {
 }
 
 pub fn build_responses_usage(usage: Option<&Map<String, Value>>) -> Map<String, Value> {
+    build_responses_usage_with_strip(usage, false)
+}
+
+/// Builds Responses usage. `output_tokens` is always the real upstream total (never reduced to
+/// visible text length). When thinking blocks were stripped from downstream (`strip_thinking`),
+/// omit `output_tokens_details` unless upstream reported a real thinking/reasoning token count,
+/// instead of fabricating `reasoning_tokens: 0`.
+pub fn build_responses_usage_with_strip(
+    usage: Option<&Map<String, Value>>,
+    strip_thinking: bool,
+) -> Map<String, Value> {
     let fresh = usage
         .map(|u| u.get("input_tokens").map(to_int64).unwrap_or(0))
         .unwrap_or(0);
@@ -1931,11 +1950,14 @@ pub fn build_responses_usage(usage: Option<&Map<String, Value>>) -> Map<String, 
                 .unwrap_or(0)
         })
         .unwrap_or(0);
-    let reasoning = usage
+    let real_reasoning = usage
         .and_then(|u| u.get("output_tokens_details"))
         .and_then(|v| v.as_object())
-        .map(|d| d.get("thinking_tokens").map(to_int64).unwrap_or(0))
-        .unwrap_or(0);
+        .and_then(|d| {
+            d.get("thinking_tokens")
+                .map(to_int64)
+                .or_else(|| d.get("reasoning_tokens").map(to_int64))
+        });
     let input = fresh + cache_read + cache_creation;
     let mut details = Map::new();
     details.insert("cached_tokens".to_string(), Value::from(cache_read));
@@ -1949,10 +1971,18 @@ pub fn build_responses_usage(usage: Option<&Map<String, Value>>) -> Map<String, 
     result.insert("input_tokens".to_string(), Value::from(input));
     result.insert("output_tokens".to_string(), Value::from(output));
     result.insert("total_tokens".to_string(), Value::from(input + output));
-    result.insert(
-        "output_tokens_details".to_string(),
-        json!({"reasoning_tokens": reasoning}),
-    );
+    if !strip_thinking {
+        let reasoning = real_reasoning.unwrap_or(0);
+        result.insert(
+            "output_tokens_details".to_string(),
+            json!({"reasoning_tokens": reasoning}),
+        );
+    } else if let Some(reasoning) = real_reasoning {
+        result.insert(
+            "output_tokens_details".to_string(),
+            json!({"reasoning_tokens": reasoning}),
+        );
+    }
     result.insert("input_tokens_details".to_string(), Value::Object(details));
     if cache_creation > 0 {
         result.insert(
@@ -1973,15 +2003,20 @@ pub fn anthropic_to_responses_object(
     anthropic_to_responses_object_opt(msg, model, Some(reg), triple, strip_thinking)
 }
 
-fn flush_object_text(output: &mut Vec<Value>, text_parts: &mut Vec<Value>, response_id: &str) {
+fn flush_object_text(
+    output: &mut Vec<Value>,
+    text_parts: &mut Vec<Value>,
+    response_id: &str,
+    item_status: &str,
+) {
     if text_parts.is_empty() {
         return;
     }
     output.push(Value::Object(
         json!({
-            "id": format!("{response_id}_msg_{}", output.len()),
+            "id": crate::util::clean_openai_hex_id("msg_", &format!("{response_id}:{}", output.len())),
             "type": "message",
-            "status": "completed",
+            "status": item_status,
             "role": "assistant",
             "content": std::mem::take(text_parts),
         })
@@ -1999,12 +2034,12 @@ pub fn anthropic_to_responses_object_opt(
     strip_thinking: bool,
 ) -> Map<String, Value> {
     let id = obj_str(Some(msg), "id");
-    let response_id = if id.is_empty() {
-        crate::util::fallback_response_id(msg)
-    } else if id.starts_with("resp_") {
-        id.to_string()
+    let response_id = crate::util::clean_response_id(id, Some(msg));
+    let (status, incomplete_reason) = map_stop_reason_to_status(obj_str(Some(msg), "stop_reason"));
+    let item_status = if status == "incomplete" {
+        "incomplete"
     } else {
-        format!("resp_{id}")
+        "completed"
     };
     let mut output: Vec<Value> = Vec::new();
     let mut text_parts: Vec<Value> = Vec::new();
@@ -2044,22 +2079,37 @@ pub fn anthropic_to_responses_object_opt(
                                 pending_citations.clear();
                             }
                             DsmlEventKind::Call => {
-                                flush_object_text(&mut output, &mut text_parts, &response_id);
+                                flush_object_text(
+                                    &mut output,
+                                    &mut text_parts,
+                                    &response_id,
+                                    item_status,
+                                );
                                 dsml_call_seq += 1;
-                                let tc = crate::dsml::build_dsml_tool_call_item(
+                                let mut tc = crate::dsml::build_dsml_tool_call_item(
                                     reg,
                                     &response_id,
                                     dsml_call_seq,
                                     &ev.call,
                                 );
+                                if item_status == "incomplete" {
+                                    tc.item.insert(
+                                        "status".to_string(),
+                                        Value::String("incomplete".to_string()),
+                                    );
+                                }
                                 output.push(Value::Object(tc.item));
                             }
                         }
                     }
                 }
                 "tool_use" => {
-                    flush_object_text(&mut output, &mut text_parts, &response_id);
-                    let call_id = obj_str(blk, "id");
+                    flush_object_text(&mut output, &mut text_parts, &response_id, item_status);
+                    let call_id_str = crate::util::clean_call_id(
+                        obj_str(blk, "id"),
+                        &format!("{response_id}:call:{}", output.len()),
+                    );
+                    let call_id = call_id_str.as_str();
                     let name = obj_str(blk, "name");
                     let input = blk
                         .and_then(|b| b.get("input"))
@@ -2069,14 +2119,11 @@ pub fn anthropic_to_responses_object_opt(
                     let clean = sanitize_tool_use_input(name, Some(&input));
                     let args =
                         canonical_json_value(&clean.map(Value::Object).unwrap_or(Value::Null));
-                    let mut item_id = tool_call_item_id(reg, call_id, name);
-                    if item_id == "fc_" || item_id == "ctc_" {
-                        item_id = format!("{item_id}{response_id}_{}", output.len());
-                    }
+                    let item_id = tool_call_item_id(reg, call_id, name);
                     output.push(Value::Object(tool_call_item_from_registry(
                         reg,
                         &item_id,
-                        "completed",
+                        item_status,
                         call_id,
                         name,
                         &args,
@@ -2086,26 +2133,34 @@ pub fn anthropic_to_responses_object_opt(
                     if strip_thinking {
                         continue;
                     }
-                    flush_object_text(&mut output, &mut text_parts, &response_id);
+                    flush_object_text(&mut output, &mut text_parts, &response_id, item_status);
                     if let Some(blk) = blk {
                         let enc = encode_thinking_envelope(blk);
-                        if !enc.is_empty() {
-                            let mut summary: Vec<Value> = Vec::new();
-                            let t = obj_str(Some(blk), "thinking");
-                            if !t.is_empty() {
-                                summary.push(json!({"type": "summary_text", "text": t}));
-                            }
-                            output.push(json!({
-                                "id": format!("rs_{response_id}_{}", output.len()),
-                                "type": "reasoning",
-                                "summary": Value::Array(summary),
-                                "encrypted_content": enc,
-                            }));
+                        let t = if obj_str(Some(blk), "type") == "thinking" {
+                            obj_str(Some(blk), "thinking")
+                        } else {
+                            ""
+                        };
+                        let mut summary: Vec<Value> = Vec::new();
+                        if obj_str(Some(blk), "type") == "thinking" {
+                            summary.push(json!({"type": "summary_text", "text": t}));
                         }
+                        let mut item = json!({
+                            "id": crate::util::clean_openai_hex_id("rs_", &format!("{response_id}:{}", output.len())),
+                            "type": "reasoning",
+                            "summary": Value::Array(summary),
+                        })
+                        .as_object()
+                        .unwrap()
+                        .clone();
+                        if !enc.is_empty() {
+                            item.insert("encrypted_content".to_string(), Value::String(enc));
+                        }
+                        output.push(Value::Object(item));
                     }
                 }
                 "server_tool_use" | "web_search_tool_result" => {
-                    flush_object_text(&mut output, &mut text_parts, &response_id);
+                    flush_object_text(&mut output, &mut text_parts, &response_id, item_status);
                     let paired_query = last_search_use
                         .as_ref()
                         .and_then(|u| u.get("input"))
@@ -2132,7 +2187,7 @@ pub fn anthropic_to_responses_object_opt(
                                 let enc = encode_search_envelope(triple, Some(&use_blk), Some(blk));
                                 if !enc.is_empty() {
                                     output.push(json!({
-                                        "id": format!("rs_{response_id}_env{}", output.len()),
+                                        "id": crate::util::clean_openai_hex_id("rs_", &format!("{response_id}:env:{}", output.len())),
                                         "type": "reasoning",
                                         "summary": [],
                                         "encrypted_content": enc,
@@ -2146,19 +2201,31 @@ pub fn anthropic_to_responses_object_opt(
             }
         }
     }
-    flush_object_text(&mut output, &mut text_parts, &response_id);
-    if strip_thinking && output.is_empty() {
+    flush_object_text(&mut output, &mut text_parts, &response_id, item_status);
+    let stripped_thinking_any = msg
+        .get("content")
+        .and_then(|v| v.as_array())
+        .is_some_and(|arr| {
+            arr.iter().any(|b| {
+                matches!(
+                    b.get("type").and_then(|v| v.as_str()),
+                    Some("thinking") | Some("redacted_thinking")
+                )
+            })
+        });
+    let has_visible_output = output
+        .iter()
+        .any(|it| it.get("type").and_then(|v| v.as_str()) != Some("reasoning"));
+    if strip_thinking && stripped_thinking_any && !has_visible_output {
         let seed = format!("{response_id}_min_text");
         output.push(json!({
             "id": format!("msg_{}", crate::util::deterministic_hex_suffix(seed.as_bytes())),
             "type": "message",
-            "status": "completed",
+            "status": item_status,
             "role": "assistant",
             "content": [{"type": "output_text", "text": " ", "annotations": []}],
         }));
     }
-
-    let (status, incomplete_reason) = map_stop_reason_to_status(obj_str(Some(msg), "stop_reason"));
     let mut result = json!({
         "id": response_id,
         "object": "response",
@@ -2166,7 +2233,10 @@ pub fn anthropic_to_responses_object_opt(
         "status": status,
         "model": model,
         "output": Value::Array(output),
-        "usage": Value::Object(build_responses_usage(msg.get("usage").and_then(|v| v.as_object()))),
+        "usage": Value::Object(build_responses_usage_with_strip(
+            msg.get("usage").and_then(|v| v.as_object()),
+            strip_thinking,
+        )),
         "error": Value::Null,
     })
     .as_object()
@@ -2256,7 +2326,7 @@ pub fn web_search_call_item(
             }
             Some(
                 json!({
-                    "id": format!("ws_{response_id}_{idx}"),
+                    "id": crate::util::clean_openai_hex_id("ws_", &format!("{response_id}:{idx}")),
                     "type": "web_search_call",
                     "status": "completed",
                     "action": {"type": "search", "query": q},
@@ -2281,7 +2351,7 @@ pub fn web_search_call_item(
             }
             Some(
                 json!({
-                    "id": format!("ws_{response_id}_{idx}"),
+                    "id": crate::util::clean_openai_hex_id("ws_", &format!("{response_id}:{idx}")),
                     "type": "web_search_call",
                     "status": "completed",
                     "action": {"type": "search", "query": paired_query, "sources": Value::Array(sources)},

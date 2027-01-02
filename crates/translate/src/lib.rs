@@ -77,9 +77,18 @@ pub use off2low::{
     low_thinking_budget, maybe_upgrade_off_to_low, maybe_upgrade_off_to_low_uncapped,
     ThinkingStripper,
 };
-pub use responses::{build_responses_usage, encode_search_envelope_with_ts, predict_search_triple};
+pub use responses::{
+    build_responses_usage, build_responses_usage_with_strip, encode_search_envelope_with_ts,
+    predict_search_triple,
+};
 pub use responses_stream::{AnthToRespStream, Mode, TranslatingWriter};
 pub use search_endpoint::alpha_time_at_now;
+pub use util::{
+    anthropic_error_type_for_detail, error_detail_from_map, extract_upstream_error_detail,
+    http_status_for_inband_error, openai_response_failed_code, sse_error_block,
+    UpstreamErrorDetail,
+};
+pub use util::{clean_call_id, clean_chat_completion_id, clean_openai_hex_id, clean_response_id};
 pub use util::{extract_upstream_error, normalize_anthropic_error_type};
 
 pub use search_endpoint::{

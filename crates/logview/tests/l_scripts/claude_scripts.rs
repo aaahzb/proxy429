@@ -776,3 +776,143 @@ async fn test_claude_script_sh_lifecycle() {
         "restore must delete backup dir",
     );
 }
+
+#[tokio::test]
+async fn redline_cc3_claude_setup_whitespace_address_and_menu_manifest_parity() {
+    let rig = new_rig();
+
+    // (1) A whitespace-only reply to the proxy-address prompt falls back to DEFAULT_BASE_URL
+    // in both variants (ps1 must trim before the emptiness test, like sh).
+    {
+        let home = tempfile::tempdir().unwrap();
+        let env_dir = tempfile::tempdir().unwrap();
+        if !sh::skip_no_powershell("redline claude whitespace address ps1") {
+            let s = helpers::bake_body(&rig.state, "/__claudesetup.ps1").await;
+            let out = sh::must_run_claude_ps1(&s, home.path(), env_dir.path(), "   \n").await;
+            sh::assert_user_env(
+                env_dir.path(),
+                "ANTHROPIC_BASE_URL",
+                "http://127.0.0.1:8080",
+            );
+            assert!(
+                out.contains("ANTHROPIC_BASE_URL=http://127.0.0.1:8080"),
+                "ps1 whitespace-only address must fall back to the default:\n{out}"
+            );
+        }
+        sh::test_msys_sh_available();
+        let home_sh = tempfile::tempdir().unwrap();
+        let rc_path = home_sh.path().join(sh::bash_rc_name());
+        helpers::write_text(&rc_path, "# user line\n");
+        let s = helpers::bake_body(&rig.state, "/__claudesetup.sh").await;
+        let (out, ok) = sh::run_claude_sh(&s, home_sh.path(), "   \n").await;
+        assert!(
+            ok,
+            "sh whitespace-only address must fall back to the default:\n{out}"
+        );
+        let rc = helpers::read_text(&rc_path);
+        assert!(
+            rc.contains("export ANTHROPIC_BASE_URL='http://127.0.0.1:8080'"),
+            "sh whitespace-only reply must install default base URL:\n{rc}"
+        );
+    }
+
+    // (2) A stale backup directory without manifest.txt must not offer the restore menu in
+    // either variant (ps1 tests manifest.txt; sh must test the same, not just the directory).
+    {
+        let home = tempfile::tempdir().unwrap();
+        let env_dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("backup-proxy429")).unwrap();
+        if !sh::skip_no_powershell("redline claude menu manifest ps1") {
+            let s = helpers::bake_body(
+                &rig.state,
+                "/__claudesetup.ps1?base=http://127.0.0.1:8081/v1",
+            )
+            .await;
+            let out = sh::must_run_claude_ps1(&s, home.path(), env_dir.path(), "2\n").await;
+            assert!(
+                !out.contains("Choose an action:"),
+                "ps1 must not offer restore without manifest.txt:\n{out}"
+            );
+            sh::assert_user_env(
+                env_dir.path(),
+                "ANTHROPIC_BASE_URL",
+                "http://127.0.0.1:8081/v1",
+            );
+        }
+        sh::test_msys_sh_available();
+        let home_sh = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home_sh.path().join(".claude").join("backup-proxy429")).unwrap();
+        let rc_path = home_sh.path().join(sh::bash_rc_name());
+        helpers::write_text(&rc_path, "# user line\n");
+        let s = helpers::bake_body(
+            &rig.state,
+            "/__claudesetup.sh?base=http://127.0.0.1:8081/v1",
+        )
+        .await;
+        let (out, ok) = sh::run_claude_sh(&s, home_sh.path(), "2\n").await;
+        assert!(
+            ok,
+            "sh must install when only a stale backup dir exists without manifest.txt:\n{out}"
+        );
+        assert!(
+            !out.contains("Choose an action:"),
+            "sh must not offer restore without manifest.txt:\n{out}"
+        );
+        let rc = helpers::read_text(&rc_path);
+        assert!(
+            rc.contains("export ANTHROPIC_BASE_URL='http://127.0.0.1:8081/v1'"),
+            "install must proceed after a stale backup dir:\n{rc}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn redline_cc6_claude_baked_address_trimmed_both_variants() {
+    let rig = new_rig();
+    let padded = " http://127.0.0.1:8080 ";
+    // PowerShell: trim baked base URL before validation (mirrors sh).
+    if !sh::skip_no_powershell("redline claude baked trim ps1") {
+        let body =
+            helpers::bake_body(&rig.state, "/__claudesetup.ps1?base=http://127.0.0.1:8080").await;
+        let src = String::from_utf8(body).unwrap();
+        assert!(src.contains("$BAKED_BASE_URL = 'http://127.0.0.1:8080'"));
+        let padded_src = src.replace(
+            "$BAKED_BASE_URL = 'http://127.0.0.1:8080'",
+            &format!("$BAKED_BASE_URL = '{padded}'"),
+        );
+        let home = tempfile::tempdir().unwrap();
+        let env_dir = tempfile::tempdir().unwrap();
+        let out =
+            sh::must_run_claude_ps1(padded_src.as_bytes(), home.path(), env_dir.path(), "").await;
+        sh::assert_user_env(
+            env_dir.path(),
+            "ANTHROPIC_BASE_URL",
+            "http://127.0.0.1:8080",
+        );
+        assert!(
+            out.contains("ANTHROPIC_BASE_URL=http://127.0.0.1:8080"),
+            "ps1 must trim padded baked base URL:\n{out}"
+        );
+    }
+    sh::test_msys_sh_available();
+    let body = helpers::bake_body(&rig.state, "/__claudesetup.sh?base=http://127.0.0.1:8080").await;
+    let src = String::from_utf8(body).unwrap();
+    assert!(src.contains("BAKED_BASE_URL='http://127.0.0.1:8080'"));
+    let padded_src = src.replace(
+        "BAKED_BASE_URL='http://127.0.0.1:8080'",
+        &format!("BAKED_BASE_URL='{padded}'"),
+    );
+    let home = tempfile::tempdir().unwrap();
+    let rc_path = home.path().join(sh::bash_rc_name());
+    helpers::write_text(&rc_path, "# user line\n");
+    let (out, ok) = sh::run_claude_sh(padded_src.as_bytes(), home.path(), "").await;
+    assert!(
+        ok,
+        "sh padded baked base URL must be trimmed and accepted:\n{out}"
+    );
+    let rc = helpers::read_text(&rc_path);
+    assert!(
+        rc.contains("export ANTHROPIC_BASE_URL='http://127.0.0.1:8080'"),
+        "sh must install trimmed baked base URL:\n{rc}"
+    );
+}

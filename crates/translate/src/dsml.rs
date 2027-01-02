@@ -408,7 +408,7 @@ pub fn build_dsml_tool_call_item(
     } else {
         trimmed_id.to_string()
     };
-    let call_id = format!("call_{trimmed_id}_{seq}");
+    let call_id = crate::util::clean_openai_hex_id("call_", &format!("{trimmed_id}:{seq}"));
     let mut args = canonical_json_value(&Value::Object(call.args.clone()));
     if args.is_empty() {
         args = "{}".to_string();

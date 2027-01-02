@@ -91,7 +91,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Go internal/translate/responses_test.go:364-439"
+    "notes": "Go internal/translate/responses_test.go:364-439 | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1)."
   },
   "internal/translate::TestAnthropicToResponsesObjectDropsEmptySearch": {
     "rust_tests": [

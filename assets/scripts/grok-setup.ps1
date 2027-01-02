@@ -23,7 +23,7 @@ model name:
   [endpoints] xai_api_base_url      public-API base: both the chat lane and Grok's
                                     built-in web-search sub-client follow it, so
                                     every model config (built-in ids like
-                                    grok-4.6 and ids a future Grok Build release
+                                    <model-id> and ids a future Grok Build release
                                     adds) stays on the proxy with no re-run
   [features]  remote_fetch = false  disable the startup model-list fetch: the
                                     client keeps its own built-in catalog (the
@@ -49,7 +49,7 @@ Any [endpoints] models_base_url (including one left behind by earlier versions
 of this script, or one written by hand) is removed: its mere presence makes
 Grok skip its built-in model catalog (field test with Grok Build 1.0.100 - with
 the key the picker lists no models at all; without it the picker shows
-grok-4.6 (default) + grok-4.5 while the chat lane still follows
+<model-id> (default) + <model-id-b> while the chat lane still follows
 xai_api_base_url).
 
 Model entries written by earlier versions of this script ([model.<id>] sections,
@@ -167,6 +167,13 @@ function Test-SameBytes {
     return $true
 }
 
+function Test-BaseUrl {
+    param([string]$Value)
+    if ($null -eq $Value) { return $false }
+    if ($Value -notmatch '(?i)\Ahttps?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~/-]*)?\z') { return $false }
+    return $true
+}
+
 # The context window and the compact percentage are shared by all three setup
 # scripts; the console validates them too, but the script is published
 # standalone, so it re-checks and falls back to the documented defaults.
@@ -174,7 +181,7 @@ function Resolve-WindowSettings {
     $ctx = [long]$DEFAULT_CTX
     $pct = [long]$DEFAULT_COMPACT
     if ($BAKED_CONTEXT_WINDOW -ne '') {
-        if ($BAKED_CONTEXT_WINDOW -notmatch '^[0-9]{1,7}$') {
+        if ($BAKED_CONTEXT_WINDOW -notmatch '^[0-9]{1,7}\z') {
             Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
         }
         $ctx = [long]$BAKED_CONTEXT_WINDOW
@@ -183,7 +190,7 @@ function Resolve-WindowSettings {
         }
     }
     if ($BAKED_COMPACT_PERCENT -ne '') {
-        if ($BAKED_COMPACT_PERCENT -notmatch '^[0-9]{1,2}$') {
+        if ($BAKED_COMPACT_PERCENT -notmatch '^[0-9]{1,7}\z') {
             Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
         }
         $pct = [long]$BAKED_COMPACT_PERCENT
@@ -198,7 +205,7 @@ function Resolve-WindowSettings {
 # Enumerate the model ids Grok Build's built-in catalog currently lists. A
 # throwaway GROK_HOME with remote_fetch off and a dummy key keeps the call
 # offline and independent of the user's config; the ids come from the
-# human-readable "grok models" output ("  * grok-4.6 (default)", "  - grok-4.5").
+# human-readable "grok models" output ("  * <model-id> (default)", "  - <model-id-b>").
 # Returns $null when grok is missing, exits non-zero, or lists nothing - the
 # caller warns and skips only the per-model context_window writes.
 function Get-BuiltinModelIds {
@@ -214,13 +221,19 @@ function Get-BuiltinModelIds {
         [System.IO.File]::WriteAllText((Join-Path $tmpHome 'config.toml'), "[features]`nremote_fetch = false`n", $utf8NoBom)
         $env:GROK_HOME = $tmpHome
         $env:XAI_API_KEY = 'proxy429'
-        $out = & $exe.Source models 2>$null
+        $prevEap = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $out = & $exe.Source models 2>$null
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
         if ($LASTEXITCODE -eq 0) {
             $text = (($out | Out-String) -replace "`e\[[0-9;]*m", '')
             $list = New-Object System.Collections.Generic.List[string]
             foreach ($raw in ($text -split "`n")) {
-                $line = $raw.Trim()
-                if ($line -match '^[*-]\s+([A-Za-z0-9._-]+)(\s|$)') {
+                $line = $raw.Trim(" `t`r".ToCharArray())
+                if ($line -match '^[*-][ \t]+([A-Za-z0-9._-]+)([ \t]|$)') {
                     if (-not $list.Contains($Matches[1])) { $list.Add($Matches[1]) }
                 }
             }
@@ -468,7 +481,7 @@ function Invoke-Proxy429Restore {
     } catch {
         Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
     }
-    if ($ans -notin @('y','Y','yes','YES')) {
+    if (("$ans").Trim() -notmatch '^(?i)y(es)?$') {
         Write-Host 'Cancelled; no files were modified.'
         return
     }
@@ -567,12 +580,8 @@ function Invoke-Proxy429Install {
     } elseif ($script:BaseUrl -eq '') {
         Read-BaseUrl
     }
-    $script:BaseUrl = $script:BaseUrl.TrimEnd('/')
-    if ($script:BaseUrl -notmatch '^https?://') {
-        Die "base_url must start with http:// or https://; exiting (no files were modified)."
-    }
-    if ($script:BaseUrl -match '"') { Die 'base_url must not contain double quotes.' }
-    if ($script:BaseUrl -match '\\') { Die 'base_url must not contain backslashes.' }
+    $script:BaseUrl = $script:BaseUrl.Trim().TrimEnd('/')
+    if (-not (Test-BaseUrl $script:BaseUrl)) { Die 'Invalid base_url (expected http(s)://host[:port][/path], no quotes, backslashes or spaces).' }
 
     Resolve-WindowSettings
 
@@ -759,7 +768,7 @@ function Invoke-Proxy429Install {
             if ($hdr -clike 'model.*') { $entryID = $hdr.Substring(6) }
             # A managed id matches only when the header denotes the same TOML key this
             # script wrote: the literal quoted "model.<id>", or bare model.<id> when
-            # the id has no dot (a bare dotted key like [model.grok-4.6] is a nested
+            # the id has no dot (a bare dotted key like [model.<model-id>] is a nested
             # table, not the literal key, and stays as user content).
             $managedHit = $false
             if ($entryID -ne '' -and ($Managed -ccontains $entryID)) {
@@ -802,7 +811,7 @@ function Invoke-Proxy429Install {
             }
             # Existing [model."<id>"] tables for the enumerated built-in models:
             # only the literal quoted header denotes that key (a bare
-            # model.grok-4.6 is a nested table, not the literal id).
+            # model.<model-id> is a nested table, not the literal id).
             if (-not $managedHit -and $entryID -ne '' -and ($ModelIds -ccontains $entryID)) {
                 if ($rawHdr -ceq "model.`"$entryID`"") { $inModelWindow = $entryID }
                 elseif ($entryID -notmatch '\.' -and $rawHdr -ceq "model.$entryID") { $inModelWindow = $entryID }
@@ -1125,7 +1134,7 @@ function Invoke-Proxy429Install {
 
     # Per-model context windows for every enumerated built-in id: existing
     # [model."<id>"] tables were rewritten in the scan; missing ones are appended
-    # as explicit quoted headers (a bare model.grok-4.6 would be a nested table,
+    # as explicit quoted headers (a bare model.<model-id> would be a nested table,
     # not the literal model id). [models] is never written.
     $windowsSkipped = @()
     foreach ($id in $ModelIds) {
@@ -1237,6 +1246,16 @@ function Invoke-Proxy429Main {
     Write-Head "Grok Build <-> Proxy429 one-click setup  v$SCRIPT_VERSION"
     Write-Dim  "Grok config directory: $GrokHomeDir"
 
+    # The .grok directory is the only hard prerequisite (every file we touch lives in it)
+    if (-not (Test-Path -LiteralPath $GrokHomeDir -PathType Container)) {
+        Die @"
+Grok config directory not found:
+  $GrokHomeDir
+Please install and run Grok Build once (the first run creates this directory), or set
+the GROK_HOME environment variable and retry.
+"@
+    }
+
     if ($BAKED_ACTION -eq 'restore') {
         Invoke-Proxy429Restore
         return
@@ -1261,6 +1280,7 @@ function Invoke-Proxy429Main {
         try { $choice = Read-Host 'Enter 1 / 2' } catch {
             Die 'Cannot read input (non-interactive environment); exiting (no files were modified).'
         }
+        $choice = ("$choice").Trim()
         if ($choice -in @('1','2')) { break }
         $attempt++
         if ($attempt -ge 3) { Die 'Invalid choice; exiting (no files were modified).' }

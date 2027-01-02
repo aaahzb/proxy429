@@ -396,6 +396,6 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Tests the test_internals writeSSEError bare-message fallback adapter and its gave_up flag: msg is sniffed for 429/rate-limit (yields rate_limit_error) and otherwise falls back to overloaded_error. Production retry/error paths use write_typed_sse_error -> sse_error_body_with_type_for preserving real upstream error type/message (normalized via normalize_anthropic_error_type so tokens/requests/code:rate_limit_exceeded -> rate_limit_error and server_error -> api_error). Never wire this bare-message adapter into handler.rs retry paths."
+    "notes": "Tests the test_internals writeSSEError bare-message fallback adapter and its gave_up flag: msg is sniffed for 429/rate-limit (yields rate_limit_error) and otherwise falls back to overloaded_error. Production retry/error paths use write_typed_sse_error -> sse_error_body_with_code_for preserving real upstream error type/message/code (normalized via normalize_anthropic_error_type so tokens/requests/code:rate_limit_exceeded -> rate_limit_error and server_error -> api_error, with official OpenAI response.failed codes and sequence_number on responses-raw). Never wire this bare-message adapter into handler.rs retry paths."
   }
 }

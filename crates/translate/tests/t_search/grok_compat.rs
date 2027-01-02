@@ -96,8 +96,9 @@ fn test_grok_result_item_carries_paired_query() {
         "completed",
         "result status: {result:?}"
     );
-    assert!(
-        obj_str(Some(result), "id").starts_with("ws_resp_msg_g1_"),
+    assert_eq!(
+        obj_str(Some(result), "id"),
+        "ws_b0e579a6b405db5ff32278c6",
         "result id/status: {result:?}"
     );
 }
@@ -369,12 +370,14 @@ fn test_grok_stream_url_citation_annotations() {
 
     let (names, datas) = crate::support::resp_stream_events(&joined);
     let mut part_done: Option<Map<String, Value>> = None;
+    let mut part_done_item_id: Option<String> = None;
     let mut item_done: Option<Map<String, Value>> = None;
     for d in &datas {
         match obj_str(Some(d), "type") {
             "response.content_part.done" => {
-                if obj_str(Some(d), "item_id") == "resp_msg_9_msg_4" {
+                if obj_str(Some(d), "item_id").starts_with("msg_") {
                     part_done = sub_obj(d, "part").cloned();
+                    part_done_item_id = Some(obj_str(Some(d), "item_id").to_string());
                 }
             }
             "response.output_item.done" => {
@@ -407,6 +410,18 @@ fn test_grok_stream_url_citation_annotations() {
     );
 
     let item_done = item_done.expect("missing message output_item.done");
+    let done_item_id = obj_str(Some(&item_done), "id");
+    assert!(
+        done_item_id.starts_with("msg_")
+            && done_item_id.len() == 28
+            && done_item_id[4..].bytes().all(|b| b.is_ascii_hexdigit()),
+        "message item id must be clean msg_<hex24>: {done_item_id}"
+    );
+    assert_eq!(
+        part_done_item_id.as_deref(),
+        Some(done_item_id),
+        "content_part.done item_id must equal output_item.done item.id"
+    );
     let first_part = sub_arr(&item_done, "content")
         .and_then(|c| c.first())
         .and_then(|p| p.as_object())

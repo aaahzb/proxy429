@@ -209,6 +209,11 @@ pub fn only_empty_search_message_json(raw: &[u8]) -> bool {
     content_blocks_only_empty_search_results(content.iter().filter_map(|b| b.as_object()))
 }
 
+/// Synthesizes the fixed-text replacement JSON for an explicit user-enabled guard
+/// (`noBullshitOnEmptyStandaloneSearch`). Per the documented `CLAUDE.md` narrow exemption for
+/// this opt-in feature, replacement uses `stop_reason: "end_turn"` while `usage` always carries
+/// the REAL upstream token counts accumulated at cut/completion time (never fabricated token
+/// numbers to match the replacement text length; `output_tokens` may be smaller).
 pub fn synthesize_search_guard_json(id: u64, model: &str, usage: SearchGuardUsage) -> Vec<u8> {
     to_go_json_vec(&json!({
         "id": guard_message_id(id),
@@ -234,6 +239,7 @@ pub struct SearchGuardWriter {
     pub headers_sent_initially: bool,
     pub sse: bool,
     pub force_replace: bool,
+    pub stream_released: bool,
     pub upstream: Vec<u8>,
     pub downstream: Vec<u8>,
 }
@@ -247,6 +253,7 @@ impl SearchGuardWriter {
             headers_sent_initially: headers_sent,
             sse: true,
             force_replace: false,
+            stream_released: false,
             upstream: Vec::new(),
             downstream: Vec::new(),
         }
@@ -294,6 +301,61 @@ impl SearchGuardWriter {
             self.downstream.clone()
         };
         (self.status, !self.headers_sent_initially, payload, replace)
+    }
+
+    /// Returns true once the upstream SSE stream has proven the guard predicate can NEVER
+    /// replace this response (so buffered SSE bytes can be flushed to a streaming client and
+    /// subsequent bytes streamed live without whole-stream holdback).
+    ///
+    /// Safe to release only when:
+    /// - no complete `web_search_tool_result` `content_block_start` line in `upstream` has an
+    ///   empty `content: []` array (empty searches stay buffered until early-cut/replacement), AND
+    /// - either a `web_search_tool_result` started with non-empty/non-array content (so
+    ///   `only_empty_search_results` is permanently false), or a client `tool_use` block started
+    ///   before any search result (client tool calls end the assistant turn, so no search result
+    ///   block can follow in this turn and `only_empty_search_results` stays `seen == false`).
+    pub fn should_release_stream_now(&self) -> bool {
+        if self.stream_released || self.force_replace || !self.sse {
+            return false;
+        }
+        let Some(last_nl) = self.upstream.iter().rposition(|&c| c == b'\n') else {
+            return false;
+        };
+        let complete = &self.upstream[..=last_nl];
+        let mut decisive_search = false;
+        let mut client_tool_call = false;
+        for line in complete.split(|&c| c == b'\n') {
+            let line = trim_ascii_ws(line);
+            let Some(payload) = line.strip_prefix(b"data:") else {
+                continue;
+            };
+            let payload = trim_ascii_ws(payload);
+            if payload.is_empty() || payload == b"[DONE]" {
+                continue;
+            }
+            let Some(Value::Object(ev)) = parse_go_value(payload) else {
+                continue;
+            };
+            if ev.get("type").and_then(|t| t.as_str()) != Some("content_block_start") {
+                continue;
+            }
+            let Some(cb) = ev.get("content_block").and_then(|c| c.as_object()) else {
+                continue;
+            };
+            match cb.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+                "web_search_tool_result" => {
+                    if matches!(cb.get("content"), Some(Value::Array(items)) if items.is_empty()) {
+                        return false;
+                    }
+                    decisive_search = true;
+                }
+                "tool_use" => {
+                    client_tool_call = true;
+                }
+                _ => {}
+            }
+        }
+        decisive_search || client_tool_call
     }
 
     pub fn output_headers(&self, replace: bool) -> HeaderMap {

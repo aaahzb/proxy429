@@ -135,8 +135,10 @@ fn maybe_upgrade_off_to_low_impl(
 ///   multi-line `data:` runs are collapsed into one compact `data:` line, and already-clean
 ///   single-line blocks whose index is unchanged pass through byte-identical.
 /// - If stripping removed every content block (`stripped > 0 && sse_kept_blocks == 0`), a minimal
-///   `" "` text block is emitted before `message_delta`/`message_stop` (or at `flush`) and the
-///   non-stream JSON `content` array gets a `{"type":"text","text":" "}` item so `content` is never
+///   `" "` text block is emitted before a genuine upstream terminal (`message_delta`/`message_stop`)
+///   when no upstream error frame was seen; a stream that errored or ended at EOF without any
+///   terminal never gets fabricated content. The non-stream JSON `content` array gets a
+///   `{"type":"text","text":" "}` item so `content` is never
 ///   empty (an empty `content` would be rejected by upstream on the next conversation turn).
 pub struct ThinkingStripper {
     pub sse: bool,
@@ -148,6 +150,8 @@ pub struct ThinkingStripper {
     pub stripped: usize,
     sse_kept_blocks: usize,
     sse_synthetic_emitted: bool,
+    sse_saw_terminal: bool,
+    saw_error: bool,
 }
 
 fn synthetic_text_block_sse(crlf: bool) -> Vec<u8> {
@@ -168,7 +172,9 @@ fn synthetic_text_block_sse(crlf: bool) -> Vec<u8> {
 impl ThinkingStripper {
     pub fn new(content_type: &str) -> Self {
         Self {
-            sse: content_type.contains("text/event-stream"),
+            sse: content_type
+                .to_ascii_lowercase()
+                .contains("text/event-stream"),
             pending: Vec::new(),
             dropped: BTreeSet::new(),
             renum: BTreeMap::new(),
@@ -177,6 +183,8 @@ impl ThinkingStripper {
             stripped: 0,
             sse_kept_blocks: 0,
             sse_synthetic_emitted: false,
+            sse_saw_terminal: false,
+            saw_error: false,
         }
     }
 
@@ -225,6 +233,10 @@ impl ThinkingStripper {
             };
             if raw.starts_with(b"event:") {
                 has_event_line = true;
+                let ev = trim_space_bytes(&raw[6..]);
+                if ev == b"error" || ev == b"response.failed" {
+                    self.saw_error = true;
+                }
             } else if raw.starts_with(b"data:") {
                 if data_count > 0 {
                     payload.push(b'\n');
@@ -253,16 +265,12 @@ impl ThinkingStripper {
             || payload_trim == b"[DONE]"
             || compact_json(payload_trim).is_err()
         {
-            if data_count == 1 {
-                return block.to_vec();
-            }
-            return rewrite_block_data_raw(block, ds, de, payload_trim, crlf);
+            // An unparseable payload cannot be collapsed into a single `data:` line; keep the
+            // original block bytes rather than emitting a line that is not a valid SSE field.
+            return block.to_vec();
         }
         let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(payload_trim) else {
-            if data_count == 1 {
-                return block.to_vec();
-            }
-            return rewrite_block_data_raw(block, ds, de, payload_trim, crlf);
+            return block.to_vec();
         };
         let typ = match obj.get("type") {
             None | Some(Value::Null) => "",
@@ -271,6 +279,16 @@ impl ThinkingStripper {
                 return emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf);
             }
         };
+        if typ == "error"
+            || typ == "response.failed"
+            || obj.get("error").is_some_and(|e| !e.is_null())
+            || obj
+                .get("response")
+                .and_then(|r| r.get("error"))
+                .is_some_and(|e| !e.is_null())
+        {
+            self.saw_error = true;
+        }
         let idx: Option<i64> = match obj.get("index") {
             None | Some(Value::Null) => None,
             Some(v) => match v.as_i64() {
@@ -314,8 +332,13 @@ impl ThinkingStripper {
                 emit_kept_data_block(block, ds, de, data_count, &obj, new_idx, crlf)
             }
             "message_delta" | "message_stop" => {
+                self.sse_saw_terminal = true;
                 let kept = emit_kept_data_block(block, ds, de, data_count, &obj, None, crlf);
-                if self.stripped > 0 && self.sse_kept_blocks == 0 && !self.sse_synthetic_emitted {
+                if self.stripped > 0
+                    && self.sse_kept_blocks == 0
+                    && !self.sse_synthetic_emitted
+                    && !self.saw_error
+                {
                     self.sse_synthetic_emitted = true;
                     let mut out = synthetic_text_block_sse(crlf);
                     out.extend_from_slice(&kept);
@@ -336,7 +359,12 @@ impl ThinkingStripper {
             } else {
                 self.process_sse_block(&tail)
             };
-            if self.stripped > 0 && self.sse_kept_blocks == 0 && !self.sse_synthetic_emitted {
+            if self.stripped > 0
+                && self.sse_kept_blocks == 0
+                && !self.sse_synthetic_emitted
+                && self.sse_saw_terminal
+                && !self.saw_error
+            {
                 self.sse_synthetic_emitted = true;
                 out.extend_from_slice(&synthetic_text_block_sse(tail_crlf));
             }

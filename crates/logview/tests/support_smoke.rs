@@ -1848,3 +1848,88 @@ async fn smoke_ps1_lifecycles_and_grok_runner() {
         f.await.expect("grok smoke case task did not panic");
     }
 }
+
+#[tokio::test]
+async fn logview_console_csrf_guard_blocks_cross_site_browser_headers() {
+    let rig = new_rig();
+    let ok = call_handle(&rig.state, "GET", "/__reload", &[], &[], "127.0.0.1:50000").await;
+    assert_eq!(ok.status, 200, "plain local GET /__reload must stay 200");
+    assert_eq!(rig.reload_call_count(), 1);
+
+    for hdrs in [
+        &[("Sec-Fetch-Site", "cross-site")][..],
+        &[("Sec-Fetch-Site", "same-site")][..],
+        &[("Origin", "https://evil.example")][..],
+        &[("Origin", "null")][..],
+        &[("Referer", "https://evil.example/page")][..],
+        &[("Origin", "http://127.0.0.1.evil.example:8080")][..],
+    ] {
+        let r = call_handle(&rig.state, "GET", "/__reload", hdrs, &[], "127.0.0.1:50000").await;
+        assert_eq!(
+            r.status, 403,
+            "cross-site /__reload must be 403 for {hdrs:?}"
+        );
+        assert_eq!(
+            rig.reload_call_count(),
+            1,
+            "cross-site /__reload must not reload"
+        );
+        let r_ax = router_call(
+            rig.state.clone(),
+            "GET",
+            "/__reload",
+            hdrs,
+            &[],
+            "127.0.0.1:50000",
+        )
+        .await;
+        assert_eq!(
+            r_ax.status, 403,
+            "axum cross-site /__reload must be 403 for {hdrs:?}"
+        );
+        assert_eq!(rig.reload_call_count(), 1);
+    }
+
+    let cfg_before = std::fs::read(&rig.temp.config_path).unwrap();
+    let cfg_str = String::from_utf8(cfg_before.clone()).unwrap();
+    for hdrs in [
+        &[
+            ("Content-Type", "text/plain"),
+            ("Origin", "https://evil.example"),
+        ][..],
+        &[
+            ("Content-Type", "text/plain"),
+            ("Sec-Fetch-Site", "cross-site"),
+        ][..],
+    ] {
+        let r = call_handle(
+            &rig.state,
+            "POST",
+            "/__config",
+            hdrs,
+            cfg_str.as_bytes(),
+            "127.0.0.1:50000",
+        )
+        .await;
+        assert_eq!(r.status, 403, "cross-site POST /__config must be 403");
+        assert_eq!(std::fs::read(&rig.temp.config_path).unwrap(), cfg_before);
+        assert_eq!(rig.reload_call_count(), 1);
+    }
+
+    for hdrs in [
+        &[
+            ("Origin", "http://127.0.0.1:8080"),
+            ("Sec-Fetch-Site", "same-origin"),
+        ][..],
+        &[("Origin", "http://localhost:18080")][..],
+        &[("Origin", "http://[::1]:8080")][..],
+        &[("Sec-Fetch-Site", "none")][..],
+        &[("Origin", "")][..],
+    ] {
+        let r = call_handle(&rig.state, "GET", "/__reload", hdrs, &[], "127.0.0.1:50000").await;
+        assert_eq!(
+            r.status, 200,
+            "loopback console origin must be allowed for {hdrs:?}"
+        );
+    }
+}

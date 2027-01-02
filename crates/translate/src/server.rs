@@ -289,6 +289,7 @@ pub(crate) async fn bridge_next_response<W: BridgeWriter>(
         .get(http::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
+        .to_ascii_lowercase()
         .contains("text/event-stream");
     let client_stream = tw.client_stream_flag();
     tw.set_upstream_head(status, &upstream.headers);

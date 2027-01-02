@@ -1679,3 +1679,991 @@ async fn test_no_max_token_cap_false_legacy_responses_chat_and_raw_e2e() {
         );
     }
 }
+
+fn r1_p2_last_data_json(text: &str) -> Value {
+    let last = text
+        .split('\n')
+        .filter_map(|l| l.trim_end_matches('\r').strip_prefix("data:"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "[DONE]")
+        .last()
+        .unwrap_or_else(|| panic!("no data: line found in stream: {text}"));
+    serde_json::from_str::<Value>(last)
+        .unwrap_or_else(|e| panic!("data payload not valid single-line JSON ({e}): {last}"))
+}
+
+fn r1_p2_assert_all_data_single_line_json(text: &str) {
+    for raw in text.split('\n') {
+        let line = raw.trim_end_matches('\r');
+        if let Some(rest) = line.strip_prefix("data:") {
+            let p = rest.trim();
+            assert!(!p.is_empty(), "empty data: line in {text}");
+            if p != "[DONE]" {
+                serde_json::from_str::<Value>(p)
+                    .unwrap_or_else(|e| panic!("bad SSE data JSON ({e}): {p}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn redline_r1_p2_slug_swap_preserves_urls_and_swaps_outside_text() {
+    let f = p429_proxy::test_internals::replace_model_slugs_in_text;
+    let got = f(
+        "gpt-5 quota; see https://platform.example.com/docs/models/gpt-5?token=abc and http://h/v1/gpt-5 plus (https://x.io/gpt-5) end gpt-5. Also gpt-5.1 and v1.gpt-5.",
+        &["gpt-5"],
+        "client-m",
+    );
+    assert_eq!(
+        got,
+        "client-m quota; see https://platform.example.com/docs/models/gpt-5?token=abc and http://h/v1/gpt-5 plus (https://x.io/gpt-5) end client-m. Also gpt-5.1 and v1.gpt-5."
+    );
+
+    let got2 = f(
+        "gpt-5 rate limit; see https://x.example/gpt-5?m=gpt-5 now gpt-5",
+        &["gpt-5"],
+        "client-m",
+    );
+    assert_eq!(
+        got2,
+        "client-m rate limit; see https://x.example/gpt-5?m=gpt-5 now client-m"
+    );
+
+    let got3 = f(
+        "for gpt-5. See https://a.example/gpt-5, https://b.example/gpt-5?q=gpt-5? and https://c.io/gpt-5/中文?m=gpt-5 end",
+        &["gpt-5"],
+        "client-m",
+    );
+    assert_eq!(
+        got3,
+        "for client-m. See https://a.example/gpt-5, https://b.example/gpt-5?q=gpt-5? and https://c.io/gpt-5/中文?m=gpt-5 end"
+    );
+
+    let msg = p429_proxy::test_internals::sanitize_error_model_message(
+        "model gpt-5 failed; docs https://platform.example.com/models/gpt-5",
+        "client-m",
+        "gpt-5",
+        "",
+    );
+    assert_eq!(
+        msg,
+        "model client-m failed; docs https://platform.example.com/models/gpt-5"
+    );
+
+    let got4 = f(
+        "gpt-5 relay wss://gateway.example/gpt-5/stream and ftp://files.example/gpt-5; retry gpt-5",
+        &["gpt-5"],
+        "client-m",
+    );
+    assert_eq!(
+        got4,
+        "client-m relay wss://gateway.example/gpt-5/stream and ftp://files.example/gpt-5; retry client-m"
+    );
+}
+
+#[test]
+fn redline_r1_p2_model_writeback_duplicate_and_escaped_keys() {
+    use p429_proxy::{rewrite_nonstream_response_model, rewrite_response_model};
+
+    let (out, cur, modified) = rewrite_nonstream_response_model(
+        br#"{"model":"client-m","model":"up-secret"}"#,
+        "client-m",
+    );
+    assert!(
+        modified,
+        "duplicate model keys must be collapsed and rewritten"
+    );
+    assert_eq!(cur, "up-secret");
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        !text.contains("up-secret"),
+        "stale duplicate leaked: {text}"
+    );
+    assert_eq!(
+        text.matches("\"model\"").count(),
+        1,
+        "expected single model key: {text}"
+    );
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["model"], json!("client-m"));
+
+    let (out2, cur2, m2) =
+        rewrite_nonstream_response_model(br#"{"mo\u0064el":"up-secret"}"#, "client-m");
+    assert!(m2 && cur2 == "up-secret");
+    let v2: Value = serde_json::from_slice(&out2).unwrap();
+    assert_eq!(v2["model"], json!("client-m"));
+    assert_eq!(
+        String::from_utf8_lossy(&out2).matches("\"model\"").count(),
+        1
+    );
+
+    let (out3, _, m3) = rewrite_nonstream_response_model(
+        br#"{"model":"client-m","model":"up-secret-2","other":7}"#,
+        "client-m",
+    );
+    assert!(m3);
+    let v3: Value = serde_json::from_slice(&out3).unwrap();
+    assert_eq!(v3["model"], json!("client-m"));
+    assert_eq!(v3["other"], json!(7));
+
+    let sse_dup = b"data: {\"type\":\"message\",\"message\":{\"model\":\"up-secret\",\"model\":\"up-secret-2\",\"content\":[]}}\r\n";
+    let (sout, scur, sm) = rewrite_response_model(sse_dup, "client-m");
+    assert!(sm && scur == "up-secret-2");
+    assert!(sout.starts_with(b"data: ") && sout.ends_with(b"\r\n"));
+    let sstr = String::from_utf8_lossy(&sout);
+    assert!(!sstr[..sstr.len() - 2].contains('\r') && !sstr[..sstr.len() - 2].contains('\n'));
+    let sv: Value = serde_json::from_str(sstr[6..sstr.len() - 2].trim()).unwrap();
+    assert_eq!(sv["message"]["model"], json!("client-m"));
+    assert_eq!(sstr.matches("\"model\"").count(), 1);
+
+    let sse_esc =
+        b"data: {\"type\":\"response.created\",\"response\":{\"mod\\u0065l\":\"up-resp-model\"}}\n";
+    let (eout, ecur, em) = rewrite_response_model(sse_esc, "client-m");
+    assert!(em && ecur == "up-resp-model");
+    let ev: Value = serde_json::from_slice(&eout[6..eout.len() - 1]).unwrap();
+    assert_eq!(ev["response"]["model"], json!("client-m"));
+
+    let (same, _, smod) = rewrite_response_model(b"data: {\"model\":\"up\"}", "");
+    assert!(!smod && same == b"data: {\"model\":\"up\"}");
+
+    let (clean_out, clean_cur, clean_mod) = rewrite_response_model(
+        b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"up-x\"}}",
+        "client-m",
+    );
+    assert!(clean_mod && clean_cur == "up-x");
+    assert_eq!(
+        clean_out,
+        b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"client-m\"}}"
+    );
+    let (ns_out, ns_cur, ns_mod) =
+        rewrite_nonstream_response_model(b"{ \"model\" : \"up-x\", \"other\": 1 }", "client-m");
+    assert!(ns_mod && ns_cur == "up-x");
+    assert_eq!(ns_out, b"{ \"model\" : \"client-m\", \"other\": 1 }");
+}
+
+#[test]
+fn redline_r1_p2_echo_max_tokens_and_reasoning_dup_escaped_keys() {
+    use p429_proxy::{
+        echo_max_output_tokens_in_json_object, echo_max_output_tokens_in_sse_line,
+        restore_reasoning_in_json_object, restore_reasoning_in_sse_line,
+    };
+
+    let dup_line =
+        b"data: {\"type\":\"response.created\",\"response\":{\"max_output_tokens\":1024,\"max_output_tokens\":9999}}\n";
+    let out = echo_max_output_tokens_in_sse_line(dup_line, 1024);
+    let s = String::from_utf8_lossy(&out);
+    assert_eq!(s.matches("\"max_output_tokens\"").count(), 1, "{s}");
+    assert!(
+        s.starts_with("data: ")
+            && s.ends_with("\n")
+            && s[..s.len() - 1].trim_end().lines().count() == 1
+    );
+    let v: Value = serde_json::from_slice(&out[6..out.len() - 1]).unwrap();
+    assert_eq!(v["response"]["max_output_tokens"], json!(1024));
+
+    let esc_only = b"data: {\"response\":{\"max\\u005foutput_tokens\":888}}";
+    let out_esc = echo_max_output_tokens_in_sse_line(esc_only, 1024);
+    let ve: Value = serde_json::from_slice(&out_esc[6..]).unwrap();
+    assert_eq!(ve["response"]["max_output_tokens"], json!(1024));
+    assert_eq!(ve["response"].as_object().unwrap().len(), 1);
+
+    let esc_resp = b"data: {\"\\u0072esponse\":{\"max_output_tokens\":5}}";
+    let out_er = echo_max_output_tokens_in_sse_line(esc_resp, 1024);
+    let ver: Value = serde_json::from_slice(&out_er[6..]).unwrap();
+    assert_eq!(ver["response"]["max_output_tokens"], json!(1024));
+
+    let j_esc = br#"{"max\u005foutput_tokens":888}"#;
+    let out_j = echo_max_output_tokens_in_json_object(j_esc, 512);
+    let vj: Value = serde_json::from_slice(&out_j).unwrap();
+    assert_eq!(vj["max_output_tokens"], json!(512));
+
+    let carve = b"data: {\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"max_output_tokens\":4096}}\n";
+    assert_eq!(echo_max_output_tokens_in_sse_line(carve, 1024), carve);
+    let carve_esc = b"data: {\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"max\\u005foutput_tokens\":4096}}";
+    assert_eq!(
+        echo_max_output_tokens_in_sse_line(carve_esc, 1024),
+        carve_esc
+    );
+    let carve_dup = b"data: {\"response\":{\"status\":\"completed\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"max_output_tokens\":4096}}";
+    assert_eq!(
+        echo_max_output_tokens_in_sse_line(carve_dup, 1024),
+        carve_dup
+    );
+
+    let restore = Some(br#"{"effort":"high"}"#.to_vec());
+    let r_line = b"data: {\"response\":{\"reasoning\":{\"effort\":\"low\"},\"reasoning\":{\"effort\":\"low\"},\"status\":\"completed\"}}\n";
+    let r_out = restore_reasoning_in_sse_line(r_line, &restore);
+    let rs = String::from_utf8_lossy(&r_out);
+    assert_eq!(rs.matches("\"reasoning\"").count(), 1, "{rs}");
+    let rv: Value = serde_json::from_slice(&r_out[6..r_out.len() - 1]).unwrap();
+    assert_eq!(rv["response"]["reasoning"]["effort"], json!("high"));
+
+    let none_out = restore_reasoning_in_sse_line(r_line, &None);
+    let nv: Value = serde_json::from_slice(&none_out[6..none_out.len() - 1]).unwrap();
+    assert!(nv["response"].get("reasoning").is_none());
+
+    let esc_rj = br#"{"re\u0061soning":{"effort":"low"},"status":"completed"}"#;
+    let esc_rj_out = restore_reasoning_in_json_object(esc_rj, &None);
+    let erv: Value = serde_json::from_slice(&esc_rj_out).unwrap();
+    assert!(erv.get("reasoning").is_none(), "{erv}");
+}
+
+#[test]
+fn redline_r1_p2_sanitize_error_json_dup_escaped_and_url_safe() {
+    use p429_proxy::test_internals::sanitize_error_json_bytes;
+
+    let dup = br#"{"type":"error","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"gpt-5 first","message":"gpt-5 limit at https://up.example/gpt-5?m=gpt-5"}}"#;
+    let out = sanitize_error_json_bytes(dup, &["gpt-5"], "client-m");
+    let s = String::from_utf8_lossy(&out);
+    assert_eq!(s.matches("\"message\"").count(), 1, "{s}");
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["type"], json!("error"));
+    assert_eq!(v["error"]["type"], json!("rate_limit_error"));
+    assert_eq!(v["error"]["code"], json!("rate_limit_exceeded"));
+    assert_eq!(
+        v["error"]["message"],
+        json!("client-m limit at https://up.example/gpt-5?m=gpt-5")
+    );
+
+    let esc = b"{\"error\":{\"type\":\"rate_limit_error\",\"code\":\"custom_code\",\"message\":\"x\",\"\\u006dessage\":\"fail for gpt-5 see https://a.io/gpt-5\"}}";
+    let eout = sanitize_error_json_bytes(esc, &["gpt-5"], "client-m");
+    let ev: Value = serde_json::from_slice(&eout).unwrap();
+    assert_eq!(ev["error"]["type"], json!("rate_limit_error"));
+    assert_eq!(ev["error"]["code"], json!("custom_code"));
+    assert_eq!(
+        ev["error"]["message"],
+        json!("fail for client-m see https://a.io/gpt-5")
+    );
+
+    let esc_type = b"{\"\\u0074ype\":\"error\",\"message\":\"bad model gpt-5\"}\n";
+    let tout = sanitize_error_json_bytes(esc_type, &["gpt-5"], "client-m");
+    assert!(tout.ends_with(b"\n"));
+    let tv: Value = serde_json::from_slice(&tout).unwrap();
+    assert_eq!(tv["type"], json!("error"));
+    assert_eq!(tv["message"], json!("bad model client-m"));
+}
+
+#[test]
+fn redline_r1_p2_sse_error_body_with_code_for_openai_literals() {
+    use p429_proxy::sse_error_body_with_code_for;
+
+    let b = sse_error_body_with_code_for(
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        "too many requests",
+        true,
+        "client-m",
+    );
+    let s = String::from_utf8_lossy(&b);
+    assert!(s.starts_with("event: response.failed\ndata: ") && s.ends_with("\n\n"));
+    assert_eq!(s.matches('\n').count(), 3, "must be single-line data: {s}");
+    let v = r1_p2_last_data_json(&s);
+    assert_eq!(v["type"], json!("response.failed"));
+    assert_eq!(v["sequence_number"], json!(0));
+    assert_eq!(v["response"]["status"], json!("failed"));
+    assert_eq!(v["response"]["output"], json!([]));
+    assert_eq!(v["response"]["error"]["code"], json!("rate_limit_exceeded"));
+    assert_eq!(
+        v["response"]["error"]["message"],
+        json!("too many requests")
+    );
+    assert_eq!(v["response"]["model"], json!("client-m"));
+    assert!(v["response"]["created_at"].as_i64().unwrap_or(0) > 0);
+    let id = v["response"]["id"].as_str().unwrap();
+    assert!(id.starts_with("resp_") && id.len() == 29);
+    assert!(id[5..].chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!s.contains("p429") && !s.contains("proxy429"));
+
+    let ctx = sse_error_body_with_code_for(
+        "invalid_request_error",
+        "context_length_exceeded",
+        "too long",
+        true,
+        "client-m",
+    );
+    let cv = r1_p2_last_data_json(&String::from_utf8_lossy(&ctx));
+    assert_eq!(cv["response"]["error"]["code"], json!("invalid_prompt"));
+
+    for c in ["server_error", "invalid_prompt"] {
+        let b = sse_error_body_with_code_for("api_error", c, "m", true, "client-m");
+        let v = r1_p2_last_data_json(&String::from_utf8_lossy(&b));
+        assert_eq!(v["response"]["error"]["code"], json!(c));
+    }
+
+    let ov = sse_error_body_with_code_for("overloaded_error", "", "busy", true, "");
+    let ovv = r1_p2_last_data_json(&String::from_utf8_lossy(&ov));
+    assert_eq!(ovv["response"]["error"]["code"], json!("server_error"));
+    assert!(ovv["response"].get("model").is_none());
+
+    let ant = sse_error_body_with_code_for(
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        "slow down",
+        false,
+        "client-m",
+    );
+    let ant_s = String::from_utf8_lossy(&ant);
+    assert!(ant_s.starts_with("event: error\ndata: "));
+    let av = r1_p2_last_data_json(&ant_s);
+    assert_eq!(av["type"], json!("error"));
+    assert_eq!(av["error"]["type"], json!("rate_limit_error"));
+    assert_eq!(av["error"]["message"], json!("slow down"));
+
+    let legacy = p429_proxy::sse_error_body_with_type("rate_limit_error", "m", true);
+    let lv = r1_p2_last_data_json(&String::from_utf8_lossy(&legacy));
+    assert_eq!(lv["sequence_number"], json!(0));
+    assert_eq!(
+        lv["response"]["error"]["code"],
+        json!("rate_limit_exceeded")
+    );
+}
+
+#[tokio::test]
+async fn redline_r1_p2_collectors_catch_error_object_without_type_and_late_failed() {
+    let rig = ProxyRig::new();
+    let stats = &rig.app.recorder.stats;
+
+    let ant_sse = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"up-m\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+        "data: {\"error\":{\"type\":\"rate_limit_error\",\"message\":\"rate limited raw\"}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let f1 = rig.app.recorder.new_flight();
+    let mut r1 = StreamLineReader::from_bytes(ant_sse.as_bytes().to_vec());
+    let cancel1 = CancellationToken::new();
+    let (ok1, _, body1, err1) =
+        p429_proxy::collect_stream_to_json_with_cancel(&mut r1, &[], &f1, stats, 200, &cancel1)
+            .await;
+    assert!(
+        !ok1 && body1.is_empty(),
+        "collector must never fake 200 JSON"
+    );
+    assert_eq!(
+        err1,
+        Some((
+            "rate_limit_error".to_string(),
+            "rate limited raw".to_string()
+        ))
+    );
+
+    let flat_sse = b"data: {\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"flat rate\"}\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n";
+    let f2 = rig.app.recorder.new_flight();
+    let mut r2 = StreamLineReader::from_bytes(flat_sse.to_vec());
+    let cancel2 = CancellationToken::new();
+    let (ok2, _, _, err2) =
+        p429_proxy::collect_stream_to_json_with_cancel(&mut r2, &[], &f2, stats, 200, &cancel2)
+            .await;
+    assert!(!ok2);
+    assert_eq!(
+        err2,
+        Some(("rate_limit_error".to_string(), "flat rate".to_string()))
+    );
+
+    let resp_sse = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r1\",\"status\":\"in_progress\",\"model\":\"m\"}}\n\n",
+        "data: {\"error\":{\"type\":\"rate_limit_error\",\"message\":\"resp rate raw\"}}\n\n",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"output\":[]}}\n\n"
+    );
+    let f3 = rig.app.recorder.new_flight();
+    let mut r3 = StreamLineReader::from_bytes(resp_sse.as_bytes().to_vec());
+    let cancel3 = CancellationToken::new();
+    let (ok3, _, body3, err3) = p429_proxy::collect_responses_stream_to_json_with_cancel(
+        &mut r3,
+        &[],
+        &f3,
+        stats,
+        200,
+        &cancel3,
+    )
+    .await;
+    assert!(!ok3 && body3.is_empty());
+    let (t3, m3) = err3.expect("inband_err present");
+    assert_eq!(t3, "rate_limit_error");
+    assert_eq!(m3, "resp rate raw");
+
+    let failed_then_completed = concat!(
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r2\",\"status\":\"failed\",\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"failed real\"}}}\n\n",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r2\",\"status\":\"completed\",\"output\":[]}}\n\n"
+    );
+    // Both lines in head batch and in stream tail must stop at the first terminal failure.
+    let f4 = rig.app.recorder.new_flight();
+    let mut r4 = StreamLineReader::from_bytes(Vec::new());
+    let cancel4 = CancellationToken::new();
+    let (ok4, _, body4, err4) = p429_proxy::collect_responses_stream_to_json_with_cancel(
+        &mut r4,
+        failed_then_completed.as_bytes(),
+        &f4,
+        stats,
+        200,
+        &cancel4,
+    )
+    .await;
+    assert!(!ok4 && body4.is_empty());
+    let (t4, m4) = err4.expect("failed inband_err present");
+    assert_eq!(t4, "rate_limit_exceeded");
+    assert_eq!(m4, "failed real");
+
+    let f5 = rig.app.recorder.new_flight();
+    let mut r5 = StreamLineReader::from_bytes(failed_then_completed.as_bytes().to_vec());
+    let cancel5 = CancellationToken::new();
+    let (ok5, _, body5, err5) = p429_proxy::collect_responses_stream_to_json_with_cancel(
+        &mut r5,
+        &[],
+        &f5,
+        stats,
+        200,
+        &cancel5,
+    )
+    .await;
+    assert!(!ok5 && body5.is_empty());
+    assert_eq!(err5, Some((t4, m4)));
+}
+
+#[test]
+fn redline_r1_p2_sse_error_lines_use_body_model_slug() {
+    let rig = ProxyRig::new();
+    let f = rig.app.recorder.new_flight();
+    f.set_models("client-m", "client-m");
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+    let opts = ForwardOpts::default();
+    let mut proc = ForwardProcessor::new(200, &headers, &f, &rig.app.recorder.stats, &opts);
+
+    let frame = concat!(
+        "event: error\ndata: {\"model\":\"up-body-only-model\",\"error\":{\"type\":\"rate_limit_error\",\"code\":\"rate_limit_exceeded\",\"message\":\"limit for up-body-only-model at https://x.io/up-body-only-model\"}}\n\n",
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"model\":\"up-resp-secret\",\"status\":\"failed\",\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"rate limit on up-resp-secret\"}}}\n\n"
+    );
+    let mut out = proc.push(frame.as_bytes(), &f, &rig.app.recorder.stats);
+    out.extend_from_slice(&proc.finish(true, true, &f, &rig.app.recorder.stats));
+    let s = String::from_utf8_lossy(&out);
+    assert!(
+        s.contains("limit for client-m at https://x.io/up-body-only-model"),
+        "{s}"
+    );
+    assert!(s.contains("rate limit on client-m"), "{s}");
+    assert!(!s.contains("limit for up-body-only-model"), "{s}");
+    assert!(
+        s.contains("\"type\":\"rate_limit_error\"")
+            && s.contains("\"code\":\"rate_limit_exceeded\"")
+    );
+    r1_p2_assert_all_data_single_line_json(&s);
+}
+
+#[test]
+fn redline_r1_p2_forward_processor_premature_eof_emits_terminal_error() {
+    let rig = ProxyRig::new();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+
+    let partial = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"client-m\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n"
+    );
+    let f1 = rig.app.recorder.new_flight();
+    f1.set_models("client-m", "client-m");
+    let mut p1 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f1,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all = p1.push(partial.as_bytes(), &f1, &rig.app.recorder.stats);
+    all.extend_from_slice(&p1.finish(true, false, &f1, &rig.app.recorder.stats));
+    let s1 = String::from_utf8_lossy(&all);
+    assert!(s1.contains("message_start") && s1.contains("\"text\":\"hi\""));
+    assert!(!s1.contains("message_stop"));
+    assert_eq!(s1.matches("event: error").count(), 1, "{s1}");
+    assert!(s1.rfind("event: error").unwrap() > s1.rfind("content_block_delta").unwrap());
+    let v1 = r1_p2_last_data_json(&s1);
+    assert_eq!(v1["type"], json!("error"));
+    assert_eq!(v1["error"]["type"], json!("api_error"));
+    assert!(v1["error"]["message"].as_str().unwrap().len() > 0);
+    assert!(!f1.delivered.load(Ordering::SeqCst));
+    let (no_stop1, gave_up1) = f1.with_inner(|i| (i.no_stop, i.gave_up));
+    assert!(no_stop1 && !gave_up1);
+
+    let complete = format!("{partial}event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n");
+    let f2 = rig.app.recorder.new_flight();
+    f2.set_models("client-m", "client-m");
+    let mut p2 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f2,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all2 = p2.push(complete.as_bytes(), &f2, &rig.app.recorder.stats);
+    all2.extend_from_slice(&p2.finish(true, false, &f2, &rig.app.recorder.stats));
+    let s2 = String::from_utf8_lossy(&all2);
+    assert!(s2.contains("message_stop") && !s2.contains("event: error"));
+    assert!(f2.delivered.load(Ordering::SeqCst));
+    assert!(!f2.with_inner(|i| i.no_stop));
+
+    // Genuine upstream event: error already forwarded -> never append a second generic api_error masking it.
+    let up_err = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"client-m\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\n",
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"real upstream 429\"}}\n\n"
+    );
+    let f3 = rig.app.recorder.new_flight();
+    f3.set_models("client-m", "client-m");
+    let mut p3 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f3,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all3 = p3.push(up_err.as_bytes(), &f3, &rig.app.recorder.stats);
+    all3.extend_from_slice(&p3.finish(true, false, &f3, &rig.app.recorder.stats));
+    let s3 = String::from_utf8_lossy(&all3);
+    assert_eq!(s3.matches("event: error").count(), 1, "{s3}");
+    let v3 = r1_p2_last_data_json(&s3);
+    assert_eq!(v3["error"]["type"], json!("rate_limit_error"));
+    assert_eq!(v3["error"]["message"], json!("real upstream 429"));
+
+    // Downstream cancel must not synthesize a terminal error or set no_stop.
+    let f4 = rig.app.recorder.new_flight();
+    f4.set_models("client-m", "client-m");
+    let mut p4 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f4,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all4 = p4.push(partial.as_bytes(), &f4, &rig.app.recorder.stats);
+    all4.extend_from_slice(&p4.finish(true, true, &f4, &rig.app.recorder.stats));
+    assert!(!String::from_utf8_lossy(&all4).contains("event: error"));
+    assert!(!f4.with_inner(|i| i.no_stop));
+}
+
+#[test]
+fn redline_r1_p2_forward_processor_responses_raw_premature_eof_failed_frame() {
+    let rig = ProxyRig::new();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+    let f = rig.app.recorder.new_flight();
+    f.set_models("client-m", "up-secret-m");
+    f.set_translated(TRANSLATED_RESPONSES_RAW);
+
+    let upstream = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_up1\",\"object\":\"response\",\"created_at\":1700000123,\"status\":\"in_progress\",\"model\":\"up-secret-m\",\"output\":[]}}\n\n",
+        "event: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_up1\",\"object\":\"response\",\"created_at\":1700000123,\"status\":\"in_progress\",\"model\":\"up-secret-m\"}}\n\n",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":2,\"item_id\":\"m1\",\"delta\":\"hi\"}\n\n"
+    );
+    let mut proc = ForwardProcessor::new(
+        200,
+        &headers,
+        &f,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all = proc.push(upstream.as_bytes(), &f, &rig.app.recorder.stats);
+    all.extend_from_slice(&proc.finish(true, false, &f, &rig.app.recorder.stats));
+    let s = String::from_utf8_lossy(&all);
+    r1_p2_assert_all_data_single_line_json(&s);
+    assert!(s.contains("event: response.failed"));
+    let v = r1_p2_last_data_json(&s);
+    assert_eq!(v["type"], json!("response.failed"));
+    assert_eq!(v["sequence_number"], json!(3));
+    assert_eq!(v["response"]["status"], json!("failed"));
+    assert_eq!(v["response"]["error"]["code"], json!("server_error"));
+    assert_eq!(v["response"]["created_at"], json!(1700000123));
+    assert_eq!(v["response"]["model"], json!("client-m"));
+    let id = v["response"]["id"].as_str().unwrap();
+    assert!(id.starts_with("resp_") && id[5..].chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!id.contains("p429") && !id.contains("proxy429"));
+    assert!(!f.delivered.load(Ordering::SeqCst));
+    assert!(!f.with_inner(|i| i.gave_up));
+}
+
+#[test]
+fn redline_r1_p2_replace_request_model_value_handles_duplicates_and_escapes() {
+    let a = p429_proxy::replace_request_model_value(
+        br#"{"model":"old-a","model":"old-b","stream":true}"#,
+        "new-m",
+    )
+    .expect("object with model returns Some");
+    let av: Value = serde_json::from_slice(&a).unwrap();
+    assert_eq!(av["model"], json!("new-m"));
+    assert_eq!(av["stream"], json!(true));
+    assert_eq!(String::from_utf8_lossy(&a).matches("\"model\"").count(), 1);
+
+    let b = p429_proxy::request::replace_request_model_value(br#"{"\u006dodel":"old"}"#, "new-m")
+        .expect("escaped model key returns Some");
+    let bv: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!(bv["model"], json!("new-m"));
+
+    assert!(p429_proxy::replace_request_model_value(br#"{"stream":true}"#, "new-m").is_none());
+    assert!(p429_proxy::replace_request_model_value(b"[1,2]", "new-m").is_none());
+}
+
+#[tokio::test]
+async fn redline_r1_p2_test_support_502_errors_are_native_json_not_plain() {
+    let rig = ProxyRig::new();
+    let srv = serve_custom_handler(&rig.app, |_req| async {
+        Err(ProxyError::Message(
+            "dial tcp http://internal-secret.example:9000 failed".to_string(),
+        ))
+    })
+    .await;
+
+    let r_ant = http_post_json(
+        &srv.endpoint("/v1/messages"),
+        r#"{"model":"m","max_tokens":16,"messages":[]}"#,
+    )
+    .await;
+    assert_eq!(r_ant.status, 502);
+    assert!(
+        r_ant.header("content-type").contains("application/json"),
+        "content-type was {}",
+        r_ant.header("content-type")
+    );
+    let vt: Value = serde_json::from_str(&r_ant.text()).unwrap();
+    assert_eq!(vt["type"], json!("error"));
+    assert_eq!(vt["error"]["type"], json!("api_error"));
+    assert_eq!(vt["error"]["message"], json!("Internal server error"));
+    assert!(!r_ant.text().contains("internal-secret"));
+
+    let r_resp = http_post_json(
+        &srv.endpoint("/v1/responses"),
+        r#"{"model":"m","input":"hi"}"#,
+    )
+    .await;
+    assert_eq!(r_resp.status, 502);
+    assert!(r_resp.header("content-type").contains("application/json"));
+    let vr: Value = serde_json::from_str(&r_resp.text()).unwrap();
+    assert_eq!(vr["error"]["type"], json!("api_error"));
+    assert_eq!(vr["error"]["message"], json!("Internal server error"));
+    assert!(!r_resp.text().contains("internal-secret"));
+}
+
+#[test]
+fn redline_cc1_forward_processor_saw_stop_requires_terminal_event_type() {
+    let rig = ProxyRig::new();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+
+    let prose = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"client-m\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"In SSE message_stop ends the stream\"}}\n\n"
+    );
+    let f1 = rig.app.recorder.new_flight();
+    f1.set_models("client-m", "client-m");
+    let mut p1 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f1,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all = p1.push(prose.as_bytes(), &f1, &rig.app.recorder.stats);
+    all.extend_from_slice(&p1.finish(true, false, &f1, &rig.app.recorder.stats));
+    let s1 = String::from_utf8_lossy(&all);
+    assert_eq!(
+        s1.matches("event: error").count(),
+        1,
+        "prose mentioning message_stop before premature EOF must still emit terminal error: {s1}"
+    );
+    assert!(
+        s1.contains("upstream stream closed before completion"),
+        "{s1}"
+    );
+    assert!(!f1.delivered.load(Ordering::SeqCst));
+    assert!(f1.with_inner(|i| i.no_stop));
+
+    let full = format!("{prose}event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n");
+    let f2 = rig.app.recorder.new_flight();
+    f2.set_models("client-m", "client-m");
+    let mut p2 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f2,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all2 = p2.push(full.as_bytes(), &f2, &rig.app.recorder.stats);
+    all2.extend_from_slice(&p2.finish(true, false, &f2, &rig.app.recorder.stats));
+    let s2 = String::from_utf8_lossy(&all2);
+    assert!(!s2.contains("event: error"), "{s2}");
+    assert!(f2.delivered.load(Ordering::SeqCst));
+    assert!(!f2.with_inner(|i| i.no_stop));
+
+    let raw_prose = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_prose\",\"object\":\"response\",\"created_at\":1700000123,\"status\":\"in_progress\",\"model\":\"client-m\",\"output\":[]}}\n\n",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"item_id\":\"m1\",\"delta\":\"response.completed is the terminal event\"}\n\n"
+    );
+    let f3 = rig.app.recorder.new_flight();
+    f3.set_models("client-m", "client-m");
+    f3.set_translated("responses-raw");
+    let mut p3 = ForwardProcessor::new(
+        200,
+        &headers,
+        &f3,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all3 = p3.push(raw_prose.as_bytes(), &f3, &rig.app.recorder.stats);
+    all3.extend_from_slice(&p3.finish(true, false, &f3, &rig.app.recorder.stats));
+    let s3 = String::from_utf8_lossy(&all3);
+    assert!(s3.contains("event: response.failed"), "{s3}");
+    assert!(!f3.delivered.load(Ordering::SeqCst));
+    assert!(f3.with_inner(|i| i.no_stop));
+}
+
+#[test]
+fn redline_cc1_forward_processor_guard_not_replaced_still_emits_premature_eof_error() {
+    let rig = ProxyRig::new();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+    let sse = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"client-m\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"srvtoolu_1\",\"content\":[{\"type\":\"web_search_result\",\"url\":\"https://a.example\",\"title\":\"A\"}]}}\n\n",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Partial answer\"}}\n\n"
+    );
+    let f = rig.app.recorder.new_flight();
+    f.set_models("client-m", "client-m");
+    f.set_search_guard_armed(true);
+    let mut p = ForwardProcessor::new(
+        200,
+        &headers,
+        &f,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all = p.push(sse.as_bytes(), &f, &rig.app.recorder.stats);
+    all.extend_from_slice(&p.finish(true, false, &f, &rig.app.recorder.stats));
+    let s = String::from_utf8_lossy(&all);
+    assert!(s.contains("web_search_tool_result"), "{s}");
+    assert!(s.contains("Partial answer"), "{s}");
+    assert_eq!(
+        s.matches("event: error").count(),
+        1,
+        "guard armed but never replaced must still emit premature-EOF error: {s}"
+    );
+    assert!(
+        s.rfind("event: error").unwrap() > s.rfind("content_block_delta").unwrap(),
+        "{s}"
+    );
+    assert!(!f.delivered.load(Ordering::SeqCst));
+}
+
+#[test]
+fn redline_cc1_forward_processor_multiline_data_rewrite_and_slug() {
+    let rig = ProxyRig::new();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+    let f = rig.app.recorder.new_flight();
+    f.set_models("client-m", "up-secret");
+    let upstream = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\n",
+        "data: \"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"up-secret\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"code\":\"rate_limit_exceeded\",\n",
+        "data: \"message\":\"limit for up-secret\"}}\n\n"
+    );
+    let mut p = ForwardProcessor::new(
+        200,
+        &headers,
+        &f,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all = p.push(upstream.as_bytes(), &f, &rig.app.recorder.stats);
+    all.extend_from_slice(&p.finish(true, false, &f, &rig.app.recorder.stats));
+    let s = String::from_utf8_lossy(&all);
+    r1_p2_assert_all_data_single_line_json(&s);
+    assert!(s.contains("\"model\":\"client-m\""), "{s}");
+    assert!(!s.contains("up-secret"), "{s}");
+    assert!(s.contains("\"type\":\"rate_limit_error\""), "{s}");
+    assert!(s.contains("limit for client-m"), "{s}");
+    assert_eq!(s.matches("event: error").count(), 1, "{s}");
+    assert!(!f.delivered.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn redline_cc1_collectors_treat_bare_event_error_as_inband_error() {
+    let rig = ProxyRig::new();
+    let stats = &rig.app.recorder.stats;
+
+    let sse = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"up\"}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: error\ndata: {\"message\":\"quota exhausted for up-secret\"}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let f1 = rig.app.recorder.new_flight();
+    let mut r1 = StreamLineReader::from_bytes(sse.as_bytes().to_vec());
+    let cancel1 = CancellationToken::new();
+    let (ok1, _, body1, err1) =
+        p429_proxy::collect_stream_to_json_with_cancel(&mut r1, &[], &f1, stats, 200, &cancel1)
+            .await;
+    assert!(
+        !ok1 && body1.is_empty(),
+        "bare event: error must never become 200 message JSON"
+    );
+    let (t1, m1) = err1.expect("inband err");
+    assert_eq!(t1, "api_error");
+    assert_eq!(m1, "quota exhausted for up-secret");
+
+    let resp_sse = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"r1\",\"status\":\"in_progress\",\"model\":\"up\"}}\n\n",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"delta\":\"hi\"}\n\n",
+        "event: error\ndata: upstream exploded text\n\n",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"output\":[]}}\n\n"
+    );
+    let f2 = rig.app.recorder.new_flight();
+    let mut r2 = StreamLineReader::from_bytes(resp_sse.as_bytes().to_vec());
+    let cancel2 = CancellationToken::new();
+    let (ok2, _, body2, err2) = p429_proxy::collect_responses_stream_to_json_with_cancel(
+        &mut r2,
+        &[],
+        &f2,
+        stats,
+        200,
+        &cancel2,
+    )
+    .await;
+    assert!(
+        !ok2 && body2.is_empty(),
+        "bare event: error must never become 200 completed JSON"
+    );
+    let (t2, m2) = err2.expect("inband err2");
+    assert_eq!(t2, "api_error");
+    assert_eq!(m2, "upstream exploded text");
+}
+
+#[tokio::test]
+async fn redline_cc1_peek_error_head_reads_past_leading_keepalive_blocks() {
+    let body = concat!(
+        ": keepalive\n\n",
+        "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"RPM quota of 50 exceeded for org X\"}}\n\n"
+    );
+    let cancel = CancellationToken::new();
+    let mut r = StreamLineReader::from_bytes(body.as_bytes().to_vec());
+    let h = p429_proxy::peek_error_head_cancellable(&mut r, 65536, &cancel).await;
+    let det = p429_translate::extract_upstream_error_detail(&h)
+        .expect("real error detail found past leading blocks");
+    assert_eq!(det.message, "RPM quota of 50 exceeded for org X");
+    let (_, m) = p429_translate::extract_upstream_error(&h).expect("error pair");
+    assert_eq!(m, "RPM quota of 50 exceeded for org X");
+}
+
+#[test]
+fn redline_cc1_forward_processor_responses_raw_upstream_event_error_not_double_terminal() {
+    let rig = ProxyRig::new();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("text/event-stream"),
+    );
+    let f = rig.app.recorder.new_flight();
+    f.set_models("client-m", "up-secret");
+    f.set_translated("responses-raw");
+    let upstream = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_e1\",\"object\":\"response\",\"created_at\":1700000123,\"status\":\"in_progress\",\"model\":\"up-secret\",\"output\":[]}}\n\n",
+        "event: error\ndata: {\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"limit on up-secret\"}\n\n"
+    );
+    let mut p = ForwardProcessor::new(
+        200,
+        &headers,
+        &f,
+        &rig.app.recorder.stats,
+        &ForwardOpts::default(),
+    );
+    let mut all = p.push(upstream.as_bytes(), &f, &rig.app.recorder.stats);
+    all.extend_from_slice(&p.finish(true, false, &f, &rig.app.recorder.stats));
+    let s = String::from_utf8_lossy(&all);
+    assert!(s.contains("event: error"), "{s}");
+    assert!(
+        !s.contains("response.failed") && !s.contains("upstream stream closed before completion"),
+        "must not append a generic terminal after upstream event: error: {s}"
+    );
+    assert!(!s.contains("up-secret"), "{s}");
+    assert!(s.contains("limit on client-m"), "{s}");
+    assert!(!f.delivered.load(Ordering::SeqCst));
+    assert!(f.with_inner(|i| i.no_stop));
+}
+
+#[tokio::test]
+async fn redline_cc4_responses_collector_observes_error_after_completed() {
+    let rig = ProxyRig::new();
+    let stats = &rig.app.recorder.stats;
+    let sse = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"r_tr\",\"status\":\"in_progress\",\"model\":\"up\"}}\n\n",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":{\"id\":\"r_tr\",\"status\":\"completed\",\"model\":\"up\",\"output\":[]}}\n\n",
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"late error after completed\"}}\n\n"
+    );
+    let f = rig.app.recorder.new_flight();
+    let mut r = StreamLineReader::from_bytes(sse.as_bytes().to_vec());
+    let cancel = CancellationToken::new();
+    let (ok, _, body, err) = p429_proxy::collect_responses_stream_to_json_with_cancel(
+        &mut r,
+        &[],
+        &f,
+        stats,
+        200,
+        &cancel,
+    )
+    .await;
+    assert!(
+        !ok && body.is_empty(),
+        "a trailing in-band error after response.completed must never become 200 JSON"
+    );
+    let (typ, msg) = err.expect("trailing error must surface as inband error");
+    assert_eq!(typ, "rate_limit_error");
+    assert_eq!(msg, "late error after completed");
+}
+
+#[tokio::test]
+async fn redline_cc4_responses_collector_trailing_failed_after_completed() {
+    let rig = ProxyRig::new();
+    let stats = &rig.app.recorder.stats;
+    let sse = concat!(
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":0,\"response\":{\"id\":\"r_tr2\",\"status\":\"completed\",\"model\":\"up\",\"output\":[]}}\n\n",
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":1,\"response\":{\"id\":\"r_tr2\",\"status\":\"failed\",\"model\":\"up\",\"output\":[],\"error\":{\"code\":\"server_error\",\"message\":\"late failed after completed\"}}}\n\n"
+    );
+    let f = rig.app.recorder.new_flight();
+    let mut r = StreamLineReader::from_bytes(sse.as_bytes().to_vec());
+    let cancel = CancellationToken::new();
+    let (ok, _, body, err) = p429_proxy::collect_responses_stream_to_json_with_cancel(
+        &mut r,
+        &[],
+        &f,
+        stats,
+        200,
+        &cancel,
+    )
+    .await;
+    assert!(
+        !ok && body.is_empty(),
+        "a trailing response.failed after response.completed must never become 200 JSON"
+    );
+    let (typ, msg) = err.expect("trailing response.failed must surface as inband error");
+    assert_eq!(typ, "server_error");
+    assert_eq!(msg, "late failed after completed");
+}

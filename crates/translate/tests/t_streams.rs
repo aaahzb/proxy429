@@ -457,7 +457,9 @@ fn test_chat_translating_writer_stream() {
                     "tool_calls index={:?}, want 0",
                     tcm.and_then(|m| m.get("index"))
                 );
-                if obj_str(tcm, "id") == "toolu_1" && obj_str(tcm, "type") == "function" {
+                if obj_str(tcm, "id") == "call_36ecaf6f45555cc89a73f2c3"
+                    && obj_str(tcm, "type") == "function"
+                {
                     let fn_m = tcm
                         .and_then(|m| m.get("function"))
                         .and_then(|v| v.as_object());
@@ -575,7 +577,11 @@ fn test_chat_translating_writer_non_stream_client() {
     assert_eq!(tcs.len(), 1, "tool_calls={tcs:?}");
     let tc = tcs[0].as_object();
     let fn_m = fn_m_ref(tc);
-    assert_eq!(obj_str(tc, "id"), "toolu_1", "tool_call={tc:?}");
+    assert_eq!(
+        obj_str(tc, "id"),
+        "call_36ecaf6f45555cc89a73f2c3",
+        "tool_call={tc:?}"
+    );
     assert_eq!(obj_str(tc, "type"), "function");
     assert_eq!(obj_str(fn_m, "name"), "get_weather", "tool_call={tc:?}");
     assert_eq!(
@@ -648,7 +654,7 @@ fn test_chat_translating_writer_buffered_json() {
         r#"{"a":1}"#,
         "arguments mismatch"
     );
-    assert_eq!(obj_str(tc0, "id"), "t1");
+    assert_eq!(obj_str(tc0, "id"), "call_424c5413a6191748e3fdc0f5");
     assert_eq!(obj_str(fn_m_ref(tc0), "name"), "f");
     assert_eq!(obj_str(choice, "finish_reason"), "tool_calls");
 

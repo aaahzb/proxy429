@@ -576,9 +576,28 @@ pub async fn call_main_pipeline(
 }
 
 pub async fn call_main_pipeline_out(app: &Arc<AppState>, req: ProxyRequest) -> RespOut {
+    let is_responses =
+        req.uri.path().contains("responses") && !req.uri.path().contains("alpha/search");
     match call_main_pipeline(app, req).await {
         Ok(r) => collect_proxy_resp_out(r).await,
-        Err(e) => collect_proxy_resp_out(http_plain_error(502, &e.to_string())).await,
+        Err(_) => {
+            let resp = if is_responses {
+                p429_pipeline::write_responses_error(502, "api_error", "Internal server error")
+            } else {
+                let mut headers = http::HeaderMap::new();
+                headers.insert(
+                    http::header::CONTENT_TYPE,
+                    http::HeaderValue::from_static("application/json"),
+                );
+                ProxyResponse::from_parts(
+                    502,
+                    headers,
+                    b"{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}"
+                        .to_vec(),
+                )
+            };
+            collect_proxy_resp_out(resp).await
+        }
     }
 }
 

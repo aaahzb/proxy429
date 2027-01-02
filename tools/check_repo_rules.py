@@ -24,9 +24,30 @@ MODEL_ASSIGN_RE = re.compile(
 )
 BANNED_KEY_RE = re.compile(r"(?:default_model|model_catalog_json)\s*=", re.I)
 MODEL_SLUG_RE = re.compile(
-    r"(?:\bgrok-\d+(?:\.\d+)?|\bclaude-(?:\d|sonnet|opus|haiku|fable)|\bgpt-\d+(?:\.\d+)?|\bdeepseek-|\bgemini-)",
+    r"(?:\bgrok-\d+(?:\.\d+)?|\bclaude-(?:\d|sonnet|opus|haiku|fable)|\bgpt-\d+(?:\.\d+)?|\bdeepseek-|\bgemini-|\bkimi-|\bqwen-|\bglm-|\bfable\b)",
     re.I,
 )
+BANNED_KEY_JSON_RE = re.compile(r"""["'](?:default_model|model_catalog_json)["']\s*:""", re.I)
+MODEL_JSON_PIN_RE = re.compile(r"""["']model["']\s*:\s*["'][^"']+["']""", re.I)
+WEB_SEARCH_MODEL_RE = re.compile(r"""\bweb_search\s*=\s*['"](?!live['"])[^'"]+['"]""", re.I)
+MODEL_ENV_WRITE_RES = (
+    re.compile(r"\bexport\s+ANTHROPIC_MODEL\s*=", re.I),
+    re.compile(r"\$env:ANTHROPIC_MODEL\s*=", re.I),
+    re.compile(r'''SetEnvironmentVariable\(\s*['"]ANTHROPIC_MODEL['"]\s*,(?!\s*\$null\b)''', re.I),
+    re.compile(r"(?<![\w$])ANTHROPIC_MODEL=(?!=)", re.I),
+)
+
+
+def script_code_violation(line):
+    return (
+        MODEL_ASSIGN_RE.search(line)
+        or BANNED_KEY_RE.search(line)
+        or BANNED_KEY_JSON_RE.search(line)
+        or MODEL_JSON_PIN_RE.search(line)
+        or WEB_SEARCH_MODEL_RE.search(line)
+        or MODEL_SLUG_RE.search(line)
+        or any(rx.search(line) for rx in MODEL_ENV_WRITE_RES)
+    )
 
 README_FORBIDDEN_IN_CAPABILITY = [
     "crates/", "internal/", ".rs:", ".go:", "fn ", "LineageArchive", "LastFlight",
@@ -114,14 +135,30 @@ def self_check():
         lines = executable_lines(text, ext)
         assert len(lines) == 1, f"self_check line split failed: {text!r} -> {lines!r}"
         s = lines[0]
-        hit = MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s)
+        hit = script_code_violation(s)
         assert hit, f"self_check failed to detect: {text!r}"
+    extra_bad = (
+        ("export ANTHROPIC_MODEL=$m", ".sh"),
+        ("$env:ANTHROPIC_MODEL = $m", ".ps1"),
+        ("[Environment]::SetEnvironmentVariable('ANTHROPIC_MODEL', 'some-model', 'User')", ".ps1"),
+        ('web_search = "fable"', ".sh"),
+        ('web_search = "glm-4.7"', ".ps1"),
+        ("ANTHROPIC_MODEL=$pin", ".sh"),
+        ('{"model": "qwen-max"}', ".sh"),
+        ('{"model_catalog_json": "models.json"}', ".sh"),
+    )
+    for text, ext in extra_bad:
+        lines = executable_lines(text, ext)
+        assert len(lines) == 1, f"extra_bad line split failed: {text!r} -> {lines!r}"
+        assert script_code_violation(lines[0]), f"self_check missed blind-spot pin: {text!r}"
+    assert MODEL_SLUG_RE.search('# human-readable ("  * grok-4.6 (default)")'), "comment model literal must be caught"
     clean = executable_lines(
-        'foo bar # model = "gpt-5"\n# model = "gpt-5"\n$KEEP_MODEL = \'__keep__\'\nweb_search = "live"\n',
-        ".sh",
+        'foo bar # model = "gpt-5"\n# model = "gpt-5"\n$KEEP_MODEL = \'__keep__\'\nweb_search = "live"\n'
+        "[Environment]::SetEnvironmentVariable('ANTHROPIC_MODEL', $null, 'User')\n",
+        ".ps1",
     )
     for s in clean:
-        assert not (MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s)), f"false positive: {s!r}"
+        assert not script_code_violation(s), f"false positive: {s!r}"
     assert not MODEL_SLUG_RE.search("grok-setup.ps1")
 
 
@@ -178,6 +215,14 @@ def main():
             "禁止硬编码成 `overloaded_error`",
             "窄契约例外绝不外溢",
             "历史迁移档案绝不当现行规格",
+            "只抹模型名痕迹，不动错误本质",
+            "显式开启 `noBullshitOnEmptyStandaloneSearch` 的空搜守卫豁免",
+            'incomplete_details.reason == "max_output_tokens"',
+            "不在思考剥离后的 usage 里硬编码 `reasoning_tokens: 0`",
+            "最小非空占位豁免",
+            "原生非流式收集器（`collect_stream_to_json_impl`",
+            "`.` 在句末视为边界",
+            "骨架不写最终 `usage`",
         ):
             if needle not in claude_md:
                 failures.append(f"CLAUDE.md missing downstream-invisibility boundary text: {needle!r}")
@@ -280,6 +325,14 @@ def main():
                 "upstream stream interrupted after retries",
                 '"created_at":0',
                 '"created_at": 0',
+                'format!("{CHAT_COMPLETION_ID_PREFIX}{id}")',
+                'format!("resp_{id}")',
+                'format!("{}_msg_{}", self.response_id',
+                'format!("{response_id}_msg_{}"',
+                'format!("fc_{call_id}")',
+                'format!("ctc_{call_id}")',
+                "call_{trimmed_id}_{seq}",
+                'format!("rs_{}_{}", self.response_id',
             ):
                 if bad in txt:
                     failures.append(f"{rel}: forbidden red-line-violating literal/instruction {bad!r} in production source tree")
@@ -289,6 +342,30 @@ def main():
     handler_rs_p = ROOT / "crates" / "proxy" / "src" / "handler.rs"
     if handler_rs_p.exists() and not re.search(r"convert_to_stream\s*\|\|\s*\(!client_stream_requested\s*&&\s*f\.translated\(\)\.is_empty\(\)", handler_rs_p.read_text(encoding="utf-8")):
         failures.append("crates/proxy/src/handler.rs must collect upstream SSE into non-stream JSON for non-streaming clients (never forward text/event-stream to stream:false)")
+
+    # Downstream-invisibility invariants (clean OpenAI-lane IDs, error model-slug trace removal, non-200
+    # model write-back, guard early release & non-stream JSON, 口径 3 / 口径 4 usage & echo rules).
+    for rel, needles in (
+        ("crates/translate/src/util.rs", ("clean_openai_hex_id", "clean_call_id", "clean_chat_completion_id", "clean_response_id")),
+        ("crates/translate/src/responses.rs", ("build_responses_usage_with_strip", "clean_response_id", "is_incomplete_max_output_tokens_map")),
+        ("crates/translate/src/chat_stream.rs", ("build_chat_usage_with_strip", "clean_chat_completion_id")),
+        ("crates/translate/src/responses_stream.rs", ("completed_item_events", "build_responses_usage_with_strip", "is_incomplete_max_output_tokens_map")),
+        ("crates/proxy/src/request.rs", ("replace_model_slugs_in_text", "sanitize_error_json_bytes", "is_incomplete_max_output_tokens_bytes", "let left_ok", "let right_ok")),
+        ("crates/proxy/src/forward.rs", ("filter_downstream_response_headers", "sanitize_sse_error_lines", "need_non200_json_sanitize", "should_release_stream_now", "inband_err", "extract_responses_failed_pair")),
+        ("crates/proxy/src/search_guard.rs", ("should_release_stream_now", "stream_released")),
+        ("crates/proxy/src/handler.rs", ("sanitize_error_model_message", "completed_item_events", 'created_resp.remove("usage")', "upstream returned an invalid response body", "!client_stream_requested && f.responses_raw() && !downstream_tapped")),
+    ):
+        p = ROOT / rel
+        txt = p.read_text(encoding="utf-8") if p.exists() else ""
+        for needle in needles:
+            if needle not in txt:
+                failures.append(f"{rel}: missing required downstream-invisibility implementation needle {needle!r}")
+    if handler_rs_p.exists():
+        htxt = handler_rs_p.read_text(encoding="utf-8")
+        if "!f.with_inner(|i| i.search_guard_armed)" in htxt:
+            failures.append("handler.rs: native non-stream guard-armed SSE lanes must use the non-stream collector (never raw SSE to non-stream clients)")
+        if "tx.send(DownMsg::Head(200, h)).await" in htxt:
+            failures.append("handler.rs: collector must send real upstream status in DownMsg::Head, never hardcoded 200")
 
     expected_scripts = {f"{tool}-setup.{ext}" for tool in ("claude", "codex", "grok") for ext in ("ps1", "sh")}
     scripts_dir = ROOT / "assets" / "scripts"
@@ -311,8 +388,11 @@ def main():
         if ext == "sh" and b"\r" in data:
             failures.append(f"{rel}: must use LF line endings (no CR bytes)")
         for s in executable_lines(text, f".{ext}"):
-            if MODEL_ASSIGN_RE.search(s) or BANNED_KEY_RE.search(s) or MODEL_SLUG_RE.search(s):
+            if script_code_violation(s):
                 failures.append(f"{rel}: suspicious model pin literal on executable line: {s[:120]!r}")
+        for ln, raw_line in enumerate(text.splitlines(), 1):
+            if MODEL_SLUG_RE.search(raw_line):
+                failures.append(f"{rel}:{ln}: model name literal in script text/comments violates 'No model name literal may live in the script': {raw_line.strip()[:100]!r}")
 
     for name in ("claude.rs", "codex.rs", "grok.rs", "scripts.rs", "lib.rs", "logview.rs"):
         p = ROOT / "crates" / "logview" / "src" / name
@@ -326,10 +406,36 @@ def main():
             if BANNED_KEY_RE.search(line) or MODEL_SLUG_RE.search(line):
                 failures.append(f"crates/logview/src/{name}: model slug or catalog key on code line: {line[:120]!r}")
 
+    # All other logview sources are also scanned for script model-pin generation patterns.
+    # doc_generated.rs is excluded here because it embeds the operator HTML guide (which contains
+    # legitimate proxy `routes` config examples such as {"pattern": "*", "model": "..."}) and is
+    # byte-synced to the canonical doc fragments by docgen.
+    for p in sorted((ROOT / "crates" / "logview" / "src").glob("*.rs")):
+        if p.name == "doc_generated.rs":
+            continue
+        txt = p.read_text(encoding="utf-8")
+        for line in rs_code_lines(txt):
+            if script_code_violation(line) and not MODEL_ASSIGN_RE.search(line):
+                failures.append(f"crates/logview/src/{p.name}: model pin/slug literal on code line: {line[:120]!r}")
+
+    for test_rs in sorted((ROOT / "crates").rglob("*.rs")):
+        rel_t = test_rs.relative_to(ROOT).as_posix()
+        if "/target" in rel_t or rel_t.startswith("target"):
+            continue
+        if "_blocked" in test_rs.name:
+            failures.append(f"forbidden _blocked test target/file on main: {rel_t}")
+        if "tests" in test_rs.relative_to(ROOT).parts or rel_t.endswith(".rs"):
+            ttxt = test_rs.read_text(encoding="utf-8", errors="replace")
+            if "#[ignore]" in ttxt or "#[ignore =" in ttxt:
+                failures.append(f"ignored Rust test is forbidden by red-line rules: {rel_t}")
+
     page_html = ROOT / "assets" / "console" / "page.html"
     if page_html.exists():
-        if ZH_BAN_SCRIPT not in page_html.read_text(encoding="utf-8"):
-            failures.append("assets/console/page.html: missing ZH prohibition comment")
+        ph_txt = page_html.read_text(encoding="utf-8")
+        if ZH_BAN_SCRIPT not in ph_txt or EN_BAN_SCRIPT not in ph_txt:
+            failures.append("assets/console/page.html: missing verbatim ZH/EN prohibition comment")
+        if "model=" in ph_txt:
+            failures.append("assets/console/page.html: model= query parameter construction is forbidden in setup commands")
     else:
         failures.append("assets/console/page.html is missing")
 

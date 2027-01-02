@@ -738,6 +738,34 @@ pub fn replace_model_value(body: &[u8], new_model: &str) -> Vec<u8> {
     out
 }
 
+pub fn replace_request_model_value(body: &[u8], new_model: &str) -> Option<Vec<u8>> {
+    let clean_top = !object_has_dup_or_unparseable_spans(body, &["model"]);
+    if clean_top {
+        if let Some(spans) = locate_top_fields(body) {
+            if let Some(sp) = spans.iter().find(|sp| sp.name == "model") {
+                if sp.val_end <= body.len() && sp.val_end > sp.val_start {
+                    let mut out = Vec::with_capacity(body.len() + new_model.len());
+                    out.extend_from_slice(&body[..sp.val_start]);
+                    out.extend_from_slice(
+                        &serde_json::to_vec(new_model).unwrap_or_else(|_| b"\"\"".to_vec()),
+                    );
+                    out.extend_from_slice(&body[sp.val_end..]);
+                    return Some(out);
+                }
+            }
+        }
+    }
+    let mut m = match p429_jsonutil::parse_go_value(body) {
+        Some(Value::Object(m)) => m,
+        _ => return None,
+    };
+    if !m.contains_key("model") {
+        return None;
+    }
+    m.insert("model".to_string(), Value::String(new_model.to_string()));
+    Some(p429_jsonutil::to_go_json_vec(&Value::Object(m)))
+}
+
 pub fn has_image(body: &[u8]) -> bool {
     contains_subslice(body, b"\"type\":\"image\"")
 }
@@ -1489,25 +1517,128 @@ pub fn json_escaped_inner_bytes(s: &str) -> Vec<u8> {
     }
 }
 
+fn count_key_spans(spans: &[FieldSpan], name: &str) -> usize {
+    spans.iter().filter(|s| s.name == name).count()
+}
+
+fn object_has_dup_or_unparseable_spans(obj_bytes: &[u8], keys: &[&str]) -> bool {
+    let Some(spans) = locate_top_fields(obj_bytes) else {
+        return true;
+    };
+    keys.iter().any(|k| count_key_spans(&spans, k) > 1)
+}
+
+fn response_model_target_is_clean(payload: &[u8]) -> bool {
+    let Some(spans) = locate_top_fields(payload) else {
+        return false;
+    };
+    if count_key_spans(&spans, "model") > 1
+        || count_key_spans(&spans, "message") > 1
+        || count_key_spans(&spans, "response") > 1
+    {
+        return false;
+    }
+    for s in &spans {
+        match s.name.as_str() {
+            "model" => return true,
+            "message" | "response" => {
+                let obj = span_slice(payload, s);
+                if obj.len() >= 2 && obj[0] == b'{' {
+                    let Some(ispans) = locate_top_fields(obj) else {
+                        return false;
+                    };
+                    if count_key_spans(&ispans, "model") > 1 {
+                        return false;
+                    }
+                    if let Some(ms) = ispans.iter().find(|sp| sp.name == "model") {
+                        if ms.val_end <= obj.len()
+                            && ms.val_end > ms.val_start + 1
+                            && obj[ms.val_start] == b'"'
+                            && obj[ms.val_end - 1] == b'"'
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+fn rewrite_parsed_model_map(
+    root: &mut serde_json::Map<String, Value>,
+    orig_model: &str,
+) -> Option<String> {
+    let slot: u8 = if root.contains_key("model") {
+        0
+    } else if root
+        .get("message")
+        .and_then(|v| v.as_object())
+        .is_some_and(|m| m.contains_key("model"))
+    {
+        1
+    } else if root
+        .get("response")
+        .and_then(|v| v.as_object())
+        .is_some_and(|m| m.contains_key("model"))
+    {
+        2
+    } else {
+        return None;
+    };
+    let target = match slot {
+        0 => &mut *root,
+        1 => root.get_mut("message").and_then(|v| v.as_object_mut())?,
+        _ => root.get_mut("response").and_then(|v| v.as_object_mut())?,
+    };
+    let cur = target
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    target.insert("model".to_string(), Value::String(orig_model.to_string()));
+    Some(cur.unwrap_or_default())
+}
+
 pub fn rewrite_response_model(line: &[u8], orig_model: &str) -> (Vec<u8>, String, bool) {
     let prefix = b"data:";
-    if !line.starts_with(prefix) {
+    if orig_model.is_empty() || !line.starts_with(prefix) {
         return (line.to_vec(), String::new(), false);
     }
     let mut json_start = prefix.len();
     while json_start < line.len() && (line[json_start] == b' ' || line[json_start] == b'\t') {
         json_start += 1;
     }
-    let (cur_model, start, end, ok) = locate_response_model(&line[json_start..]);
-    if !ok || cur_model == orig_model {
-        return (line.to_vec(), String::new(), false);
+    let mut eol_start = line.len();
+    while eol_start > json_start && (line[eol_start - 1] == b'\n' || line[eol_start - 1] == b'\r') {
+        eol_start -= 1;
     }
-    let inner = json_escaped_inner_bytes(orig_model);
-    let mut out = Vec::with_capacity(line.len() - (end - start) + inner.len());
+    let json_part = &line[json_start..eol_start];
+    if response_model_target_is_clean(json_part) {
+        let (cur_model, start, end, ok) = locate_response_model(json_part);
+        if !ok || cur_model == orig_model {
+            return (line.to_vec(), String::new(), false);
+        }
+        let inner = json_escaped_inner_bytes(orig_model);
+        let mut out = Vec::with_capacity(line.len() - (end - start) + inner.len());
+        out.extend_from_slice(&line[..json_start]);
+        out.extend_from_slice(&line[json_start..json_start + start]);
+        out.extend_from_slice(&inner);
+        out.extend_from_slice(&line[json_start + end..]);
+        return (out, cur_model, true);
+    }
+    let Some(Value::Object(mut root)) = parse_go_value(json_part) else {
+        return (line.to_vec(), String::new(), false);
+    };
+    let Some(cur_model) = rewrite_parsed_model_map(&mut root, orig_model) else {
+        return (line.to_vec(), String::new(), false);
+    };
+    let compact = p429_jsonutil::to_go_json_vec(&Value::Object(root));
+    let mut out = Vec::with_capacity(json_start + compact.len() + (line.len() - eol_start));
     out.extend_from_slice(&line[..json_start]);
-    out.extend_from_slice(&line[json_start..json_start + start]);
-    out.extend_from_slice(&inner);
-    out.extend_from_slice(&line[json_start + end..]);
+    out.extend_from_slice(&compact);
+    out.extend_from_slice(&line[eol_start..]);
     (out, cur_model, true)
 }
 
@@ -1873,13 +2004,522 @@ pub fn strip_responses_max_output_tokens(body: &[u8]) -> (Vec<u8>, bool) {
 /// Restores the client's original `max_output_tokens` into a Responses response JSON object
 /// sent downstream (so downstream sees its parameter echoed, with upstream `status`,
 /// `incomplete_details`, and real `output`/`usage` preserved truthfully).
+fn is_incomplete_max_output_tokens_bytes(obj_bytes: &[u8]) -> bool {
+    let Some(Value::Object(m)) = parse_go_value(obj_bytes) else {
+        return false;
+    };
+    m.get("status").and_then(|s| s.as_str()) == Some("incomplete")
+        && m.get("incomplete_details")
+            .and_then(|d| d.get("reason"))
+            .and_then(|r| r.as_str())
+            == Some("max_output_tokens")
+}
+
 pub fn echo_max_output_tokens_in_json_object(body: &[u8], max_out: i64) -> Vec<u8> {
-    if max_out <= 0 {
+    if max_out <= 0 || is_incomplete_max_output_tokens_bytes(body) {
         return body.to_vec();
+    }
+    if object_has_dup_or_unparseable_spans(body, &["max_output_tokens"]) {
+        let Some(Value::Object(mut m)) = parse_go_value(body) else {
+            return body.to_vec();
+        };
+        m.insert("max_output_tokens".to_string(), Value::from(max_out));
+        return p429_jsonutil::to_go_json_vec(&Value::Object(m));
     }
     let raw = max_out.to_string();
     set_top_level_json_value(body, "max_output_tokens", Some(raw.as_bytes()))
         .unwrap_or_else(|| body.to_vec())
+}
+
+/// Replaces upstream model slug(s) in an error message string with the client's original model name,
+/// using token-boundary matching so unrelated substrings (e.g. a longer model slug containing this
+/// slug) are never partially rewritten. Single-pass over original text (never re-matches output).
+/// HTTP status codes and `error.type`/`code` are never touched by callers of this helper.
+fn model_slug_url_spans(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let find_from = |needle: &[u8], from: usize| -> Option<usize> {
+        if from >= bytes.len() || needle.len() > bytes.len() - from {
+            return None;
+        }
+        bytes[from..]
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .map(|rel| from + rel)
+    };
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let Some(sep) = find_from(b"://", pos) else {
+            break;
+        };
+        // Protect any URL with a scheme (RFC 3986: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )),
+        // not just http(s):// — upstream error URLs must never be rewritten.
+        let mut s = sep;
+        while s > 0
+            && (bytes[s - 1].is_ascii_alphanumeric() || matches!(bytes[s - 1], b'+' | b'-' | b'.'))
+        {
+            s -= 1;
+        }
+        if s >= sep || !bytes[s].is_ascii_alphabetic() {
+            pos = sep + 3;
+            continue;
+        }
+        if s > 0 {
+            let prev_ok = text[..s]
+                .chars()
+                .next_back()
+                .map(|c| c.is_whitespace() || matches!(c, '(' | '[' | '"' | '\'' | '<' | '=' | ':'))
+                .unwrap_or(true);
+            if !prev_ok {
+                pos = sep + 3;
+                continue;
+            }
+        }
+        let mut e = s;
+        while e < bytes.len() {
+            let b = bytes[e];
+            if b.is_ascii_whitespace()
+                || matches!(b, b'"' | b'\'' | b'`' | b'<' | b'>' | b')' | b']' | b'}')
+            {
+                break;
+            }
+            e += 1;
+        }
+        while e > s && matches!(bytes[e - 1], b'.' | b',' | b';' | b'!' | b'?') {
+            e -= 1;
+        }
+        if e > s {
+            if let Some(last) = spans.last_mut() {
+                if s <= last.1 {
+                    if e > last.1 {
+                        last.1 = e;
+                    }
+                    pos = e;
+                    continue;
+                }
+            }
+            spans.push((s, e));
+            pos = e;
+        } else {
+            pos = s + 8;
+        }
+    }
+    spans
+}
+
+pub fn replace_model_slugs_in_text(text: &str, slugs: &[&str], orig_model: &str) -> String {
+    if orig_model.is_empty() || text.is_empty() {
+        return text.to_string();
+    }
+    let mut needles: Vec<&str> = Vec::new();
+    for s in slugs {
+        let s = s.trim();
+        if s.is_empty() || s == orig_model {
+            continue;
+        }
+        if !needles.contains(&s) {
+            needles.push(s);
+        }
+    }
+    if needles.is_empty() {
+        return text.to_string();
+    }
+    needles.sort_by_key(|s| std::cmp::Reverse(s.len()));
+
+    let is_word_char = |ch: char| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-';
+    // '.' is a boundary at sentence end ("model X.") but not inside dotted version/identifier tokens
+    // ("X.1", "v1.X"), so partial version slugs like gpt-5 never mangle gpt-5.1 into client-model.1.
+    let left_ok = |i: usize| -> bool {
+        if i == 0 {
+            return true;
+        }
+        match text.get(..i).and_then(|p| p.chars().next_back()) {
+            None => true,
+            Some(ch) if is_word_char(ch) => false,
+            Some('.') => text
+                .get(..i - 1)
+                .and_then(|p| p.chars().next_back())
+                .is_none_or(|c| !c.is_ascii_alphanumeric()),
+            Some(_) => true,
+        }
+    };
+    let right_ok = |end: usize| -> bool {
+        let mut it = text.get(end..).unwrap_or("").chars();
+        match it.next() {
+            None => true,
+            Some(ch) if is_word_char(ch) => false,
+            Some('.') => !it.next().is_some_and(|c| c.is_ascii_alphanumeric()),
+            Some(_) => true,
+        }
+    };
+
+    let mut out = String::with_capacity(text.len());
+    let urls = model_slug_url_spans(text);
+    let mut url_idx = 0usize;
+    let mut i = 0usize;
+    while i < text.len() {
+        while url_idx < urls.len() && i >= urls[url_idx].1 {
+            url_idx += 1;
+        }
+        if url_idx < urls.len() {
+            let (us, ue) = urls[url_idx];
+            if i >= us && i < ue {
+                out.push_str(&text[i..ue]);
+                i = ue;
+                continue;
+            }
+        }
+        let mut matched_end: Option<usize> = None;
+        for n in &needles {
+            if i + n.len() > text.len() {
+                continue;
+            }
+            if url_idx < urls.len() && i + n.len() > urls[url_idx].0 {
+                continue;
+            }
+            if text.get(i..i + n.len()) != Some(*n) {
+                continue;
+            }
+            if left_ok(i) && right_ok(i + n.len()) {
+                matched_end = Some(i + n.len());
+                break;
+            }
+        }
+        if let Some(end) = matched_end {
+            out.push_str(orig_model);
+            i = end;
+        } else if let Some(ch) = text[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+pub fn sanitize_error_model_message(
+    msg: &str,
+    orig_model: &str,
+    target_model: &str,
+    upstream_model: &str,
+) -> String {
+    replace_model_slugs_in_text(msg, &[target_model, upstream_model], orig_model)
+}
+
+fn collect_message_span_edit(
+    obj_bytes: &[u8],
+    base_offset: usize,
+    slugs: &[&str],
+    orig_model: &str,
+    edits: &mut Vec<(usize, usize, Vec<u8>)>,
+) {
+    let Some(spans) = locate_top_fields(obj_bytes) else {
+        return;
+    };
+    for s in &spans {
+        if s.name != "message" {
+            continue;
+        }
+        if s.val_end <= s.val_start + 1 || s.val_end > obj_bytes.len() {
+            continue;
+        }
+        if obj_bytes[s.val_start] != b'"' || obj_bytes[s.val_end - 1] != b'"' {
+            continue;
+        }
+        let Ok(cur) = serde_json::from_slice::<String>(&obj_bytes[s.val_start..s.val_end]) else {
+            continue;
+        };
+        let replaced = replace_model_slugs_in_text(&cur, slugs, orig_model);
+        if replaced != cur {
+            let inner = json_escaped_inner_bytes(&replaced);
+            let vs = base_offset + s.val_start + 1;
+            let ve = base_offset + s.val_end - 1;
+            edits.push((vs, ve, inner));
+        }
+    }
+}
+
+fn error_envelope_spans_clean(body: &[u8], spans: &[FieldSpan]) -> bool {
+    if count_key_spans(spans, "message") > 1
+        || count_key_spans(spans, "error") > 1
+        || count_key_spans(spans, "response") > 1
+        || count_key_spans(spans, "type") > 1
+    {
+        return false;
+    }
+    for s in spans {
+        if s.val_end > body.len() || s.val_start >= s.val_end {
+            return false;
+        }
+        let slice = &body[s.val_start..s.val_end];
+        match s.name.as_str() {
+            "error" if slice.first() == Some(&b'{') => {
+                let Some(ispans) = locate_top_fields(slice) else {
+                    return false;
+                };
+                if count_key_spans(&ispans, "message") > 1 {
+                    return false;
+                }
+            }
+            "response" if slice.first() == Some(&b'{') => {
+                let Some(rspans) = locate_top_fields(slice) else {
+                    return false;
+                };
+                if count_key_spans(&rspans, "error") > 1 {
+                    return false;
+                }
+                for rs in &rspans {
+                    if rs.name == "error"
+                        && rs.val_end <= slice.len()
+                        && slice.get(rs.val_start) == Some(&b'{')
+                    {
+                        let Some(eispans) = locate_top_fields(&slice[rs.val_start..rs.val_end])
+                        else {
+                            return false;
+                        };
+                        if count_key_spans(&eispans, "message") > 1 {
+                            return false;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+fn swap_map_message(
+    m: &mut serde_json::Map<String, Value>,
+    slugs: &[&str],
+    orig_model: &str,
+) -> bool {
+    let new_msg = match m.get("message").and_then(|v| v.as_str()) {
+        Some(cur) => {
+            let r = replace_model_slugs_in_text(cur, slugs, orig_model);
+            if r != cur {
+                Some(r)
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+    if let Some(r) = new_msg {
+        m.insert("message".to_string(), Value::String(r));
+        true
+    } else {
+        false
+    }
+}
+
+fn sanitize_error_json_fallback(
+    payload: &[u8],
+    off: usize,
+    slugs: &[&str],
+    orig_model: &str,
+) -> Vec<u8> {
+    if orig_model.is_empty() || payload.get(off) != Some(&b'{') {
+        return payload.to_vec();
+    }
+    let active_slugs: Vec<&str> = slugs
+        .iter()
+        .copied()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != orig_model)
+        .collect();
+    if active_slugs.is_empty() {
+        return payload.to_vec();
+    }
+    let Some(Value::Object(mut root)) = parse_go_value(&payload[off..]) else {
+        return payload.to_vec();
+    };
+    let mut changed = false;
+    let has_error_obj = root.get("error").and_then(|v| v.as_object()).is_some();
+    let is_type_error = root.get("type").and_then(|v| v.as_str()) == Some("error");
+    if let Some(err) = root.get_mut("error").and_then(|v| v.as_object_mut()) {
+        changed |= swap_map_message(err, &active_slugs, orig_model);
+    }
+    if let Some(resp) = root.get_mut("response").and_then(|v| v.as_object_mut()) {
+        if let Some(err) = resp.get_mut("error").and_then(|v| v.as_object_mut()) {
+            changed |= swap_map_message(err, &active_slugs, orig_model);
+        }
+    }
+    if is_type_error && !has_error_obj {
+        changed |= swap_map_message(&mut root, &active_slugs, orig_model);
+    }
+    if !changed {
+        return payload.to_vec();
+    }
+    let compact = p429_jsonutil::to_go_json_vec(&Value::Object(root));
+    let trail: &[u8] = if payload.ends_with(b"\r\n") {
+        b"\r\n"
+    } else if payload.ends_with(b"\n") {
+        b"\n"
+    } else {
+        b""
+    };
+    let mut out = Vec::with_capacity(off + compact.len() + trail.len());
+    out.extend_from_slice(&payload[..off]);
+    out.extend_from_slice(&compact);
+    out.extend_from_slice(trail);
+    out
+}
+
+/// Byte-splices only `error.message` / `response.error.message` (and top-level `message` on `type:error`
+/// bodies) inside a JSON object payload, replacing upstream model slugs with `orig_model`. Every other
+/// byte (status/type/code fields, whitespace, key order, trailing newline) is preserved verbatim.
+pub fn sanitize_error_json_bytes(payload: &[u8], slugs: &[&str], orig_model: &str) -> Vec<u8> {
+    let mut off = 0usize;
+    while off < payload.len() && payload[off].is_ascii_whitespace() {
+        off += 1;
+    }
+    if payload.get(off) == Some(&b'{') {
+        if let Some(spans) = locate_top_fields(&payload[off..]) {
+            if error_envelope_spans_clean(&payload[off..], &spans) {
+                return sanitize_error_json_clean(payload, slugs, orig_model);
+            }
+        }
+    }
+    sanitize_error_json_fallback(payload, off, slugs, orig_model)
+}
+
+fn sanitize_error_json_clean(payload: &[u8], slugs: &[&str], orig_model: &str) -> Vec<u8> {
+    if !contains_subslice(payload, b"\"message\"") {
+        return payload.to_vec();
+    }
+    let active_slugs: Vec<&str> = slugs
+        .iter()
+        .copied()
+        .filter(|s| {
+            let t = s.trim();
+            !t.is_empty() && t != orig_model
+        })
+        .collect();
+    if active_slugs.is_empty()
+        || !slugs
+            .iter()
+            .any(|s| !s.is_empty() && contains_subslice(payload, s.as_bytes()))
+    {
+        return payload.to_vec();
+    }
+    let mut off = 0usize;
+    while off < payload.len() && payload[off].is_ascii_whitespace() {
+        off += 1;
+    }
+    if payload.get(off) != Some(&b'{') {
+        return payload.to_vec();
+    }
+    let body = &payload[off..];
+    let Some(spans) = locate_top_fields(body) else {
+        return payload.to_vec();
+    };
+    let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+
+    for s in &spans {
+        if s.val_end > body.len() || s.val_start >= s.val_end {
+            continue;
+        }
+        let slice = &body[s.val_start..s.val_end];
+        match s.name.as_str() {
+            "error" => {
+                if slice.first() == Some(&b'{') {
+                    collect_message_span_edit(
+                        slice,
+                        off + s.val_start,
+                        &active_slugs,
+                        orig_model,
+                        &mut edits,
+                    );
+                }
+            }
+            "response" if slice.first() == Some(&b'{') => {
+                if let Some(rspans) = locate_top_fields(slice) {
+                    for rs in rspans {
+                        if rs.name == "error"
+                            && rs.val_end <= slice.len()
+                            && slice.get(rs.val_start) == Some(&b'{')
+                        {
+                            collect_message_span_edit(
+                                &slice[rs.val_start..rs.val_end],
+                                off + s.val_start + rs.val_start,
+                                &active_slugs,
+                                orig_model,
+                                &mut edits,
+                            );
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let is_type_error = spans.iter().any(|s| {
+        s.name == "type"
+            && serde_json::from_slice::<String>(span_slice(body, s))
+                .map(|t| t == "error")
+                .unwrap_or(false)
+    });
+    if is_type_error
+        && !spans.iter().any(|s| {
+            s.name == "error"
+                && s.val_end <= body.len()
+                && body[s.val_start..s.val_end].first() == Some(&b'{')
+        })
+    {
+        collect_message_span_edit(body, off, &active_slugs, orig_model, &mut edits);
+    }
+
+    if edits.is_empty() {
+        return payload.to_vec();
+    }
+    edits.sort_by_key(|(s, _, _)| *s);
+    let mut out = Vec::with_capacity(payload.len());
+    let mut cursor = 0usize;
+    for (s, e, rep) in edits {
+        if s < cursor || e < s || e > payload.len() {
+            continue;
+        }
+        out.extend_from_slice(&payload[cursor..s]);
+        out.extend_from_slice(&rep);
+        cursor = e;
+    }
+    out.extend_from_slice(&payload[cursor..]);
+    out
+}
+
+fn map_is_incomplete_max_output_tokens(m: &serde_json::Map<String, Value>) -> bool {
+    m.get("status").and_then(|s| s.as_str()) == Some("incomplete")
+        && m.get("incomplete_details")
+            .and_then(|d| d.get("reason"))
+            .and_then(|r| r.as_str())
+            == Some("max_output_tokens")
+}
+
+fn echo_max_output_tokens_sse_fallback(
+    line: &[u8],
+    json_start: usize,
+    eol_start: usize,
+    max_out: i64,
+) -> Vec<u8> {
+    let Some(Value::Object(mut root)) = parse_go_value(&line[json_start..eol_start]) else {
+        return line.to_vec();
+    };
+    let Some(m) = root.get_mut("response").and_then(|v| v.as_object_mut()) else {
+        return line.to_vec();
+    };
+    if map_is_incomplete_max_output_tokens(m) {
+        return line.to_vec();
+    }
+    m.insert("max_output_tokens".to_string(), Value::from(max_out));
+    let compact = p429_jsonutil::to_go_json_vec(&Value::Object(root));
+    let mut out = Vec::with_capacity(json_start + compact.len() + (line.len() - eol_start));
+    out.extend_from_slice(&line[..json_start]);
+    out.extend_from_slice(&compact);
+    out.extend_from_slice(&line[eol_start..]);
+    out
 }
 
 /// Restores the client's original `max_output_tokens` inside the `response` object of an SSE
@@ -1887,7 +2527,7 @@ pub fn echo_max_output_tokens_in_json_object(body: &[u8], max_out: i64) -> Vec<u
 /// native Responses passthrough stream. Pure single-line byte splicing: never introduces newlines
 /// into a `data:` payload, so SSE event framing is preserved byte-for-byte elsewhere.
 pub fn echo_max_output_tokens_in_sse_line(line: &[u8], max_out: i64) -> Vec<u8> {
-    if max_out <= 0 || !line.starts_with(b"data:") || !contains_subslice(line, b"\"response\"") {
+    if max_out <= 0 || !line.starts_with(b"data:") {
         return line.to_vec();
     }
     let mut eol_start = line.len();
@@ -1902,49 +2542,66 @@ pub fn echo_max_output_tokens_in_sse_line(line: &[u8], max_out: i64) -> Vec<u8> 
         return line.to_vec();
     }
     let json_part = &line[json_start..eol_start];
-    let Some(spans) = locate_top_fields(json_part) else {
-        return line.to_vec();
-    };
-    let Some(s) = spans.iter().find(|s| {
-        s.name == "response" && trim_go_bytes(span_slice(json_part, s)).starts_with(b"{")
-    }) else {
-        return line.to_vec();
-    };
-    let resp_start_abs = json_start + s.val_start;
-    let resp_end_abs = json_start + s.val_end;
-    if resp_end_abs <= resp_start_abs + 1 {
+    let clean_top = !object_has_dup_or_unparseable_spans(json_part, &["response"]);
+    if clean_top && !contains_subslice(json_part, b"\"response\"") {
         return line.to_vec();
     }
-    let resp_bytes = &line[resp_start_abs..resp_end_abs];
-    let val_bytes = max_out.to_string();
-    let Some(resp_spans) = locate_top_fields(resp_bytes) else {
-        return line.to_vec();
-    };
-    if let Some(existing) = resp_spans.iter().find(|sp| sp.name == "max_output_tokens") {
-        let mut out = Vec::with_capacity(
-            line.len() + val_bytes.len() - (existing.val_end - existing.val_start),
-        );
-        out.extend_from_slice(&line[..resp_start_abs + existing.val_start]);
-        out.extend_from_slice(val_bytes.as_bytes());
-        out.extend_from_slice(&line[resp_start_abs + existing.val_end..]);
-        return out;
+    if clean_top {
+        if let Some(spans) = locate_top_fields(json_part) {
+            if let Some(s) = spans.iter().find(|s| {
+                s.name == "response" && trim_go_bytes(span_slice(json_part, s)).starts_with(b"{")
+            }) {
+                if s.val_end > json_part.len() || s.val_end <= s.val_start + 1 {
+                    return line.to_vec();
+                }
+                let resp_bytes = &json_part[s.val_start..s.val_end];
+                if is_incomplete_max_output_tokens_bytes(resp_bytes) {
+                    return line.to_vec();
+                }
+                if !object_has_dup_or_unparseable_spans(
+                    resp_bytes,
+                    &["max_output_tokens", "status", "incomplete_details"],
+                ) {
+                    let val_bytes = max_out.to_string();
+                    let Some(resp_spans) = locate_top_fields(resp_bytes) else {
+                        return line.to_vec();
+                    };
+                    let resp_start_abs = json_start + s.val_start;
+                    let resp_end_abs = json_start + s.val_end;
+                    if let Some(existing) =
+                        resp_spans.iter().find(|sp| sp.name == "max_output_tokens")
+                    {
+                        let mut out = Vec::with_capacity(
+                            line.len() + val_bytes.len() - (existing.val_end - existing.val_start),
+                        );
+                        out.extend_from_slice(&line[..resp_start_abs + existing.val_start]);
+                        out.extend_from_slice(val_bytes.as_bytes());
+                        out.extend_from_slice(&line[resp_start_abs + existing.val_end..]);
+                        return out;
+                    }
+                    let close_pos = resp_end_abs - 1;
+                    if line[close_pos] != b'}' {
+                        return line.to_vec();
+                    }
+                    let inner_trimmed_empty = line[resp_start_abs + 1..close_pos]
+                        .iter()
+                        .all(|b| b.is_ascii_whitespace());
+                    let sep: &[u8] = if inner_trimmed_empty { b"" } else { b"," };
+                    let extra = sep.len() + b"\"max_output_tokens\":".len() + val_bytes.len();
+                    let mut out = Vec::with_capacity(line.len() + extra);
+                    out.extend_from_slice(&line[..close_pos]);
+                    out.extend_from_slice(sep);
+                    out.extend_from_slice(b"\"max_output_tokens\":");
+                    out.extend_from_slice(val_bytes.as_bytes());
+                    out.extend_from_slice(&line[close_pos..]);
+                    return out;
+                }
+            } else {
+                return line.to_vec();
+            }
+        }
     }
-    let close_pos = resp_end_abs - 1;
-    if line[close_pos] != b'}' {
-        return line.to_vec();
-    }
-    let inner_trimmed_empty = line[resp_start_abs + 1..close_pos]
-        .iter()
-        .all(|b| b.is_ascii_whitespace());
-    let sep: &[u8] = if inner_trimmed_empty { b"" } else { b"," };
-    let extra = sep.len() + b"\"max_output_tokens\":".len() + val_bytes.len();
-    let mut out = Vec::with_capacity(line.len() + extra);
-    out.extend_from_slice(&line[..close_pos]);
-    out.extend_from_slice(sep);
-    out.extend_from_slice(b"\"max_output_tokens\":");
-    out.extend_from_slice(val_bytes.as_bytes());
-    out.extend_from_slice(&line[close_pos..]);
-    out
+    echo_max_output_tokens_sse_fallback(line, json_start, eol_start, max_out)
 }
 
 /// Rewrites the `model` field of a plain (non-SSE) JSON response body back to the client's
@@ -1966,20 +2623,68 @@ pub fn rewrite_nonstream_response_model(
     if !matches!(parse_go_value(&payload[off..]), Some(Value::Object(_))) {
         return (payload.to_vec(), String::new(), false);
     }
-    let (cur_model, start, end, ok) = locate_response_model(&payload[off..]);
-    if !ok || cur_model == orig_model {
-        return (payload.to_vec(), cur_model, false);
+    let body = &payload[off..];
+    if response_model_target_is_clean(body) {
+        let (cur_model, start, end, ok) = locate_response_model(body);
+        if !ok || cur_model == orig_model {
+            return (payload.to_vec(), cur_model, false);
+        }
+        let abs_s = off + start;
+        let abs_e = off + end;
+        if abs_e <= abs_s || abs_e > payload.len() {
+            return (payload.to_vec(), cur_model, false);
+        }
+        let mut out = Vec::with_capacity(payload.len() + orig_model.len() - (abs_e - abs_s));
+        out.extend_from_slice(&payload[..abs_s]);
+        out.extend_from_slice(&json_escaped_inner_bytes(orig_model));
+        out.extend_from_slice(&payload[abs_e..]);
+        return (out, cur_model, true);
     }
-    let abs_s = off + start;
-    let abs_e = off + end;
-    if abs_e <= abs_s || abs_e > payload.len() {
-        return (payload.to_vec(), cur_model, false);
-    }
-    let mut out = Vec::with_capacity(payload.len() + orig_model.len() - (abs_e - abs_s));
-    out.extend_from_slice(&payload[..abs_s]);
-    out.extend_from_slice(&json_escaped_inner_bytes(orig_model));
-    out.extend_from_slice(&payload[abs_e..]);
+    let Some(Value::Object(mut root)) = parse_go_value(body) else {
+        return (payload.to_vec(), String::new(), false);
+    };
+    let Some(cur_model) = rewrite_parsed_model_map(&mut root, orig_model) else {
+        return (payload.to_vec(), String::new(), false);
+    };
+    let compact = p429_jsonutil::to_go_json_vec(&Value::Object(root));
+    let mut out = Vec::with_capacity(off + compact.len());
+    out.extend_from_slice(&payload[..off]);
+    out.extend_from_slice(&compact);
     (out, cur_model, true)
+}
+
+fn reasoning_restore_value(restore: &Option<Vec<u8>>) -> Option<Option<Value>> {
+    match restore {
+        Some(rv) => parse_go_value(rv).map(Some),
+        None => Some(None),
+    }
+}
+
+fn apply_reasoning_to_map(
+    m: &mut serde_json::Map<String, Value>,
+    restore: &Option<Vec<u8>>,
+) -> bool {
+    match reasoning_restore_value(restore) {
+        Some(Some(v)) => {
+            m.insert("reasoning".to_string(), v);
+            true
+        }
+        Some(None) => {
+            m.remove("reasoning");
+            true
+        }
+        None => false,
+    }
+}
+
+fn splice_reasoning_fallback(obj_bytes: &[u8], restore: &Option<Vec<u8>>) -> Vec<u8> {
+    let Some(Value::Object(mut m)) = parse_go_value(obj_bytes) else {
+        return obj_bytes.to_vec();
+    };
+    if !apply_reasoning_to_map(&mut m, restore) {
+        return obj_bytes.to_vec();
+    }
+    p429_jsonutil::to_go_vec(&Value::Object(m), false)
 }
 
 fn splice_reasoning_compact(obj_bytes: &[u8], restore: &Option<Vec<u8>>) -> Vec<u8> {
@@ -1989,6 +2694,9 @@ fn splice_reasoning_compact(obj_bytes: &[u8], restore: &Option<Vec<u8>>) -> Vec<
     }
     if trimmed_end < 2 || obj_bytes[0] != b'{' || obj_bytes[trimmed_end - 1] != b'}' {
         return obj_bytes.to_vec();
+    }
+    if object_has_dup_or_unparseable_spans(&obj_bytes[..trimmed_end], &["reasoning"]) {
+        return splice_reasoning_fallback(obj_bytes, restore);
     }
     let close_pos = trimmed_end - 1;
     let val_compact: Option<Vec<u8>> = match restore {
@@ -2043,7 +2751,7 @@ pub fn restore_reasoning_in_json_object(body: &[u8], restore: &Option<Vec<u8>>) 
 }
 
 pub fn restore_reasoning_in_sse_line(line: &[u8], restore: &Option<Vec<u8>>) -> Vec<u8> {
-    if !line.starts_with(b"data:") || !contains_subslice(line, b"\"response\"") {
+    if !line.starts_with(b"data:") {
         return line.to_vec();
     }
     let mut eol_start = line.len();
@@ -2058,27 +2766,51 @@ pub fn restore_reasoning_in_sse_line(line: &[u8], restore: &Option<Vec<u8>>) -> 
         return line.to_vec();
     }
     let json_part = &line[json_start..eol_start];
-    let Some(spans) = locate_top_fields(json_part) else {
-        return line.to_vec();
-    };
-    let Some(s) = spans.iter().find(|s| {
-        s.name == "response" && trim_go_bytes(span_slice(json_part, s)).starts_with(b"{")
-    }) else {
-        return line.to_vec();
-    };
-    let resp_start_abs = json_start + s.val_start;
-    let resp_end_abs = json_start + s.val_end;
-    if resp_end_abs <= resp_start_abs + 1 {
+    let clean_top = !object_has_dup_or_unparseable_spans(json_part, &["response"]);
+    if clean_top && !contains_subslice(json_part, b"\"response\"") {
         return line.to_vec();
     }
-    let resp_bytes = &line[resp_start_abs..resp_end_abs];
-    let new_resp = splice_reasoning_compact(resp_bytes, restore);
-    if new_resp == resp_bytes {
+    if clean_top {
+        if let Some(spans) = locate_top_fields(json_part) {
+            let Some(s) = spans.iter().find(|s| {
+                s.name == "response" && trim_go_bytes(span_slice(json_part, s)).starts_with(b"{")
+            }) else {
+                return line.to_vec();
+            };
+            if s.val_end > json_part.len() || s.val_end <= s.val_start + 1 {
+                return line.to_vec();
+            }
+            let resp_bytes = &json_part[s.val_start..s.val_end];
+            if !object_has_dup_or_unparseable_spans(resp_bytes, &["reasoning"]) {
+                let new_resp = splice_reasoning_compact(resp_bytes, restore);
+                if new_resp == resp_bytes {
+                    return line.to_vec();
+                }
+                let resp_start_abs = json_start + s.val_start;
+                let resp_end_abs = json_start + s.val_end;
+                let mut out = Vec::with_capacity(
+                    line.len() + new_resp.len().saturating_sub(resp_bytes.len()),
+                );
+                out.extend_from_slice(&line[..resp_start_abs]);
+                out.extend_from_slice(&new_resp);
+                out.extend_from_slice(&line[resp_end_abs..]);
+                return out;
+            }
+        }
+    }
+    let Some(Value::Object(mut root)) = parse_go_value(json_part) else {
+        return line.to_vec();
+    };
+    let Some(m) = root.get_mut("response").and_then(|v| v.as_object_mut()) else {
+        return line.to_vec();
+    };
+    if !apply_reasoning_to_map(m, restore) {
         return line.to_vec();
     }
-    let mut out = Vec::with_capacity(line.len() + new_resp.len().saturating_sub(resp_bytes.len()));
-    out.extend_from_slice(&line[..resp_start_abs]);
-    out.extend_from_slice(&new_resp);
-    out.extend_from_slice(&line[resp_end_abs..]);
+    let compact = p429_jsonutil::to_go_json_vec(&Value::Object(root));
+    let mut out = Vec::with_capacity(json_start + compact.len() + (line.len() - eol_start));
+    out.extend_from_slice(&line[..json_start]);
+    out.extend_from_slice(&compact);
+    out.extend_from_slice(&line[eol_start..]);
     out
 }

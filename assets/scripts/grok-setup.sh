@@ -23,7 +23,7 @@
 #   [endpoints] xai_api_base_url      public-API base: both the chat lane and Grok's
 #                                     built-in web-search sub-client follow it, so
 #                                     every model config (built-in ids like
-#                                     grok-4.6 and ids a future Grok Build release
+#                                     <model-id> and ids a future Grok Build release
 #                                     adds) stays on the proxy with no re-run
 #   [features]  remote_fetch = false  disable the startup model-list fetch: the
 #                                     client keeps its own built-in catalog (the
@@ -88,7 +88,7 @@
 # of this script, or one written by hand) is removed: its mere presence makes
 # Grok skip its built-in model catalog (field test with Grok Build 1.0.100 - with
 # the key the picker lists no models at all; without it the picker shows
-# grok-4.6 (default) + grok-4.5 while the chat lane still follows
+# <model-id> (default) + <model-id-b> while the chat lane still follows
 # xai_api_base_url).
 #
 # Model entries written by earlier versions of this script ([model.<id>] sections,
@@ -204,6 +204,7 @@ _ask_base_url() {
   info ''
   dim 'Address of the proxy Responses listener (responses_listen in the proxy config; the template defaults to 127.0.0.1:8081)'
   read_tty BASE_URL "base_url [default $DEFAULT_BASE_URL]: "
+  BASE_URL=$(_trim "$BASE_URL")
   [ -z "$BASE_URL" ] && BASE_URL="$DEFAULT_BASE_URL"
   return 0
 }
@@ -576,16 +577,20 @@ _val_of() {
 # even with a comment after the closing quote; anything else is returned
 # trimmed as-is.
 _string_val() {
-  local v
+  local v rest
   v=$(_trim "$1")
   case "$v" in
     '"'*)
-      v="${v#\"}"
-      case "$v" in *'"'*) v="${v%%\"*}" ;; esac
+      rest="${v#\"}"
+      case "$rest" in
+        *'"'*) printf '%s' "${rest%%\"*}"; return ;;
+      esac
       ;;
     "'"*)
-      v="${v#\'}"
-      case "$v" in *"'"*) v="${v%%\'*}" ;; esac
+      rest="${v#\'}"
+      case "$rest" in
+        *"'"*) printf '%s' "${rest%%\'*}"; return ;;
+      esac
       ;;
   esac
   printf '%s' "$v"
@@ -616,26 +621,58 @@ _has_id() {
 # The context window and the compact percentage are shared by all three setup
 # scripts; the console validates them too, but the script is published
 # standalone, so it re-checks and falls back to the documented defaults.
+_valid_base() {
+  local s="$1" rest host path i ch
+  case "$s" in
+    [hH][tT][tT][pP]://*) rest="${s:7}" ;;
+    [hH][tT][tT][pP][sS]://*) rest="${s:8}" ;;
+    *) return 1 ;;
+  esac
+  case "$rest" in ''|/*) return 1 ;; esac
+  case "$rest" in */*) host="${rest%%/*}" ;; *) host="$rest" ;; esac
+  [ -n "$host" ] || return 1
+  for (( i=0; i<${#host}; i++ )); do
+    ch="${host:i:1}"
+    case "$ch" in
+      [A-Za-z0-9.:-]|'['|']') ;;
+      *) return 1 ;;
+    esac
+  done
+  case "$rest" in
+    */*)
+      path="/${rest#*/}"
+      for (( i=0; i<${#path}; i++ )); do
+        ch="${path:i:1}"
+        case "$ch" in
+          [A-Za-z0-9._~/-]) ;;
+          *) return 1 ;;
+        esac
+      done
+      ;;
+  esac
+  return 0
+}
+
 _valid_int_range() {
   case "$1" in
     ''|*[!0-9]*) return 1 ;;
   esac
   [ "${#1}" -le 7 ] || return 1
-  [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+  [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]
 }
 
 resolve_window() {
-  CTX_WINDOW="$DEFAULT_CTX"
-  COMPACT_PERCENT="$DEFAULT_COMPACT"
+  CTX_WINDOW="$((10#$DEFAULT_CTX))"
+  COMPACT_PERCENT="$((10#$DEFAULT_COMPACT))"
   if [ -n "$BAKED_CONTEXT_WINDOW" ]; then
     _valid_int_range "$BAKED_CONTEXT_WINDOW" 4096 2000000 \
       || die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
-    CTX_WINDOW="$BAKED_CONTEXT_WINDOW"
+    CTX_WINDOW="$((10#$BAKED_CONTEXT_WINDOW))"
   fi
   if [ -n "$BAKED_COMPACT_PERCENT" ]; then
     _valid_int_range "$BAKED_COMPACT_PERCENT" 1 99 \
       || die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
-    COMPACT_PERCENT="$BAKED_COMPACT_PERCENT"
+    COMPACT_PERCENT="$((10#$BAKED_COMPACT_PERCENT))"
   fi
   dim "Context window $CTX_WINDOW, compact at $COMPACT_PERCENT%"
 }
@@ -643,7 +680,7 @@ resolve_window() {
 # Enumerate the model ids Grok Build's built-in catalog currently lists. A
 # throwaway GROK_HOME with remote_fetch off and a dummy key keeps the call
 # offline and independent of the user's config; the ids come from the
-# human-readable "grok models" output ("  * grok-4.6 (default)", "  - grok-4.5").
+# human-readable "grok models" output ("  * <model-id> (default)", "  - <model-id-b>").
 # Returns non-zero when grok is missing, exits non-zero, or lists nothing; the
 # caller warns and skips only the per-model context_window writes.
 _enumerate_models() {
@@ -733,8 +770,9 @@ Nothing to restore - this script was probably never run, or was already restored
 
   local ans=''
   read_tty ans 'Proceed with restore? Type y to continue, anything else to cancel: '
+  ans=$(_trim "$ans")
   case "$ans" in
-    y|Y|yes|YES) ;;
+    y|Y|[yY][eE][sS]) ;;
     *) info 'Cancelled; no files were modified.'; exit 0 ;;
   esac
 
@@ -797,15 +835,9 @@ do_install() {
   elif [ -z "$BASE_URL" ]; then
     _ask_base_url
   fi
+  BASE_URL=$(_trim "$BASE_URL")
   while [ "${BASE_URL%/}" != "$BASE_URL" ]; do BASE_URL="${BASE_URL%/}"; done
-  case "$BASE_URL" in
-    http://*|https://*) ;;
-    *) die 'base_url must start with http:// or https://; exiting (no files were modified).' ;;
-  esac
-  case "$BASE_URL" in
-    *'"'*) die 'base_url must not contain double quotes.' ;;
-    *\\*) die 'base_url must not contain backslashes.' ;;
-  esac
+  _valid_base "$BASE_URL" || die 'Invalid base_url (expected http(s)://host[:port][/path], no quotes, backslashes or spaces).'
 
   resolve_window
 
@@ -858,7 +890,9 @@ do_install() {
     _depth=0
     _mlstate=''
     _b_in_models=0
+    _b_first=1
     while IFS= read -r __l || [ -n "$__l" ]; do
+      if [ "$_b_first" -eq 1 ]; then _b_first=0; __l="${__l#$'\xef\xbb\xbf'}"; fi
       __l="${__l%$'\r'}"
       __t=$(_trim "$__l")
       _b_is_header=0
@@ -907,9 +941,15 @@ do_install() {
   LINES=()
   if [ -f "$CONFIG_PATH" ]; then
     while IFS= read -r __l || [ -n "$__l" ]; do
+      if [ "$NLINES" -eq 0 ]; then __l="${__l#$'\xef\xbb\xbf'}"; fi
       __l="${__l%$'\r'}"   # normalize CRLF configs to LF before processing
       LINES[$NLINES]="$__l"; NLINES=$((NLINES+1))
     done < "$CONFIG_PATH"
+    # Mirror the ps1 reader's TrimEnd("`n"): drop trailing blank lines so appended
+    # tables are separated identically in both variants.
+    while [ "$NLINES" -gt 0 ] && [ -z "${LINES[$((NLINES-1))]}" ]; do
+      NLINES=$((NLINES-1))
+    done
   fi
 
   # ---- managed id set from the previous manifest. This version never records the
@@ -1054,7 +1094,7 @@ do_install() {
       esac
       # A managed id matches only when the header denotes the same TOML key this
       # script wrote: the literal quoted "model.<id>", or bare model.<id> when
-      # the id has no dot (a bare dotted key like [model.grok-4.6] is a nested
+      # the id has no dot (a bare dotted key like [model.<model-id>] is a nested
       # table, not the literal key, and stays as user content). The quoted form
       # also cleans up the [model."<id>"] overrides that older script versions
       # wrote for built-in takeovers.
@@ -1101,7 +1141,7 @@ do_install() {
         IN_MODEL_TABLE=1
       fi
       # Existing [model."<id>"] tables for the enumerated built-in models: only
-      # the literal quoted header denotes that key (a bare model.grok-4.6 is a
+      # the literal quoted header denotes that key (a bare model.<model-id> is a
       # nested table, not the literal id).
       if [ "$managed_hit" -eq 0 ] && [ -n "$entry_id" ] && _has_id "$entry_id" "$MODEL_IDS"; then
         case "$raw_hdr" in
@@ -1492,7 +1532,7 @@ do_install() {
 
   # Per-model context windows for every enumerated built-in id: existing
   # [model."<id>"] tables were rewritten in the scan; missing ones are appended
-  # as explicit quoted headers (a bare model.grok-4.6 would be a nested table,
+  # as explicit quoted headers (a bare model.<model-id> would be a nested table,
   # not the literal model id). [models] is never written.
   for id in $MODEL_IDS; do
     if _has_id "$id" "$MODEL_SEEN"; then
@@ -1628,6 +1668,7 @@ the GROK_HOME environment variable and retry."
   ATTEMPT=0
   while :; do
     read_tty CHOICE 'Enter 1 / 2: '
+    CHOICE=$(_trim "$CHOICE")
     case "$CHOICE" in
       1|2) break ;;
     esac

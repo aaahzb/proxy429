@@ -1,13 +1,13 @@
 {
   "assets/config.example.json": "ed7c646fe65ec781d2a939f4a08197ba06084100d4b929f900e241330380d398",
   "assets/console/en_html_repl.json": "f0d33badc313588684e333b98175de21a326e1ce99585d281046ff5eaa909204",
-  "assets/console/page.html": "426b7b8d3dab97976c93d005c18889abd7a59027001c951a123c5d50c2544aa8",
-  "assets/console-doc/doc-en.html": "105441f87a786a801ee55a9a39a0a474d87f741cd3bb634d4ab31363bbb6d853",
-  "assets/console-doc/doc-zh.html": "600dee939b7eeb875ce2b50a461fd1f92a1e56df5c67700a90685815cbb704a0",
-  "assets/scripts/claude-setup.ps1": "dc3031e42ef537d5c18725ca1ec40aeedd2aa4586cde20d2a796ddafddb4eb9a",
-  "assets/scripts/claude-setup.sh": "58c29fa12dc189044e3350c8be800746a6da48cdd41883884d26546e80bc0188",
-  "assets/scripts/codex-setup.ps1": "a48b414e7349726bb2508d9020271ffc0fa44ee0a5ea8e19f19f1aea6d36db88",
-  "assets/scripts/codex-setup.sh": "b34a471f24a976b748338c1cf82ce7484e6e91e48bb0458fb78cc96204468563",
-  "assets/scripts/grok-setup.ps1": "95b3e961a0bc2421f14ab9fcaa238e90caf8192fea237f1bc89c70a22277620e",
-  "assets/scripts/grok-setup.sh": "0ed77575d5650a9944d0300b392f8a143b053757eab87855c20bfbec1afe0c35"
+  "assets/console/page.html": "9d89d60cdb4104163186b97296f10a1ed083b0049fecd82b05d63683d2ddb9b2",
+  "assets/console-doc/doc-en.html": "c05ef10c5bdda541f0dca1fe0c301b5dbeb6f7cc9e7bc4d6d0f52dd2a561fb26",
+  "assets/console-doc/doc-zh.html": "f373fc6080d1e5500cae9d39023622b9c33627249e1d8596e857a9b900410aa0",
+  "assets/scripts/claude-setup.ps1": "1912f54268fd37e1dda8444af2a1cb47f47fe73f425c99791408d2c4ca497982",
+  "assets/scripts/claude-setup.sh": "3c4d545c0a33ca456fa9648f6f252a7d33faf5b5945a3dba8713648aaab41593",
+  "assets/scripts/codex-setup.ps1": "ded298fada233dc43e1161d5f320c5c3d9c2be6125c02eb4c915a6bcdc2ac03e",
+  "assets/scripts/codex-setup.sh": "58e4efa9ad404ba9d89f8191eb2f6c28cd0545c96cd2d608c619225dabc70e58",
+  "assets/scripts/grok-setup.ps1": "27b17fc615f9c369b20e6e7095329c241cff41833c2fa00621f1924e2d4d5578",
+  "assets/scripts/grok-setup.sh": "0d88fd1c1257395bbc9dbd60722ec081a79a354dbbe74c4864a476d99700cda2"
 }

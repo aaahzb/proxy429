@@ -532,9 +532,16 @@ fn test_anth_to_resp_stream_search_envelope() {
     );
 
     let joined = events.lock().join("");
+    let env_id = obj_str(Some(&env_item), "id");
     assert!(
-        joined.contains("\"id\":\"rs_resp_msg_9_env"),
-        "event stream missing envelope item id (rs_..._envN)"
+        env_id.starts_with("rs_")
+            && env_id.len() == 27
+            && env_id[3..].bytes().all(|b| b.is_ascii_hexdigit()),
+        "envelope item id must be clean rs_<hex24>: {env_id}"
+    );
+    assert!(
+        joined.contains(&format!("\"id\":\"{env_id}\"")),
+        "event stream missing envelope item id {env_id}"
     );
     assert_eq!(
         joined.matches("event: response.output_item.added").count(),

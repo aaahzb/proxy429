@@ -61,7 +61,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate/chat_test.go:319-354. Exact buffered msg fixture from chat_test.go:326-328 plus every finish_reason branch via ChatTranslatingWriter JSON output. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+    "notes": "Ported from internal/translate/chat_test.go:319-354. Exact buffered msg fixture from chat_test.go:326-328 plus every finish_reason branch via ChatTranslatingWriter JSON output. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run). | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1)."
   },
   "internal/translate::TestChatTranslatingWriterInterrupted": {
     "rust_tests": [
@@ -77,7 +77,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate/chat_test.go:273-318. Exact application/json chat.completion fields and usage. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+    "notes": "Ported from internal/translate/chat_test.go:273-318. Exact application/json chat.completion fields and usage. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run). | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1)."
   },
   "internal/translate::TestChatTranslatingWriterStream": {
     "rust_tests": [
@@ -86,7 +86,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Ported from internal/translate/chat_test.go:180-272. All chunk/usage/tool_calls/[DONE] assertions; adds include_usage=false control, exact SSE tail, ChatTranslate down_tap sync and take_pending_bytes drain. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run)."
+    "notes": "Ported from internal/translate/chat_test.go:180-272. All chunk/usage/tool_calls/[DONE] assertions; adds include_usage=false control, exact SSE tail, ChatTranslate down_tap sync and take_pending_bytes drain. Related golden: golden_translate_stream_traces. Verified in --test t_streams (default parallel threads, 2 consecutive green runs plus post-map run). | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1)."
   },
   "internal/translate::TestCodexEffortToAnthropic": {
     "rust_tests": [

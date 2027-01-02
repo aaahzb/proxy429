@@ -739,3 +739,440 @@ async fn test_grok_cache_merge_all_sh() {
         "all 28 sh cache-merge cases must pass; failures: {failures:?}"
     );
 }
+
+#[tokio::test]
+async fn redline_cc2_grok_script_bom_and_menu_trim_parity() {
+    sh::test_msys_sh_available();
+    let rig = support::new_rig();
+    let state = rig.state.clone();
+
+    // 1) A UTF-8 BOM at the start of config.toml must not hide the first table header
+    // (otherwise the script appends a duplicate table and writes invalid TOML).
+    for v in sh::GROK_SCRIPT_VARIANTS {
+        if v.ps1 && sh::skip_no_powershell("grok BOM parity") {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let gh = dir.path().join("grokhome");
+        std::fs::create_dir_all(&gh).unwrap();
+        let (stub_native, _stub_msys) = sh::write_grok_stub(dir.path(), false);
+        let seed = "\u{feff}[endpoints]\nxai_api_base_url = \"http://old:9/v1\"\n\n[features]\nremote_fetch = true\n\n[models]\ndefault = \"fable\"\n";
+        helpers::write_text(&gh.join("config.toml"), seed);
+        std::fs::create_dir_all(gh.join("backup-proxy429")).unwrap();
+        helpers::write_text(
+            &gh.join("backup-proxy429").join("config.toml"),
+            "\u{feff}[models]\ndefault = \"grok-4.6\"\n",
+        );
+        helpers::write_text(
+            &gh.join("backup-proxy429").join("manifest.txt"),
+            "original_config_existed=1\nmanaged_models=fable\n",
+        );
+        let body = helpers::bake_body(
+            &state,
+            &format!("{}?base=http://127.0.0.1:8081/v1", v.endpoint),
+        )
+        .await;
+        let script_path = dir.path().join(v.file);
+        let shim_env_dir = dir.path().join("shim-user-env");
+        std::fs::create_dir_all(&shim_env_dir).unwrap();
+        let (out, label) = if v.ps1 {
+            helpers::write_bytes(&script_path, &sh::apply_env_shim(&body));
+            let gh_s = gh.to_string_lossy().into_owned();
+            let shim_s = shim_env_dir.to_string_lossy().into_owned();
+            let env = sh::ps_child_env(
+                dir.path(),
+                &[&stub_native],
+                &[
+                    ("GROK_HOME", gh_s.as_str()),
+                    ("XAI_API_KEY", "proxy429"),
+                    ("PROXY429_TEST_ENV_DIR", shim_s.as_str()),
+                ],
+            );
+            (
+                sh::run_ps1_with_stdin(&script_path, &[], &env, None, b"", 120)
+                    .await
+                    .unwrap(),
+                "ps1",
+            )
+        } else {
+            helpers::write_bytes(&script_path, &body);
+            let gh_m = sh::msys_forward_path(&gh);
+            let env = sh::sh_child_env(
+                &home,
+                &[&stub_native],
+                &[("GROK_HOME", gh_m.as_str()), ("XAI_API_KEY", "proxy429")],
+            );
+            (
+                sh::run_sh_with_stdin(&script_path, &[], &env, None, b"", 120)
+                    .await
+                    .unwrap(),
+                "sh",
+            )
+        };
+        let text = sh::combined_output(&out);
+        assert!(out.status.success(), "{label} BOM install failed:\n{text}");
+        let cfg_path = gh.join("config.toml");
+        if let Err(e) = sh::assert_valid_toml_file(&cfg_path).await {
+            panic!(
+                "{label}: BOM-prefixed config produced invalid TOML: {e}\n{}",
+                helpers::read_text(&cfg_path)
+            );
+        }
+        let cfg = helpers::read_text(&cfg_path);
+        assert_eq!(
+            cfg.matches("[endpoints]").count(),
+            1,
+            "{label}: duplicate [endpoints] after BOM config:\n{cfg}"
+        );
+        assert_eq!(
+            cfg.matches("[features]").count(),
+            1,
+            "{label}: duplicate [features] after BOM config:\n{cfg}"
+        );
+        assert!(
+            cfg.contains("xai_api_base_url = \"http://127.0.0.1:8081/v1\""),
+            "{label}: endpoint not rewritten:\n{cfg}"
+        );
+        assert!(
+            !cfg.contains("models_base_url"),
+            "{label}: old models_base_url left:\n{cfg}"
+        );
+        assert!(
+            cfg.contains("default = \"grok-4.6\""),
+            "{label}: BOM backup [models] default not restored:\n{cfg}"
+        );
+        assert!(
+            !cfg.contains("fable"),
+            "{label}: managed old default left:\n{cfg}"
+        );
+        assert!(
+            text.contains("Restored models.default from the pre-install backup"),
+            "{label}: missing restore report:\n{text}"
+        );
+    }
+
+    // 2) Interactive menu: a whitespace-padded "2 " choice must restore in both variants.
+    for v in sh::GROK_SCRIPT_VARIANTS {
+        if v.ps1 && sh::skip_no_powershell("grok menu trim parity") {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let gh = dir.path().join("grokhome");
+        std::fs::create_dir_all(&gh).unwrap();
+        let (stub_native, _) = sh::write_grok_stub(dir.path(), false);
+        let backup_cfg = "[features]\nremote_fetch = false\n";
+        helpers::write_text(&gh.join("config.toml"), "[features]\nremote_fetch = true\n");
+        std::fs::create_dir_all(gh.join("backup-proxy429")).unwrap();
+        helpers::write_text(&gh.join("backup-proxy429").join("config.toml"), backup_cfg);
+        helpers::write_text(
+            &gh.join("backup-proxy429").join("manifest.txt"),
+            "original_config_existed=1\nmanaged_models=\n",
+        );
+        let body = helpers::bake_body(&state, v.endpoint).await;
+        let script_path = dir.path().join(v.file);
+        let shim_env_dir = dir.path().join("shim-user-env");
+        std::fs::create_dir_all(&shim_env_dir).unwrap();
+        let (out, label) = if v.ps1 {
+            helpers::write_bytes(&script_path, &sh::apply_env_shim(&body));
+            let gh_s = gh.to_string_lossy().into_owned();
+            let shim_s = shim_env_dir.to_string_lossy().into_owned();
+            let env = sh::ps_child_env(
+                dir.path(),
+                &[&stub_native],
+                &[
+                    ("GROK_HOME", gh_s.as_str()),
+                    ("XAI_API_KEY", "proxy429"),
+                    ("PROXY429_TEST_ENV_DIR", shim_s.as_str()),
+                ],
+            );
+            (
+                sh::run_ps1_with_stdin(&script_path, &[], &env, None, b"2 \ny\n", 120)
+                    .await
+                    .unwrap(),
+                "ps1",
+            )
+        } else {
+            helpers::write_bytes(&script_path, &body);
+            let gh_m = sh::msys_forward_path(&gh);
+            let env = sh::sh_child_env(
+                &home,
+                &[&stub_native],
+                &[("GROK_HOME", gh_m.as_str()), ("XAI_API_KEY", "proxy429")],
+            );
+            (
+                sh::run_sh_with_stdin(&script_path, &[], &env, None, b"2 \ny\n", 120)
+                    .await
+                    .unwrap(),
+                "sh",
+            )
+        };
+        let text = sh::combined_output(&out);
+        assert!(
+            out.status.success(),
+            "{label} padded menu restore failed:\n{text}"
+        );
+        assert!(
+            text.contains("config.toml restored"),
+            "{label}: padded '2 ' did not restore:\n{text}"
+        );
+        assert!(
+            !gh.join("backup-proxy429").exists(),
+            "{label}: restore must delete backup dir:\n{text}"
+        );
+        assert_eq!(
+            helpers::read_text(&gh.join("config.toml")),
+            backup_cfg,
+            "{label}: restored bytes mismatch"
+        );
+    }
+}
+
+#[tokio::test]
+async fn redline_cc3_grok_malformed_quoted_value_parity() {
+    sh::test_msys_sh_available();
+    let rig = support::new_rig();
+    let state = rig.state.clone();
+    for v in sh::GROK_SCRIPT_VARIANTS {
+        if v.ps1 && sh::skip_no_powershell("grok malformed quote parity") {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let gh = dir.path().join("grokhome");
+        std::fs::create_dir_all(&gh).unwrap();
+        let (stub_native, _stub_msys) = sh::write_grok_stub(dir.path(), false);
+        // Malformed unterminated quoted value that would equal a managed id if the
+        // leading quote were stripped: both variants must return the raw trimmed value.
+        helpers::write_text(&gh.join("config.toml"), "[models]\ndefault = \"fable\n");
+        std::fs::create_dir_all(gh.join("backup-proxy429")).unwrap();
+        helpers::write_text(
+            &gh.join("backup-proxy429").join("manifest.txt"),
+            "original_config_existed=1\nmanaged_models=fable\n",
+        );
+        let body = helpers::bake_body(
+            &state,
+            &format!("{}?base=http://127.0.0.1:8081/v1", v.endpoint),
+        )
+        .await;
+        let script_path = dir.path().join(v.file);
+        let shim_env_dir = dir.path().join("shim-user-env");
+        std::fs::create_dir_all(&shim_env_dir).unwrap();
+        let (out, label) = if v.ps1 {
+            helpers::write_bytes(&script_path, &sh::apply_env_shim(&body));
+            let gh_s = gh.to_string_lossy().into_owned();
+            let shim_s = shim_env_dir.to_string_lossy().into_owned();
+            let env = sh::ps_child_env(
+                dir.path(),
+                &[&stub_native],
+                &[
+                    ("GROK_HOME", gh_s.as_str()),
+                    ("XAI_API_KEY", "proxy429"),
+                    ("PROXY429_TEST_ENV_DIR", shim_s.as_str()),
+                ],
+            );
+            (
+                sh::run_ps1_with_stdin(&script_path, &[], &env, None, b"", 120)
+                    .await
+                    .unwrap(),
+                "ps1",
+            )
+        } else {
+            helpers::write_bytes(&script_path, &body);
+            let gh_m = sh::msys_forward_path(&gh);
+            let env = sh::sh_child_env(
+                &home,
+                &[&stub_native],
+                &[("GROK_HOME", gh_m.as_str()), ("XAI_API_KEY", "proxy429")],
+            );
+            (
+                sh::run_sh_with_stdin(&script_path, &[], &env, None, b"", 120)
+                    .await
+                    .unwrap(),
+                "sh",
+            )
+        };
+        let text = sh::combined_output(&out);
+        assert!(
+            out.status.success(),
+            "{label} malformed-quote install failed:\n{text}"
+        );
+        assert!(
+            !text.contains("Removed models.default"),
+            "{label}: unterminated quoted value must not match a managed id:\n{text}"
+        );
+        let cfg = helpers::read_text(&gh.join("config.toml"));
+        assert!(
+            cfg.contains("default = \"fable"),
+            "{label}: malformed quoted value must be preserved raw:\n{cfg}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn redline_cc7_grok_missing_config_dir_rejected_both_variants() {
+    sh::test_msys_sh_available();
+    let rig = support::new_rig();
+    let state = rig.state.clone();
+    for v in sh::GROK_SCRIPT_VARIANTS {
+        if v.ps1 && sh::skip_no_powershell("grok missing config dir parity") {
+            continue;
+        }
+        for query in [
+            format!("{}?base=http://127.0.0.1:8081/v1", v.endpoint),
+            format!("{}?action=restore", v.endpoint),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().join("home");
+            let gh = dir.path().join("grokhome");
+            std::fs::create_dir_all(&home).unwrap();
+            assert!(!gh.exists(), "precondition: GROK_HOME must not exist");
+            let (stub_native, _stub_msys) = sh::write_grok_stub(dir.path(), false);
+            let body = helpers::bake_body(&state, &query).await;
+            let script_path = dir.path().join(v.file);
+            let shim_env_dir = dir.path().join("shim-user-env");
+            std::fs::create_dir_all(&shim_env_dir).unwrap();
+            let (out, label) = if v.ps1 {
+                helpers::write_bytes(&script_path, &sh::apply_env_shim(&body));
+                let gh_s = gh.to_string_lossy().into_owned();
+                let shim_s = shim_env_dir.to_string_lossy().into_owned();
+                let env = sh::ps_child_env(
+                    dir.path(),
+                    &[&stub_native],
+                    &[
+                        ("GROK_HOME", gh_s.as_str()),
+                        ("XAI_API_KEY", "proxy429"),
+                        ("PROXY429_TEST_ENV_DIR", shim_s.as_str()),
+                    ],
+                );
+                (
+                    sh::run_ps1_with_stdin(&script_path, &[], &env, None, b"", 120)
+                        .await
+                        .unwrap(),
+                    "ps1",
+                )
+            } else {
+                helpers::write_bytes(&script_path, &body);
+                let home_msys = sh::msys_forward_path(&home);
+                let gh_msys = sh::msys_forward_path(&gh);
+                let env = sh::sh_child_env(
+                    &home,
+                    &[&stub_native],
+                    &[
+                        ("HOME", home_msys.as_str()),
+                        ("GROK_HOME", gh_msys.as_str()),
+                        ("XAI_API_KEY", "proxy429"),
+                    ],
+                );
+                (
+                    sh::run_sh_with_stdin(&script_path, &[], &env, None, b"", 120)
+                        .await
+                        .unwrap(),
+                    "sh",
+                )
+            };
+            let text = sh::combined_output(&out);
+            assert!(
+                !out.status.success(),
+                "{label} {query}: missing Grok config dir must abort:\n{text}"
+            );
+            assert!(
+                text.contains("Grok config directory not found:"),
+                "{label} {query}: missing prerequisite message:\n{text}"
+            );
+            assert!(
+                text.contains(&gh.to_string_lossy().to_string())
+                    || text.contains(&sh::msys_forward_path(&gh)),
+                "{label} {query}: message must name the missing directory:\n{text}"
+            );
+            assert!(
+                !gh.exists(),
+                "{label} {query}: aborting must not create the config directory"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn redline_cc6_grok_trailing_blank_lines_parity() {
+    sh::test_msys_sh_available();
+    let rig = support::new_rig();
+    let state = rig.state.clone();
+    let seed = "[endpoints]\nxai_api_base_url = \"http://old:9/v1\"\n\n\n";
+    let mut cfgs: Vec<String> = Vec::new();
+    for v in sh::GROK_SCRIPT_VARIANTS {
+        if v.ps1 && sh::skip_no_powershell("grok trailing blanks parity") {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let gh = dir.path().join("grokhome");
+        std::fs::create_dir_all(&gh).unwrap();
+        let (stub_native, _stub_msys) = sh::write_grok_stub(dir.path(), false);
+        helpers::write_text(&gh.join("config.toml"), seed);
+        let body = helpers::bake_body(
+            &state,
+            &format!("{}?base=http://127.0.0.1:8081/v1", v.endpoint),
+        )
+        .await;
+        let script_path = dir.path().join(v.file);
+        let shim_env_dir = dir.path().join("shim-user-env");
+        std::fs::create_dir_all(&shim_env_dir).unwrap();
+        let (out, label) = if v.ps1 {
+            helpers::write_bytes(&script_path, &sh::apply_env_shim(&body));
+            let gh_s = gh.to_string_lossy().into_owned();
+            let shim_s = shim_env_dir.to_string_lossy().into_owned();
+            let env = sh::ps_child_env(
+                dir.path(),
+                &[&stub_native],
+                &[
+                    ("GROK_HOME", gh_s.as_str()),
+                    ("XAI_API_KEY", "proxy429"),
+                    ("PROXY429_TEST_ENV_DIR", shim_s.as_str()),
+                ],
+            );
+            (
+                sh::run_ps1_with_stdin(&script_path, &[], &env, None, b"", 120)
+                    .await
+                    .unwrap(),
+                "ps1",
+            )
+        } else {
+            helpers::write_bytes(&script_path, &body);
+            let gh_m = sh::msys_forward_path(&gh);
+            let env = sh::sh_child_env(
+                &home,
+                &[&stub_native],
+                &[("GROK_HOME", gh_m.as_str()), ("XAI_API_KEY", "proxy429")],
+            );
+            (
+                sh::run_sh_with_stdin(&script_path, &[], &env, None, b"", 120)
+                    .await
+                    .unwrap(),
+                "sh",
+            )
+        };
+        let text = sh::combined_output(&out);
+        assert!(
+            out.status.success(),
+            "{label} trailing-blank install failed:\n{text}"
+        );
+        let cfg_path = gh.join("config.toml");
+        sh::assert_valid_toml_file(&cfg_path)
+            .await
+            .expect("valid TOML");
+        let cfg = helpers::read_text(&cfg_path);
+        assert!(
+            !cfg.contains("v1\"\n\n\n"),
+            "{label}: trailing blanks must be dropped before appended tables:\n{cfg}"
+        );
+        cfgs.push(cfg);
+    }
+    if cfgs.len() == 2 {
+        assert_eq!(
+            cfgs[0], cfgs[1],
+            "ps1 and sh must produce byte-identical config for trailing-blank input"
+        );
+    }
+}

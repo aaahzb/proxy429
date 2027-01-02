@@ -227,10 +227,22 @@ async fn test_none2low_fallback_retry() {
         .unwrap_or(0);
     assert_eq!(
         output_len,
-        5,
-        "output 数={}, want 5（思考剥离+搜索信封随行）: {:?}",
+        6,
+        "output 数={}, want 6（兜底真关思考后按未剥离透传：上游未遵从 thinking:disabled 的思考块转为 reasoning 项保留，不重剥）: {:?}",
         output_len,
         out.get("output")
+    );
+    assert_eq!(
+        out.get("reasoning"),
+        Some(&serde_json::json!({"effort": "none"})),
+        "兜底后下游 reasoning 回显必须仍是客户端原值 none: {out:?}"
+    );
+    let want_details = serde_json::json!({"reasoning_tokens": 0});
+    assert_eq!(
+        out.get("usage")
+            .and_then(|u| u.get("output_tokens_details")),
+        Some(&want_details),
+        "兜底后未剥离回复必须恢复非剥离 usage 结构（含 output_tokens_details）: {out:?}"
     );
 }
 

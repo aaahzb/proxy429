@@ -180,7 +180,8 @@ function Show-EnvValue {
 
 function Test-BaseUrl {
     param([string]$Value)
-    if ($Value -notmatch '^(?i)https?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~/-]*)?$') { return $false }
+    if ($null -eq $Value) { return $false }
+    if ($Value -notmatch '(?i)\Ahttps?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~/-]*)?\z') { return $false }
     return $true
 }
 
@@ -189,7 +190,7 @@ function Test-BaseUrl {
 # standalone, so it re-checks and falls back to the documented defaults.
 function Test-IntRange {
     param([string]$Value, [long]$Min, [long]$Max)
-    if ($Value -notmatch '^[0-9]{1,7}$') { return $false }
+    if ($Value -notmatch '^[0-9]{1,7}\z') { return $false }
     $n = [long]$Value
     if ($n -lt $Min) { return $false }
     if ($n -gt $Max) { return $false }
@@ -250,7 +251,7 @@ Nothing to restore - this script was probably never run, or was already restored
     }
     Write-Dim 'Then the backup directory is deleted.'
     $ans = Read-Host 'Type y to continue, anything else to cancel'
-    if ($ans -notmatch '^(?i)y(es)?$') {
+    if (("$ans").Trim() -notmatch '^(?i)y(es)?$') {
         Write-Host 'Cancelled; no environment variables were changed.'
         return
     }
@@ -393,7 +394,7 @@ function Invoke-Proxy429Main {
         Write-Host '  2. Restore the pre-install state (remove the variables)'
         Write-Host ''
         $choice = Read-Host 'Enter 1 / 2 [1]'
-        if ($choice -eq '2') {
+        if (("$choice").Trim() -eq '2') {
             Invoke-Proxy429Restore
             return
         }
@@ -407,8 +408,10 @@ function Invoke-Proxy429Main {
         $script:BaseUrl = $BAKED_BASE_URL
     } else {
         $ans = Read-Host "Proxy address [$DEFAULT_BASE_URL]"
-        if ($ans -ne '') { $script:BaseUrl = $ans.Trim() } else { $script:BaseUrl = $DEFAULT_BASE_URL }
+        $ans = ("$ans").Trim()
+        if ($ans -ne '') { $script:BaseUrl = $ans } else { $script:BaseUrl = $DEFAULT_BASE_URL }
     }
+    $script:BaseUrl = $script:BaseUrl.Trim()
     if (-not (Test-BaseUrl $script:BaseUrl)) {
         Die "Invalid address '$($script:BaseUrl)' (expected http(s)://host[:port][/path], no quotes or spaces)."
     }

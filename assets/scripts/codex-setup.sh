@@ -16,7 +16,7 @@
 # script's provider wiring:
 #   - only permission settings (approval_policy, sandbox_mode, ...), project
 #     trust sections ([projects.*]) and the Windows sandbox mode survive;
-#   - model pins, model catalogs, other model providers (deepseek, ...) and
+#   - model pins, model catalogs, other model providers and
 #     client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
 #     [marketplaces.*], source [features], ...) are dropped;
 #   - NO model name is ever written: Codex keeps its own built-in model names
@@ -38,8 +38,8 @@
 # older script version, puts a quarantined models.json back and deletes the
 # backup directory.
 #
-# Same logic as codex-setup.ps1 (Windows). Structure follows DeepSeek's official
-# codex-deepseek-setup script: backup/restore + surgical config.toml rewrite +
+# Same logic as codex-setup.ps1 (Windows). Structure follows the official
+# third-party setup layout: backup/restore + surgical config.toml rewrite +
 # atomic writes, plus a loopback NO_PROXY auto-fix when a system proxy would
 # hijack 127.0.0.1 (macOS: launchd environment + login item; Linux: detect and
 # advise only). This proxy does not verify the token (the real upstream key is
@@ -127,29 +127,76 @@ read_tty() {
   eval "$__var=\$__ans"
 }
 
+_valid_base() {
+  local s="$1" rest host path i ch
+  case "$s" in
+    [hH][tT][tT][pP]://*) rest="${s:7}" ;;
+    [hH][tT][tT][pP][sS]://*) rest="${s:8}" ;;
+    *) return 1 ;;
+  esac
+  case "$rest" in ''|/*) return 1 ;; esac
+  case "$rest" in */*) host="${rest%%/*}" ;; *) host="$rest" ;; esac
+  [ -n "$host" ] || return 1
+  for (( i=0; i<${#host}; i++ )); do
+    ch="${host:i:1}"
+    case "$ch" in
+      [A-Za-z0-9.:-]|'['|']') ;;
+      *) return 1 ;;
+    esac
+  done
+  case "$rest" in
+    */*)
+      path="/${rest#*/}"
+      for (( i=0; i<${#path}; i++ )); do
+        ch="${path:i:1}"
+        case "$ch" in
+          [A-Za-z0-9._~/-]) ;;
+          *) return 1 ;;
+        esac
+      done
+      ;;
+  esac
+  return 0
+}
+
+_canon_manifest_path() {
+  local p="$1" u
+  u=$(uname -s 2>/dev/null || printf '')
+  case "$u" in
+    MINGW*|MSYS*|CYGWIN*)
+      if command -v cygpath >/dev/null 2>&1; then
+        p=$(cygpath -m "$p" 2>/dev/null || printf '%s' "$p")
+      fi
+      p=$(printf '%s' "$p" | tr '\\' '/')
+      p=$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')
+      ;;
+  esac
+  printf '%s' "$p"
+}
+
 _valid_int_range() {
   case "$1" in
     ''|*[!0-9]*) return 1 ;;
   esac
   [ ${#1} -le 7 ] || return 1
-  [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+  [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]
 }
 
 # The context window and the compact percentage are shared by all three setup
 # scripts; the console validates them too, but the script is published
 # standalone, so it re-checks and falls back to the documented defaults.
 resolve_window() {
-  CTX_WINDOW="$DEFAULT_CTX"
-  COMPACT_PERCENT="$DEFAULT_COMPACT"
+  CTX_WINDOW="$((10#$DEFAULT_CTX))"
+  COMPACT_PERCENT="$((10#$DEFAULT_COMPACT))"
   if [ -n "$BAKED_CONTEXT_WINDOW" ]; then
     _valid_int_range "$BAKED_CONTEXT_WINDOW" 4096 2000000 \
       || die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
-    CTX_WINDOW="$BAKED_CONTEXT_WINDOW"
+    CTX_WINDOW="$((10#$BAKED_CONTEXT_WINDOW))"
   fi
   if [ -n "$BAKED_COMPACT_PERCENT" ]; then
     _valid_int_range "$BAKED_COMPACT_PERCENT" 1 99 \
       || die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
-    COMPACT_PERCENT="$BAKED_COMPACT_PERCENT"
+    COMPACT_PERCENT="$((10#$BAKED_COMPACT_PERCENT))"
   fi
   AUTO_COMPACT_LIMIT=$(( CTX_WINDOW * COMPACT_PERCENT / 100 ))
   dim "Context window $CTX_WINDOW, compact at $COMPACT_PERCENT% -> model_auto_compact_token_limit=$AUTO_COMPACT_LIMIT"
@@ -251,8 +298,9 @@ Nothing to restore - this script was probably never installed, or was already re
 
   local ans=''
   read_tty ans 'Proceed with restore? Type y to continue, anything else to cancel: '
+  ans=$(_trim "$ans")
   case "$ans" in
-    y|Y|yes|YES) ;;
+    y|Y|[yY][eE][sS]) ;;
     *) info 'Cancelled; no files were modified.'; exit 0 ;;
   esac
 
@@ -618,15 +666,10 @@ do_rebuild() {
   [ -z "$base" ] && base=$(provider_base_url "$CONFIG_PATH")
   if [ -z "$base" ] && [ -f "$MANIFEST" ]; then
     base=$(sed -n 's/^base_url=//p' "$MANIFEST" 2>/dev/null | head -n 1)
+    base=$(_trim "$base")
   fi
   [ -z "$base" ] && base="$DEFAULT_BASE_URL"
-  case "$base" in
-    http://*|https://*) ;;
-    *) die 'base_url must start with http:// or https://; exiting (no files were modified).' ;;
-  esac
-  case "$base" in
-    *'"'*) die 'base_url must not contain double quotes.' ;;
-  esac
+  _valid_base "$base" || die 'Invalid base_url (expected http(s)://host[:port][/path], no quotes, backslashes or spaces).'
   BASE_URL="$base"
 
   if [ "$how" = 'rerun' ]; then
@@ -697,9 +740,14 @@ PYTOML
   if [ -f "$MANIFEST" ]; then
     local owned_catalog
     owned_catalog=$(sed -n 's/^catalog_value=//p' "$MANIFEST" 2>/dev/null | head -n 1)
-    if [ -n "$owned_catalog" ] && [ "$owned_catalog" = "$LEGACY_MODELS_PATH" ] && [ -f "$LEGACY_MODELS_PATH" ]; then
-      rm -f "$LEGACY_MODELS_PATH" || die "Cannot delete the leftover catalog $LEGACY_MODELS_PATH"
-      KR_REPORT[KR_REPN]="Deleted the leftover model catalog of an older script version ($LEGACY_CATALOG_FILENAME)"; KR_REPN=$((KR_REPN+1))
+    if [ -n "$owned_catalog" ] && [ -f "$LEGACY_MODELS_PATH" ]; then
+      local oc_norm lp_norm
+      oc_norm=$(_canon_manifest_path "$owned_catalog")
+      lp_norm=$(_canon_manifest_path "$LEGACY_MODELS_PATH")
+      if [ "$oc_norm" = "$lp_norm" ]; then
+        rm -f "$LEGACY_MODELS_PATH" || die "Cannot delete the leftover catalog $LEGACY_MODELS_PATH"
+        KR_REPORT[KR_REPN]="Deleted the leftover model catalog of an older script version ($LEGACY_CATALOG_FILENAME)"; KR_REPN=$((KR_REPN+1))
+      fi
     fi
   fi
 
@@ -792,7 +840,7 @@ _np_covers_loopback() {
   for e in $np; do
     e=$(_trim "$e")
     case "$e" in
-      '127.0.0.1'|'localhost'|'::1'|'*') rc=0 ;;
+      '127.0.0.1'|'*') rc=0 ;;
     esac
   done
   IFS="$oldifs"
@@ -870,7 +918,9 @@ fix_noproxy_macos() {
 }
 
 check_proxy_for_loopback() {
-  case "$BASE_URL" in
+  local base_lc
+  base_lc=$(printf '%s' "$BASE_URL" | tr '[:upper:]' '[:lower:]')
+  case "$base_lc" in
     http://127.*|http://localhost*|http://\[::1\]*|https://127.*|https://localhost*|https://\[::1\]*) ;;
     *) return 0 ;;
   esac
@@ -938,14 +988,9 @@ do_install() {
     BASE_URL=$(_trim "$BASE_URL")
     [ -z "$BASE_URL" ] && BASE_URL="$DEFAULT_BASE_URL"
   fi
+  BASE_URL=$(_trim "$BASE_URL")
   while [ "${BASE_URL%/}" != "$BASE_URL" ]; do BASE_URL="${BASE_URL%/}"; done
-  case "$BASE_URL" in
-    http://*|https://*) ;;
-    *) die 'base_url must start with http:// or https://; exiting (no files were modified).' ;;
-  esac
-  case "$BASE_URL" in
-    *'"'*) die 'base_url must not contain double quotes.' ;;
-  esac
+  _valid_base "$BASE_URL" || die 'Invalid base_url (expected http(s)://host[:port][/path], no quotes, backslashes or spaces).'
 
   # ---- backup
 

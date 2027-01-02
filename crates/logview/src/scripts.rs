@@ -26,7 +26,18 @@ pub enum ScriptKind {
 
 fn base_url_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^https?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~/-]*)?$").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)\Ahttps?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~/-]*)?\z").unwrap()
+    })
+}
+
+fn canonical_decimal_query(s: &str) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
+    s.parse::<i64>()
+        .map(|n| n.to_string())
+        .unwrap_or_else(|_| s.to_string())
 }
 
 fn digits_re() -> &'static Regex {
@@ -149,15 +160,17 @@ pub fn serve_script_template(
     if !msg.is_empty() {
         return http_plain_error(400, &msg);
     }
+    let ctx_canon = canonical_decimal_query(&ctx_win);
+    let compact_canon = canonical_decimal_query(&compact);
     if kind == ScriptKind::Grok {
         let cache = go_query_get(q, "cache");
         if !cache.is_empty() && cache != "1" && cache != "0" {
             return http_plain_error(400, CACHE_PARAM_ERR);
         }
-        let vals: [&str; 5] = [&base, &ctx_win, &compact, &cache, &action];
+        let vals: [&str; 5] = [&base, &ctx_canon, &compact_canon, &cache, &action];
         return serve_baked(tpl, anchors, is_sh, &vals);
     }
-    let vals: [&str; 4] = [&base, &ctx_win, &compact, &action];
+    let vals: [&str; 4] = [&base, &ctx_canon, &compact_canon, &action];
     serve_baked(tpl, anchors, is_sh, &vals)
 }
 

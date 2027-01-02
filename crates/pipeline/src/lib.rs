@@ -212,6 +212,7 @@ pub struct RespCtrlState {
     pub reasoning_effort_override: Option<Option<String>>,
     pub guard: Option<SearchGuardCfg>,
     pub max_output_tokens_echo: Option<i64>,
+    pub strip_thinking: Option<bool>,
 }
 
 impl fmt::Debug for RespCtrlState {
@@ -222,6 +223,7 @@ impl fmt::Debug for RespCtrlState {
             .field("reasoning_effort_override", &self.reasoning_effort_override)
             .field("guard", &self.guard)
             .field("max_output_tokens_echo", &self.max_output_tokens_echo)
+            .field("strip_thinking", &self.strip_thinking)
             .finish()
     }
 }
@@ -312,6 +314,21 @@ impl ResponseControl {
 
     pub fn peek_max_output_tokens_echo(&self) -> Option<i64> {
         self.inner.lock().max_output_tokens_echo
+    }
+
+    /// Cross-crate thinking-strip signal from `main_pipeline` to translated `tw` writers:
+    /// `Some(true)` arms strip on a late upgrade, `Some(false)` clears it on a fallback revert
+    /// (so `tw`/`cw` match `f.strip_thinking` and never fabricate a placeholder on a non-stripped reply).
+    pub fn set_strip_thinking(&self, on: bool) {
+        self.inner.lock().strip_thinking = Some(on);
+    }
+
+    pub fn peek_strip_thinking(&self) -> bool {
+        self.inner.lock().strip_thinking.unwrap_or(false)
+    }
+
+    pub fn strip_thinking_override(&self) -> Option<bool> {
+        self.inner.lock().strip_thinking
     }
 
     pub fn arm_search_guard(

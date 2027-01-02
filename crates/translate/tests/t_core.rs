@@ -1043,7 +1043,7 @@ fn test_anthropic_to_responses_object() {
         }
     }));
     let out = anthropic_to_responses_object_opt(&msg, "gpt-5-codex", None, None, false);
-    assert_eq!(obj_str(Some(&out), "id"), "resp_msg_1");
+    assert_eq!(obj_str(Some(&out), "id"), "resp_ba7729de6f1631f6010b5cd0");
     assert_eq!(obj_str(Some(&out), "object"), "response");
     assert_eq!(obj_str(Some(&out), "status"), "completed");
     assert_eq!(obj_str(Some(&out), "model"), "gpt-5-codex");
@@ -1056,6 +1056,13 @@ fn test_anthropic_to_responses_object() {
     );
     let rs = map_obj(&output[0]);
     assert_eq!(obj_str(Some(rs), "type"), "reasoning");
+    let rs_id = obj_str(Some(rs), "id");
+    assert!(
+        rs_id.starts_with("rs_")
+            && rs_id.len() == 27
+            && rs_id[3..].bytes().all(|b| b.is_ascii_hexdigit()),
+        "reasoning item id must be clean rs_<hex24>: {rs_id}"
+    );
     assert!(!obj_str(Some(rs), "encrypted_content").is_empty());
     assert!(
         decode_thinking_envelope(obj_str(Some(rs), "encrypted_content")).is_some(),
@@ -1063,7 +1070,17 @@ fn test_anthropic_to_responses_object() {
     );
     let fc = map_obj(&output[2]);
     assert_eq!(obj_str(Some(fc), "type"), "function_call");
-    assert_eq!(obj_str(Some(fc), "call_id"), "toolu_1");
+    assert_eq!(
+        obj_str(Some(fc), "call_id"),
+        "call_36ecaf6f45555cc89a73f2c3"
+    );
+    let fc_id = obj_str(Some(fc), "id");
+    assert!(
+        fc_id.starts_with("fc_")
+            && fc_id.len() == 27
+            && fc_id[3..].bytes().all(|b| b.is_ascii_hexdigit()),
+        "function_call item id must be clean fc_<hex24>: {fc_id}"
+    );
     let args: Value = serde_json::from_str(obj_str(Some(fc), "arguments")).expect("arguments JSON");
     assert_eq!(args["city"], json!("北京"));
     let usage = m_obj(&out, "usage");

@@ -82,7 +82,86 @@ pub use status::{
 
 pub const AXUM_MAX_BODY: usize = 64 * 1024 * 1024;
 
+fn is_loopback_web_origin(value: &str) -> bool {
+    let s = value.trim();
+    let rest = if let Some(r) = s
+        .get(..7)
+        .filter(|p| p.eq_ignore_ascii_case("http://"))
+        .map(|_| &s[7..])
+    {
+        r
+    } else if let Some(r) = s
+        .get(..8)
+        .filter(|p| p.eq_ignore_ascii_case("https://"))
+        .map(|_| &s[8..])
+    {
+        r
+    } else {
+        return false;
+    };
+    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    if authority.is_empty() || authority.contains('@') || authority.contains(' ') {
+        return false;
+    }
+    let (host, port_opt) = if authority.starts_with('[') {
+        let Some(close) = authority.find(']') else {
+            return false;
+        };
+        let tail = &authority[close + 1..];
+        let p = if tail.is_empty() {
+            None
+        } else if let Some(rest_p) = tail.strip_prefix(':') {
+            Some(rest_p)
+        } else {
+            return false;
+        };
+        (&authority[1..close], p)
+    } else {
+        match authority.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        }
+    };
+    if let Some(p) = port_opt {
+        if p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    let h = host.to_ascii_lowercase();
+    h == "localhost"
+        || h == "::1"
+        || h.parse::<std::net::Ipv4Addr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
+}
+
+/// Console CSRF guard: localhost-only checks the TCP peer, but a browser visiting an
+/// attacker site still connects from 127.0.0.1. Browser cross-site requests carry
+/// `Sec-Fetch-Site` (cross-site/same-site) and/or a non-loopback `Origin`/`Referer`;
+/// non-browser local tools and `router_call` tests send none of these.
+pub fn is_cross_site_console_request(headers: &HeaderMap) -> bool {
+    if let Some(v) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
+        let v = v.trim().to_ascii_lowercase();
+        if !v.is_empty() && v != "same-origin" && v != "none" {
+            return true;
+        }
+    }
+    for name in ["origin", "referer"] {
+        if let Some(v) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            let v = v.trim();
+            if !v.is_empty() && !is_loopback_web_origin(v) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub async fn handle_proxy(state: &LogviewState, req: ProxyRequest) -> ProxyResponse {
+    if is_cross_site_console_request(&req.headers) {
+        return http_plain_error(403, "forbidden (local only)");
+    }
     match req.path() {
         VIEWER_PATH => handle_log_viewer(state, req).await,
         LOG_DATA_PATH => handle_log_data(state, req).await,

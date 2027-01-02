@@ -153,6 +153,113 @@ pub fn copy_headers(dst: &mut HeaderMap, src: &HeaderMap) {
     }
 }
 
+/// Filters upstream response headers on the proxy -> downstream side so vendor-identifying or
+/// cookie headers never leak to downstream clients. Hop-by-hop headers are already skipped by
+/// `copy_headers`. Preserves protocol headers (`content-type`, `request-id`, `anthropic-ratelimit-*`)
+/// and explicit `fast_route` `anthropic-fast-*` headers injected only on real `fast_route` hits.
+pub fn filter_downstream_response_headers(h: &mut HeaderMap) {
+    let to_remove: Vec<http::HeaderName> = h
+        .keys()
+        .filter(|k| {
+            let kl = k.as_str().to_ascii_lowercase();
+            matches!(
+                kl.as_str(),
+                "server" | "set-cookie" | "via" | "anthropic-organization-id"
+            ) || kl.starts_with("x-msh-")
+                || kl.starts_with("x-kimi-")
+                || kl.starts_with("moonshot-")
+        })
+        .cloned()
+        .collect();
+    for k in to_remove {
+        h.remove(k);
+    }
+}
+
+/// Rewrites upstream model slugs inside `data:` JSON error frames (`error.message` or
+/// `response.error.message`) to the client's original model while leaving every other byte
+/// (HTTP status, `error.type`/`code`, SSE event names, single-line framing) untouched.
+fn sanitize_sse_error_lines(
+    data: &[u8],
+    orig_model: &str,
+    target_model: &str,
+    upstream_model: &str,
+) -> Vec<u8> {
+    if orig_model.is_empty() || !contains_subslice(data, b"data:") {
+        return data.to_vec();
+    }
+    let base_slugs: Vec<&str> = [target_model, upstream_model]
+        .into_iter()
+        .filter(|s| !s.is_empty() && *s != orig_model)
+        .collect();
+    let base_hit = base_slugs
+        .iter()
+        .any(|s| contains_subslice(data, s.as_bytes()));
+    if !base_hit && !contains_subslice(data, b"\"error\"") {
+        return data.to_vec();
+    }
+    let mut out = Vec::with_capacity(data.len());
+    let mut start = 0usize;
+    while start < data.len() {
+        let end = data[start..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|rel| start + rel + 1)
+            .unwrap_or(data.len());
+        let line = &data[start..end];
+        let mut p = 0usize;
+        while p < line.len() && (line[p] == b' ' || line[p] == b'\t' || line[p] == b'\r') {
+            p += 1;
+        }
+        if line.get(p..p + 5) == Some(b"data:") {
+            let mut j = p + 5;
+            while j < line.len() && (line[j] == b' ' || line[j] == b'\t') {
+                j += 1;
+            }
+            if line.get(j) == Some(&b'{') {
+                let mut candidates: Vec<String> =
+                    vec![target_model.to_string(), upstream_model.to_string()];
+                if let Some(Value::Object(o)) = p429_jsonutil::parse_go_value(&line[j..]) {
+                    for v in [
+                        o.get("model"),
+                        o.get("response").and_then(|r| r.get("model")),
+                        o.get("message").and_then(|m| m.get("model")),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        if let Some(ms) = v.as_str() {
+                            if !ms.is_empty() {
+                                candidates.push(ms.to_string());
+                            }
+                        }
+                    }
+                }
+                let mut line_slugs: Vec<&str> = Vec::new();
+                for c in &candidates {
+                    if !c.is_empty() && c != orig_model && !line_slugs.contains(&c.as_str()) {
+                        line_slugs.push(c.as_str());
+                    }
+                }
+                if line_slugs.is_empty() {
+                    out.extend_from_slice(line);
+                    start = end;
+                    continue;
+                }
+                let cleaned =
+                    crate::request::sanitize_error_json_bytes(&line[j..], &line_slugs, orig_model);
+                out.extend_from_slice(&line[..j]);
+                out.extend_from_slice(&cleaned);
+                start = end;
+                continue;
+            }
+        }
+        out.extend_from_slice(line);
+        start = end;
+    }
+    out
+}
+
 pub fn canonical_mime_header_key(k: &str) -> String {
     let mut out = String::with_capacity(k.len());
     let mut upper_next = true;
@@ -463,19 +570,16 @@ pub fn sse_error_body_with_type(err_type: &str, msg: &str, responses_raw: bool) 
     sse_error_body_with_type_for(err_type, msg, responses_raw, "")
 }
 
-pub fn sse_error_body_with_type_for(
+pub fn sse_error_body_with_code_for(
     err_type: &str,
+    code: &str,
     msg: &str,
     responses_raw: bool,
     model: &str,
 ) -> Vec<u8> {
-    let norm_type = p429_translate::normalize_anthropic_error_type(err_type, "");
+    let norm_type = p429_translate::normalize_anthropic_error_type(err_type, code);
     if responses_raw {
-        let code = if norm_type == "rate_limit_error" {
-            "rate_limit_exceeded"
-        } else {
-            "server_error"
-        };
+        let ev_code = p429_translate::openai_response_failed_code(code, err_type, &norm_type);
         let id = format!(
             "resp_{:016x}{:08x}",
             rand::random::<u64>(),
@@ -487,13 +591,14 @@ pub fn sse_error_body_with_type_for(
             "created_at": unix_secs_now(),
             "status": "failed",
             "output": [],
-            "error": {"code": code, "message": msg},
+            "error": {"code": ev_code, "message": msg},
         });
         if !model.is_empty() {
             resp["model"] = Value::String(model.to_string());
         }
         let payload = json!({
             "type": "response.failed",
+            "sequence_number": 0,
             "response": resp,
         });
         let mut out = b"event: response.failed\ndata: ".to_vec();
@@ -510,6 +615,15 @@ pub fn sse_error_body_with_type_for(
         out.extend_from_slice(b"\n\n");
         out
     }
+}
+
+pub fn sse_error_body_with_type_for(
+    err_type: &str,
+    msg: &str,
+    responses_raw: bool,
+    model: &str,
+) -> Vec<u8> {
+    sse_error_body_with_code_for(err_type, "", msg, responses_raw, model)
 }
 
 pub fn keepalive_headers() -> HeaderMap {
@@ -749,6 +863,36 @@ pub async fn peek_head_cancellable(
     buf
 }
 
+/// Peeks an upstream error body across multiple SSE blocks until a structured error detail is
+/// available (or the body ends / the byte cap is hit), so a leading keepalive, comment, or ping
+/// block never hides the real upstream error message that follows it.
+pub async fn peek_error_head_cancellable(
+    reader: &mut StreamLineReader,
+    max_bytes: usize,
+    up_cancel: &CancellationToken,
+) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut blocks = 0usize;
+    while buf.len() < max_bytes && blocks < 64 {
+        let (line_opt, _, failed) = read_line_cancellable(reader, up_cancel).await;
+        let Some(line) = line_opt else { break };
+        let blank = trim_crlf_right(&line).is_empty();
+        buf.extend_from_slice(&line);
+        if failed {
+            break;
+        }
+        if blank && buf.len() > 2 {
+            blocks += 1;
+            if p429_translate::extract_upstream_error_detail(&buf).is_some()
+                || p429_translate::extract_upstream_error(&buf).is_some()
+            {
+                break;
+            }
+        }
+    }
+    buf
+}
+
 fn sse_head_only_non_substantive(buf: &[u8]) -> bool {
     if buf.is_empty() {
         return true;
@@ -827,6 +971,114 @@ pub struct ForwardOpts {
     pub request_cancelled: bool,
 }
 
+/// Finds the byte offset just past the first blank line (complete SSE event block) in `buf`.
+fn complete_sse_block_end(buf: &[u8]) -> Option<usize> {
+    let mut offset = 0usize;
+    for line in buf.split_inclusive(|&c| c == b'\n') {
+        offset += line.len();
+        let t = trim_crlf_right(line);
+        if t.iter().all(|b| b.is_ascii_whitespace()) {
+            return Some(offset);
+        }
+    }
+    None
+}
+
+/// Collapses an SSE block whose event is split across multiple `data:` lines into a single
+/// compact `data:` line when the SSE-joined payload is valid JSON, so model write-back, error
+/// slug cleaning, and `max_output_tokens` / `reasoning` echo apply to it like any other event.
+/// Blocks that are not multi-line-data JSON pass through byte-identical.
+fn coalesce_sse_multiline_data_block(block: &[u8]) -> Vec<u8> {
+    let crlf = block.windows(2).any(|w| w == b"\r\n");
+    let eol: &[u8] = if crlf { b"\r\n" } else { b"\n" };
+    let mut lines: Vec<&[u8]> = Vec::new();
+    let mut data_positions: Vec<usize> = Vec::new();
+    let mut payload_parts: Vec<&[u8]> = Vec::new();
+    for line in block.split_inclusive(|&b| b == b'\n') {
+        let idx = lines.len();
+        lines.push(line);
+        let body = trim_crlf_right(line);
+        if let Some(rest) = body.strip_prefix(b"data:") {
+            data_positions.push(idx);
+            payload_parts.push(trim_space_slice(rest));
+        }
+    }
+    if data_positions.len() < 2 {
+        return block.to_vec();
+    }
+    let mut joined: Vec<u8> = Vec::new();
+    for (i, part) in payload_parts.iter().enumerate() {
+        if i > 0 {
+            joined.push(b'\n');
+        }
+        joined.extend_from_slice(part);
+    }
+    let Some(parsed) = p429_jsonutil::parse_go_value(&joined) else {
+        return block.to_vec();
+    };
+    let compact = p429_jsonutil::to_go_json_vec(&parsed);
+    let mut out: Vec<u8> = Vec::with_capacity(block.len());
+    let first = data_positions[0];
+    for (idx, line) in lines.iter().enumerate() {
+        if idx == first {
+            out.extend_from_slice(b"data: ");
+            out.extend_from_slice(&compact);
+            out.extend_from_slice(eol);
+            continue;
+        }
+        if data_positions.contains(&idx) {
+            continue;
+        }
+        out.extend_from_slice(line);
+    }
+    if !out.ends_with(b"\n") {
+        out.extend_from_slice(eol);
+    }
+    out
+}
+
+/// Builds an error `(type, message)` pair for an SSE frame explicitly tagged `event: error` /
+/// `event: response.failed` whose payload is not a standard structured error envelope.
+fn shapeless_event_error_pair(
+    payload: &[u8],
+    fallback_typ: &str,
+    fallback_msg: &str,
+) -> (String, String) {
+    let typ_fallback = p429_translate::normalize_anthropic_error_type(fallback_typ, "");
+    if let Some(Value::Object(m)) = p429_jsonutil::parse_go_value(trim_space_slice(payload)) {
+        let raw_t = m
+            .get("error_type")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                m.get("type")
+                    .and_then(|v| v.as_str())
+                    .filter(|t| *t != "error")
+            })
+            .unwrap_or("");
+        let code = m.get("code").and_then(|v| v.as_str()).unwrap_or("");
+        let msg = m
+            .get("message")
+            .and_then(|v| v.as_str())
+            .or_else(|| m.get("error").and_then(|v| v.as_str()))
+            .unwrap_or("");
+        let typ = p429_translate::anthropic_error_type_for_detail(raw_t, code, &typ_fallback);
+        let msg_out = if msg.trim().is_empty() {
+            fallback_msg.to_string()
+        } else {
+            msg.to_string()
+        };
+        return (typ, msg_out);
+    }
+    let text = String::from_utf8_lossy(trim_space_slice(payload));
+    let text = text.trim();
+    let msg = if text.is_empty() || text == "[DONE]" {
+        fallback_msg.to_string()
+    } else {
+        text.to_string()
+    };
+    (typ_fallback, msg)
+}
+
 pub struct ForwardProcessor {
     pub status: u16,
     pub client_headers: HeaderMap,
@@ -842,7 +1094,14 @@ pub struct ForwardProcessor {
     pub finished: bool,
     active_added: bool,
     need_json_model_rewrite: bool,
+    need_non200_json_sanitize: bool,
     json_model_buf: Vec<u8>,
+    responses_raw: bool,
+    last_resp_seq: i64,
+    resp_created_at: i64,
+    resp_upstream_model: String,
+    saw_upstream_error: bool,
+    sse_pending: Vec<u8>,
 }
 
 impl ForwardProcessor {
@@ -857,10 +1116,11 @@ impl ForwardProcessor {
         let ct = upstream_headers
             .get(http::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let stripper =
             if f.strip_thinking.load(Ordering::SeqCst) && !f.responses_raw() && status == 200 {
-                Some(ThinkingStripper::new(ct))
+                Some(ThinkingStripper::new(&ct))
             } else {
                 None
             };
@@ -875,6 +1135,7 @@ impl ForwardProcessor {
             if !opts.headers_sent {
                 let mut gh = HeaderMap::new();
                 copy_headers(&mut gh, upstream_headers);
+                filter_downstream_response_headers(&mut gh);
                 g.headers = gh;
             }
             Some(g)
@@ -884,13 +1145,19 @@ impl ForwardProcessor {
         let mut client_headers = HeaderMap::new();
         let (orig_model, target_model) =
             f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
-        let need_json_model_rewrite =
-            status == 200 && !sse_stream && !target_model.is_empty() && target_model != orig_model;
+        let need_json_model_rewrite = status == 200
+            && !sse_stream
+            && !target_model.is_empty()
+            && !orig_model.is_empty()
+            && target_model != orig_model;
+        let need_non200_json_sanitize = status != 200 && !sse_stream && !opts.headers_sent;
         if !opts.headers_sent {
             copy_headers(&mut client_headers, upstream_headers);
+            filter_downstream_response_headers(&mut client_headers);
             if guard.is_some()
                 || stripper.as_ref().map_or(false, |s| !s.sse)
                 || need_json_model_rewrite
+                || need_non200_json_sanitize
             {
                 client_headers.remove(http::header::CONTENT_LENGTH);
             }
@@ -898,7 +1165,9 @@ impl ForwardProcessor {
         let tee_down = !opts.downstream_tapped
             && (guard.is_some()
                 || stripper.is_some()
-                || (!target_model.is_empty() && target_model != orig_model));
+                || (!target_model.is_empty()
+                    && !orig_model.is_empty()
+                    && target_model != orig_model));
 
         f.phase.store(1, Ordering::SeqCst);
         f.set_status(status);
@@ -920,7 +1189,14 @@ impl ForwardProcessor {
             finished: false,
             active_added: true,
             need_json_model_rewrite,
+            need_non200_json_sanitize,
             json_model_buf: Vec::new(),
+            responses_raw: f.responses_raw(),
+            last_resp_seq: -1,
+            resp_created_at: 0,
+            resp_upstream_model: String::new(),
+            saw_upstream_error: false,
+            sse_pending: Vec::new(),
         }
     }
 
@@ -940,7 +1216,7 @@ impl ForwardProcessor {
                 i.upstream_model.clone(),
             )
         });
-        if !target_model.is_empty() && target_model != orig_model {
+        if !target_model.is_empty() && !orig_model.is_empty() && target_model != orig_model {
             let mut new_lines: Vec<Vec<u8>> = Vec::new();
             let mut modified = false;
             let mut actual_model = String::new();
@@ -979,8 +1255,17 @@ impl ForwardProcessor {
         if let Some(stripper) = &mut self.stripper {
             out = stripper.feed(&out);
         }
+        if self.sse_stream {
+            let up_model = if upstream_model.is_empty() {
+                f.with_inner(|i| i.upstream_model.clone())
+            } else {
+                upstream_model.clone()
+            };
+            out = sanitize_sse_error_lines(&out, &orig_model, &target_model, &up_model);
+        }
         let mut immediate = Vec::new();
-        if self.need_json_model_rewrite && self.guard.is_none() {
+        if (self.need_json_model_rewrite || self.need_non200_json_sanitize) && self.guard.is_none()
+        {
             if !out.is_empty() {
                 self.json_model_buf.extend_from_slice(&out);
             }
@@ -990,7 +1275,11 @@ impl ForwardProcessor {
                 f.append_content_down(&out);
             }
             if let Some(g) = &mut self.guard {
-                g.write(&out);
+                if g.stream_released {
+                    immediate.extend_from_slice(&out);
+                } else {
+                    g.write(&out);
+                }
             } else {
                 immediate.extend_from_slice(&out);
             }
@@ -999,6 +1288,14 @@ impl ForwardProcessor {
         let responses_raw = f.responses_raw();
         for line in data.split(|&c| c == b'\n') {
             if responses_raw {
+                if self.sse_stream {
+                    let tline = trim_space_slice(line);
+                    if let Some(rest) = tline.strip_prefix(b"event:") {
+                        if trim_space_slice(rest) == b"error" {
+                            self.saw_upstream_error = true;
+                        }
+                    }
+                }
                 parse_responses_stream_stats(stats, line, &mut self.acc);
                 f.note_live_usage(
                     self.acc.last_input,
@@ -1019,15 +1316,87 @@ impl ForwardProcessor {
                     }
                 }
                 let trimmed = trim_space_slice(line);
-                if trimmed.starts_with(b"data:")
-                    && (contains_subslice(line, b"response.completed")
-                        || contains_subslice(line, b"response.failed")
-                        || contains_subslice(line, b"response.incomplete"))
-                {
-                    self.saw_stop = true;
-                    f.delivered.store(true, Ordering::SeqCst);
+                if self.sse_stream {
+                    if let Some(payload) = trimmed.strip_prefix(b"data:") {
+                        let p = trim_space_slice(payload);
+                        if p.first() == Some(&b'{') {
+                            if let Some(ev) = p429_jsonutil::parse_go_value(p) {
+                                if let Some(seq_v) = ev.get("sequence_number") {
+                                    let seq = p429_jsonutil::to_int64(seq_v);
+                                    if seq >= self.last_resp_seq {
+                                        self.last_resp_seq = seq;
+                                    }
+                                }
+                                if self.resp_created_at <= 0 {
+                                    let ts_top = ev
+                                        .get("created_at")
+                                        .map(p429_jsonutil::to_int64)
+                                        .unwrap_or(0);
+                                    let ts = if ts_top > 0 {
+                                        ts_top
+                                    } else {
+                                        ev.get("response")
+                                            .and_then(|r| r.get("created_at"))
+                                            .map(p429_jsonutil::to_int64)
+                                            .unwrap_or(0)
+                                    };
+                                    if ts > 0 {
+                                        self.resp_created_at = ts;
+                                    }
+                                }
+                                if self.resp_upstream_model.is_empty() {
+                                    let m = ev
+                                        .get("model")
+                                        .and_then(|v| v.as_str())
+                                        .filter(|s| !s.is_empty())
+                                        .or_else(|| {
+                                            ev.get("response")
+                                                .and_then(|r| r.get("model"))
+                                                .and_then(|v| v.as_str())
+                                                .filter(|s| !s.is_empty())
+                                        });
+                                    if let Some(ms) = m {
+                                        self.resp_upstream_model = ms.to_string();
+                                    }
+                                }
+                                let ev_type = ev.get("type").and_then(|t| t.as_str());
+                                if ev_type == Some("error")
+                                    || ev_type == Some("response.failed")
+                                    || ev.get("error").is_some_and(|e| !e.is_null())
+                                {
+                                    self.saw_upstream_error = true;
+                                }
+                                if matches!(
+                                    ev_type,
+                                    Some("response.completed")
+                                        | Some("response.failed")
+                                        | Some("response.incomplete")
+                                ) {
+                                    self.saw_stop = true;
+                                    f.delivered.store(true, Ordering::SeqCst);
+                                }
+                            }
+                        }
+                    }
                 }
                 continue;
+            }
+            if self.sse_stream && !self.saw_upstream_error {
+                let tline = trim_space_slice(line);
+                if tline.starts_with(b"event:") {
+                    if trim_space_slice(&tline[6..]) == b"error" {
+                        self.saw_upstream_error = true;
+                    }
+                } else if tline.starts_with(b"data:") && contains_subslice(tline, b"\"error\"") {
+                    let p = trim_space_slice(&tline[5..]);
+                    if let Some(ev) = p429_jsonutil::parse_go_value(p) {
+                        if ev.get("type").and_then(|t| t.as_str()) == Some("error")
+                            || ev.get("error").is_some_and(|e| !e.is_null())
+                        {
+                            self.saw_upstream_error = true;
+                        }
+                    }
+                }
             }
             parse_sse_stats(stats, line, &mut self.acc);
             f.note_live_usage(
@@ -1056,28 +1425,57 @@ impl ForwardProcessor {
                 }
             }
             let trimmed = trim_space_slice(line);
-            if trimmed.starts_with(b"data:") && contains_subslice(line, b"message_stop") {
-                self.saw_stop = true;
-                f.delivered.store(true, Ordering::SeqCst);
+            if let Some(rest) = trimmed.strip_prefix(b"data:") {
+                let p = trim_space_slice(rest);
+                if p.first() == Some(&b'{') {
+                    if let Some(ev) = p429_jsonutil::parse_go_value(p) {
+                        if ev.get("type").and_then(|t| t.as_str()) == Some("message_stop") {
+                            self.saw_stop = true;
+                            f.delivered.store(true, Ordering::SeqCst);
+                        }
+                    }
+                }
             }
         }
-        if self.guard.is_some()
-            && self.sse_stream
-            && data
-                .split(|&c| c == b'\n')
-                .any(is_empty_search_result_start_line)
-        {
-            self.aborted_by_guard = true;
+        if self.sse_stream {
             if let Some(g) = &mut self.guard {
-                g.force_replace = true;
+                if !g.stream_released
+                    && data
+                        .split(|&c| c == b'\n')
+                        .any(is_empty_search_result_start_line)
+                {
+                    self.aborted_by_guard = true;
+                    g.force_replace = true;
+                    return immediate;
+                }
+                if !g.stream_released && g.should_release_stream_now() {
+                    if !g.downstream.is_empty() {
+                        immediate.extend_from_slice(&g.downstream);
+                        g.downstream.clear();
+                    }
+                    g.stream_released = true;
+                }
             }
-            return Vec::new();
         }
         immediate
     }
 
     pub fn push(&mut self, data: &[u8], f: &Flight, stats: &LiveStats) -> Vec<u8> {
-        self.write_and_count(data, f, stats)
+        if !self.sse_stream || self.aborted_by_guard || data.is_empty() {
+            return self.write_and_count(data, f, stats);
+        }
+        self.sse_pending.extend_from_slice(data);
+        let mut out = Vec::new();
+        while let Some(end) = complete_sse_block_end(&self.sse_pending) {
+            let block: Vec<u8> = self.sse_pending.drain(..end).collect();
+            let coalesced = coalesce_sse_multiline_data_block(&block);
+            out.extend_from_slice(&self.write_and_count(&coalesced, f, stats));
+            if self.aborted_by_guard {
+                self.sse_pending.clear();
+                break;
+            }
+        }
+        out
     }
 
     fn rewrite_json_model_bytes(&self, raw: &[u8], f: &Flight) -> Vec<u8> {
@@ -1102,6 +1500,64 @@ impl ForwardProcessor {
         }
     }
 
+    fn incomplete_live_error_frame(&self, f: &Flight) -> Vec<u8> {
+        if self.responses_raw {
+            let id = format!(
+                "resp_{:016x}{:08x}",
+                rand::random::<u64>(),
+                rand::random::<u32>()
+            );
+            let created_at = if self.resp_created_at > 0 {
+                self.resp_created_at
+            } else {
+                unix_secs_now()
+            };
+            let seq_next = if self.last_resp_seq >= 0 {
+                self.last_resp_seq + 1
+            } else {
+                0
+            };
+            let mut resp = json!({
+                "id": id,
+                "object": "response",
+                "created_at": created_at,
+                "status": "failed",
+                "output": [],
+                "error": {"code": "server_error", "message": "upstream stream closed before completion"},
+            });
+            let (orig_model, target_model) =
+                f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
+            let model =
+                if !orig_model.is_empty() && !target_model.is_empty() && target_model != orig_model
+                {
+                    orig_model
+                } else {
+                    self.resp_upstream_model.clone()
+                };
+            if !model.is_empty() {
+                resp["model"] = Value::String(model);
+            }
+            let payload = json!({
+                "type": "response.failed",
+                "sequence_number": seq_next,
+                "response": resp,
+            });
+            let mut out = b"event: response.failed\ndata: ".to_vec();
+            out.extend_from_slice(&p429_jsonutil::to_go_json_vec(&payload));
+            out.extend_from_slice(b"\n\n");
+            out
+        } else {
+            let payload = json!({
+                "type": "error",
+                "error": {"type": "api_error", "message": "upstream stream closed before completion"},
+            });
+            let mut out = b"event: error\ndata: ".to_vec();
+            out.extend_from_slice(&p429_jsonutil::to_go_json_vec(&payload));
+            out.extend_from_slice(b"\n\n");
+            out
+        }
+    }
+
     pub fn finish(
         &mut self,
         clean_eof: bool,
@@ -1114,28 +1570,57 @@ impl ForwardProcessor {
             return direct_out;
         }
         self.finished = true;
-        if clean_eof {
-            f.delivered.store(true, Ordering::SeqCst);
+        if self.sse_stream && !self.aborted_by_guard && !self.sse_pending.is_empty() {
+            let pending = std::mem::take(&mut self.sse_pending);
+            let coalesced = coalesce_sse_multiline_data_block(&pending);
+            let flushed = self.write_and_count(&coalesced, f, stats);
+            if !flushed.is_empty() {
+                direct_out.extend_from_slice(&flushed);
+            }
         }
-        if self.sse_stream
+        let mut guard_replaced = false;
+        let incomplete_live = self.sse_stream
             && self.status == 200
             && !self.saw_stop
             && !up_cancelled
-            && !self.aborted_by_guard
-        {
+            && !self.aborted_by_guard;
+        if clean_eof && !incomplete_live {
+            f.delivered.store(true, Ordering::SeqCst);
+        }
+        if incomplete_live {
             f.set_no_stop(true);
         }
         if let Some(mut stripper) = self.stripper.take() {
-            let tail = stripper.flush();
+            let mut tail = stripper.flush();
+            if self.sse_stream {
+                let (om, tm, um) = f.with_inner(|i| {
+                    (
+                        i.orig_model.clone(),
+                        i.target_model.clone(),
+                        i.upstream_model.clone(),
+                    )
+                });
+                tail = sanitize_sse_error_lines(&tail, &om, &tm, &um);
+            }
             if !tail.is_empty() {
-                if self.need_json_model_rewrite && self.guard.is_none() {
+                if (self.need_json_model_rewrite || self.need_non200_json_sanitize)
+                    && self.guard.is_none()
+                {
                     self.json_model_buf.extend_from_slice(&tail);
                 } else {
                     f.bytes.fetch_add(tail.len() as i64, Ordering::SeqCst);
-                    f.append_content_down(&tail);
                     if let Some(g) = &mut self.guard {
-                        g.write(&tail);
+                        if g.stream_released {
+                            if self.tee_down {
+                                f.append_content_down(&tail);
+                            }
+                            direct_out.extend_from_slice(&tail);
+                        } else {
+                            f.append_content_down(&tail);
+                            g.write(&tail);
+                        }
                     } else {
+                        f.append_content_down(&tail);
                         direct_out.extend_from_slice(&tail);
                     }
                 }
@@ -1180,12 +1665,16 @@ impl ForwardProcessor {
                     })
             };
             let discarded = g.buffered_downstream_len();
-            let (_st, _wh, mut payload, replaced) =
-                g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage);
+            let (_st, _wh, mut payload, replaced) = if g.stream_released {
+                (g.status, false, Vec::new(), false)
+            } else {
+                g.finish(f.id, &f.with_inner(|i| i.orig_model.clone()), usage)
+            };
             if self.need_json_model_rewrite && !self.sse_stream {
                 payload = self.rewrite_json_model_bytes(&payload, f);
             }
             if replaced {
+                guard_replaced = true;
                 f.set_search_guard(true);
                 if self.aborted_by_guard {
                     // Archive status tracks whether upstream finished sending (cut mid-stream -> 499,
@@ -1222,15 +1711,41 @@ impl ForwardProcessor {
                 direct_out.extend_from_slice(&payload);
             }
         }
-        if self.need_json_model_rewrite && !self.json_model_buf.is_empty() {
+        if (self.need_json_model_rewrite || self.need_non200_json_sanitize)
+            && !self.json_model_buf.is_empty()
+        {
             let raw = std::mem::take(&mut self.json_model_buf);
-            let payload = self.rewrite_json_model_bytes(&raw, f);
+            let body_model = crate::request::extract_model(&raw);
+            let rewritten = self.rewrite_json_model_bytes(&raw, f);
+            let (orig_m, target_m, up_m) = f.with_inner(|i| {
+                (
+                    i.orig_model.clone(),
+                    i.target_model.clone(),
+                    i.upstream_model.clone(),
+                )
+            });
+            let payload = crate::request::sanitize_error_json_bytes(
+                &rewritten,
+                &[&target_m, &up_m, &body_model],
+                &orig_m,
+            );
             if !payload.is_empty() {
                 f.bytes.fetch_add(payload.len() as i64, Ordering::SeqCst);
                 if self.tee_down {
                     f.append_content_down(&payload);
                 }
                 direct_out.extend_from_slice(&payload);
+            }
+        }
+
+        if incomplete_live && !guard_replaced && !self.saw_upstream_error {
+            let err_frame = self.incomplete_live_error_frame(f);
+            if !err_frame.is_empty() {
+                f.bytes.fetch_add(err_frame.len() as i64, Ordering::SeqCst);
+                if self.tee_down {
+                    f.append_content_down(&err_frame);
+                }
+                direct_out.extend_from_slice(&err_frame);
             }
         }
 
@@ -1391,7 +1906,10 @@ pub async fn collect_stream_to_json(
     f: &Flight,
     stats: &LiveStats,
 ) -> (bool, i64, Vec<u8>) {
-    collect_stream_to_json_impl(reader, head, f, stats, 200, None).await
+    let mut inband_err = None;
+    let (ok, out, body) =
+        collect_stream_to_json_impl(reader, head, f, stats, 200, None, &mut inband_err).await;
+    (ok, out, body)
 }
 
 pub async fn collect_stream_to_json_with_status(
@@ -1401,9 +1919,15 @@ pub async fn collect_stream_to_json_with_status(
     stats: &LiveStats,
     status: u16,
 ) -> (bool, i64, Vec<u8>) {
-    collect_stream_to_json_impl(reader, head, f, stats, status, None).await
+    let mut inband_err = None;
+    let (ok, out, body) =
+        collect_stream_to_json_impl(reader, head, f, stats, status, None, &mut inband_err).await;
+    (ok, out, body)
 }
 
+/// Collects a non-stream Anthropic SSE response into non-stream JSON. The 4th return value carries
+/// `Some((type, message))` when upstream emitted an explicit in-band `error` frame (as opposed to a
+/// silent EOF incomplete stream), so the caller can preserve the real error type/message/status.
 pub async fn collect_stream_to_json_with_cancel(
     reader: &mut StreamLineReader,
     head: &[u8],
@@ -1411,8 +1935,19 @@ pub async fn collect_stream_to_json_with_cancel(
     stats: &LiveStats,
     status: u16,
     up_cancel: &CancellationToken,
-) -> (bool, i64, Vec<u8>) {
-    collect_stream_to_json_impl(reader, head, f, stats, status, Some(up_cancel)).await
+) -> (bool, i64, Vec<u8>, Option<(String, String)>) {
+    let mut inband_err = None;
+    let (ok, out, body) = collect_stream_to_json_impl(
+        reader,
+        head,
+        f,
+        stats,
+        status,
+        Some(up_cancel),
+        &mut inband_err,
+    )
+    .await;
+    (ok, out, body, inband_err)
 }
 
 pub async fn collect_stream_to_json_to_sink(
@@ -1427,7 +1962,7 @@ pub async fn collect_stream_to_json_to_sink(
         collect_stream_to_json_with_status(reader, head, f, stats, status).await;
     if ok {
         sink.set_header("Content-Type", "application/json");
-        sink.write_head(200);
+        sink.write_head(status);
         sink.write(&rebuilt);
         sink.flush();
     }
@@ -1497,6 +2032,7 @@ async fn collect_stream_to_json_impl(
     stats: &LiveStats,
     status: u16,
     up_cancel: Option<&CancellationToken>,
+    inband_err: &mut Option<(String, String)>,
 ) -> (bool, i64, Vec<u8>) {
     f.reset_live_usage();
     f.phase.store(1, Ordering::SeqCst);
@@ -1511,6 +2047,7 @@ async fn collect_stream_to_json_impl(
     let mut complete = false;
     let guard_armed = f.with_inner(|i| i.search_guard_armed);
     let mut guard_abort = false;
+    let mut cur_event = String::new();
 
     let handle_chunk = |chunk: &[u8],
                         f: &Flight,
@@ -1520,8 +2057,10 @@ async fn collect_stream_to_json_impl(
                         blocks: &mut BTreeMap<i64, Map<String, Value>>,
                         acc: &mut UsageAccumulator,
                         complete: &mut bool,
-                        guard_abort: &mut bool| {
-        if *guard_abort {
+                        guard_abort: &mut bool,
+                        cur_event: &mut String,
+                        inband_err: &mut Option<(String, String)>| {
+        if *guard_abort || inband_err.is_some() {
             return;
         }
         for line in chunk.split_inclusive(|&c| c == b'\n') {
@@ -1539,20 +2078,53 @@ async fn collect_stream_to_json_impl(
                 acc.saw_delta_usage,
             );
             let s = trim_crlf_right(line);
+            if let Some(rest) = s.strip_prefix(b"event:") {
+                *cur_event = String::from_utf8_lossy(trim_space_slice(rest))
+                    .trim()
+                    .to_string();
+                continue;
+            }
             if !s.starts_with(b"data:") {
+                if s.is_empty() && !cur_event.is_empty() {
+                    if cur_event == "error" || cur_event == "response.failed" {
+                        *inband_err = Some(("api_error".to_string(), "upstream error".to_string()));
+                    }
+                    cur_event.clear();
+                }
                 continue;
             }
             let payload = trim_space_slice(&s[5..]);
             if payload.is_empty() || payload == b"[DONE]" {
+                cur_event.clear();
                 continue;
             }
-            let Some(ev_val) = p429_jsonutil::parse_go_value(payload) else {
-                continue;
-            };
-            let Some(ev) = ev_val.as_object() else {
+            let event_is_error = cur_event == "error" || cur_event == "response.failed";
+            cur_event.clear();
+            let parsed = p429_jsonutil::parse_go_value(payload);
+            if event_is_error {
+                let (typ, msg) = match p429_translate::extract_upstream_error(payload) {
+                    Some((t, m)) if !m.is_empty() => (t, m),
+                    Some((t, _)) => {
+                        let (_, m) = shapeless_event_error_pair(payload, &t, "upstream error");
+                        (t, m)
+                    }
+                    None => shapeless_event_error_pair(payload, "api_error", "upstream error"),
+                };
+                *inband_err = Some((typ, msg));
+                break;
+            }
+            let Some(ev) = parsed.as_ref().and_then(|v| v.as_object()) else {
                 continue;
             };
             let ev_type = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            if ev_type == "error"
+                || (ev.get("error").is_some_and(|e| !e.is_null()) && ev_type != "message_start")
+            {
+                let (typ, msg) = p429_translate::extract_upstream_error(s)
+                    .unwrap_or_else(|| ("api_error".to_string(), "upstream error".to_string()));
+                *inband_err = Some((typ, msg));
+                break;
+            }
             match ev_type {
                 "message_start" => {
                     if let Some(m) = ev.get("message").and_then(|m| m.as_object()) {
@@ -1654,10 +2226,12 @@ async fn collect_stream_to_json_impl(
             &mut acc,
             &mut complete,
             &mut guard_abort,
+            &mut cur_event,
+            inband_err,
         );
     }
     loop {
-        if guard_abort {
+        if guard_abort || inband_err.is_some() {
             break;
         }
         let next_line = match up_cancel {
@@ -1680,11 +2254,28 @@ async fn collect_stream_to_json_impl(
                         &mut acc,
                         &mut complete,
                         &mut guard_abort,
+                        &mut cur_event,
+                        inband_err,
                     );
                 }
             }
             None => break,
         }
+    }
+    if inband_err.is_some() {
+        rollback_usage_stats(
+            stats,
+            acc.last_input,
+            acc.last_cache_read,
+            acc.last_cache_creation,
+            acc.last_output,
+        );
+        log::info!(
+            "[streamify] #{} upstream stream emitted in-band error; never faking 200 message JSON",
+            f.id
+        );
+        stats.add_active(-1);
+        return (false, acc.last_output, Vec::new());
     }
     if !complete && !guard_abort {
         rollback_usage_stats(
@@ -1797,7 +2388,7 @@ async fn collect_stream_to_json_impl(
             i.upstream_model.clone(),
         )
     });
-    if !target_model.is_empty() && target_model != orig_model {
+    if !target_model.is_empty() && !orig_model.is_empty() && target_model != orig_model {
         msg.insert("model".into(), Value::String(orig_model.clone()));
         if !upstream_model.is_empty() && !f.model_logged.swap(true, Ordering::SeqCst) {
             log::info!(
@@ -1853,7 +2444,9 @@ pub async fn collect_responses_stream_to_json(
     f: &Flight,
     stats: &LiveStats,
 ) -> (bool, i64, Vec<u8>) {
-    collect_responses_stream_to_json_impl(reader, head, f, stats, 200, None).await
+    let (ok, out, body, _) =
+        collect_responses_stream_to_json_impl(reader, head, f, stats, 200, None).await;
+    (ok, out, body)
 }
 
 pub async fn collect_responses_stream_to_json_with_status(
@@ -1863,9 +2456,14 @@ pub async fn collect_responses_stream_to_json_with_status(
     stats: &LiveStats,
     status: u16,
 ) -> (bool, i64, Vec<u8>) {
-    collect_responses_stream_to_json_impl(reader, head, f, stats, status, None).await
+    let (ok, out, body, _) =
+        collect_responses_stream_to_json_impl(reader, head, f, stats, status, None).await;
+    (ok, out, body)
 }
 
+/// Collects a non-stream native Responses SSE stream into JSON. The 4th return value carries
+/// `Some((type, message))` on explicit upstream `response.failed` / `event: error` frames so
+/// callers surface the real error instead of retrying as an incomplete EOF or faking success.
 pub async fn collect_responses_stream_to_json_with_cancel(
     reader: &mut StreamLineReader,
     head: &[u8],
@@ -1873,7 +2471,7 @@ pub async fn collect_responses_stream_to_json_with_cancel(
     stats: &LiveStats,
     status: u16,
     up_cancel: &CancellationToken,
-) -> (bool, i64, Vec<u8>) {
+) -> (bool, i64, Vec<u8>, Option<(String, String)>) {
     collect_responses_stream_to_json_impl(reader, head, f, stats, status, Some(up_cancel)).await
 }
 
@@ -1893,6 +2491,38 @@ struct ResponsesCollectState {
     acc: UsageAccumulator,
     complete: bool,
     failed: bool,
+    inband_err: Option<(String, String)>,
+    cur_event: String,
+}
+
+/// Extracts `(type, message)` from a `response.failed` event without losing native Responses
+/// `error.code` semantics (`code`/`type` preserved for native Responses downstream error JSON).
+fn extract_responses_failed_pair(ev: &Map<String, Value>, raw_line: &[u8]) -> (String, String) {
+    if let Some(err) = ev
+        .get("response")
+        .and_then(|r| r.as_object())
+        .and_then(|r| r.get("error"))
+        .and_then(|e| e.as_object())
+    {
+        let code = err.get("code").and_then(|c| c.as_str()).unwrap_or("");
+        let et = err.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        let msg = err.get("message").and_then(|m| m.as_str()).unwrap_or("");
+        let typ = if !et.is_empty() {
+            et.to_string()
+        } else if !code.is_empty() {
+            code.to_string()
+        } else {
+            "server_error".to_string()
+        };
+        let msg = if msg.is_empty() {
+            "upstream error".to_string()
+        } else {
+            msg.to_string()
+        };
+        return (typ, msg);
+    }
+    p429_translate::extract_upstream_error(raw_line)
+        .unwrap_or_else(|| ("server_error".to_string(), "upstream error".to_string()))
 }
 
 fn collect_responses_handle_line(
@@ -1901,6 +2531,9 @@ fn collect_responses_handle_line(
     stats: &LiveStats,
     st: &mut ResponsesCollectState,
 ) {
+    if st.failed || st.inband_err.is_some() {
+        return;
+    }
     f.bytes.fetch_add(line.len() as i64, Ordering::SeqCst);
     f.append_content(line);
     parse_responses_stream_stats(stats, line, &mut st.acc);
@@ -1923,20 +2556,80 @@ fn collect_responses_handle_line(
         }
     }
     let s = trim_crlf_right(line);
+    if let Some(rest) = s.strip_prefix(b"event:") {
+        st.cur_event = String::from_utf8_lossy(trim_space_slice(rest))
+            .trim()
+            .to_string();
+        return;
+    }
     if !s.starts_with(b"data:") {
+        if s.is_empty() && !st.cur_event.is_empty() {
+            if st.cur_event == "error" || st.cur_event == "response.failed" {
+                st.failed = true;
+                st.inband_err = Some(("server_error".to_string(), "upstream error".to_string()));
+            }
+            st.cur_event.clear();
+        }
         return;
     }
     let payload = trim_space_slice(&s[5..]);
     if payload.is_empty() || payload == b"[DONE]" {
+        st.cur_event.clear();
         return;
     }
-    let Some(ev_val) = p429_jsonutil::parse_go_value(payload) else {
+    let event_is_error = st.cur_event == "error" || st.cur_event == "response.failed";
+    st.cur_event.clear();
+    let parsed = p429_jsonutil::parse_go_value(payload);
+    if event_is_error {
+        st.failed = true;
+        st.inband_err = Some(match parsed.as_ref().and_then(|v| v.as_object()) {
+            Some(ev) => {
+                let ev_type = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                if ev_type == "response.failed"
+                    || ev_type == "error"
+                    || ev
+                        .get("response")
+                        .and_then(|r| r.get("error"))
+                        .is_some_and(|e| !e.is_null())
+                {
+                    extract_responses_failed_pair(ev, s)
+                } else {
+                    match p429_translate::extract_upstream_error(payload) {
+                        Some((t, m)) if !m.is_empty() => (t, m),
+                        _ => shapeless_event_error_pair(payload, "server_error", "upstream error"),
+                    }
+                }
+            }
+            None => shapeless_event_error_pair(payload, "server_error", "upstream error"),
+        });
+        return;
+    }
+    let Some(ev_val) = parsed else {
         return;
     };
     let Some(ev) = ev_val.as_object() else {
         return;
     };
     let ev_type = ev.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    if ev_type == "error"
+        || (ev.get("error").is_some_and(|e| !e.is_null())
+            && ev_type != "response.created"
+            && ev_type != "response.in_progress"
+            && ev_type != "response.completed"
+            && ev_type != "response.incomplete")
+    {
+        st.failed = true;
+        st.inband_err = Some(
+            p429_translate::extract_upstream_error(s)
+                .unwrap_or_else(|| ("api_error".to_string(), "upstream error".to_string())),
+        );
+        return;
+    }
+    if st.complete {
+        // After a real terminal event only late error/failed frames still matter; ignore any
+        // other trailing frames so the terminal response object is never overwritten.
+        return;
+    }
     match ev_type {
         "response.created" | "response.in_progress" => {
             if let Some(r) = ev.get("response").and_then(|r| r.as_object()) {
@@ -1963,7 +2656,7 @@ fn collect_responses_handle_line(
             }
         }
         "response.completed" | "response.incomplete" => {
-            if !st.failed {
+            if !st.failed && !st.complete {
                 if let Some(r) = ev.get("response").and_then(|r| r.as_object()) {
                     st.resp_obj = Some(r.clone());
                     collect_responses_note_model(f, r);
@@ -1974,8 +2667,10 @@ fn collect_responses_handle_line(
         "response.failed" => {
             if let Some(r) = ev.get("response").and_then(|r| r.as_object()) {
                 st.resp_obj = Some(r.clone());
+                collect_responses_note_model(f, r);
             }
             st.failed = true;
+            st.inband_err = Some(extract_responses_failed_pair(ev, s));
         }
         _ => {}
     }
@@ -1988,7 +2683,7 @@ async fn collect_responses_stream_to_json_impl(
     stats: &LiveStats,
     status: u16,
     up_cancel: Option<&CancellationToken>,
-) -> (bool, i64, Vec<u8>) {
+) -> (bool, i64, Vec<u8>, Option<(String, String)>) {
     f.reset_live_usage();
     f.phase.store(1, Ordering::SeqCst);
     f.set_status(status);
@@ -2006,7 +2701,7 @@ async fn collect_responses_stream_to_json_impl(
         }
     }
     loop {
-        if st.complete || st.failed {
+        if st.failed || st.inband_err.is_some() {
             break;
         }
         let next_line = match up_cancel {
@@ -2023,7 +2718,7 @@ async fn collect_responses_stream_to_json_impl(
         }
     }
     let acc = st.acc;
-    if !st.complete || st.failed {
+    if !st.complete || st.failed || st.inband_err.is_some() {
         rollback_usage_stats(
             stats,
             acc.last_input,
@@ -2031,12 +2726,27 @@ async fn collect_responses_stream_to_json_impl(
             acc.last_cache_creation,
             acc.last_output,
         );
+        if st.failed || st.inband_err.is_some() {
+            let pair = st.inband_err.unwrap_or_else(|| {
+                (
+                    "server_error".to_string(),
+                    "upstream response failed".to_string(),
+                )
+            });
+            log::info!(
+                "[streamify] #{} upstream responses stream failed ({}); never faking 200 JSON",
+                f.id,
+                pair.0
+            );
+            stats.add_active(-1);
+            return (false, acc.last_output, Vec::new(), Some(pair));
+        }
         log::info!(
             "[streamify] #{} upstream responses stream incomplete (no response.completed); nothing written to client, whole request retried",
             f.id
         );
         stats.add_active(-1);
-        return (false, acc.last_output, Vec::new());
+        return (false, acc.last_output, Vec::new(), None);
     }
 
     let mut resp = st.resp_obj.unwrap_or_default();
@@ -2077,7 +2787,7 @@ async fn collect_responses_stream_to_json_impl(
             i.upstream_model.clone(),
         )
     });
-    if !target_model.is_empty() && target_model != orig_model {
+    if !target_model.is_empty() && !orig_model.is_empty() && target_model != orig_model {
         resp.insert("model".into(), Value::String(orig_model.clone()));
         if !upstream_model.is_empty() && !f.model_logged.swap(true, Ordering::SeqCst) {
             log::info!(
@@ -2115,5 +2825,5 @@ async fn collect_responses_stream_to_json_impl(
     f.append_content_down(&out);
     f.delivered.store(true, Ordering::SeqCst);
     stats.add_active(-1);
-    (true, acc.last_output, out)
+    (true, acc.last_output, out, None)
 }

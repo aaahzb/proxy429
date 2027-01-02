@@ -1605,7 +1605,9 @@ function syncWindowDefaultsForTool(tool){
 document.getElementById('setupCtx').addEventListener('input', regenerateAllSetupCmds);
 document.getElementById('setupCompact').addEventListener('input', regenerateAllSetupCmds);
 // ---- Codex 一键命令：按编辑框的 responses_listen 实时生成 ----
-// 严禁把模型名字显式写到编程工具的配置里！ This generator only builds a connectivity command:
+// 严禁把模型名字显式写到编程工具的配置里！
+// NEVER write any model name explicitly into a coding tool's configuration.
+// This generator only builds a connectivity command:
 // no model name, model pin, model catalog or model list is appended to the query string or the script.
 // 页面只给两行终端命令，脚本由服务端 /__codexsetup.ps1|sh 按 query 参数（base/ctx/compact/action）烤制下发；
 // base 已 encodeURIComponent，ctx/compact/action 是数字或固定字面量。

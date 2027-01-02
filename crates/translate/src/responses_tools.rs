@@ -532,10 +532,12 @@ pub fn parse_tool_arguments_object(arguments: &str) -> Value {
 }
 
 pub fn tool_call_item_id(reg: Option<&ToolRegistry>, call_id: &str, chat_name: &str) -> String {
+    let clean = crate::util::clean_call_id(call_id, chat_name);
+    let suffix = clean.strip_prefix("call_").unwrap_or(&clean);
     if reg.is_some_and(|r| r.is_custom_tool(chat_name)) {
-        format!("ctc_{call_id}")
+        format!("ctc_{suffix}")
     } else {
-        format!("fc_{call_id}")
+        format!("fc_{suffix}")
     }
 }
 

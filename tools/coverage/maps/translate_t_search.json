@@ -70,7 +70,7 @@
     "subtest_map": {}
   },
   "internal/translate::TestAnthToRespStreamSearchEnvelope": {
-    "notes": "Faithful 1:1 port of TestAnthToRespStreamSearchEnvelope (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "notes": "Faithful 1:1 port of TestAnthToRespStreamSearchEnvelope (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source). | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1).",
     "rust_tests": [
       "envelope::test_anth_to_resp_stream_search_envelope"
     ],
@@ -192,7 +192,7 @@
     "subtest_map": {}
   },
   "internal/translate::TestGrokResultItemCarriesPairedQuery": {
-    "notes": "Faithful 1:1 port of TestGrokResultItemCarriesPairedQuery (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "notes": "Faithful 1:1 port of TestGrokResultItemCarriesPairedQuery (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source). | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1).",
     "rust_tests": [
       "grok_compat::test_grok_result_item_carries_paired_query"
     ],
@@ -216,7 +216,7 @@
     "subtest_map": {}
   },
   "internal/translate::TestGrokStreamUrlCitationAnnotations": {
-    "notes": "Faithful 1:1 port of TestGrokStreamUrlCitationAnnotations (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source).",
+    "notes": "Faithful 1:1 port of TestGrokStreamUrlCitationAnnotations (); all Go assertions and branches ported. go_subtests is empty (0 t.Run calls in Go source). | 2027-01 red-line update: assertions updated in place to strictly assert clean native downstream IDs (chatcmpl-<hex>/resp_<hex>/msg_<hex>/rs_<hex>/fc_<hex>/call_<hex>/ws_<hex>) with no upstream msg_/toolu_ fragments in OpenAI IDs or call_id (per CLAUDE.md §1).",
     "rust_tests": [
       "grok_compat::test_grok_stream_url_citation_annotations"
     ],

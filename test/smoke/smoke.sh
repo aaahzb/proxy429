@@ -1110,7 +1110,7 @@ grep -qF 'id="codexAction"' "$OUT/page.html" || { echo "CODEX ACTION DROPDOWN MI
 grep -qF 'id="codexBox"' "$OUT/page.html" || { echo "CODEX BOX LOST from served page"; codexset=0; }
 # Language-independent: no keep/pin sentinel survives in the page, and no model is ever appended to a command.
 grep -qF 'value="__keep__"' "$OUT/page.html" && { echo "CODEX KEEP SENTINEL STILL PRESENT in served page"; codexset=0; }
-grep -qF "'&model=" "$OUT/page.html" && { echo "CODEX MODEL QUERY STILL GENERATED in served page"; codexset=0; }
+grep -qF "model=" "$OUT/page.html" && { echo "CODEX MODEL QUERY STILL GENERATED in served page"; codexset=0; }
 grep -qF "document.getElementById('codexCtx').disabled" "$OUT/page.html" && { echo "CODEX CTX DISABLE LOGIC STILL PRESENT in served page"; codexset=0; }
 code=$(curl -s -o "$OUT/codexsetup-install.sh" -w "%{http_code}" --max-time 10 "http://127.0.0.1:18083/__codexsetup.sh?base=http://127.0.0.1:18083/v1&ctx=131072&compact=90&model=fable&catalog=gpt-5-codex,fable")
 [ "$code" = "200" ] || { echo "CODEXSETUP INSTALL SH HTTP $code"; codexset=0; }

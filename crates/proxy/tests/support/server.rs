@@ -127,12 +127,42 @@ async fn next_axum_entry(
     if remote.is_empty() {
         remote = "127.0.0.1:12345".to_string();
     }
+    let req_path = req.uri().path().to_string();
+    let json_502 = || -> p429_pipeline::ProxyResponse {
+        if req_path.contains("responses") {
+            p429_pipeline::write_responses_error(502, "api_error", "Internal server error")
+        } else {
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("application/json"),
+            );
+            p429_pipeline::ProxyResponse::from_parts(
+                502,
+                headers,
+                b"{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}"
+                    .to_vec(),
+            )
+        }
+    };
     match ProxyRequest::from_axum(req, remote, RequestMeta::default(), MAX_BODY).await {
         Ok(preq) => match next(preq).await {
             Ok(resp) => resp.into_axum(),
-            Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+            Err(e) => {
+                if req_path.contains("alpha/search") {
+                    http_plain_error(502, &e.to_string()).into_axum()
+                } else {
+                    json_502().into_axum()
+                }
+            }
         },
-        Err(e) => http_plain_error(502, &e.to_string()).into_axum(),
+        Err(e) => {
+            if req_path.contains("alpha/search") {
+                http_plain_error(502, &e.to_string()).into_axum()
+            } else {
+                json_502().into_axum()
+            }
+        }
     }
 }
 

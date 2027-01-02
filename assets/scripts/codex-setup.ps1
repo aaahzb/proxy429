@@ -16,7 +16,7 @@ Install rebuilds config.toml from scratch as a fresh Codex install plus this
 script's provider wiring:
   - only permission settings (approval_policy, sandbox_mode, ...), project
     trust sections ([projects.*]) and the Windows sandbox mode survive;
-  - model pins, model catalogs, other model providers (deepseek, ...) and
+  - model pins, model catalogs, other model providers and
     client-state sections ([tui], [desktop], [plugins.*], [mcp_servers.*],
     [marketplaces.*], source [features], ...) are dropped;
   - NO model name is ever written: Codex keeps its own built-in model names
@@ -38,7 +38,7 @@ install (or deletes it if it did not exist), deletes a catalog left by an
 older script version, puts a quarantined models.json back and deletes the
 backup directory.
 
-Structure follows DeepSeek's official codex-deepseek-setup script: backup/restore +
+Structure follows the official third-party setup layout: backup/restore +
 surgical config.toml rewrite + atomic writes.
 Difference: this proxy does not verify the token (the real upstream key is injected
 by the matching route's api field), so there is no API-key prompt, only a placeholder.
@@ -114,6 +114,13 @@ function Test-SameBytes {
     return $true
 }
 
+function Test-BaseUrl {
+    param([string]$Value)
+    if ($null -eq $Value) { return $false }
+    if ($Value -notmatch '(?i)\Ahttps?://[A-Za-z0-9.:\[\]-]+(/[A-Za-z0-9._~/-]*)?\z') { return $false }
+    return $true
+}
+
 # The context window and the compact percentage are shared by all three setup
 # scripts; the console validates them too, but the script is published
 # standalone, so it re-checks and falls back to the documented defaults.
@@ -121,7 +128,7 @@ function Resolve-WindowSettings {
     $script:CtxWindow = $DEFAULT_CTX
     $script:CompactPercent = $DEFAULT_COMPACT
     if ($BAKED_CONTEXT_WINDOW -ne '') {
-        if ($BAKED_CONTEXT_WINDOW -notmatch '^[0-9]{1,7}$') {
+        if ($BAKED_CONTEXT_WINDOW -notmatch '^[0-9]{1,7}\z') {
             Die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
         }
         $n = [long]$BAKED_CONTEXT_WINDOW
@@ -131,7 +138,7 @@ function Resolve-WindowSettings {
         $script:CtxWindow = $n
     }
     if ($BAKED_COMPACT_PERCENT -ne '') {
-        if ($BAKED_COMPACT_PERCENT -notmatch '^[0-9]{1,2}$') {
+        if ($BAKED_COMPACT_PERCENT -notmatch '^[0-9]{1,7}\z') {
             Die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
         }
         $n = [long]$BAKED_COMPACT_PERCENT
@@ -367,10 +374,7 @@ function Invoke-Proxy429Rebuild {
         if ($mraw -match '(?m)^base_url=(.*)$') { $base = $Matches[1].Trim() }
     }
     if (-not $base) { $base = $DEFAULT_BASE_URL }
-    if ($base -notmatch '^https?://') {
-        Die 'base_url must start with http:// or https://; exiting (no files were modified).'
-    }
-    if ($base -match '"') { Die 'base_url must not contain double quotes.' }
+    if (-not (Test-BaseUrl $base)) { Die 'Invalid base_url (expected http(s)://host[:port][/path], no quotes, backslashes or spaces).' }
     $script:BaseUrl = $base
 
     if ($Mode -eq 'rerun') {
@@ -575,7 +579,7 @@ function Invoke-Proxy429Restore {
     Write-Host ''
 
     $ans = Read-Host 'Proceed with restore? Type y to continue, anything else to cancel'
-    if ($ans -notin @('y','Y','yes','YES')) {
+    if (("$ans").Trim() -notmatch '^(?i)y(es)?$') {
         Write-Host 'Cancelled; no files were modified.'
         return
     }
@@ -794,11 +798,8 @@ function Invoke-Proxy429Install {
         }
         if ($script:BaseUrl -eq '') { $script:BaseUrl = $DEFAULT_BASE_URL }
     }
-    $script:BaseUrl = $script:BaseUrl.TrimEnd('/')
-    if ($script:BaseUrl -notmatch '^https?://') {
-        Die "base_url must start with http:// or https://; exiting (no files were modified)."
-    }
-    if ($script:BaseUrl -match '"') { Die 'base_url must not contain double quotes.' }
+    $script:BaseUrl = $script:BaseUrl.Trim().TrimEnd('/')
+    if (-not (Test-BaseUrl $script:BaseUrl)) { Die 'Invalid base_url (expected http(s)://host[:port][/path], no quotes, backslashes or spaces).' }
 
     # ---- backup
 

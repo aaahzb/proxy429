@@ -12,11 +12,11 @@ use crate::dsml::{
     DsmlScanner,
 };
 use crate::responses::{
-    anthropic_search_evidence, anthropic_to_responses_object_opt, build_responses_usage,
+    anthropic_search_evidence, anthropic_to_responses_object_opt, build_responses_usage_with_strip,
     citation_annotations, citations_from_search_result, count_search_source_urls,
     encode_search_envelope, encode_thinking_envelope, hold_search_query_echo_text,
-    map_stop_reason_to_status, merge_citations, strip_search_query_echo, web_search_call_item,
-    WebCitation,
+    is_incomplete_max_output_tokens_map, map_stop_reason_to_status, merge_citations,
+    strip_search_query_echo, web_search_call_item, WebCitation,
 };
 use crate::responses_tools::{
     canonical_json_value, canonicalize_tool_arguments, sanitize_tool_use_input_json,
@@ -63,7 +63,7 @@ pub fn resp_message_item(
 ) -> Map<String, Value> {
     let annotations = annotations.unwrap_or_default();
     let mut content: Vec<Value> = Vec::new();
-    if status == "completed" {
+    if status != "in_progress" {
         content.push(json!({
             "type": "output_text",
             "text": text,
@@ -166,6 +166,11 @@ impl Default for BlockState {
 
 pub type EmitCallback = Arc<dyn Fn(String) + Send + Sync>;
 
+struct PendingItemDone {
+    output_index: i64,
+    item: Map<String, Value>,
+}
+
 pub struct AnthToRespStream {
     emit_cb: Option<EmitCallback>,
     outbox: Vec<String>,
@@ -174,8 +179,10 @@ pub struct AnthToRespStream {
     pub response_id: String,
     pub response_started: bool,
     pub completed: bool,
+    pub terminal_emitted: bool,
     pub error_type: String,
     pub error_msg: String,
+    pub last_error_detail: Option<crate::util::UpstreamErrorDetail>,
     pub created_at: i64,
     pub next_output_index: i64,
     pub blocks: BTreeMap<i64, BlockState>,
@@ -186,12 +193,14 @@ pub struct AnthToRespStream {
     pub last_search_use: Option<Map<String, Value>>,
     pub pending_citations: Vec<WebCitation>,
     pub strip_thinking: bool,
+    pub stripped_thinking_any: bool,
     pub reasoning: Option<Map<String, Value>>,
     pub dsml_call_seq: i64,
     pub seq: i64,
     pub search_used: bool,
     pub search_sources: usize,
     pub max_output_tokens_echo: Option<i64>,
+    pending_item_done: Option<PendingItemDone>,
 }
 
 impl Default for AnthToRespStream {
@@ -210,8 +219,10 @@ impl AnthToRespStream {
             response_id: format!("resp_{}", crate::util::random_hex_token(12)),
             response_started: false,
             completed: false,
+            terminal_emitted: false,
             error_type: String::new(),
             error_msg: String::new(),
+            last_error_detail: None,
             created_at: crate::util::unix_secs_now(),
             next_output_index: 0,
             blocks: BTreeMap::new(),
@@ -222,12 +233,14 @@ impl AnthToRespStream {
             last_search_use: None,
             pending_citations: Vec::new(),
             strip_thinking: false,
+            stripped_thinking_any: false,
             reasoning: None,
             dsml_call_seq: 0,
             seq: 0,
             search_used: false,
             search_sources: 0,
             max_output_tokens_echo: None,
+            pending_item_done: None,
         }
     }
 
@@ -274,6 +287,280 @@ impl AnthToRespStream {
         self.event("response.output_item.done", data.as_object().unwrap())
     }
 
+    fn stop_status(&self) -> &'static str {
+        let (status, _) = map_stop_reason_to_status(&self.stop_reason);
+        if status == "incomplete" {
+            "incomplete"
+        } else {
+            "completed"
+        }
+    }
+
+    /// Emits the deferred `response.output_item.done` event once the terminal stop reason is known
+    /// so a truncated final item truthfully carries `status:"incomplete"` instead of `"completed"`.
+    fn flush_pending_done(&mut self, status: &str) {
+        let Some(mut pending) = self.pending_item_done.take() else {
+            return;
+        };
+        if pending.item.contains_key("status") {
+            pending
+                .item
+                .insert("status".to_string(), Value::String(status.to_string()));
+        }
+        if let Some(slot) = self.items.get_mut(pending.output_index as usize) {
+            *slot = pending.item.clone();
+        }
+        let ev = self.output_item_done(pending.output_index, &pending.item);
+        self.send(ev);
+    }
+
+    fn defer_item_done(&mut self, output_index: i64, item: Map<String, Value>) {
+        self.flush_pending_done("completed");
+        self.items.push(item.clone());
+        self.pending_item_done = Some(PendingItemDone { output_index, item });
+    }
+
+    pub fn completed_item_events(
+        &mut self,
+        output_index: i64,
+        item: &Map<String, Value>,
+    ) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let item_id = obj_str(Some(item), "id").to_string();
+        let mut added_item = item.clone();
+        let mut done_item = item.clone();
+        let item_type = obj_str(Some(item), "type").to_string();
+        match item_type.as_str() {
+            "message" => {
+                added_item.insert(
+                    "status".to_string(),
+                    Value::String("in_progress".to_string()),
+                );
+                added_item.insert("content".to_string(), Value::Array(Vec::new()));
+                out.push(self.output_item_added(output_index, &added_item));
+                let filtered_parts: Vec<Value> = item
+                    .get("content")
+                    .and_then(|c| c.as_array())
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .filter(|p| obj_str(p.as_object(), "type") == "output_text")
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for (ci, part) in filtered_parts.iter().enumerate() {
+                    let text = obj_str(part.as_object(), "text");
+                    let ci = ci as i64;
+                    out.push(
+                        self.event(
+                            "response.content_part.added",
+                            json!({
+                                "type": "response.content_part.added",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "content_index": ci,
+                                "part": {"type": "output_text", "text": "", "annotations": []},
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                    if !text.is_empty() {
+                        out.push(
+                            self.event(
+                                "response.output_text.delta",
+                                json!({
+                                    "type": "response.output_text.delta",
+                                    "item_id": item_id,
+                                    "output_index": output_index,
+                                    "content_index": ci,
+                                    "delta": text,
+                                })
+                                .as_object()
+                                .unwrap(),
+                            ),
+                        );
+                    }
+                    out.push(
+                        self.event(
+                            "response.output_text.done",
+                            json!({
+                                "type": "response.output_text.done",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "content_index": ci,
+                                "text": text,
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                    out.push(
+                        self.event(
+                            "response.content_part.done",
+                            json!({
+                                "type": "response.content_part.done",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "content_index": ci,
+                                "part": part.clone(),
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                }
+                done_item.insert("content".to_string(), Value::Array(filtered_parts));
+            }
+            "reasoning" => {
+                added_item.insert(
+                    "status".to_string(),
+                    Value::String("in_progress".to_string()),
+                );
+                added_item.insert("summary".to_string(), Value::Array(Vec::new()));
+                out.push(self.output_item_added(output_index, &added_item));
+                let filtered_summary: Vec<Value> = item
+                    .get("summary")
+                    .and_then(|s| s.as_array())
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .filter(|p| obj_str(p.as_object(), "type") == "summary_text")
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for (si, part) in filtered_summary.iter().enumerate() {
+                    let text = obj_str(part.as_object(), "text");
+                    let si = si as i64;
+                    out.push(
+                        self.event(
+                            "response.reasoning_summary_part.added",
+                            json!({
+                                "type": "response.reasoning_summary_part.added",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "summary_index": si,
+                                "part": {"type": "summary_text", "text": ""},
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                    if !text.is_empty() {
+                        out.push(
+                            self.event(
+                                "response.reasoning_summary_text.delta",
+                                json!({
+                                    "type": "response.reasoning_summary_text.delta",
+                                    "item_id": item_id,
+                                    "output_index": output_index,
+                                    "summary_index": si,
+                                    "delta": text,
+                                })
+                                .as_object()
+                                .unwrap(),
+                            ),
+                        );
+                    }
+                    out.push(
+                        self.event(
+                            "response.reasoning_summary_text.done",
+                            json!({
+                                "type": "response.reasoning_summary_text.done",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "summary_index": si,
+                                "text": text,
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                    out.push(
+                        self.event(
+                            "response.reasoning_summary_part.done",
+                            json!({
+                                "type": "response.reasoning_summary_part.done",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "summary_index": si,
+                                "part": {"type": "summary_text", "text": text},
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                }
+                done_item.insert("summary".to_string(), Value::Array(filtered_summary));
+            }
+            "function_call" | "custom_tool_call" => {
+                added_item.insert(
+                    "status".to_string(),
+                    Value::String("in_progress".to_string()),
+                );
+                if item_type == "function_call" {
+                    added_item.insert("arguments".to_string(), Value::String(String::new()));
+                } else {
+                    added_item.insert("input".to_string(), Value::String(String::new()));
+                }
+                out.push(self.output_item_added(output_index, &added_item));
+                if item_type == "function_call" {
+                    let args = obj_str(Some(item), "arguments");
+                    if !args.is_empty() {
+                        out.push(
+                            self.event(
+                                "response.function_call_arguments.delta",
+                                json!({
+                                    "type": "response.function_call_arguments.delta",
+                                    "item_id": item_id,
+                                    "output_index": output_index,
+                                    "delta": args,
+                                })
+                                .as_object()
+                                .unwrap(),
+                            ),
+                        );
+                    }
+                    out.push(
+                        self.event(
+                            "response.function_call_arguments.done",
+                            json!({
+                                "type": "response.function_call_arguments.done",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "arguments": args,
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                } else {
+                    let input_str = obj_str(Some(item), "input");
+                    out.push(
+                        self.event(
+                            "response.custom_tool_call_input.done",
+                            json!({
+                                "type": "response.custom_tool_call_input.done",
+                                "item_id": item_id,
+                                "output_index": output_index,
+                                "input": input_str,
+                            })
+                            .as_object()
+                            .unwrap(),
+                        ),
+                    );
+                }
+            }
+            _ => {
+                out.push(self.output_item_added(output_index, item));
+            }
+        }
+        out.push(self.output_item_done(output_index, &done_item));
+        out
+    }
+
     pub fn response_skeleton(&self, status: &str) -> Map<String, Value> {
         let mut skeleton = json!({
             "id": self.response_id,
@@ -299,6 +586,10 @@ impl AnthToRespStream {
         let mut typ = obj_str(Some(data), "type").to_string();
         if typ.is_empty() {
             typ = event.to_string();
+        }
+        if crate::util::sse_error_block(event, data) {
+            self.handle_error(data);
+            return;
         }
         match typ.as_str() {
             "message_start" => {
@@ -331,6 +622,10 @@ impl AnthToRespStream {
                         self.usage.insert(k.clone(), v.clone());
                     }
                 }
+                if !self.stop_reason.is_empty() && !self.terminal_emitted {
+                    let item_status = self.stop_status();
+                    self.flush_pending_done(item_status);
+                }
             }
             "message_stop" => self.handle_message_stop(),
             "error" => self.handle_error(data),
@@ -341,13 +636,7 @@ impl AnthToRespStream {
 
     pub fn handle_message_start(&mut self, msg: Option<&Map<String, Value>>) {
         let id = obj_str(msg, "id");
-        self.response_id = if id.is_empty() {
-            format!("resp_{}", crate::util::random_hex_token(12))
-        } else if id.starts_with("resp_") {
-            id.to_string()
-        } else {
-            format!("resp_{id}")
-        };
+        self.response_id = crate::util::clean_response_id(id, msg);
         if let Some(u) = msg.and_then(|m| m.get("usage")).and_then(|v| v.as_object()) {
             for (k, v) in u {
                 self.usage.insert(k.clone(), v.clone());
@@ -386,11 +675,15 @@ impl AnthToRespStream {
         if bs.text_started {
             return;
         }
+        self.flush_pending_done("completed");
         if bs.output_index < 0 {
             bs.output_index = self.items.len() as i64;
         }
         if bs.item_id.is_empty() {
-            bs.item_id = format!("{}_msg_{}", self.response_id, bs.output_index);
+            bs.item_id = crate::util::clean_openai_hex_id(
+                "msg_",
+                &format!("{}:msg:{}", self.response_id, bs.output_index),
+            );
         }
         bs.text_started = true;
         let s1 = self.output_item_added(
@@ -475,9 +768,7 @@ impl AnthToRespStream {
         );
         self.send(s2);
         let item = resp_message_item(&bs.item_id, "completed", &bs.accum, Some(annotations));
-        let s3 = self.output_item_done(bs.output_index, &item);
-        self.send(s3);
-        self.items.push(item);
+        self.defer_item_done(bs.output_index, item);
         bs.text_started = false;
         bs.output_index = -1;
         bs.item_id.clear();
@@ -499,10 +790,18 @@ impl AnthToRespStream {
         }
     }
 
+    fn is_tool_search_call(&self, chat_name: &str) -> bool {
+        self.reg.as_ref().is_some_and(|r| {
+            r.lookup(chat_name)
+                .is_some_and(|spec| spec.kind == crate::responses_tools::ToolKind::ToolSearch)
+        })
+    }
+
     pub fn emit_dsml_call(&mut self, call: &DsmlCall, idx: i64) {
         if call.name.is_empty() {
             return;
         }
+        self.flush_pending_done("completed");
         self.dsml_call_seq += 1;
         let tc = build_dsml_tool_call_item(
             self.reg.as_ref(),
@@ -520,57 +819,58 @@ impl AnthToRespStream {
         );
         let s1 = self.output_item_added(idx, &added);
         self.send(s1);
-        if self
-            .reg
-            .as_ref()
-            .is_some_and(|r| r.is_custom_tool(&call.name))
-        {
-            let input_str = obj_str(Some(&tc.item), "input").to_string();
-            let s2 = self.event(
-                "response.custom_tool_call_input.done",
-                json!({
-                    "type": "response.custom_tool_call_input.done",
-                    "item_id": tc.item_id,
-                    "output_index": idx,
-                    "input": input_str,
-                })
-                .as_object()
-                .unwrap(),
-            );
-            self.send(s2);
-        } else {
-            let s2 = self.event(
-                "response.function_call_arguments.delta",
-                json!({
-                    "type": "response.function_call_arguments.delta",
-                    "item_id": tc.item_id,
-                    "output_index": idx,
-                    "delta": tc.args,
-                })
-                .as_object()
-                .unwrap(),
-            );
-            self.send(s2);
-            let s3 = self.event(
-                "response.function_call_arguments.done",
-                json!({
-                    "type": "response.function_call_arguments.done",
-                    "item_id": tc.item_id,
-                    "output_index": idx,
-                    "arguments": tc.args,
-                })
-                .as_object()
-                .unwrap(),
-            );
-            self.send(s3);
+        if !self.is_tool_search_call(&call.name) {
+            if self
+                .reg
+                .as_ref()
+                .is_some_and(|r| r.is_custom_tool(&call.name))
+            {
+                let input_str = obj_str(Some(&tc.item), "input").to_string();
+                let s2 = self.event(
+                    "response.custom_tool_call_input.done",
+                    json!({
+                        "type": "response.custom_tool_call_input.done",
+                        "item_id": tc.item_id,
+                        "output_index": idx,
+                        "input": input_str,
+                    })
+                    .as_object()
+                    .unwrap(),
+                );
+                self.send(s2);
+            } else {
+                let s2 = self.event(
+                    "response.function_call_arguments.delta",
+                    json!({
+                        "type": "response.function_call_arguments.delta",
+                        "item_id": tc.item_id,
+                        "output_index": idx,
+                        "delta": tc.args,
+                    })
+                    .as_object()
+                    .unwrap(),
+                );
+                self.send(s2);
+                let s3 = self.event(
+                    "response.function_call_arguments.done",
+                    json!({
+                        "type": "response.function_call_arguments.done",
+                        "item_id": tc.item_id,
+                        "output_index": idx,
+                        "arguments": tc.args,
+                    })
+                    .as_object()
+                    .unwrap(),
+                );
+                self.send(s3);
+            }
         }
-        let s4 = self.output_item_done(idx, &tc.item);
-        self.send(s4);
-        self.items.push(tc.item);
+        self.defer_item_done(idx, tc.item);
     }
 
     pub fn handle_block_start(&mut self, index: i64, cb: Option<&Map<String, Value>>) {
         let Some(cb) = cb else { return };
+        self.flush_pending_done("completed");
         let mut bs = BlockState {
             output_index: self.alloc_output_index(),
             ..Default::default()
@@ -588,6 +888,7 @@ impl AnthToRespStream {
             }
             "thinking" | "redacted_thinking" => {
                 if self.strip_thinking {
+                    self.stripped_thinking_any = true;
                     bs.kind = BlockKind::Dropped;
                     self.next_output_index -= 1;
                     self.blocks.insert(index, bs);
@@ -601,7 +902,10 @@ impl AnthToRespStream {
                     bs.kind = BlockKind::RedactedThinking;
                     bs.signature = obj_str(Some(cb), "data").to_string();
                 }
-                bs.item_id = format!("rs_{}_{}", self.response_id, item_num);
+                bs.item_id = crate::util::clean_openai_hex_id(
+                    "rs_",
+                    &format!("{}:rs:{item_num}", self.response_id),
+                );
                 bs.output_index = self.items.len() as i64;
                 let s1 = self.output_item_added(
                     bs.output_index,
@@ -634,12 +938,12 @@ impl AnthToRespStream {
             "tool_use" => {
                 bs.kind = BlockKind::ToolUse;
                 bs.output_index = self.items.len() as i64;
-                bs.call_id = obj_str(Some(cb), "id").to_string();
+                bs.call_id = crate::util::clean_call_id(
+                    obj_str(Some(cb), "id"),
+                    &format!("{}:call:{item_num}", self.response_id),
+                );
                 bs.name = obj_str(Some(cb), "name").to_string();
                 bs.item_id = tool_call_item_id(self.reg.as_ref(), &bs.call_id, &bs.name);
-                if bs.call_id.is_empty() {
-                    bs.item_id = format!("{}{}_{}", bs.item_id, self.response_id, item_num);
-                }
                 if let Some(inp) = cb.get("input").filter(|v| !v.is_null()) {
                     let b = canonical_json_value(inp);
                     if !b.is_empty() && b != "{}" {
@@ -699,7 +1003,10 @@ impl AnthToRespStream {
                         encode_search_envelope(self.triple.as_ref(), Some(&use_blk), Some(cb));
                     if !enc.is_empty() {
                         let env_item = json!({
-                            "id": format!("rs_{}_env{}", self.response_id, item_num),
+                            "id": crate::util::clean_openai_hex_id(
+                                "rs_",
+                                &format!("{}:env:{item_num}", self.response_id),
+                            ),
                             "type": "reasoning",
                             "summary": [],
                             "encrypted_content": enc,
@@ -797,7 +1104,11 @@ impl AnthToRespStream {
                     .reg
                     .as_ref()
                     .is_some_and(|r| r.is_custom_tool(&bs.name));
-                if !t.is_empty() && bs.kind == BlockKind::ToolUse && bs.name != "Read" && !is_custom
+                if !t.is_empty()
+                    && bs.kind == BlockKind::ToolUse
+                    && bs.name != "Read"
+                    && !is_custom
+                    && !self.is_tool_search_call(&bs.name)
                 {
                     let s = self.event(
                         "response.function_call_arguments.delta",
@@ -828,6 +1139,7 @@ impl AnthToRespStream {
         if bs.kind == BlockKind::Dropped {
             return;
         }
+        self.flush_pending_done("completed");
         match bs.kind {
             BlockKind::Text => {
                 if bs.held_text {
@@ -885,11 +1197,17 @@ impl AnthToRespStream {
                 } else {
                     json!({"type": "redacted_thinking", "data": bs.signature})
                 };
-                let item = resp_reasoning_item(
+                let mut item = resp_reasoning_item(
                     &bs.item_id,
                     &bs.accum,
                     &encode_thinking_envelope(blk.as_object().unwrap()),
                 );
+                if bs.kind == BlockKind::Thinking {
+                    item.insert(
+                        "summary".to_string(),
+                        json!([{"type": "summary_text", "text": bs.accum}]),
+                    );
+                }
                 let s3 = self.output_item_done(bs.output_index, &item);
                 self.send(s3);
                 self.items.push(item);
@@ -939,44 +1257,50 @@ impl AnthToRespStream {
                     &bs.name,
                     &args,
                 );
-                if self
-                    .reg
-                    .as_ref()
-                    .is_some_and(|r| r.is_custom_tool(&bs.name))
-                {
-                    let input_str = obj_str(Some(&item), "input").to_string();
-                    let s = self.event(
-                        "response.custom_tool_call_input.done",
-                        json!({
-                            "type": "response.custom_tool_call_input.done",
-                            "item_id": bs.item_id,
-                            "output_index": bs.output_index,
-                            "input": input_str,
-                        })
-                        .as_object()
-                        .unwrap(),
-                    );
-                    self.send(s);
-                } else {
-                    let s = self.event(
-                        "response.function_call_arguments.done",
-                        json!({
-                            "type": "response.function_call_arguments.done",
-                            "item_id": bs.item_id,
-                            "output_index": bs.output_index,
-                            "arguments": args,
-                        })
-                        .as_object()
-                        .unwrap(),
-                    );
-                    self.send(s);
+                if !self.is_tool_search_call(&bs.name) {
+                    if self
+                        .reg
+                        .as_ref()
+                        .is_some_and(|r| r.is_custom_tool(&bs.name))
+                    {
+                        let input_str = obj_str(Some(&item), "input").to_string();
+                        let s = self.event(
+                            "response.custom_tool_call_input.done",
+                            json!({
+                                "type": "response.custom_tool_call_input.done",
+                                "item_id": bs.item_id,
+                                "output_index": bs.output_index,
+                                "input": input_str,
+                            })
+                            .as_object()
+                            .unwrap(),
+                        );
+                        self.send(s);
+                    } else {
+                        let s = self.event(
+                            "response.function_call_arguments.done",
+                            json!({
+                                "type": "response.function_call_arguments.done",
+                                "item_id": bs.item_id,
+                                "output_index": bs.output_index,
+                                "arguments": args,
+                            })
+                            .as_object()
+                            .unwrap(),
+                        );
+                        self.send(s);
+                    }
                 }
-                let s = self.output_item_done(bs.output_index, &item);
-                self.send(s);
-                self.items.push(item);
+                self.defer_item_done(bs.output_index, item);
             }
             _ => {}
         }
+    }
+
+    fn has_visible_output_item(&self) -> bool {
+        self.items
+            .iter()
+            .any(|it| obj_str(Some(it), "type") != "reasoning")
     }
 
     pub fn handle_message_stop(&mut self) {
@@ -984,7 +1308,9 @@ impl AnthToRespStream {
             return;
         }
         self.completed = true;
-        if self.strip_thinking && self.items.is_empty() {
+        let item_status = self.stop_status();
+        self.flush_pending_done(item_status);
+        if self.strip_thinking && self.stripped_thinking_any && !self.has_visible_output_item() {
             self.emit_minimal_text_item();
         }
         let final_resp = self.build_final_response();
@@ -999,6 +1325,7 @@ impl AnthToRespStream {
                 .unwrap(),
         );
         self.send(s);
+        self.terminal_emitted = true;
     }
 
     /// Emits a minimal non-empty `" "` assistant message through the full native item lifecycle
@@ -1095,29 +1422,24 @@ impl AnthToRespStream {
     }
 
     pub fn handle_error(&mut self, data: &Map<String, Value>) {
-        let err_obj = data.get("error").and_then(|v| v.as_object()).or_else(|| {
-            data.get("response")
-                .and_then(|r| r.get("error"))
-                .and_then(|v| v.as_object())
-        });
-        let mut msg = obj_str(err_obj, "message").to_string();
-        if msg.is_empty() {
-            msg = "Internal server error".to_string();
-        }
-        let raw_typ = obj_str(err_obj, "type").to_string();
-        let code = obj_str(err_obj, "code").to_string();
-        let mut typ = crate::util::normalize_anthropic_error_type(&raw_typ, &code);
-        if typ.is_empty() {
-            typ = "api_error".to_string();
-        }
+        let already_terminal = self.terminal_emitted;
+        let (typ, msg, code, raw_typ) = crate::util::inband_error_state_parts(data);
         self.error_type = typ.clone();
         self.error_msg = msg.clone();
+        self.last_error_detail = crate::util::error_detail_from_map(data);
+        self.completed = true;
+        if already_terminal {
+            return;
+        }
+        let item_status = self.stop_status();
+        self.flush_pending_done(item_status);
+        self.terminal_emitted = true;
         let mut resp = self.response_skeleton("failed");
+        let code_val = crate::util::openai_response_failed_code(&code, &raw_typ, &typ);
         resp.insert(
             "error".to_string(),
-            json!({"code": crate::util::openai_response_error_code(&typ), "message": msg}),
+            json!({"code": code_val, "message": msg}),
         );
-        self.completed = true;
         let s = self.event(
             "response.failed",
             json!({"type": "response.failed", "response": Value::Object(resp)})
@@ -1127,6 +1449,15 @@ impl AnthToRespStream {
         self.send(s);
     }
 
+    pub fn record_error_only(&mut self, data: &Map<String, Value>) {
+        let (typ, msg, _, _) = crate::util::inband_error_state_parts(data);
+        self.error_type = typ;
+        self.error_msg = msg;
+        self.last_error_detail = crate::util::error_detail_from_map(data);
+        self.completed = true;
+        self.pending_item_done = None;
+    }
+
     pub fn empty_search(&self) -> bool {
         self.search_used && self.search_sources == 0
     }
@@ -1134,7 +1465,7 @@ impl AnthToRespStream {
     pub fn build_final_response(&self) -> Map<String, Value> {
         let (status, incomplete_reason) = map_stop_reason_to_status(&self.stop_reason);
         let mut output: Vec<Value> = self.items.iter().cloned().map(Value::Object).collect();
-        if self.strip_thinking && output.is_empty() {
+        if self.strip_thinking && self.stripped_thinking_any && !self.has_visible_output_item() {
             let seed = format!("{}_min_text", self.response_id);
             let item_status = if status == "incomplete" {
                 "incomplete"
@@ -1156,7 +1487,7 @@ impl AnthToRespStream {
             "status": status,
             "model": self.model,
             "output": Value::Array(output),
-            "usage": Value::Object(build_responses_usage(Some(&self.usage))),
+            "usage": Value::Object(build_responses_usage_with_strip(Some(&self.usage), self.strip_thinking)),
             "error": Value::Null,
         })
         .as_object()
@@ -1171,7 +1502,8 @@ impl AnthToRespStream {
                 json!({"reason": incomplete_reason}),
             );
         }
-        if let Some(v) = self.max_output_tokens_echo {
+        let omit_max_echo = status == "incomplete" && incomplete_reason == "max_output_tokens";
+        if let Some(v) = self.max_output_tokens_echo.filter(|_| !omit_max_echo) {
             result.insert("max_output_tokens".to_string(), Value::from(v));
         }
         result
@@ -1191,6 +1523,7 @@ pub struct TranslatingWriter {
     pub buf: Vec<u8>,
     pub conv: AnthToRespStream,
     pub head_written: bool,
+    pub pending_http_error: bool,
     pub down_tap: Option<Arc<dyn FlightTap>>,
     pub guard_text: String,
     pub guard_on_hit: Option<Arc<dyn Fn(usize) + Send + Sync>>,
@@ -1215,6 +1548,7 @@ impl TranslatingWriter {
             buf: Vec::new(),
             conv: AnthToRespStream::new(None, model, reg),
             head_written: false,
+            pending_http_error: false,
             down_tap: None,
             guard_text: String::new(),
             guard_on_hit: None,
@@ -1240,6 +1574,7 @@ impl TranslatingWriter {
 
     pub fn set_strip_thinking(&mut self, v: bool) {
         self.strip_thinking = v;
+        self.conv.strip_thinking = v;
     }
 
     pub fn set_search_triple(&mut self, url: &str, api: &str, model: &str) {
@@ -1304,6 +1639,10 @@ impl TranslatingWriter {
                 }
             }
         }
+        if let Some(st) = ctrl.strip_thinking_override() {
+            self.strip_thinking = st;
+            self.conv.strip_thinking = st;
+        }
     }
 
     pub fn set_status(&mut self, status: u16) {
@@ -1349,7 +1688,8 @@ impl TranslatingWriter {
                 .header
                 .get(http::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_ascii_lowercase();
             self.mode = if self.status != 200 || !ct.contains("text/event-stream") {
                 Mode::Buffered
             } else {
@@ -1385,7 +1725,20 @@ impl TranslatingWriter {
         let joined = data_lines.join("\n");
         match parse_go_map_bytes(joined.as_bytes()) {
             Ok(opt) => {
+                if self.pending_http_error {
+                    return;
+                }
+                if self.client_stream && self.conv.terminal_emitted {
+                    return;
+                }
                 let data = opt.unwrap_or_default();
+                let is_err_block = crate::util::sse_error_block(&event, &data);
+                if is_err_block && self.client_stream && !self.head_written {
+                    self.conv.record_error_only(&data);
+                    self.conv.take_outbox();
+                    self.pending_http_error = true;
+                    return;
+                }
                 self.conv.handle_event(&event, &data);
                 self.drain_conv_outbox();
             }
@@ -1456,6 +1809,24 @@ impl TranslatingWriter {
                 for block in drain_remaining_sse_blocks(&mut self.buf) {
                     self.handle_sse_block(&block);
                 }
+                if self.pending_http_error {
+                    let typ = if self.conv.error_type.is_empty() {
+                        "api_error".to_string()
+                    } else {
+                        self.conv.error_type.clone()
+                    };
+                    let mut msg = self.conv.error_msg.clone();
+                    if msg.is_empty() {
+                        msg = "Internal server error".to_string();
+                    }
+                    let st = crate::util::http_status_for_inband_error(
+                        self.conv.last_error_detail.as_ref(),
+                        &typ,
+                        0,
+                    );
+                    self.write_responses_error_to_sink(st, &typ, &msg);
+                    return;
+                }
                 if self.client_stream {
                     if !self.conv.completed {
                         if self.head_written {
@@ -1481,11 +1852,12 @@ impl TranslatingWriter {
                     if msg.is_empty() {
                         msg = "Internal server error".to_string();
                     }
-                    self.write_responses_error_to_sink(
-                        crate::util::stream_error_http_status(&typ),
+                    let st = crate::util::http_status_for_inband_error(
+                        self.conv.last_error_detail.as_ref(),
                         &typ,
-                        &msg,
+                        0,
                     );
+                    self.write_responses_error_to_sink(st, &typ, &msg);
                     return;
                 }
                 if !self.conv.completed {
@@ -1541,32 +1913,51 @@ impl TranslatingWriter {
             return;
         }
         let msg = match parse_go_map_bytes(&self.buf) {
-            Ok(m) => m.unwrap_or_default(),
-            Err(e) => {
+            Ok(Some(m)) => m,
+            Ok(None) | Err(_) => {
                 self.write_responses_error_to_sink(
                     502,
                     "api_error",
-                    &format!("invalid upstream JSON: {e}"),
+                    "upstream returned an invalid non-message response",
                 );
                 return;
             }
         };
         if msg.get("type").and_then(|v| v.as_str()) != Some("message") {
-            if let Some((t, m)) = crate::util::extract_upstream_error(&self.buf) {
-                self.write_responses_error_to_sink(
-                    crate::util::stream_error_http_status(&t),
-                    &t,
-                    &m,
-                );
+            if let Some(det) = crate::util::error_detail_from_map(&msg)
+                .or_else(|| crate::util::extract_upstream_error_detail(&self.buf))
+            {
+                let typ = {
+                    let t =
+                        crate::util::anthropic_error_type_for_detail(&det.raw_type, &det.code, "");
+                    if t.is_empty() {
+                        "api_error".to_string()
+                    } else {
+                        t
+                    }
+                };
+                let mut m = det.message.clone();
+                if m.trim().is_empty() {
+                    m = "upstream error".to_string();
+                }
+                let st = crate::util::http_status_for_inband_error(Some(&det), &typ, 0);
+                self.write_responses_error_to_sink(st, &typ, &m);
                 return;
             }
+            self.write_responses_error_to_sink(
+                502,
+                "api_error",
+                "upstream returned an invalid non-message response",
+            );
+            return;
         }
+        let strip_thinking_any = self.strip_thinking || self.conv.strip_thinking;
         let mut resp_obj = anthropic_to_responses_object_opt(
             &msg,
             &self.model,
             self.reg.as_ref(),
             self.triple.as_ref(),
-            self.strip_thinking,
+            strip_thinking_any,
         );
         resp_obj.insert("model".to_string(), Value::String(self.model.clone()));
         resp_obj.insert(
@@ -1576,8 +1967,10 @@ impl TranslatingWriter {
         if let Some(r) = &self.conv.reasoning {
             resp_obj.insert("reasoning".to_string(), Value::Object(r.clone()));
         }
-        if let Some(v) = self.echo_max_output_tokens {
-            resp_obj.insert("max_output_tokens".to_string(), Value::from(v));
+        if !is_incomplete_max_output_tokens_map(&resp_obj) {
+            if let Some(v) = self.echo_max_output_tokens {
+                resp_obj.insert("max_output_tokens".to_string(), Value::from(v));
+            }
         }
         if !self.client_stream {
             let orig = to_go_vec(&Value::Object(resp_obj.clone()), true);
@@ -1610,11 +2003,18 @@ impl TranslatingWriter {
         }
         let ev_created = self.conv.event(
             "response.created",
-            json!({"type": "response.created", "response": Value::Object(created)})
+            json!({"type": "response.created", "response": Value::Object(created.clone())})
                 .as_object()
                 .unwrap(),
         );
         self.emit_client_str(&ev_created);
+        let ev_in_progress = self.conv.event(
+            "response.in_progress",
+            json!({"type": "response.in_progress", "response": Value::Object(created)})
+                .as_object()
+                .unwrap(),
+        );
+        self.emit_client_str(&ev_in_progress);
         let out_items = resp_obj
             .get("output")
             .and_then(|v| v.as_array())
@@ -1622,10 +2022,9 @@ impl TranslatingWriter {
             .unwrap_or_default();
         for (i, it) in out_items.iter().enumerate() {
             let item = it.as_object().cloned().unwrap_or_default();
-            let added = self.conv.output_item_added(i as i64, &item);
-            self.emit_client_str(&added);
-            let done = self.conv.output_item_done(i as i64, &item);
-            self.emit_client_str(&done);
+            for ev in self.conv.completed_item_events(i as i64, &item) {
+                self.emit_client_str(&ev);
+            }
         }
         let ev_completed = {
             let final_status = resp_obj
@@ -1633,10 +2032,10 @@ impl TranslatingWriter {
                 .and_then(|s| s.as_str())
                 .unwrap_or("completed")
                 .to_string();
-            let event_name = if final_status == "incomplete" {
-                "response.incomplete"
-            } else {
-                "response.completed"
+            let event_name = match final_status.as_str() {
+                "incomplete" => "response.incomplete",
+                "completed" => "response.completed",
+                _ => "response.failed",
             };
             self.conv.event(
                 event_name,

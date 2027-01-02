@@ -27,9 +27,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::forward::{
     compute_backoff_ns, compute_backoff_ra, copy_headers, duration_from_signed_ns, first_line,
-    head_has_error, keepalive_headers, peek_head_cancellable, read_line_cancellable,
-    should_retry_with, sleep_with_ping, sse_ping_bytes, unix_nanos_now, ForwardOpts,
-    ForwardProcessor, StreamLineReader,
+    head_has_error, keepalive_headers, peek_error_head_cancellable, peek_head_cancellable,
+    read_line_cancellable, should_retry_with, sleep_with_ping, sse_ping_bytes, unix_nanos_now,
+    ForwardOpts, ForwardProcessor, StreamLineReader,
 };
 use crate::main_state::{AppState, MAX_BODY};
 use crate::request::{
@@ -41,11 +41,11 @@ use crate::request::{
     is_compaction_request, is_deepseek_harness_ua, is_legacy_title_refresh_request,
     is_standalone_search_request, is_title_refresh_request, lift_anthropic_max_tokens_target,
     log_request_detail, maybe_rewrite_classifier, next_anthropic_max_tokens_fallback,
-    next_responses_reasoning_fallback, replace_model_value, responses_api_path,
-    responses_reasoning_effort_word, responses_reasoning_label, restore_reasoning_in_json_object,
-    restore_reasoning_in_sse_line, restore_title_tools, rewrite_search_thinking,
-    search_marker_query, strip_responses_max_output_tokens, summary_level_config,
-    top_max_output_tokens_value, top_max_tokens_value, top_reasoning_value, wire_effort,
+    next_responses_reasoning_fallback, responses_api_path, responses_reasoning_effort_word,
+    responses_reasoning_label, restore_reasoning_in_json_object, restore_reasoning_in_sse_line,
+    restore_title_tools, rewrite_search_thinking, search_marker_query,
+    strip_responses_max_output_tokens, summary_level_config, top_max_output_tokens_value,
+    top_max_tokens_value, top_reasoning_value, wire_effort,
 };
 use crate::search_guard::SEARCH_GUARD_FIXED_TEXT;
 use p429_translate::UNCAPPED_MAX_TOKENS_TARGET;
@@ -133,34 +133,31 @@ pub async fn proxy_entry(
 ) -> axum::response::Response {
     let remote_addr = p429_pipeline::peer_addr_from_extensions(req.extensions());
     let req_path = req.uri().path().to_string();
-    let is_model_api = req_path.starts_with("/v1/") && !req_path.contains("alpha/search");
-    let is_responses_api = req_path.contains("responses") && !req_path.contains("alpha/search");
+    let is_alpha = req_path.contains("alpha/search");
+    let is_responses_api = req_path.contains("responses") && !is_alpha;
     match ProxyRequest::from_axum(req, remote_addr, RequestMeta::default(), MAX_BODY).await {
         Ok(preq) => match (main_next_handler(&app))(preq).await {
             Ok(resp) => resp.into_axum(),
             Err(e) => {
                 app.recorder
                     .log_line(&format!("[error] proxy entry error: {e}"));
-                if is_model_api {
-                    native_api_json_error(
-                        502,
-                        is_responses_api,
-                        "api_error",
-                        "Internal server error",
-                    )
+                native_api_json_error(502, is_responses_api, "api_error", "Internal server error")
                     .into_axum()
-                } else {
-                    http_plain_error(502, &e.to_string()).into_axum()
-                }
             }
         },
         Err(e) => {
-            if is_model_api {
-                native_api_json_error(502, is_responses_api, "api_error", "Internal server error")
-                    .into_axum()
-            } else {
-                http_plain_error(502, &e.to_string()).into_axum()
+            if is_alpha {
+                return http_plain_error(400, "failed to read request body").into_axum();
             }
+            let es = e.to_string().to_ascii_lowercase();
+            let too_large =
+                es.contains("length limit") || es.contains("too large") || es.contains("413");
+            let (status, typ, msg) = if too_large {
+                (413, "request_too_large", "request body too large")
+            } else {
+                (400, "invalid_request_error", "failed to read request body")
+            };
+            native_api_json_error(status, is_responses_api, typ, msg).into_axum()
         }
     }
 }
@@ -204,6 +201,7 @@ struct DriverParams {
     down_body: Option<Vec<u8>>,
     convert_to_stream: bool,
     n2l_mode: N2LMode,
+    ctrl: Option<Arc<p429_pipeline::ResponseControl>>,
     downstream_tapped: bool,
     f: Arc<Flight>,
     finalizer: FlightFinalizer,
@@ -227,36 +225,154 @@ async fn send_native_json_error(
     gave_up: bool,
     head_sent: &mut bool,
 ) {
+    send_native_json_error_with_raw(tx, f, status, typ, msg, gave_up, head_sent, &[], &[]).await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_native_json_error_with_raw(
+    tx: &mpsc::Sender<DownMsg>,
+    f: &Flight,
+    status: u16,
+    typ: &str,
+    msg: &str,
+    gave_up: bool,
+    head_sent: &mut bool,
+    raw_err: &[u8],
+    extra_slugs: &[&str],
+) {
+    let (orig_model, target_model, upstream_model) = f.with_inner(|i| {
+        (
+            i.orig_model.clone(),
+            i.target_model.clone(),
+            i.upstream_model.clone(),
+        )
+    });
+    let det = if raw_err.is_empty() {
+        None
+    } else {
+        extract_error_detail_from(raw_err)
+    };
+    let norm_for_msg = match &det {
+        Some(d) => anthropic_type_for_detail(d, typ),
+        None => p429_translate::normalize_anthropic_error_type(typ, ""),
+    };
+    let eff_msg = if !msg.is_empty() {
+        msg
+    } else {
+        det.as_ref().map(|d| d.message.as_str()).unwrap_or("")
+    };
+    let eff_msg = if eff_msg.trim().is_empty() {
+        neutral_error_message(&norm_for_msg)
+    } else {
+        eff_msg
+    };
+    let mut slug_strings: Vec<String> = Vec::new();
+    for s in [target_model.as_str(), upstream_model.as_str()] {
+        if !s.is_empty() {
+            slug_strings.push(s.to_string());
+        }
+    }
+    slug_strings.extend(body_model_slugs(raw_err));
+    for s in extra_slugs {
+        if !s.is_empty() {
+            slug_strings.push((*s).to_string());
+        }
+    }
+    let all_slug_refs = dedup_slug_refs(&slug_strings, &orig_model);
+    let base_clean = crate::request::sanitize_error_model_message(
+        eff_msg,
+        &orig_model,
+        &target_model,
+        &upstream_model,
+    );
+    let extra_only: Vec<&str> = all_slug_refs
+        .into_iter()
+        .filter(|s| *s != target_model.as_str() && *s != upstream_model.as_str())
+        .collect();
+    let clean_msg = if extra_only.is_empty() {
+        base_clean
+    } else {
+        crate::request::replace_model_slugs_in_text(&base_clean, &extra_only, &orig_model)
+    };
+    let msg = clean_msg.as_str();
     let mut headers = HeaderMap::new();
     headers.insert(
         http::header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
     let body = if f.responses_raw() {
-        let norm = p429_translate::normalize_anthropic_error_type(typ, "");
-        let code = match norm.as_str() {
-            "rate_limit_error" => "rate_limit_exceeded",
-            "invalid_request_error"
-            | "authentication_error"
-            | "permission_error"
-            | "not_found_error"
-            | "request_too_large" => "invalid_request_error",
-            _ => "server_error",
-        };
-        let http_typ = match norm.as_str() {
-            "rate_limit_error" => "rate_limit_error",
-            "invalid_request_error"
-            | "authentication_error"
-            | "permission_error"
-            | "not_found_error"
-            | "request_too_large" => "invalid_request_error",
-            _ => "server_error",
+        let (code, http_typ, param_val) = if let Some(d) = &det {
+            let fallback_code = match norm_for_msg.as_str() {
+                "rate_limit_error" => "rate_limit_exceeded",
+                "invalid_request_error"
+                | "authentication_error"
+                | "permission_error"
+                | "not_found_error"
+                | "request_too_large" => "invalid_request_error",
+                _ => "server_error",
+            };
+            let code = if !d.code.is_empty() {
+                d.code.clone()
+            } else {
+                fallback_code.to_string()
+            };
+            let http_typ = if !d.raw_type.is_empty() && d.raw_type != "error" {
+                d.raw_type.clone()
+            } else if norm_for_msg == "rate_limit_error"
+                || matches!(
+                    d.code.as_str(),
+                    "rate_limit_exceeded" | "insufficient_quota" | "rate_limit_error"
+                )
+            {
+                "rate_limit_error".to_string()
+            } else {
+                match norm_for_msg.as_str() {
+                    "authentication_error" => "authentication_error",
+                    "permission_error" => "permission_error",
+                    "not_found_error" => "not_found_error",
+                    "invalid_request_error" | "request_too_large" => "invalid_request_error",
+                    _ => "server_error",
+                }
+                .to_string()
+            };
+            (
+                code,
+                http_typ,
+                d.param.clone().unwrap_or(serde_json::Value::Null),
+            )
+        } else {
+            let norm = p429_translate::normalize_anthropic_error_type(typ, "");
+            let code = match norm.as_str() {
+                "rate_limit_error" => "rate_limit_exceeded",
+                "invalid_request_error"
+                | "authentication_error"
+                | "permission_error"
+                | "not_found_error"
+                | "request_too_large" => "invalid_request_error",
+                _ => "server_error",
+            }
+            .to_string();
+            let http_typ = match norm.as_str() {
+                "rate_limit_error" => "rate_limit_error",
+                "invalid_request_error"
+                | "authentication_error"
+                | "permission_error"
+                | "not_found_error"
+                | "request_too_large" => "invalid_request_error",
+                _ => "server_error",
+            }
+            .to_string();
+            (code, http_typ, serde_json::Value::Null)
         };
         p429_jsonutil::to_go_json_vec(&serde_json::json!({
-            "error": {"code": code, "message": msg, "param": serde_json::Value::Null, "type": http_typ}
+            "error": {"code": code, "message": msg, "param": param_val, "type": http_typ}
         }))
     } else {
-        let norm = p429_translate::normalize_anthropic_error_type(typ, "");
+        let norm = if let Some(d) = &det {
+            anthropic_type_for_detail(d, typ)
+        } else {
+            p429_translate::normalize_anthropic_error_type(typ, "")
+        };
         p429_jsonutil::to_go_json_vec(&serde_json::json!({
             "type": "error",
             "error": {"type": norm, "message": msg},
@@ -276,6 +392,90 @@ async fn send_native_json_error(
     send_chunk(tx, &body).await;
 }
 
+fn trim_ascii_bytes(mut b: &[u8]) -> &[u8] {
+    while b.first().is_some_and(|c| c.is_ascii_whitespace()) {
+        b = &b[1..];
+    }
+    while b.last().is_some_and(|c| c.is_ascii_whitespace()) {
+        b = &b[..b.len() - 1];
+    }
+    b
+}
+
+/// Extracts upstream error detail preferring the last SSE `data:` frame that actually carries an
+/// error (so earlier `response.created`/`message_start` frames or prior attempt bytes never shadow
+/// the real terminal error), then falling back to parsing `raw` as a whole JSON body.
+fn extract_error_detail_from(raw: &[u8]) -> Option<p429_translate::UpstreamErrorDetail> {
+    if raw.is_empty() {
+        return None;
+    }
+    for line in raw.split(|&c| c == b'\n').rev() {
+        let t = trim_ascii_bytes(line);
+        if let Some(rest) = t.strip_prefix(b"data:") {
+            if let Some(d) = p429_translate::extract_upstream_error_detail(trim_ascii_bytes(rest)) {
+                return Some(d);
+            }
+        }
+    }
+    p429_translate::extract_upstream_error_detail(raw)
+}
+
+fn body_model_slugs(raw: &[u8]) -> Vec<String> {
+    fn push_obj_slugs(o: &serde_json::Map<String, serde_json::Value>, out: &mut Vec<String>) {
+        for v in [
+            o.get("model"),
+            o.get("response").and_then(|r| r.get("model")),
+            o.get("message").and_then(|m| m.get("model")),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(s) = v.as_str() {
+                if !s.is_empty() && !out.iter().any(|x| x == s) {
+                    out.push(s.to_string());
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    if let Ok(serde_json::Value::Object(o)) = serde_json::from_slice::<serde_json::Value>(raw) {
+        push_obj_slugs(&o, &mut out);
+    }
+    for line in raw.split(|&c| c == b'\n') {
+        let t = trim_ascii_bytes(line);
+        if let Some(rest) = t.strip_prefix(b"data:") {
+            if let Some(serde_json::Value::Object(o)) =
+                p429_jsonutil::parse_go_value(trim_ascii_bytes(rest))
+            {
+                push_obj_slugs(&o, &mut out);
+            }
+        }
+    }
+    out
+}
+
+fn dedup_slug_refs<'a>(slugs: &'a [String], orig_model: &str) -> Vec<&'a str> {
+    let mut out: Vec<&'a str> = Vec::new();
+    for s in slugs {
+        let t = s.trim();
+        if t.is_empty() || t == orig_model {
+            continue;
+        }
+        if !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+fn anthropic_type_for_detail(
+    d: &p429_translate::UpstreamErrorDetail,
+    fallback_typ: &str,
+) -> String {
+    p429_translate::anthropic_error_type_for_detail(&d.raw_type, &d.code, fallback_typ)
+}
+
 fn write_anthropic_json_error_response(status: u16, typ: &str, msg: &str) -> ProxyResponse {
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -288,28 +488,6 @@ fn write_anthropic_json_error_response(status: u16, typ: &str, msg: &str) -> Pro
         "error": {"type": norm, "message": msg},
     }));
     ProxyResponse::from_parts(status, headers, body)
-}
-
-/// Maps an in-band SSE `error` event's `type` to the HTTP status a native provider would have used
-/// had it sent the same error as an HTTP status instead of an HTTP 200 SSE event.
-fn status_for_stream_error_type(typ: &str, fallback_status: u16) -> u16 {
-    let norm = p429_translate::normalize_anthropic_error_type(typ, "");
-    match norm.as_str() {
-        "rate_limit_error" => 429,
-        "overloaded_error" => 503,
-        "invalid_request_error" => 400,
-        "authentication_error" => 401,
-        "permission_error" => 403,
-        "not_found_error" => 404,
-        "request_too_large" => 413,
-        _ => {
-            if fallback_status != 200 {
-                fallback_status
-            } else {
-                502
-            }
-        }
-    }
 }
 
 fn native_api_json_error(status: u16, responses_raw: bool, typ: &str, msg: &str) -> ProxyResponse {
@@ -333,6 +511,10 @@ fn neutral_error_message(typ: &str) -> &'static str {
 
 fn default_anthropic_error_type_for_status(status: u16) -> &'static str {
     match status {
+        401 => "authentication_error",
+        403 => "permission_error",
+        404 => "not_found_error",
+        413 => "request_too_large",
         429 => "rate_limit_error",
         400..=499 => "invalid_request_error",
         _ => "overloaded_error",
@@ -347,20 +529,56 @@ fn write_typed_sse_error(
     status_override: Option<u16>,
 ) -> Vec<u8> {
     let fallback_typ = default_anthropic_error_type_for_status(fallback_status);
-    let (typ, msg) = p429_translate::extract_upstream_error(head).unwrap_or_else(|| {
+    let det = extract_error_detail_from(head);
+    let (err_type_for_helper, det_code, raw_msg) = if let Some(d) = &det {
+        let ant_typ = anthropic_type_for_detail(d, fallback_typ);
+        let msg = if !d.message.is_empty() {
+            d.message.clone()
+        } else {
+            p429_translate::extract_upstream_error(head)
+                .map(|(_, m)| m)
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| neutral_error_message(&ant_typ).to_string())
+        };
+        let err_type = if !d.raw_type.is_empty() && d.raw_type != "error" && f.responses_raw() {
+            d.raw_type.clone()
+        } else {
+            ant_typ
+        };
+        (err_type, d.code.as_str(), msg)
+    } else {
+        let (typ, msg) = p429_translate::extract_upstream_error(head).unwrap_or_else(|| {
+            (
+                fallback_typ.to_string(),
+                neutral_error_message(fallback_typ).to_string(),
+            )
+        });
+        (typ, "", msg)
+    };
+    let msg = if raw_msg.trim().is_empty() {
+        neutral_error_message(&err_type_for_helper).to_string()
+    } else {
+        raw_msg
+    };
+    let (orig_model, target_model, upstream_model) = f.with_inner(|i| {
         (
-            fallback_typ.to_string(),
-            neutral_error_message(fallback_typ).to_string(),
+            i.orig_model.clone(),
+            i.target_model.clone(),
+            i.upstream_model.clone(),
         )
     });
-    let msg = if msg.trim().is_empty() {
-        neutral_error_message(&typ).to_string()
-    } else {
-        msg
-    };
-    let orig_model = f.with_inner(|i| i.orig_model.clone());
-    let data =
-        crate::forward::sse_error_body_with_type_for(&typ, &msg, f.responses_raw(), &orig_model);
+    let head_model = crate::request::extract_model(head);
+    let mut slug_strings: Vec<String> = vec![target_model, upstream_model, head_model];
+    slug_strings.extend(body_model_slugs(head));
+    let slug_refs = dedup_slug_refs(&slug_strings, &orig_model);
+    let clean_msg = crate::request::replace_model_slugs_in_text(&msg, &slug_refs, &orig_model);
+    let data = crate::forward::sse_error_body_with_code_for(
+        &err_type_for_helper,
+        det_code,
+        &clean_msg,
+        f.responses_raw(),
+        &orig_model,
+    );
     f.append_content(&data);
     f.append_content_down(&data);
     if gave_up {
@@ -473,6 +691,31 @@ impl MaxOutputEchoBuf {
     }
 }
 
+fn apply_nonstream_json_echo(
+    rebuilt: &[u8],
+    f: &Flight,
+    _status: u16,
+    echo_max_out: Option<i64>,
+    reasoning_restore: &Option<Option<Vec<u8>>>,
+) -> Vec<u8> {
+    if f.responses_raw() {
+        let buf = MaxOutputEchoBuf::new(echo_max_out, reasoning_restore.clone(), false)
+            .unwrap_or_else(|| MaxOutputEchoBuf {
+                max_out: 0,
+                reasoning_restore: None,
+                sse: false,
+                pending: Vec::new(),
+                json_buf: Vec::new(),
+            });
+        buf.apply_json_bytes(rebuilt)
+    } else {
+        match echo_max_out {
+            Some(mot) => echo_max_output_tokens_in_json_object(rebuilt, mot),
+            None => rebuilt.to_vec(),
+        }
+    }
+}
+
 fn sse_frame(name: &str, payload: &serde_json::Value) -> Vec<u8> {
     let data = p429_jsonutil::to_go_json_vec(payload);
     let mut out = Vec::with_capacity(name.len() + data.len() + 16);
@@ -507,89 +750,269 @@ fn non_sse_json_to_native_sse(
         if let Some(restore) = reasoning_restore {
             patched = restore_reasoning_in_json_object(&patched, restore);
         }
-        let parsed: Value = serde_json::from_slice::<Value>(&patched)
+        let parsed_obj = serde_json::from_slice::<Value>(&patched)
             .ok()
-            .filter(|v| v.is_object())
-            .unwrap_or_else(|| {
-                let txt = String::from_utf8_lossy(raw).into_owned();
-                json!({
-                    "object": "response",
-                    "status": "completed",
-                    "output": [{"type": "message", "role": "assistant",
-                        "content": [{"type": "output_text", "text": txt, "annotations": []}]}],
-                })
-            });
-        let mut resp: Map<String, Value> = parsed.as_object().cloned().unwrap_or_default();
+            .and_then(|v| v.as_object().cloned());
+        let is_err_body = match parsed_obj.as_ref() {
+            None => true,
+            Some(m) => {
+                let ty = m.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let status_str = m.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                let has_error = m.get("error").is_some_and(|e| !e.is_null());
+                let has_output_items = m
+                    .get("output")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|a| !a.is_empty());
+                // An error-carrying body without normal output must never become a completed
+                // response; real terminal response objects keep their verbatim status/output.
+                ty == "error"
+                    || (has_error
+                        && !has_output_items
+                        && !matches!(status_str, "failed" | "incomplete" | "cancelled"))
+                    || (status_str.is_empty() && m.get("output").is_none())
+            }
+        };
+        if is_err_body {
+            let det = extract_error_detail_from(raw);
+            let (fb_typ, fb_msg) =
+                p429_translate::extract_upstream_error(raw).unwrap_or_else(|| {
+                    (
+                        "api_error".to_string(),
+                        "upstream returned an invalid response body".to_string(),
+                    )
+                });
+            let typ_norm = match &det {
+                Some(d) => anthropic_type_for_detail(d, &fb_typ),
+                None => p429_translate::normalize_anthropic_error_type(&fb_typ, ""),
+            };
+            let raw_msg = det
+                .as_ref()
+                .filter(|d| !d.message.is_empty())
+                .map(|d| d.message.as_str())
+                .unwrap_or(fb_msg.as_str());
+            let raw_msg = if raw_msg.trim().is_empty() {
+                neutral_error_message(&typ_norm)
+            } else {
+                raw_msg
+            };
+            let um = f.with_inner(|i| i.upstream_model.clone());
+            let mut slug_strings: Vec<String> = vec![
+                target_model.to_string(),
+                um,
+                crate::request::extract_model(raw),
+            ];
+            slug_strings.extend(body_model_slugs(raw));
+            let slug_refs = dedup_slug_refs(&slug_strings, orig_model);
+            let clean_msg =
+                crate::request::replace_model_slugs_in_text(raw_msg, &slug_refs, orig_model);
+            let det_code = det.as_ref().map(|d| d.code.as_str()).unwrap_or("");
+            let err_type = det
+                .as_ref()
+                .filter(|d| !d.raw_type.is_empty() && d.raw_type != "error")
+                .map(|d| d.raw_type.as_str())
+                .unwrap_or(typ_norm.as_str());
+            return crate::forward::sse_error_body_with_code_for(
+                err_type, det_code, &clean_msg, true, orig_model,
+            );
+        }
+        let mut resp: Map<String, Value> = parsed_obj.unwrap_or_default();
         if model_rewrite {
             resp.insert("model".into(), Value::String(orig_model.to_string()));
         }
-        let final_status = resp
+        let raw_id = resp.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let clean_id = if raw_id.is_empty() {
+            p429_translate::clean_openai_hex_id("resp_", &String::from_utf8_lossy(raw))
+        } else {
+            p429_translate::clean_response_id(raw_id, None)
+        };
+        resp.insert("id".into(), Value::String(clean_id));
+        if resp.get("created_at").and_then(|v| v.as_i64()).unwrap_or(0) <= 0 {
+            resp.insert(
+                "created_at".into(),
+                Value::from(chrono::Utc::now().timestamp()),
+            );
+        }
+        let raw_status = resp
             .get("status")
             .and_then(|s| s.as_str())
-            .unwrap_or("completed")
+            .unwrap_or("")
             .to_string();
+        let final_status = if raw_status.is_empty() {
+            resp.insert("status".into(), Value::String("completed".into()));
+            "completed".to_string()
+        } else {
+            raw_status
+        };
+        if let Some(Value::Object(err_map)) = resp.get_mut("error") {
+            let em_owned = match err_map.get("message").and_then(|m| m.as_str()) {
+                Some(em) if !em.is_empty() => em.to_string(),
+                _ => String::new(),
+            };
+            if !em_owned.is_empty() {
+                let um = f.with_inner(|i| i.upstream_model.clone());
+                let mut slug_strings: Vec<String> = vec![
+                    target_model.to_string(),
+                    um,
+                    crate::request::extract_model(raw),
+                ];
+                slug_strings.extend(body_model_slugs(raw));
+                let slug_refs = dedup_slug_refs(&slug_strings, orig_model);
+                let clean =
+                    crate::request::replace_model_slugs_in_text(&em_owned, &slug_refs, orig_model);
+                err_map.insert("message".to_string(), Value::String(clean));
+            }
+        }
+        if let Some(Value::Array(items)) = resp.get("output").cloned() {
+            let filtered: Vec<Value> = items
+                .into_iter()
+                .map(|mut item| {
+                    if let Some(obj) = item.as_object_mut() {
+                        match obj.get("type").and_then(|t| t.as_str()) {
+                            Some("message") => {
+                                if let Some(Value::Array(parts)) = obj.get("content") {
+                                    let kept: Vec<Value> = parts
+                                        .iter()
+                                        .filter(|p| {
+                                            p.get("type").and_then(|t| t.as_str())
+                                                == Some("output_text")
+                                        })
+                                        .cloned()
+                                        .collect();
+                                    obj.insert("content".to_string(), Value::Array(kept));
+                                }
+                            }
+                            Some("reasoning") => {
+                                if let Some(Value::Array(parts)) = obj.get("summary") {
+                                    let kept: Vec<Value> = parts
+                                        .iter()
+                                        .filter(|p| {
+                                            p.get("type").and_then(|t| t.as_str())
+                                                == Some("summary_text")
+                                        })
+                                        .cloned()
+                                        .collect();
+                                    obj.insert("summary".to_string(), Value::Array(kept));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    item
+                })
+                .collect();
+            resp.insert("output".to_string(), Value::Array(filtered));
+        }
         let mut created_resp = resp.clone();
+        if let Some(mot) = echo_max_out.filter(|v| *v > 0) {
+            created_resp.insert("max_output_tokens".into(), Value::from(mot));
+        }
         created_resp.insert("status".into(), Value::String("in_progress".into()));
         created_resp.remove("error");
         created_resp.remove("incomplete_details");
-        if !created_resp.contains_key("id") {
-            created_resp.insert(
-                "id".into(),
-                Value::String(format!("resp_{}", unix_nanos_now() as u64)),
-            );
-        }
+        created_resp.remove("usage");
         created_resp
             .entry("object".to_string())
             .or_insert(json!("response"));
         created_resp.insert("output".to_string(), json!([]));
-        out.extend_from_slice(&sse_frame(
-            "response.created",
-            &json!({"type": "response.created", "response": created_resp}),
-        ));
+        let in_progress_resp = created_resp.clone();
+
+        let conv_model = if !orig_model.is_empty() {
+            orig_model.to_string()
+        } else {
+            resp.get("model")
+                .and_then(|m| m.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let mut conv = p429_translate::AnthToRespStream::new(None, &conv_model, None);
+        conv.seq = 0;
+        let created_ev =
+            json!({"type": "response.created", "response": Value::Object(created_resp)});
+        out.extend_from_slice(
+            conv.event("response.created", created_ev.as_object().unwrap())
+                .as_bytes(),
+        );
+        let in_prog_ev =
+            json!({"type": "response.in_progress", "response": Value::Object(in_progress_resp)});
+        out.extend_from_slice(
+            conv.event("response.in_progress", in_prog_ev.as_object().unwrap())
+                .as_bytes(),
+        );
         if let Some(items) = resp.get("output").and_then(|v| v.as_array()) {
             for (idx, item) in items.iter().enumerate() {
-                let mut added_item = item.clone();
-                if let Some(m) = added_item.as_object_mut() {
-                    m.insert("status".into(), Value::String("in_progress".into()));
+                if let Some(item_obj) = item.as_object() {
+                    for ev_str in conv.completed_item_events(idx as i64, item_obj) {
+                        out.extend_from_slice(ev_str.as_bytes());
+                    }
                 }
-                out.extend_from_slice(&sse_frame(
-                    "response.output_item.added",
-                    &json!({"type": "response.output_item.added", "output_index": idx, "item": added_item}),
-                ));
-                out.extend_from_slice(&sse_frame(
-                    "response.output_item.done",
-                    &json!({"type": "response.output_item.done", "output_index": idx, "item": item}),
-                ));
             }
         }
-        let (term, term_type) = match final_status.as_str() {
-            "incomplete" => ("response.incomplete", "response.incomplete"),
-            "failed" => ("response.failed", "response.failed"),
-            _ => ("response.completed", "response.completed"),
+        let term = match final_status.as_str() {
+            "completed" => "response.completed",
+            "incomplete" => "response.incomplete",
+            _ => "response.failed",
         };
-        out.extend_from_slice(&sse_frame(
-            term,
-            &json!({"type": term_type, "response": Value::Object(resp)}),
-        ));
+        let term_ev = json!({"type": term, "response": Value::Object(resp)});
+        out.extend_from_slice(conv.event(term, term_ev.as_object().unwrap()).as_bytes());
         return out;
     }
 
-    let msg: Map<String, Value> = serde_json::from_slice::<Value>(raw)
+    let ant_obj = serde_json::from_slice::<Value>(raw)
         .ok()
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_else(|| {
-            json!({
-                "type": "message",
-                "role": "assistant",
-                "model": orig_model,
-                "content": [{"type": "text", "text": String::from_utf8_lossy(raw).into_owned()}],
-                "stop_reason": "end_turn",
-                "usage": {"input_tokens": 0, "output_tokens": 0},
+        .and_then(|v| v.as_object().cloned());
+    let ant_is_err = ant_obj.as_ref().is_none_or(|m| {
+        m.get("type").and_then(|v| v.as_str()) == Some("error")
+            || (m.get("error").is_some_and(|e| !e.is_null()) && m.get("content").is_none())
+            || !m.get("content").is_some_and(|c| c.is_array())
+            || !m
+                .get("stop_reason")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.is_empty())
+            || !m.get("usage").is_some_and(|u| {
+                u.as_object().is_some_and(|obj| {
+                    obj.get("input_tokens").is_some_and(|t| t.is_number())
+                        && obj.get("output_tokens").is_some_and(|t| t.is_number())
+                })
             })
-            .as_object()
-            .cloned()
-            .unwrap_or_default()
+    });
+    if ant_is_err {
+        let det = extract_error_detail_from(raw);
+        let (fb_typ, fb_msg) = p429_translate::extract_upstream_error(raw).unwrap_or_else(|| {
+            (
+                "api_error".to_string(),
+                "upstream returned an invalid response body".to_string(),
+            )
         });
+        let typ_norm = match &det {
+            Some(d) => anthropic_type_for_detail(d, &fb_typ),
+            None => p429_translate::normalize_anthropic_error_type(&fb_typ, ""),
+        };
+        let raw_msg = det
+            .as_ref()
+            .filter(|d| !d.message.is_empty())
+            .map(|d| d.message.as_str())
+            .unwrap_or(fb_msg.as_str());
+        let raw_msg = if raw_msg.trim().is_empty() {
+            neutral_error_message(&typ_norm)
+        } else {
+            raw_msg
+        };
+        let um = f.with_inner(|i| i.upstream_model.clone());
+        let mut slug_strings: Vec<String> = vec![
+            target_model.to_string(),
+            um,
+            crate::request::extract_model(raw),
+        ];
+        slug_strings.extend(body_model_slugs(raw));
+        let slug_refs = dedup_slug_refs(&slug_strings, orig_model);
+        let clean_msg =
+            crate::request::replace_model_slugs_in_text(raw_msg, &slug_refs, orig_model);
+        let det_code = det.as_ref().map(|d| d.code.as_str()).unwrap_or("");
+        return crate::forward::sse_error_body_with_code_for(
+            &typ_norm, det_code, &clean_msg, false, orig_model,
+        );
+    }
+    let msg: Map<String, Value> = ant_obj.unwrap_or_default();
     let usage = msg
         .get("usage")
         .cloned()
@@ -604,19 +1027,23 @@ fn non_sse_json_to_native_sse(
     let stop_reason = msg.get("stop_reason").cloned().unwrap_or(json!("end_turn"));
     let stop_sequence = msg.get("stop_sequence").cloned().unwrap_or(Value::Null);
 
+    let mut start_usage: Map<String, Value> = msg
+        .get("usage")
+        .and_then(|u| u.as_object())
+        .cloned()
+        .unwrap_or_default();
+    start_usage.insert(
+        "input_tokens".into(),
+        usage.get("input_tokens").cloned().unwrap_or(json!(0)),
+    );
+    start_usage.insert("output_tokens".into(), json!(0));
     let mut start_msg = msg.clone();
     start_msg.insert("type".into(), Value::String("message".into()));
     start_msg.insert("role".into(), Value::String("assistant".into()));
     start_msg.insert("content".into(), Value::Array(Vec::new()));
     start_msg.insert("stop_reason".into(), Value::Null);
     start_msg.insert("stop_sequence".into(), Value::Null);
-    start_msg.insert(
-        "usage".into(),
-        json!({
-            "input_tokens": usage.get("input_tokens").cloned().unwrap_or(json!(0)),
-            "output_tokens": 0,
-        }),
-    );
+    start_msg.insert("usage".into(), Value::Object(start_usage));
     if model_rewrite && !orig_model.is_empty() {
         start_msg.insert("model".into(), Value::String(orig_model.to_string()));
     }
@@ -727,7 +1154,14 @@ fn non_sse_json_to_native_sse(
         ));
         next_idx += 1;
     }
-    if next_idx == 0 {
+    let stripped_thinking_any = strip_thinking
+        && orig_blocks.iter().any(|b| {
+            matches!(
+                b.get("type").and_then(|t| t.as_str()),
+                Some("thinking") | Some("redacted_thinking")
+            )
+        });
+    if next_idx == 0 && stripped_thinking_any {
         out.extend_from_slice(&sse_frame(
             "content_block_start",
             &json!({
@@ -776,17 +1210,147 @@ async fn run_forward_streaming(
     head_sent_flag: &mut bool,
     echo_max_out: Option<i64>,
     reasoning_restore: Option<Option<Vec<u8>>>,
+    client_stream_requested: bool,
 ) -> i64 {
+    let sse_ct = upstream_headers
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .contains("text/event-stream");
+    if !client_stream_requested && !downstream_tapped && sse_ct {
+        // Non-stream clients must never receive text/event-stream or SSE frames, including
+        // Case A / deterministic 4xx / Case B non-200 SSE early-return error responses.
+        let content_before = f.snapshot_content().len();
+        let (ok, out_tokens, rebuilt, inband_err) = if f.responses_raw() {
+            crate::forward::collect_responses_stream_to_json_with_cancel(
+                &mut reader,
+                head,
+                f,
+                stats,
+                status,
+                up_cancel,
+            )
+            .await
+        } else {
+            crate::forward::collect_stream_to_json_with_cancel(
+                &mut reader,
+                head,
+                f,
+                stats,
+                status,
+                up_cancel,
+            )
+            .await
+        };
+        drop(reader);
+        if ok {
+            // Collector recorded upstream bytes/content_down and set delivered.
+            let body =
+                apply_nonstream_json_echo(&rebuilt, f, status, echo_max_out, &reasoning_restore);
+            let mut h = HeaderMap::new();
+            h.insert(
+                http::header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+            if !*head_sent_flag {
+                let _ = tx.send(DownMsg::Head(status, h)).await;
+                *head_sent_flag = true;
+            }
+            send_chunk(tx, &body).await;
+            return out_tokens;
+        }
+        let full_up = f.snapshot_content();
+        let attempt_raw = &full_up[content_before.min(full_up.len())..];
+        let det = extract_error_detail_from(attempt_raw);
+        if let Some((typ, msg)) = inband_err {
+            let fallback_status = if status != 200 { status } else { 502 };
+            let norm = match &det {
+                Some(d) => anthropic_type_for_detail(d, &typ),
+                None if typ.is_empty() => {
+                    default_anthropic_error_type_for_status(fallback_status).to_string()
+                }
+                None => p429_translate::normalize_anthropic_error_type(&typ, ""),
+            };
+            let err_status =
+                p429_translate::http_status_for_inband_error(det.as_ref(), &norm, status);
+            let mut use_msg = msg.as_str();
+            if let Some(d) = &det {
+                if !d.message.is_empty() {
+                    use_msg = d.message.as_str();
+                }
+            }
+            if use_msg.trim().is_empty() {
+                use_msg = neutral_error_message(&norm);
+            }
+            send_native_json_error_with_raw(
+                tx,
+                f,
+                err_status,
+                &norm,
+                use_msg,
+                true,
+                head_sent_flag,
+                attempt_raw,
+                &[],
+            )
+            .await;
+            return out_tokens;
+        }
+        if let Some(d) = &det {
+            let norm = anthropic_type_for_detail(d, "");
+            let err_status =
+                p429_translate::http_status_for_inband_error(det.as_ref(), &norm, status);
+            let use_msg = if d.message.is_empty() {
+                neutral_error_message(&norm)
+            } else {
+                d.message.as_str()
+            };
+            send_native_json_error_with_raw(
+                tx,
+                f,
+                err_status,
+                &norm,
+                use_msg,
+                true,
+                head_sent_flag,
+                attempt_raw,
+                &[],
+            )
+            .await;
+            return out_tokens;
+        }
+        // Pure EOF incomplete stream without an error frame on a non-stream client:
+        // keep real non-200 `status` if non-200; otherwise 502 JSON. Never SSE or 200.
+        let err_status = if status != 200 { status } else { 502 };
+        let fallback_typ = if status != 200 {
+            default_anthropic_error_type_for_status(status)
+        } else {
+            "api_error"
+        };
+        let fallback_msg = p429_translate::extract_upstream_error(attempt_raw)
+            .map(|(_, m)| m)
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| neutral_error_message(fallback_typ).to_string());
+        send_native_json_error_with_raw(
+            tx,
+            f,
+            err_status,
+            fallback_typ,
+            &fallback_msg,
+            true,
+            head_sent_flag,
+            attempt_raw,
+            &[],
+        )
+        .await;
+        return out_tokens;
+    }
     let opts = ForwardOpts {
         headers_sent,
         downstream_tapped,
         request_cancelled: false,
     };
-    let sse_ct = upstream_headers
-        .get(http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .starts_with("text/event-stream");
     let mut echo_buf = if status == 200 {
         MaxOutputEchoBuf::new(echo_max_out, reasoning_restore, sse_ct)
     } else {
@@ -933,6 +1497,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
         down_body,
         convert_to_stream,
         n2l_mode,
+        ctrl,
         downstream_tapped,
         f,
         finalizer: _,
@@ -943,6 +1508,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
     let mut body = body.clone();
     let mut down_body = down_body.clone();
     let mut n2l_mode = *n2l_mode;
+    let ctrl = ctrl.clone();
     let upstream = upstream.clone();
     let auth_token = auth_token.clone();
     let path = path.clone();
@@ -1179,6 +1745,14 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
 
         let status = up_resp.status;
         let mut up_headers = up_resp.headers.clone();
+        let fast_keys: Vec<http::header::HeaderName> = up_headers
+            .keys()
+            .filter(|k| k.as_str().starts_with("anthropic-fast-"))
+            .cloned()
+            .collect();
+        for k in fast_keys {
+            up_headers.remove(&k);
+        }
         app.recorder.log_line(&format!(
             "[attempt {}] upstream response status: {status}",
             attempt + 1
@@ -1209,7 +1783,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             ));
             if keepalive_sent {
                 let mut r = StreamLineReader::new(up_resp.body);
-                let h = peek_head_cancellable(&mut r, 8192, up_cancel).await;
+                let h = peek_error_head_cancellable(&mut r, 65536, up_cancel).await;
                 drop(r);
                 let data = write_typed_sse_error(f, &h, status, true, None);
                 send_chunk(tx, &data).await;
@@ -1229,6 +1803,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     head_sent,
                     None,
                     None,
+                    client_stream_requested,
                 )
                 .await;
             }
@@ -1245,6 +1820,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                 .get(http::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("")
+                .to_ascii_lowercase()
                 .contains("text/event-stream");
             if ct_is_sse && (!client_stream_requested || n2l_mode != N2LMode::None) {
                 // Non-stream clients and thinking-off fallback candidates peek past leading
@@ -1390,6 +1966,9 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     f.set_think(&tm);
                     f.set_think_rewrite("", "");
                     f.strip_thinking.store(false, Ordering::SeqCst);
+                    if let Some(c) = ctrl.as_ref() {
+                        c.set_strip_thinking(false);
+                    }
                     drop(reader);
                     continue;
                 }
@@ -1401,8 +1980,12 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     f.id
                 ));
                 if keepalive_sent {
+                    let mut h = head.clone();
+                    h.extend_from_slice(
+                        &peek_error_head_cancellable(&mut reader, 65536, up_cancel).await,
+                    );
                     drop(reader);
-                    let data = write_typed_sse_error(f, &head, status, false, Some(status));
+                    let data = write_typed_sse_error(f, &h, status, false, Some(status));
                     send_chunk(tx, &data).await;
                 } else {
                     let _ = run_forward_streaming(
@@ -1419,6 +2002,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                         head_sent,
                         None,
                         None,
+                        client_stream_requested,
                     )
                     .await;
                 }
@@ -1452,9 +2036,11 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             );
             if keepalive_sent {
                 drop(reader);
-                let data = write_typed_sse_error(f, &head, 503, true, None);
+                let fb_status = if status != 200 { status } else { 503 };
+                let data = write_typed_sse_error(f, &head, fb_status, true, None);
                 send_chunk(tx, &data).await;
             } else if status == 200 && !client_stream_requested {
+                let det = extract_error_detail_from(&head);
                 let (typ, msg) =
                     p429_translate::extract_upstream_error(&head).unwrap_or_else(|| {
                         (
@@ -1462,9 +2048,30 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                             neutral_error_message("overloaded_error").to_string(),
                         )
                     });
+                let norm_typ = match &det {
+                    Some(d) => anthropic_type_for_detail(d, &typ),
+                    None => p429_translate::normalize_anthropic_error_type(&typ, ""),
+                };
+                let use_msg = match &det {
+                    Some(d) if !d.message.is_empty() => d.message.as_str(),
+                    _ if !msg.trim().is_empty() => msg.as_str(),
+                    _ => neutral_error_message(&norm_typ),
+                };
+                let err_http_status =
+                    p429_translate::http_status_for_inband_error(det.as_ref(), &norm_typ, status);
                 drop(reader);
-                let err_http_status = status_for_stream_error_type(&typ, 502);
-                send_native_json_error(tx, f, err_http_status, &typ, &msg, true, head_sent).await;
+                send_native_json_error_with_raw(
+                    tx,
+                    f,
+                    err_http_status,
+                    &norm_typ,
+                    use_msg,
+                    true,
+                    head_sent,
+                    &head,
+                    &[],
+                )
+                .await;
             } else {
                 let _ = run_forward_streaming(
                     reader,
@@ -1480,6 +2087,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     head_sent,
                     None,
                     None,
+                    client_stream_requested,
                 )
                 .await;
             }
@@ -1503,7 +2111,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             attempt + 1
         ));
 
-        if *fast_route_hit {
+        if *fast_route_hit && status == 200 {
             let now_rfc = chrono::Local::now()
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
                 .to_string();
@@ -1533,21 +2141,22 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             .get(http::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
+            .to_ascii_lowercase()
             .contains("text/event-stream");
 
         // A native non-streaming client must never receive `200 text/event-stream` or SSE `data:`
-        // frames, even when `convertAlltoStream` is off and an upstream gateway ignores `stream:false`.
-        // Scope to native non-guard/non-tap lanes: translated lanes already convert SSE to non-stream
-        // JSON inside `tw` (preserving guard callbacks and flight recording), and guard-armed streams
-        // use ForwardProcessor/SearchGuardWriter for early-cut and archive bookkeeping.
+        // frames, even when `convertAlltoStream` is off, an upstream gateway ignores `stream:false`,
+        // or the empty-search guard is armed (the collector handles guard early-abort and replacement
+        // into non-stream JSON, and otherwise rebuilds complete non-stream JSON). Native Responses
+        // passthrough (`responses-raw`) `stream:false` clients likewise use the Responses collector.
+        // Translated lanes convert inside `tw` and tapped lanes rely on their downstream tap bookkeeping.
         if (convert_to_stream
-            || (!client_stream_requested
-                && f.translated().is_empty()
-                && !downstream_tapped
-                && !f.with_inner(|i| i.search_guard_armed)))
+            || (!client_stream_requested && f.translated().is_empty() && !downstream_tapped)
+            || (!client_stream_requested && f.responses_raw() && !downstream_tapped))
             && is_sse_ct
         {
-            let (ok, out, rebuilt) = if f.responses_raw() {
+            let content_before = f.snapshot_content().len();
+            let (ok, out, rebuilt, inband_err) = if f.responses_raw() {
                 crate::forward::collect_responses_stream_to_json_with_cancel(
                     &mut reader,
                     &head,
@@ -1570,33 +2179,20 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             };
             drop(reader);
             if ok {
-                let rebuilt = if f.responses_raw() {
-                    let buf = MaxOutputEchoBuf::new(
-                        *responses_echo_max_output_tokens,
-                        reasoning_restore_for_status(status, &body),
-                        false,
-                    )
-                    .unwrap_or_else(|| MaxOutputEchoBuf {
-                        max_out: 0,
-                        reasoning_restore: None,
-                        sse: false,
-                        pending: Vec::new(),
-                        json_buf: Vec::new(),
-                    });
-                    buf.apply_json_bytes(&rebuilt)
-                } else {
-                    match responses_echo_max_output_tokens {
-                        Some(mot) => echo_max_output_tokens_in_json_object(&rebuilt, *mot),
-                        None => rebuilt,
-                    }
-                };
+                let rebuilt = apply_nonstream_json_echo(
+                    &rebuilt,
+                    f,
+                    status,
+                    *responses_echo_max_output_tokens,
+                    &reasoning_restore_for_status(status, &body),
+                );
                 let mut h = HeaderMap::new();
                 h.insert(
                     http::header::CONTENT_TYPE,
                     HeaderValue::from_static("application/json"),
                 );
                 if !*head_sent {
-                    let _ = tx.send(DownMsg::Head(200, h)).await;
+                    let _ = tx.send(DownMsg::Head(status, h)).await;
                     *head_sent = true;
                 }
                 send_chunk(tx, &rebuilt).await;
@@ -1608,6 +2204,74 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
                     "[streamify] #{} stream complete; non-streaming JSON returned to client in one piece ({out} output tokens)",
                     f.id
                 ));
+                ping_fwd.abort();
+                return;
+            }
+            if let Some((typ, msg)) = inband_err {
+                app.recorder.log_line(&format!(
+                    "[error] #{} upstream stream emitted in-band error ({typ}); preserving real error type and message",
+                    f.id
+                ));
+                let now_ns = unix_nanos_now();
+                let wait_ns = compute_backoff_ns(cfg, Some(&up_headers), attempt, app.rand01());
+                if !client_ctx.is_cancelled()
+                    && attempt < max_retries
+                    && now_ns < deadline_ns
+                    && now_ns.saturating_add(wait_ns) <= deadline_ns
+                {
+                    stats.status_retries.fetch_add(1, Ordering::SeqCst);
+                    stats.add_model_retry(&f.real_model());
+                    f.attempt.store((attempt + 2) as i32, Ordering::SeqCst);
+                    f.attempt_start.store(0, Ordering::SeqCst);
+                    if !sleep_with_ping(
+                        duration_from_signed_ns(wait_ns),
+                        ping_interval,
+                        None,
+                        ping_bytes.clone(),
+                        client_ctx,
+                    )
+                    .await
+                    {
+                        app.recorder.log_line(&format!(
+                            "[keepalive] #{} client disconnected; stopping retries",
+                            f.id
+                        ));
+                        ping_fwd.abort();
+                        return;
+                    }
+                    attempt += 1;
+                    continue;
+                }
+                app.recorder.log_line(&format!(
+                    "[passthrough] #{} in-band error retries/budget exhausted or zero retries; returning native JSON error",
+                    f.id
+                ));
+                let full_up = f.snapshot_content();
+                let attempt_raw = &full_up[content_before.min(full_up.len())..];
+                let det = extract_error_detail_from(attempt_raw);
+                let norm_typ = match &det {
+                    Some(d) => anthropic_type_for_detail(d, &typ),
+                    None => p429_translate::normalize_anthropic_error_type(&typ, ""),
+                };
+                let err_http_status =
+                    p429_translate::http_status_for_inband_error(det.as_ref(), &norm_typ, status);
+                let use_msg = match &det {
+                    Some(d) if !d.message.is_empty() => d.message.as_str(),
+                    _ if !msg.trim().is_empty() => msg.as_str(),
+                    _ => neutral_error_message(&norm_typ),
+                };
+                send_native_json_error_with_raw(
+                    tx,
+                    f,
+                    err_http_status,
+                    &norm_typ,
+                    use_msg,
+                    true,
+                    head_sent,
+                    attempt_raw,
+                    &[],
+                )
+                .await;
                 ping_fwd.abort();
                 return;
             }
@@ -1661,7 +2325,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             return;
         }
 
-        if keepalive_sent && status == 200 && !is_sse_ct && !downstream_tapped {
+        if keepalive_sent && !is_sse_ct {
             let mut raw = head.clone();
             loop {
                 let (line_opt, clean_eof, failed) =
@@ -1675,25 +2339,41 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             }
             drop(reader);
             f.append_content(&raw);
-            let (orig_model, target_model) =
-                f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
-            let sse_bytes = non_sse_json_to_native_sse(
-                &raw,
-                f,
-                &orig_model,
-                &target_model,
-                *responses_echo_max_output_tokens,
-                &reasoning_restore_for_status(status, &body),
-            );
-            let n = sse_bytes.len() as i64;
-            f.bytes.fetch_add(n, Ordering::SeqCst);
-            f.append_content_down(&sse_bytes);
-            send_chunk(tx, &sse_bytes).await;
-            f.delivered.store(true, Ordering::SeqCst);
-            app.recorder.log_line(&format!(
-                "[streamify] #{} upstream returned non-SSE JSON after keepalive; wrapped into native SSE ({n} bytes)",
-                f.id
-            ));
+            if status == 200 {
+                let (orig_model, target_model) =
+                    f.with_inner(|i| (i.orig_model.clone(), i.target_model.clone()));
+                let sse_bytes = non_sse_json_to_native_sse(
+                    &raw,
+                    f,
+                    &orig_model,
+                    &target_model,
+                    *responses_echo_max_output_tokens,
+                    &reasoning_restore_for_status(status, &body),
+                );
+                let is_error_frame = sse_bytes.starts_with(b"event: error\n")
+                    || contains_subslice(&sse_bytes, b"\"type\":\"response.failed\"");
+                if !downstream_tapped {
+                    let n = sse_bytes.len() as i64;
+                    f.bytes.fetch_add(n, Ordering::SeqCst);
+                    f.append_content_down(&sse_bytes);
+                }
+                send_chunk(tx, &sse_bytes).await;
+                if !is_error_frame {
+                    f.delivered.store(true, Ordering::SeqCst);
+                }
+                app.recorder.log_line(&format!(
+                    "[streamify] #{} upstream returned non-SSE JSON after keepalive; wrapped into native SSE",
+                    f.id
+                ));
+            } else {
+                let data = write_typed_sse_error(f, &raw, status, true, Some(status));
+                f.bytes.fetch_add(data.len() as i64, Ordering::SeqCst);
+                send_chunk(tx, &data).await;
+                app.recorder.log_line(&format!(
+                    "[passthrough] #{} non-SSE error body (HTTP {status}) after keepalive; emitted typed in-band error event",
+                    f.id
+                ));
+            }
             ping_fwd.abort();
             return;
         }
@@ -1713,6 +2393,7 @@ async fn run_driver_loop(p: &mut DriverParams, head_sent: &mut bool) {
             head_sent,
             *responses_echo_max_output_tokens,
             reasoning_restore_for_status(status, &body),
+            client_stream_requested,
         )
         .await;
         record_latency_and_tps(&app.recorder, f, stats, t_send, t_first_byte, out);
@@ -1842,7 +2523,14 @@ pub async fn main_pipeline(
         log_request_detail(&app.recorder, req.method.as_str(), req.path(), &body);
     }
 
-    let orig_model = extract_model(&body);
+    let orig_model = match p429_jsonutil::parse_go_value(&body) {
+        Some(serde_json::Value::Object(ref m)) => m
+            .get("model")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| extract_model(&body)),
+        _ => extract_model(&body),
+    };
     let mut model_part = if orig_model.is_empty() {
         String::new()
     } else {
@@ -1936,9 +2624,13 @@ pub async fn main_pipeline(
         if let Some(cr) = cfg.classifier_route.as_ref() {
             upstream = cr.url.clone();
             auth_token = cr.api.clone();
-            if !cr.model.is_empty() && cr.model != orig_model {
-                body = replace_model_value(&body, &cr.model);
-                target_model = cr.model.clone();
+            if !cr.model.is_empty() && cr.model != orig_model && !orig_model.is_empty() {
+                if let Some(nb) = crate::request::replace_request_model_value(&body, &cr.model) {
+                    if nb != body {
+                        body = nb;
+                        target_model = cr.model.to_string();
+                    }
+                }
             }
             app.recorder.log_line(&format!(
                 "[route] #{}{} classifier{} {} -> {} (model {} -> {})",
@@ -1976,9 +2668,13 @@ pub async fn main_pipeline(
                     .written("convertOff2Low", !fr.convert_off2low.is_empty()),
                 fr.no_lazy_apply,
             );
-            if !fr.model.is_empty() && fr.model != orig_model {
-                body = replace_model_value(&body, &fr.model);
-                target_model = fr.model.clone();
+            if !fr.model.is_empty() && fr.model != orig_model && !orig_model.is_empty() {
+                if let Some(nb) = crate::request::replace_request_model_value(&body, &fr.model) {
+                    if nb != body {
+                        body = nb;
+                        target_model = fr.model.to_string();
+                    }
+                }
             }
             body = crate::request::remove_speed_field(&body);
             app.recorder.log_line(&format!(
@@ -2004,9 +2700,14 @@ pub async fn main_pipeline(
                 upstream = rr.url_response_api.clone();
                 auth_token = rr.api.clone();
                 route_effort = rr.effort.clone();
-                if !rr.model.is_empty() && rr.model != orig_model {
-                    body = replace_model_value(&body, &rr.model);
-                    target_model = rr.model.clone();
+                if !rr.model.is_empty() && rr.model != orig_model && !orig_model.is_empty() {
+                    if let Some(nb) = crate::request::replace_request_model_value(&body, &rr.model)
+                    {
+                        if nb != body {
+                            body = nb;
+                            target_model = rr.model.to_string();
+                        }
+                    }
                 }
                 f.set_effort(&responses_reasoning_effort_word(&rr.effort));
                 app.recorder.log_line(&format!(
@@ -2026,9 +2727,16 @@ pub async fn main_pipeline(
                     if let Some(sf) = cfg.search_fallback.as_ref().filter(|s| !s.url.is_empty()) {
                         upstream = sf.url.clone();
                         auth_token = sf.api.clone();
-                        if !sf.model.is_empty() && sf.model != orig_model {
-                            body = replace_model_value(&body, &sf.model);
-                            target_model = sf.model.clone();
+                        if !sf.model.is_empty() && sf.model != orig_model && !orig_model.is_empty()
+                        {
+                            if let Some(nb) =
+                                crate::request::replace_request_model_value(&body, &sf.model)
+                            {
+                                if nb != body {
+                                    body = nb;
+                                    target_model = sf.model.to_string();
+                                }
+                            }
                         }
                         f.route_reason.store(ROUTE_SEARCH, Ordering::SeqCst);
                         app.recorder.log_line(&format!(
@@ -2054,9 +2762,16 @@ pub async fn main_pipeline(
                     {
                         upstream = mf.url.clone();
                         auth_token = mf.api.clone();
-                        if !mf.model.is_empty() && mf.model != orig_model {
-                            body = replace_model_value(&body, &mf.model);
-                            target_model = mf.model.clone();
+                        if !mf.model.is_empty() && mf.model != orig_model && !orig_model.is_empty()
+                        {
+                            if let Some(nb) =
+                                crate::request::replace_request_model_value(&body, &mf.model)
+                            {
+                                if nb != body {
+                                    body = nb;
+                                    target_model = mf.model.to_string();
+                                }
+                            }
                         }
                         f.route_reason.store(ROUTE_MULTIMODAL, Ordering::SeqCst);
                         app.recorder.log_line(&format!(
@@ -2079,9 +2794,13 @@ pub async fn main_pipeline(
                 upstream = rr.url.clone();
             }
             auth_token = rr.api.clone();
-            if !rr.model.is_empty() && rr.model != orig_model {
-                body = replace_model_value(&body, &rr.model);
-                target_model = rr.model.clone();
+            if !rr.model.is_empty() && rr.model != orig_model && !orig_model.is_empty() {
+                if let Some(nb) = crate::request::replace_request_model_value(&body, &rr.model) {
+                    if nb != body {
+                        body = nb;
+                        target_model = rr.model.to_string();
+                    }
+                }
             }
             app.recorder.log_line(&format!(
                 "[route] #{} {} -> {} (model {} -> {})",
@@ -2218,6 +2937,9 @@ pub async fn main_pipeline(
                 f.set_think_rewrite(&think_from, &search_think_level);
                 if search_think_level != "off" && (think_from.is_empty() || think_from == "off") {
                     f.strip_thinking.store(true, Ordering::SeqCst);
+                    if let Some(c) = &ctrl {
+                        c.set_strip_thinking(true);
+                    }
                 }
             } else {
                 app.recorder.log_line(&format!(
@@ -2365,6 +3087,9 @@ pub async fn main_pipeline(
             n2l_mode = N2LMode::Stealth;
             f.set_think("off->low");
             f.strip_thinking.store(true, Ordering::SeqCst);
+            if let Some(c) = &ctrl {
+                c.set_strip_thinking(true);
+            }
         } else if abandoned {
             app.recorder.log_line(&format!(
                 "[off->low] #{} upgrade abandoned: max_tokens too small for low thinking (client's ceiling left untouched); request stays thinking-off",
@@ -2485,6 +3210,7 @@ pub async fn main_pipeline(
         down_body,
         convert_to_stream,
         n2l_mode,
+        ctrl: ctrl.clone(),
         downstream_tapped,
         f: f.clone(),
         finalizer,

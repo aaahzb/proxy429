@@ -143,10 +143,13 @@ def main() -> int:
         eid = e["id"]
         status = e.get("status", "pending")
         rtests = e.get("rust_tests", [])
-        if status == "pending" or not rtests:
+        if status not in ("verified", "verified_skip"):
             pending_count += 1
-            if not args.allow_pending:
-                failures.append(f"{eid}: unmapped/pending")
+            if status != "pending" or not args.allow_pending:
+                failures.append(f"{eid}: invalid or unmapped status {status!r} (expected verified or verified_skip)")
+            continue
+        if not rtests:
+            failures.append(f"{eid}: status {status} requires non-empty rust_tests")
             continue
         for rt in rtests:
             mapped_rust_tests.add(rt)

@@ -370,7 +370,7 @@ Rules for editing them:
 - Keep the verbatim model-name prohibition comments (`严禁把模型名字显式写到编程工具的配置里！` and `NEVER write any model name explicitly into a coding tool's configuration.`) in every script, in the console generator code, and in `crates/logview/src/` files listed by `check_repo_rules.py`.
 - Keep scripts connectivity-only: provider ID, `base_url`, `wire_api`, auth placeholder, context-window and auto-compact keys, and capability flags such as `supports_standalone_web_search = true` and `web_search = "live"`. Never write model pins, default models, `model_catalog_json`, or model lists. The sole exception is Grok Build's `[model."<id>"]` context-window tables whose keys are read at install time from `grok models`, with no model name literal in the script.
 - Preserve the template anchors that `crates/logview/src/{claude,codex,grok}.rs` replace at bake time. Tests assert each anchor string in `CODEX_PS1_ANCHORS`, `CODEX_SH_ANCHORS`, and the Claude and Grok equivalents appears exactly once in its template (for example `BAKED_BASE_URL=''` in `.sh` and `$BAKED_BASE_URL = ''` in `.ps1`).
-- Keep `assets/console/page.html` containing the Chinese prohibition string `严禁把模型名字显式写到编程工具的配置里` if you touch page script-generation UI.
+- Keep `assets/console/page.html` containing both prohibition comments (`严禁把模型名字显式写到编程工具的配置里！` and `NEVER write any model name explicitly into a coding tool's configuration.`) if you touch page script-generation UI.
 
 Validate and refresh pins:
 

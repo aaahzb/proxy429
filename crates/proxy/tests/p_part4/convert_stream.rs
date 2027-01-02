@@ -290,3 +290,29 @@ async fn test_handler_convert_all_to_stream_disabled() {
         "响应应原样透传, got {body_text:?}"
     );
 }
+
+#[tokio::test]
+async fn redline_cc2_collect_stream_to_json_to_sink_keeps_upstream_status() {
+    let rig = ProxyRig::new();
+    let sse = test_sse_stream();
+    let mut reader = StreamLineReader::from_bytes(sse.as_bytes().to_vec());
+    let head = test_internals::peek_head(&mut reader, 8192).await;
+    let f = Flight::new(1, SystemTime::now());
+    f.set_models("claude-opus-4-1", "deepseek-v4-flash");
+    let mut sink = BufferSink::new();
+    let (ok, _out) = collect_stream_to_json_to_sink(
+        &mut reader,
+        &head,
+        429,
+        &f,
+        &rig.app.recorder.stats,
+        &mut sink,
+    )
+    .await;
+    assert!(ok, "complete SSE stream should be collected");
+    assert_eq!(
+        sink.status, 429,
+        "collector Head must carry the real upstream status, never hardcoded 200"
+    );
+    assert_eq!(sink.head_writes, vec![429]);
+}

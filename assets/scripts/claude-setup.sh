@@ -143,12 +143,33 @@ read_tty() {
 }
 
 _valid_base() {
-  case "$1" in
-    http://*|https://*) : ;;
+  local s="$1" rest host path i ch
+  case "$s" in
+    [hH][tT][tT][pP]://*) rest="${s:7}" ;;
+    [hH][tT][tT][pP][sS]://*) rest="${s:8}" ;;
     *) return 1 ;;
   esac
-  case "$1" in
-    *[\'\"\ *]*) return 1 ;;
+  case "$rest" in ''|/*) return 1 ;; esac
+  case "$rest" in */*) host="${rest%%/*}" ;; *) host="$rest" ;; esac
+  [ -n "$host" ] || return 1
+  for (( i=0; i<${#host}; i++ )); do
+    ch="${host:i:1}"
+    case "$ch" in
+      [A-Za-z0-9.:-]|'['|']') ;;
+      *) return 1 ;;
+    esac
+  done
+  case "$rest" in
+    */*)
+      path="/${rest#*/}"
+      for (( i=0; i<${#path}; i++ )); do
+        ch="${path:i:1}"
+        case "$ch" in
+          [A-Za-z0-9._~/-]) ;;
+          *) return 1 ;;
+        esac
+      done
+      ;;
   esac
   return 0
 }
@@ -158,24 +179,24 @@ _valid_int_range() {
     ''|*[!0-9]*) return 1 ;;
   esac
   [ ${#1} -le 7 ] || return 1
-  [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+  [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]
 }
 
 # The context window and the compact percentage are shared by all three setup
 # scripts; the console validates them too, but the script is published
 # standalone, so it re-checks and falls back to the documented defaults.
 resolve_window() {
-  CTX_WINDOW="$DEFAULT_CTX"
-  COMPACT_PERCENT="$DEFAULT_COMPACT"
+  CTX_WINDOW="$((10#$DEFAULT_CTX))"
+  COMPACT_PERCENT="$((10#$DEFAULT_COMPACT))"
   if [ -n "$BAKED_CONTEXT_WINDOW" ]; then
     _valid_int_range "$BAKED_CONTEXT_WINDOW" 4096 2000000 \
       || die "Baked context window '$BAKED_CONTEXT_WINDOW' is invalid (expected an integer in 4096..2000000)."
-    CTX_WINDOW="$BAKED_CONTEXT_WINDOW"
+    CTX_WINDOW="$((10#$BAKED_CONTEXT_WINDOW))"
   fi
   if [ -n "$BAKED_COMPACT_PERCENT" ]; then
     _valid_int_range "$BAKED_COMPACT_PERCENT" 1 99 \
       || die "Baked compact percent '$BAKED_COMPACT_PERCENT' is invalid (expected an integer in 1..99)."
-    COMPACT_PERCENT="$BAKED_COMPACT_PERCENT"
+    COMPACT_PERCENT="$((10#$BAKED_COMPACT_PERCENT))"
   fi
   AUTO_COMPACT_WINDOW=$(( CTX_WINDOW * COMPACT_PERCENT / 100 ))
   dim "Context window $CTX_WINDOW, compact at $COMPACT_PERCENT% -> CLAUDE_CODE_AUTO_COMPACT_WINDOW=$AUTO_COMPACT_WINDOW"
@@ -275,8 +296,9 @@ do_restore() {
   fi
   local ans=''
   read_tty ans 'Type y to continue, anything else to cancel: '
+  ans=$(_trim "$ans")
   case "$ans" in
-    y|Y|yes|YES) : ;;
+    y|Y|[yY][eE][sS]) : ;;
     *) info 'Cancelled; no files were modified.'; return 0 ;;
   esac
 
@@ -385,7 +407,7 @@ main() {
     return 0
   fi
 
-  if [ -z "$BAKED_BASE_URL" ] && [ -d "$BACKUP_DIR" ]; then
+  if [ -z "$BAKED_BASE_URL" ] && [ -f "$MANIFEST" ]; then
     info ''
     info 'Choose an action:'
     info '  1. Write the proxy config (Claude Code keeps its built-in model names)'
@@ -409,6 +431,7 @@ main() {
     [ -n "$ans" ] && BASE_URL="$ans"
     [ -n "$BASE_URL" ] || BASE_URL="$DEFAULT_BASE_URL"
   fi
+  BASE_URL=$(_trim "$BASE_URL")
   _valid_base "$BASE_URL" || die "Invalid address '$BASE_URL' (expected http(s)://host[:port][/path], no quotes or spaces)."
 
   do_install

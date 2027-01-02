@@ -546,7 +546,9 @@ async fn reconcile_binds_serves_noop_rebind_and_drop() {
 
 #[tokio::test]
 async fn translate_test_rig_config_updates_and_recorded_inner_bodies() {
-    let rig = TranslateTestRig::new(MockNextReply::json("{\"ok\":1}"));
+    let rig = TranslateTestRig::new(MockNextReply::json(
+        r#"{"id":"msg_rig1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}"#,
+    ));
     assert!(rig.config_state.current().is_some());
     assert!(!rig
         .config_state
