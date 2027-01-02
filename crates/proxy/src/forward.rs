@@ -1085,6 +1085,7 @@ pub struct ForwardProcessor {
     pub sse_stream: bool,
     pub tee_down: bool,
     pub stripper: Option<ThinkingStripper>,
+    pub resp_reasoning_stripper: Option<p429_translate::ResponsesReasoningStripper>,
     pub guard: Option<SearchGuardWriter>,
     pub aborted_by_guard: bool,
     pub acc: UsageAccumulator,
@@ -1124,6 +1125,12 @@ impl ForwardProcessor {
             } else {
                 None
             };
+        let resp_reasoning_stripper =
+            if f.strip_thinking.load(Ordering::SeqCst) && f.responses_raw() && status == 200 {
+                Some(p429_translate::ResponsesReasoningStripper::new(&ct))
+            } else {
+                None
+            };
         let sse_stream = ct.starts_with("text/event-stream");
         // Guard at the Anthropic upstream boundary: native clients receive its output directly,
         // and Responses/Chat bridges translate the (possibly replaced) stream for their clients.
@@ -1156,6 +1163,7 @@ impl ForwardProcessor {
             filter_downstream_response_headers(&mut client_headers);
             if guard.is_some()
                 || stripper.as_ref().map_or(false, |s| !s.sse)
+                || resp_reasoning_stripper.as_ref().map_or(false, |s| !s.sse)
                 || need_json_model_rewrite
                 || need_non200_json_sanitize
             {
@@ -1165,6 +1173,7 @@ impl ForwardProcessor {
         let tee_down = !opts.downstream_tapped
             && (guard.is_some()
                 || stripper.is_some()
+                || resp_reasoning_stripper.is_some()
                 || (!target_model.is_empty()
                     && !orig_model.is_empty()
                     && target_model != orig_model));
@@ -1180,6 +1189,7 @@ impl ForwardProcessor {
             sse_stream,
             tee_down,
             stripper,
+            resp_reasoning_stripper,
             guard,
             aborted_by_guard: false,
             acc: UsageAccumulator::default(),
@@ -1254,6 +1264,9 @@ impl ForwardProcessor {
         }
         if let Some(stripper) = &mut self.stripper {
             out = stripper.feed(&out);
+        }
+        if let Some(rs) = &mut self.resp_reasoning_stripper {
+            out = rs.feed(&out);
         }
         if self.sse_stream {
             let up_model = if upstream_model.is_empty() {
@@ -1633,6 +1646,39 @@ impl ForwardProcessor {
                 );
             }
         }
+        let mut incomplete_frame_handled = false;
+        if let Some(mut rs) = self.resp_reasoning_stripper.take() {
+            let mut combined_tail = Vec::new();
+            if incomplete_live && !self.saw_upstream_error {
+                let err_frame = self.incomplete_live_error_frame(f);
+                if !err_frame.is_empty() {
+                    combined_tail.extend_from_slice(&rs.feed(&err_frame));
+                    incomplete_frame_handled = true;
+                }
+            }
+            combined_tail.extend_from_slice(&rs.flush());
+            if !combined_tail.is_empty() {
+                if (self.need_json_model_rewrite || self.need_non200_json_sanitize)
+                    && self.guard.is_none()
+                {
+                    self.json_model_buf.extend_from_slice(&combined_tail);
+                } else {
+                    f.bytes
+                        .fetch_add(combined_tail.len() as i64, Ordering::SeqCst);
+                    if self.tee_down {
+                        f.append_content_down(&combined_tail);
+                    }
+                    direct_out.extend_from_slice(&combined_tail);
+                }
+            }
+            if rs.stripped > 0 {
+                log::info!(
+                    "[off->low] #{} stripped {} native Responses reasoning unit(s) from the response (client sees thinking-off)",
+                    f.id,
+                    rs.stripped
+                );
+            }
+        }
         let open: Vec<OpenToolCall> = std::mem::take(&mut self.open_tools).into_values().collect();
         for tr in open {
             if tr.args_empty() {
@@ -1738,7 +1784,11 @@ impl ForwardProcessor {
             }
         }
 
-        if incomplete_live && !guard_replaced && !self.saw_upstream_error {
+        if incomplete_live
+            && !incomplete_frame_handled
+            && !guard_replaced
+            && !self.saw_upstream_error
+        {
             let err_frame = self.incomplete_live_error_frame(f);
             if !err_frame.is_empty() {
                 f.bytes.fetch_add(err_frame.len() as i64, Ordering::SeqCst);

@@ -128,7 +128,7 @@
     ],
     "subtest_map": {},
     "status": "verified",
-    "notes": "Port of Go internal/proxy/responses_raw_test.go::TestMatchPassthroughResponsesRoute in crates/proxy/tests/p_part5/responses_raw.rs."
+    "notes": "Updated to assert should_prefer_native_responses gate semantics (preferNativeProtocol + non-empty responseAPI_URL on first matching route, reserved model names skipped, alpha_search kept translated, legacy url_response_api removed, and proxy-minted self-made envelope history falling back to translation while pure OpenAI ciphertext stays native)."
   },
   "internal/proxy::TestParseNonStreamUsageResponses": {
     "rust_tests": [

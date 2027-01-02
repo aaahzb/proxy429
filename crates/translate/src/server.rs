@@ -18,10 +18,11 @@ use p429_pipeline::{
 use p429_platform::is_local_remote;
 
 use crate::chat_stream::ChatTranslatingWriter;
+use crate::native_gate::should_prefer_native_responses;
 use crate::responses::{
-    match_passthrough_responses_route, match_search_triple_for_request, responses_fast_route_takes,
-    responses_has_web_search, responses_reasoning_echo, responses_think_mode,
-    responses_to_anthropic_triple_uncapped_cutoff, SearchCutoffMap, TranslateState,
+    match_search_triple_for_request, responses_fast_route_takes, responses_has_web_search,
+    responses_reasoning_echo, responses_think_mode, responses_to_anthropic_triple_uncapped_cutoff,
+    SearchCutoffMap, TranslateState,
 };
 use crate::responses_stream::TranslatingWriter;
 
@@ -444,7 +445,13 @@ pub(crate) async fn serve_responses_with_core(
     }
     let think = responses_think_mode(&body);
 
-    if match_passthrough_responses_route(cfg, &orig_model).is_some() {
+    if should_prefer_native_responses(
+        cfg,
+        &orig_model,
+        &body,
+        req.header("authorization"),
+        req.meta.alpha_search,
+    ) {
         let mut meta = req.meta.clone();
         meta.translated = TranslatedKind::ResponsesRaw;
         meta.conv_id = conv_id.clone();
@@ -459,7 +466,7 @@ pub(crate) async fn serve_responses_with_core(
         return match next(r2).await {
             Ok(resp) => Ok(resp),
             Err(e) => {
-                log::warn!("[responses-raw] passthrough inner handler error: {e}");
+                log::warn!("[responses-raw] native prefer passthrough inner handler error: {e}");
                 Ok(write_responses_error(
                     502,
                     "api_error",

@@ -236,12 +236,16 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
     let la_url = la.url.clone();
     let la_api = la.api.clone();
     let la_model = la.model.clone();
+    let la_response_api_url = la.response_api_url.clone();
+    let la_max_output_token = la.max_output_token;
 
     let fill = |p: &crate::types::ConfigPresence,
                 opt_out: bool,
                 url: &mut String,
                 api: &mut String,
-                model: &mut String| {
+                model: &mut String,
+                response_api_url: &mut String,
+                max_output_token: &mut Option<i64>| {
         if opt_out {
             return;
         }
@@ -254,6 +258,12 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
         if !p.written("model", !model.is_empty()) {
             *model = la_model.clone();
         }
+        if !p.written("responseAPI_URL", !response_api_url.is_empty()) {
+            *response_api_url = la_response_api_url.clone();
+        }
+        if !p.written("maxOutputToken", max_output_token.is_some()) {
+            *max_output_token = la_max_output_token;
+        }
     };
 
     for rr in c.routes.iter_mut() {
@@ -263,6 +273,8 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
             &mut rr.url,
             &mut rr.api,
             &mut rr.model,
+            &mut rr.response_api_url,
+            &mut rr.max_output_token,
         );
     }
     if let Some(cr) = c.classifier_route.as_mut() {
@@ -272,6 +284,8 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
             &mut cr.url,
             &mut cr.api,
             &mut cr.model,
+            &mut cr.response_api_url,
+            &mut cr.max_output_token,
         );
     }
     if let Some(fr) = c.fast_route.as_mut() {
@@ -281,6 +295,8 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
             &mut fr.url,
             &mut fr.api,
             &mut fr.model,
+            &mut fr.response_api_url,
+            &mut fr.max_output_token,
         );
     }
     if let Some(mf) = c.multimodal_fallback.as_mut() {
@@ -290,6 +306,8 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
             &mut mf.url,
             &mut mf.api,
             &mut mf.model,
+            &mut mf.response_api_url,
+            &mut mf.max_output_token,
         );
     }
     if let Some(sf) = c.search_fallback.as_mut() {
@@ -299,8 +317,102 @@ pub fn apply_lazy_apply_connections(c: &mut Config) {
             &mut sf.url,
             &mut sf.api,
             &mut sf.model,
+            &mut sf.response_api_url,
+            &mut sf.max_output_token,
         );
     }
+}
+
+pub fn effective_response_api_url(
+    c: Option<&Config>,
+    local: &str,
+    local_written: bool,
+    opt_out: bool,
+) -> String {
+    if local_written || !local.is_empty() {
+        return local.to_string();
+    }
+    if let Some(la) = lazy_apply_for(c, opt_out) {
+        if !la.response_api_url.is_empty() {
+            return la.response_api_url.clone();
+        }
+    }
+    String::new()
+}
+
+pub fn effective_max_output_token(
+    c: Option<&Config>,
+    local: Option<i64>,
+    _local_written: bool,
+    opt_out: bool,
+) -> i64 {
+    if let Some(v) = local.filter(|v| *v > 0) {
+        return v;
+    }
+    if let Some(la) = lazy_apply_for(c, opt_out) {
+        if let Some(v) = la.max_output_token.filter(|v| *v > 0) {
+            return v;
+        }
+    }
+    crate::types::DEFAULT_MAX_OUTPUT_TOKEN
+}
+
+pub trait ModelObjectFields {
+    fn model_presence(&self) -> &crate::types::ConfigPresence;
+    fn model_no_lazy_apply(&self) -> bool;
+    fn model_response_api_url_str(&self) -> &str;
+    fn model_max_output_token_opt(&self) -> Option<i64>;
+}
+
+macro_rules! impl_model_object_fields {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl ModelObjectFields for $ty {
+                fn model_presence(&self) -> &crate::types::ConfigPresence {
+                    &self.presence
+                }
+                fn model_no_lazy_apply(&self) -> bool {
+                    self.no_lazy_apply
+                }
+                fn model_response_api_url_str(&self) -> &str {
+                    &self.response_api_url
+                }
+                fn model_max_output_token_opt(&self) -> Option<i64> {
+                    self.max_output_token
+                }
+            }
+        )*
+    };
+}
+
+impl_model_object_fields!(
+    crate::types::RouteRule,
+    crate::types::ClassifierRoute,
+    crate::types::FastRoute,
+    crate::types::MultimodalRoute,
+    crate::types::SearchRoute,
+);
+
+pub fn model_response_api_url<T: ModelObjectFields + ?Sized>(c: Option<&Config>, m: &T) -> String {
+    effective_response_api_url(
+        c,
+        m.model_response_api_url_str(),
+        m.model_presence().written(
+            "responseAPI_URL",
+            !m.model_response_api_url_str().is_empty(),
+        ),
+        m.model_no_lazy_apply(),
+    )
+}
+
+pub fn model_max_output_token<T: ModelObjectFields + ?Sized>(c: Option<&Config>, m: &T) -> i64 {
+    effective_max_output_token(
+        c,
+        m.model_max_output_token_opt(),
+        m.model_presence()
+            .written("maxOutputToken", m.model_max_output_token_opt().is_some()),
+        m.model_no_lazy_apply(),
+    )
 }
 
 pub fn effective_fallback_thinking(c: Option<&Config>, sf: Option<&SearchRoute>) -> String {

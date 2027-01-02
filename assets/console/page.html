@@ -790,7 +790,7 @@ function parseSSEHTML(raw){
       curText = null; curThink = null;
       return;
     }
-    // ---- Responses 原生透传流（url_response_api）：事件名 response.*，须在通用 delta 兜底前分流 ----
+    // ---- Responses 原生透传流（responseAPI_URL 原生直通）：事件名 response.*，须在通用 delta 兜底前分流 ----
     if(j.type === 'response.output_text.delta' && j.delta != null){ textBlock().text += j.delta; return; }
     if(j.type === 'response.reasoning_summary_text.delta' && j.delta != null){ thinkBlock().text += j.delta; return; }
     if(j.type === 'response.function_call_arguments.delta' && j.delta != null){

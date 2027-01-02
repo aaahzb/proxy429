@@ -1198,6 +1198,7 @@ struct BoolSeed(bool);
 struct I64Seed(i64);
 struct F64Seed(f64);
 struct OptBoolSeed;
+struct OptI64Seed;
 struct OptStructSeed<T>(Option<T>);
 struct VecStructSeed<T>(PhantomData<T>);
 struct MapStrSeed(BTreeMap<String, String>);
@@ -1323,6 +1324,26 @@ impl<'de> Visitor<'de> for OptBoolVisitor {
     }
 }
 seed_de!(OptBoolSeed, Option<bool>, OptBoolVisitor);
+
+struct OptI64Visitor;
+impl<'de> Visitor<'de> for OptI64Visitor {
+    type Value = Option<i64>;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("an integer or null")
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Option<i64>, E> {
+        Ok(None)
+    }
+    fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Option<i64>, E> {
+        Ok(Some(v))
+    }
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Option<i64>, E> {
+        i64::try_from(v)
+            .map(Some)
+            .map_err(|_| E::custom(format!("number {v} overflows int64")))
+    }
+}
+seed_de!(OptI64Seed, Option<i64>, OptI64Visitor);
 
 struct OptStructVisitor<T>(Option<T>);
 impl<'de, T: GoFromMap + Default> Visitor<'de> for OptStructVisitor<T> {
@@ -1452,6 +1473,9 @@ pub fn next_f64<'de, A: MapAccess<'de>>(map: &mut A, cur: f64) -> Result<f64, A:
 pub fn next_opt_bool<'de, A: MapAccess<'de>>(map: &mut A) -> Result<Option<bool>, A::Error> {
     map.next_value_seed(OptBoolSeed)
 }
+pub fn next_opt_i64<'de, A: MapAccess<'de>>(map: &mut A) -> Result<Option<i64>, A::Error> {
+    map.next_value_seed(OptI64Seed)
+}
 pub fn next_opt_struct<'de, A: MapAccess<'de>, T: GoFromMap + Default>(
     map: &mut A,
     cur: Option<T>,
@@ -1570,6 +1594,17 @@ fn ast_opt_bool(cur: &mut Option<bool>, val: &JsonNode, ctx: &mut GoCtx) {
     }
 }
 
+fn ast_opt_i64(cur: &mut Option<i64>, val: &JsonNode, ctx: &mut GoCtx) {
+    match val {
+        JsonNode::Null => *cur = None,
+        JsonNode::Number(n) => match n.parse::<i64>() {
+            Ok(v) => *cur = Some(v),
+            Err(_) => ctx.type_err(&format!("number {n}"), "int"),
+        },
+        other => ctx.type_err(other.json_type(), "int"),
+    }
+}
+
 fn ast_vec_i64(cur: &mut Vec<i64>, val: &JsonNode, ctx: &mut GoCtx) {
     match val {
         JsonNode::Null => cur.clear(),
@@ -1677,7 +1712,8 @@ pub(crate) fn decode_route_rule_ast(
         "text_only",
         "no_search",
         "enhance_search",
-        "url_response_api",
+        "responseAPI_URL",
+        "maxOutputToken",
         "thinking",
         "effort",
         "convertOff2Low",
@@ -1700,7 +1736,8 @@ pub(crate) fn decode_route_rule_ast(
             decode_enhance_search_ast,
             ctx,
         ),
-        "url_response_api" => ast_str(&mut out.url_response_api, val, ctx),
+        "responseAPI_URL" => ast_str(&mut out.response_api_url, val, ctx),
+        "maxOutputToken" => ast_opt_i64(&mut out.max_output_token, val, ctx),
         "thinking" => ast_str(&mut out.thinking, val, ctx),
         "effort" => ast_str(&mut out.effort, val, ctx),
         "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
@@ -1729,6 +1766,8 @@ fn decode_classifier_route_ast(
         "classifier_thinking_codex",
         "classifier_thinking_grok",
         "convertOff2Low",
+        "responseAPI_URL",
+        "maxOutputToken",
         "noLazyApply",
     ];
     walk_ast_struct(
@@ -1745,6 +1784,8 @@ fn decode_classifier_route_ast(
             "classifier_thinking_codex" => ast_str(&mut out.classifier_thinking_codex, val, ctx),
             "classifier_thinking_grok" => ast_str(&mut out.classifier_thinking_grok, val, ctx),
             "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
+            "responseAPI_URL" => ast_str(&mut out.response_api_url, val, ctx),
+            "maxOutputToken" => ast_opt_i64(&mut out.max_output_token, val, ctx),
             "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
             _ => {}
         },
@@ -1757,12 +1798,22 @@ fn decode_fast_route_ast(
     mut out: FastRoute,
     ctx: &mut GoCtx,
 ) -> FastRoute {
-    const TAGS: &[&str] = &["url", "api", "model", "convertOff2Low", "noLazyApply"];
+    const TAGS: &[&str] = &[
+        "url",
+        "api",
+        "model",
+        "convertOff2Low",
+        "responseAPI_URL",
+        "maxOutputToken",
+        "noLazyApply",
+    ];
     walk_ast_struct(obj, "FastRoute", TAGS, ctx, |tag, val, ctx| match tag {
         "url" => ast_str(&mut out.url, val, ctx),
         "api" => ast_str(&mut out.api, val, ctx),
         "model" => ast_str(&mut out.model, val, ctx),
         "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
+        "responseAPI_URL" => ast_str(&mut out.response_api_url, val, ctx),
+        "maxOutputToken" => ast_opt_i64(&mut out.max_output_token, val, ctx),
         "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
         _ => {}
     });
@@ -1774,7 +1825,15 @@ fn decode_multimodal_route_ast(
     mut out: MultimodalRoute,
     ctx: &mut GoCtx,
 ) -> MultimodalRoute {
-    const TAGS: &[&str] = &["url", "api", "model", "convertOff2Low", "noLazyApply"];
+    const TAGS: &[&str] = &[
+        "url",
+        "api",
+        "model",
+        "convertOff2Low",
+        "responseAPI_URL",
+        "maxOutputToken",
+        "noLazyApply",
+    ];
     walk_ast_struct(
         obj,
         "MultimodalRoute",
@@ -1785,6 +1844,8 @@ fn decode_multimodal_route_ast(
             "api" => ast_str(&mut out.api, val, ctx),
             "model" => ast_str(&mut out.model, val, ctx),
             "convertOff2Low" => ast_str(&mut out.convert_off2low, val, ctx),
+            "responseAPI_URL" => ast_str(&mut out.response_api_url, val, ctx),
+            "maxOutputToken" => ast_opt_i64(&mut out.max_output_token, val, ctx),
             "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
             _ => {}
         },
@@ -1809,6 +1870,8 @@ fn decode_search_route_ast(
         "claudeSearchThinking",
         "claudeSearchSummary",
         "noBullshitOnEmptyStandaloneSearch",
+        "responseAPI_URL",
+        "maxOutputToken",
         "noLazyApply",
     ];
     walk_ast_struct(obj, "SearchRoute", TAGS, ctx, |tag, val, ctx| match tag {
@@ -1825,6 +1888,8 @@ fn decode_search_route_ast(
         "noBullshitOnEmptyStandaloneSearch" => {
             ast_opt_bool(&mut out.no_bullshit_on_empty_standalone_search, val, ctx)
         }
+        "responseAPI_URL" => ast_str(&mut out.response_api_url, val, ctx),
+        "maxOutputToken" => ast_opt_i64(&mut out.max_output_token, val, ctx),
         "noLazyApply" => ast_bool(&mut out.no_lazy_apply, val, ctx),
         _ => {}
     });
@@ -1855,6 +1920,8 @@ pub(crate) fn decode_lazy_apply_config_ast(
         "classifier_thinking_cc",
         "classifier_thinking_codex",
         "classifier_thinking_grok",
+        "responseAPI_URL",
+        "maxOutputToken",
     ];
     walk_ast_struct(
         obj,
@@ -1888,6 +1955,8 @@ pub(crate) fn decode_lazy_apply_config_ast(
             "classifier_thinking_cc" => ast_str(&mut out.classifier_thinking_cc, val, ctx),
             "classifier_thinking_codex" => ast_str(&mut out.classifier_thinking_codex, val, ctx),
             "classifier_thinking_grok" => ast_str(&mut out.classifier_thinking_grok, val, ctx),
+            "responseAPI_URL" => ast_str(&mut out.response_api_url, val, ctx),
+            "maxOutputToken" => ast_opt_i64(&mut out.max_output_token, val, ctx),
             _ => {}
         },
     );
@@ -1919,6 +1988,7 @@ fn decode_config_ast(obj: &BTreeMap<String, JsonNode>, mut c: Config, ctx: &mut 
         "multimodal_fallback",
         "search_fallback",
         "convertAlltoStream",
+        "preferNativeProtocol",
         "responses_listen",
         "allowNoThinkBlock4Anthropic",
         "keepMidConversationDeveloper",
@@ -1996,6 +2066,7 @@ fn decode_config_ast(obj: &BTreeMap<String, JsonNode>, mut c: Config, ctx: &mut 
             ctx,
         ),
         "convertAlltoStream" => ast_bool(&mut c.convert_all_to_stream, val, ctx),
+        "preferNativeProtocol" => ast_bool(&mut c.prefer_native_protocol, val, ctx),
         "responses_listen" => ast_str(&mut c.responses_listen, val, ctx),
         "allowNoThinkBlock4Anthropic" => {
             ast_opt_bool(&mut c.allow_no_think_block4_anthropic, val, ctx)

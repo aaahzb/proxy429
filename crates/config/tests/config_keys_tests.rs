@@ -1,5 +1,5 @@
 #![allow(non_snake_case)]
-//! Dedicated one-test-per-key coverage for all 88 `config-key::*` manifest IDs.
+//! Dedicated one-test-per-key coverage for all 90 `config-key::*` manifest IDs.
 //! Each `#[test]` passes its concrete key literal into `verify_key_case` with typed field read-back,
 //! omission default checks, `ConfigPresence` written/not-written checks on JSON-parsed `Keys` sets,
 //! and exact JSON tag spelling checks (including `omitempty` and camelCase/snake_case spelling).
@@ -4136,55 +4136,114 @@ fn config_key_url() {
 }
 
 #[test]
-fn config_key_url_response_api() {
+fn config_key_responseAPI_URL() {
     let spec = KeyCase {
-        key: "url_response_api",
-        doc: || json!({"routes": [{"pattern": "base*", "url_response_api": "https://native-resp.test/v1"}]}),
+        key: "responseAPI_URL",
+        doc: || json!({"routes": [{"pattern": "base*", "responseAPI_URL": "https://native-resp.test/v1"}]}),
         absent_doc: || json!({"routes": [{"pattern": "base*"}]}),
         check_fields: |c| {
             let owner = c.routes.first().expect("route 0");
-            let got: String = owner.url_response_api.clone();
-            assert_eq!(got, json!("https://native-resp.test/v1"));
+            assert_eq!(
+                owner.response_api_url,
+                "https://native-resp.test/v1".to_string()
+            );
         },
         check_omitted_fields: |c| {
             let owner = c.routes.first().expect("route 0");
-            assert_eq!(owner.url_response_api, "".to_string());
+            assert_eq!(owner.response_api_url, "".to_string());
         },
         check_presence: |p, a| {
-            let _ = (p, a);
             let po = p.routes.first().expect("route 0");
             let ao = a.routes.first().expect("route 0");
             assert!(matches!(po.presence, ConfigPresence::Keys(_)));
-            assert!(po.presence.written("url_response_api", false));
-            assert!(po.presence.written("url_response_api", true));
-            assert!(!ao.presence.written("url_response_api", false));
-            assert!(
-                !ao.presence.written("url_response_api", true),
-                "omitted key must not report written even with nonzero=true"
-            );
+            assert!(po.presence.written("responseAPI_URL", false));
+            assert!(po.presence.written("responseAPI_URL", true));
+            assert!(!ao.presence.written("responseAPI_URL", false));
+            assert!(!ao.presence.written("responseAPI_URL", true));
         },
         check_tags: |v, va| {
-            let _ = (v, va);
             let po = v["routes"][0].as_object().unwrap();
             let ao = va["routes"][0].as_object().unwrap();
             assert_eq!(
-                po.get("url_response_api"),
+                po.get("responseAPI_URL"),
                 Some(&json!("https://native-resp.test/v1"))
             );
-            assert!(
-                ao.get("url_response_api").is_none(),
-                "omitempty url_response_api absent at default"
-            );
+            assert!(ao.get("responseAPI_URL").is_none());
         },
     };
-    assert_eq!(spec.key, "url_response_api");
-    let c_owned = pj((spec.doc)());
-    let c: &Config = &c_owned;
-    let _ = c;
-    assert!(pj_opt(jv("lazyApply", json!({"url_response_api": "x"}))).is_err());
-    let cl = pj(json!({"lazyApply": {"url": "http://d"}, "routes": [{"pattern": "a"}]}));
-    assert_eq!(cl.routes[0].url, "http://d");
-    assert_eq!(cl.routes[0].url_response_api, "");
+    assert_eq!(spec.key, "responseAPI_URL");
+    assert!(pj_opt(jv(
+        "lazyApply",
+        json!({"responseAPI_URL": "https://la.test/v1"})
+    ))
+    .is_ok());
+    let cl = pj(
+        json!({"lazyApply": {"responseAPI_URL": "https://la.test/v1"}, "routes": [{"pattern": "a"}]}),
+    );
+    assert_eq!(cl.routes[0].response_api_url, "https://la.test/v1");
+    assert_eq!(
+        model_response_api_url(Some(&cl), &cl.routes[0]),
+        "https://la.test/v1"
+    );
+    verify_key_case(&spec);
+}
+
+#[test]
+fn config_key_maxOutputToken() {
+    let spec = KeyCase {
+        key: "maxOutputToken",
+        doc: || json!({"routes": [{"pattern": "base*", "maxOutputToken": 128000}]}),
+        absent_doc: || json!({"routes": [{"pattern": "base*"}]}),
+        check_fields: |c| {
+            let owner = c.routes.first().expect("route 0");
+            assert_eq!(owner.max_output_token, Some(128000));
+        },
+        check_omitted_fields: |c| {
+            let owner = c.routes.first().expect("route 0");
+            assert_eq!(owner.max_output_token, None);
+        },
+        check_presence: |p, a| {
+            let po = p.routes.first().expect("route 0");
+            let ao = a.routes.first().expect("route 0");
+            assert!(po.presence.written("maxOutputToken", false));
+            assert!(po.presence.written("maxOutputToken", true));
+            assert!(!ao.presence.written("maxOutputToken", false));
+            assert!(!ao.presence.written("maxOutputToken", true));
+        },
+        check_tags: |v, va| {
+            let po = v["routes"][0].as_object().unwrap();
+            let ao = va["routes"][0].as_object().unwrap();
+            assert_eq!(po.get("maxOutputToken"), Some(&json!(128000)));
+            assert!(ao.get("maxOutputToken").is_none());
+        },
+    };
+    assert_eq!(spec.key, "maxOutputToken");
+    assert_eq!(model_max_output_token(None, &RouteRule::default()), 131072);
+    verify_key_case(&spec);
+}
+
+#[test]
+fn config_key_preferNativeProtocol() {
+    let spec = KeyCase {
+        key: "preferNativeProtocol",
+        doc: || obj_value(&[("preferNativeProtocol", json!(true))]),
+        absent_doc: || obj_value(&[]),
+        check_fields: |c| {
+            assert!(c.prefer_native_protocol);
+        },
+        check_omitted_fields: |c| {
+            assert!(!c.prefer_native_protocol);
+        },
+        check_presence: |_, _| {
+            assert_config_presence_contract();
+        },
+        check_tags: |v, va| {
+            assert_eq!(v.get("preferNativeProtocol"), Some(&json!(true)));
+            assert!(va.get("preferNativeProtocol").is_none());
+        },
+    };
+    assert_eq!(spec.key, "preferNativeProtocol");
+    assert!(!pj(jv("preferNativeProtocol", json!(null))).prefer_native_protocol);
     verify_key_case(&spec);
 }
 

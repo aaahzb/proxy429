@@ -7,13 +7,13 @@ use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use p429_config::{match_model, match_route_rule, Config, ConfigState, RouteRule};
+use p429_config::{match_route_rule, Config, ConfigState};
 use p429_jsonutil::{obj_str, to_go_json_vec, to_go_vec, to_int64};
 use p429_pipeline::{SearchReplayCtx, SearchTriple};
 use p429_platform::PlatformState;
 
 use crate::dsml::{dsml_recovery_enabled, split_dsml_text, DsmlEventKind};
-use crate::off2low::low_thinking_budget;
+use crate::off2low::{low_thinking_budget, LOW_BUDGET_FLOOR};
 use crate::responses_tools::{
     build_tool_registry, canonical_json_value, chat_name_for_function,
     document_block_from_input_file, responses_tool_name, sanitize_tool_use_input,
@@ -119,21 +119,6 @@ impl SearchCutoffMap {
 
 pub fn is_meaningful_text(s: &str) -> bool {
     !s.trim().is_empty()
-}
-
-pub fn match_passthrough_responses_route<'a>(c: &'a Config, model: &str) -> Option<&'a RouteRule> {
-    if model.is_empty() {
-        return None;
-    }
-    for rr in &c.routes {
-        if p429_config::is_reserved_route_pattern(&rr.pattern) {
-            continue;
-        }
-        if match_model(&rr.pattern, model) && !rr.url_response_api.is_empty() {
-            return Some(rr);
-        }
-    }
-    None
 }
 
 pub fn responses_tools(body: &Map<String, Value>) -> Vec<Value> {
@@ -471,7 +456,11 @@ fn responses_to_anthropic_triple_cutoff_inner(
         adaptive_model && (adaptive_thinking_is_default(model) || !adaptive_effort.is_empty());
     let history_valid = trailing_turn_supports_thinking(&msgs);
     let mut thinking_enabled = false;
-    let mut budget = effort_to_thinking_budget(&effort);
+    let mut budget = if uncap_max_tokens && effort_to_thinking_budget(&effort) > 0 {
+        uncapped_budget_for_effort(&effort, max_tokens)
+    } else {
+        effort_to_thinking_budget(&effort)
+    };
     let mut n2l = p429_pipeline::N2LMode::None;
 
     if !history_valid && cannot_disable {
@@ -487,6 +476,7 @@ fn responses_to_anthropic_triple_cutoff_inner(
                 &mut result,
                 adaptive_model,
                 max_tokens,
+                uncap_max_tokens,
                 &mut budget,
                 &mut thinking_enabled,
             )
@@ -502,6 +492,7 @@ fn responses_to_anthropic_triple_cutoff_inner(
             &adaptive_effort,
             &effort,
             max_tokens,
+            uncap_max_tokens,
             &mut budget,
             &mut thinking_enabled,
         ) {
@@ -534,6 +525,7 @@ fn responses_to_anthropic_triple_cutoff_inner(
                 &mut result,
                 adaptive_model,
                 max_tokens,
+                uncap_max_tokens,
                 &mut budget,
                 &mut thinking_enabled,
             )
@@ -543,9 +535,11 @@ fn responses_to_anthropic_triple_cutoff_inner(
             result.insert("thinking".to_string(), json!({"type": "disabled"}));
         }
     } else if budget > 0 {
-        let ceiling = max_tokens / 2;
-        if budget > ceiling {
-            budget = ceiling;
+        if !uncap_max_tokens {
+            let ceiling = max_tokens / 2;
+            if budget > ceiling {
+                budget = ceiling;
+            }
         }
         if budget >= 1024 {
             thinking_enabled = true;
@@ -616,6 +610,7 @@ fn upgrade_none_to_low(
     result: &mut Map<String, Value>,
     adaptive_model: bool,
     max_tokens: i64,
+    uncap: bool,
     budget: &mut i64,
     thinking_enabled: &mut bool,
 ) -> bool {
@@ -625,7 +620,15 @@ fn upgrade_none_to_low(
         *thinking_enabled = true;
         return true;
     }
-    let (b, ok) = low_thinking_budget(max_tokens);
+    let (b, ok) = if uncap {
+        let mut b = effort_to_thinking_budget("low");
+        if max_tokens > 0 && b >= max_tokens {
+            b = max_tokens - 1;
+        }
+        (b, b >= LOW_BUDGET_FLOOR)
+    } else {
+        low_thinking_budget(max_tokens)
+    };
     if !ok {
         return false;
     }
@@ -635,12 +638,27 @@ fn upgrade_none_to_low(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn uncapped_budget_for_effort(effort: &str, max_tokens: i64) -> i64 {
+    let low_base = effort_to_thinking_budget("low");
+    let req = effort_to_thinking_budget(effort);
+    let mut b = if req == low_base || req <= 0 {
+        low_base
+    } else {
+        max_tokens - 1
+    };
+    if max_tokens > 0 && b >= max_tokens {
+        b = max_tokens - 1;
+    }
+    b
+}
+
 fn try_requested_thinking(
     result: &mut Map<String, Value>,
     adaptive_model: bool,
     adaptive_effort: &str,
     effort: &str,
     max_tokens: i64,
+    uncap: bool,
     budget: &mut i64,
     thinking_enabled: &mut bool,
 ) -> bool {
@@ -655,6 +673,15 @@ fn try_requested_thinking(
         *thinking_enabled = true;
         return true;
     }
+    if uncap {
+        let b = uncapped_budget_for_effort(effort, max_tokens);
+        if b < LOW_BUDGET_FLOOR {
+            return false;
+        }
+        *budget = b;
+        *thinking_enabled = true;
+        return true;
+    }
     let mut b = effort_to_thinking_budget(effort);
     if b <= 0 {
         b = effort_to_thinking_budget("low");
@@ -663,7 +690,7 @@ fn try_requested_thinking(
     if b > ceiling {
         b = ceiling;
     }
-    if b < 1024 {
+    if b < LOW_BUDGET_FLOOR {
         return false;
     }
     *budget = b;

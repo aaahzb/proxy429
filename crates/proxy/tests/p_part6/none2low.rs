@@ -324,8 +324,8 @@ async fn test_none2low_try_on_no_strip() {
     let captured = bodies.lock().clone();
     let got_body = &captured[0];
     assert!(
-        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 24576,
-        "上游 thinking={:?}, want enabled/24576（max 预算不再被默认 32000/2 压顶）",
+        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 131071,
+        "上游 thinking={:?}, want enabled/131071（uncapped 理论预算 max_tokens-1，不再被档位表或 32000/2 压顶）",
         got_body.get("thinking")
     );
     let out = parse_response_json(&resp);
@@ -470,8 +470,8 @@ async fn test_allow_no_think_block_default_end_to_end() {
     let captured = bodies.lock().clone();
     let got_body = &captured[0];
     assert!(
-        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 24576,
-        "默认 true: 上游 thinking={:?}, want enabled/24576（max 预算不再被默认 32000/2 压顶）",
+        thinking_type(got_body) == "enabled" && thinking_budget(got_body) == 131071,
+        "默认 true: 上游 thinking={:?}, want enabled/131071（uncapped 理论预算 max_tokens-1，不再被档位表或 32000/2 压顶）",
         got_body.get("thinking")
     );
     let out = parse_response_json(&resp);

@@ -7893,9 +7893,25 @@
     "notes": ""
   },
   {
-    "id": "config-key::url_response_api",
+    "id": "config-key::maxOutputToken",
     "kind": "config_key",
-    "key": "url_response_api",
+    "key": "maxOutputToken",
+    "rust_tests": [],
+    "status": "pending",
+    "notes": ""
+  },
+  {
+    "id": "config-key::preferNativeProtocol",
+    "kind": "config_key",
+    "key": "preferNativeProtocol",
+    "rust_tests": [],
+    "status": "pending",
+    "notes": ""
+  },
+  {
+    "id": "config-key::responseAPI_URL",
+    "kind": "config_key",
+    "key": "responseAPI_URL",
     "rust_tests": [],
     "status": "pending",
     "notes": ""

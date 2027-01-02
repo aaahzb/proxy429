@@ -398,12 +398,13 @@ async fn redline_responses_raw_reasoning_conditional_echo_and_model_writeback() 
     );
     let mock = spawn_sync_upstream(move |_req| MockResp::sse(sse_with_reason)).await;
     let cfg = Config {
+        prefer_native_protocol: true,
         upstream: "http://unused.invalid".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "client-resp*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "upstream-resp-secret".to_string(),
             effort: "max".to_string(),
             ..Default::default()
@@ -462,12 +463,13 @@ async fn redline_responses_raw_reasoning_conditional_echo_and_model_writeback() 
     })
     .await;
     let rig_j = ProxyRig::new_with_cfg(Config {
+        prefer_native_protocol: true,
         upstream: "http://unused.invalid".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "client-resp*".to_string(),
-            url_response_api: json_mock.base_url.clone(),
+            response_api_url: json_mock.base_url.clone(),
             model: "upstream-resp-secret".to_string(),
             effort: "max".to_string(),
             ..Default::default()
@@ -515,12 +517,13 @@ async fn redline_responses_raw_reasoning_conditional_echo_and_model_writeback() 
     })
     .await;
     let rig_np = ProxyRig::new_with_cfg(Config {
+        prefer_native_protocol: true,
         upstream: "http://unused.invalid".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "client-resp*".to_string(),
-            url_response_api: mock_np.base_url.clone(),
+            response_api_url: mock_np.base_url.clone(),
             ..Default::default()
         }],
         ..Default::default()
@@ -1314,6 +1317,7 @@ async fn redline_responses_raw_failed_code_model_and_output_complete() {
     })
     .await;
     let cfg = Config {
+        prefer_native_protocol: true,
         upstream: mock.base_url.clone(),
         max_retries: 1,
         retry_status_codes: vec![429],
@@ -1324,7 +1328,7 @@ async fn redline_responses_raw_failed_code_model_and_output_complete() {
         respect_retry_after: false,
         routes: vec![RouteRule {
             pattern: "client-resp*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "upstream-resp-secret".to_string(),
             ..Default::default()
         }],
@@ -2258,6 +2262,7 @@ async fn redline_non_sse_json_to_native_sse_responses_full_lifecycle() {
     .await;
 
     let rig = ProxyRig::new_with_cfg(Config {
+        prefer_native_protocol: true,
         upstream: "http://unused.invalid".to_string(),
         max_retries: 1,
         retry_status_codes: vec![429],
@@ -2268,7 +2273,7 @@ async fn redline_non_sse_json_to_native_sse_responses_full_lifecycle() {
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "client-raw*".to_string(),
-            url_response_api: up.base_url.clone(),
+            response_api_url: up.base_url.clone(),
             model: "up-secret-resp-model".to_string(),
             ..Default::default()
         }],
@@ -2409,12 +2414,13 @@ async fn redline_native_responses_raw_incomplete_max_echo_skips_small_override()
 
     let mock = spawn_sync_upstream(move |_req| MockResp::sse(&sse)).await;
     let rig = ProxyRig::new_with_cfg(Config {
+        prefer_native_protocol: true,
         upstream: "http://unused.invalid".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "client-raw*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "up-secret-resp-model".to_string(),
             ..Default::default()
         }],
@@ -2726,12 +2732,13 @@ async fn redline_collector_responses_raw_failed_and_error_preserve_real_error() 
         })
         .await;
         let rig = ProxyRig::new_with_cfg(Config {
+            prefer_native_protocol: true,
             upstream: "http://unused.invalid".to_string(),
             max_retries: 0,
             total_budget_s: 10.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-resp-model".to_string(),
                 ..Default::default()
             }],
@@ -2790,12 +2797,13 @@ async fn redline_collector_responses_raw_failed_and_error_preserve_real_error() 
         })
         .await;
         let rig = ProxyRig::new_with_cfg(Config {
+            prefer_native_protocol: true,
             upstream: "http://unused.invalid".to_string(),
             max_retries: 0,
             total_budget_s: 10.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-resp-model".to_string(),
                 ..Default::default()
             }],
@@ -2854,6 +2862,7 @@ async fn redline_non_sse_json_to_native_sse_status_and_skeleton_consistency() {
         })
         .await;
         let rig = ProxyRig::new_with_cfg(Config {
+            prefer_native_protocol: true,
             upstream: "http://unused.invalid".to_string(),
             max_retries: 1,
             retry_status_codes: vec![429],
@@ -2864,7 +2873,7 @@ async fn redline_non_sse_json_to_native_sse_status_and_skeleton_consistency() {
             total_budget_s: 10.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-resp-model".to_string(),
                 ..Default::default()
             }],
@@ -2990,6 +2999,7 @@ async fn redline_cc4_keepalive_responses_json_error_bearing_objects_never_fake_c
         })
         .await;
         let rig = ProxyRig::new_with_cfg(Config {
+            prefer_native_protocol: true,
             upstream: "http://unused.invalid".to_string(),
             max_retries: 1,
             retry_status_codes: vec![429],
@@ -3000,7 +3010,7 @@ async fn redline_cc4_keepalive_responses_json_error_bearing_objects_never_fake_c
             total_budget_s: 10.0,
             routes: vec![RouteRule {
                 pattern: "client-raw-err*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-resp-model".to_string(),
                 ..Default::default()
             }],
@@ -3134,12 +3144,13 @@ async fn redline_responses_raw_nonstream_upstream_sse_collected_to_json_and_inva
         );
         let mock = spawn_sync_upstream(move |_req| MockResp::sse(sse)).await;
         let rig = ProxyRig::new_with_cfg(Config {
+            prefer_native_protocol: true,
             upstream: "http://unused.invalid".to_string(),
             max_retries: 0,
             total_budget_s: 10.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-resp-model".to_string(),
                 ..Default::default()
             }],
@@ -3201,6 +3212,7 @@ async fn redline_responses_raw_nonstream_upstream_sse_collected_to_json_and_inva
         })
         .await;
         let rig = ProxyRig::new_with_cfg(Config {
+            prefer_native_protocol: true,
             upstream: "http://unused.invalid".to_string(),
             max_retries: 1,
             retry_status_codes: vec![429],
@@ -3211,7 +3223,7 @@ async fn redline_responses_raw_nonstream_upstream_sse_collected_to_json_and_inva
             total_budget_s: 10.0,
             routes: vec![RouteRule {
                 pattern: "client-raw-bad*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-resp-model".to_string(),
                 ..Default::default()
             }],
@@ -3450,6 +3462,7 @@ async fn redline_r1_proxy_nonstream_responses_raw_case_a_sse_429_json_error() {
     })
     .await;
     let cfg = Config {
+        prefer_native_protocol: true,
         upstream: mock.base_url.clone(),
         convert_all_to_stream: false,
         max_retries: 0,
@@ -3457,7 +3470,7 @@ async fn redline_r1_proxy_nonstream_responses_raw_case_a_sse_429_json_error() {
         total_budget_s: 5.0,
         routes: vec![RouteRule {
             pattern: "client-raw*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "up-secret-raw".to_string(),
             ..Default::default()
         }],
@@ -3765,6 +3778,7 @@ async fn redline_r1_proxy_responses_raw_nonstream_error_code_preservation() {
         })
         .await;
         let cfg = Config {
+            prefer_native_protocol: true,
             upstream: mock.base_url.clone(),
             convert_all_to_stream: false,
             max_retries: 0,
@@ -3772,7 +3786,7 @@ async fn redline_r1_proxy_responses_raw_nonstream_error_code_preservation() {
             total_budget_s: 5.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret".to_string(),
                 ..Default::default()
             }],
@@ -3816,6 +3830,7 @@ async fn redline_r1_proxy_responses_raw_nonstream_error_code_preservation() {
         })
         .await;
         let cfg = Config {
+            prefer_native_protocol: true,
             upstream: mock.base_url.clone(),
             convert_all_to_stream: false,
             max_retries: 0,
@@ -3823,7 +3838,7 @@ async fn redline_r1_proxy_responses_raw_nonstream_error_code_preservation() {
             total_budget_s: 5.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret".to_string(),
                 ..Default::default()
             }],
@@ -3872,6 +3887,7 @@ async fn redline_r1_proxy_responses_raw_keepalive_failed_code_sequence_and_slug(
     })
     .await;
     let cfg = Config {
+        prefer_native_protocol: true,
         upstream: mock.base_url.clone(),
         max_retries: 1,
         retry_status_codes: vec![429],
@@ -3882,7 +3898,7 @@ async fn redline_r1_proxy_responses_raw_keepalive_failed_code_sequence_and_slug(
         total_budget_s: 5.0,
         routes: vec![RouteRule {
             pattern: "client-raw*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "up-secret".to_string(),
             ..Default::default()
         }],
@@ -3990,6 +4006,7 @@ async fn redline_r1_proxy_keepalive_responses_failed_json_normal_path_slug_and_s
     })
     .await;
     let cfg = Config {
+        prefer_native_protocol: true,
         upstream: mock.base_url.clone(),
         max_retries: 1,
         retry_status_codes: vec![429],
@@ -4000,7 +4017,7 @@ async fn redline_r1_proxy_keepalive_responses_failed_json_normal_path_slug_and_s
         total_budget_s: 5.0,
         routes: vec![RouteRule {
             pattern: "client-failed*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "up-secret-resp-model".to_string(),
             ..Default::default()
         }],
@@ -4101,6 +4118,7 @@ async fn redline_r1_proxy_keepalive_responses_output_filter_matches_done_items()
     })
     .await;
     let cfg = Config {
+        prefer_native_protocol: true,
         upstream: mock.base_url.clone(),
         max_retries: 1,
         retry_status_codes: vec![429],
@@ -4111,7 +4129,7 @@ async fn redline_r1_proxy_keepalive_responses_output_filter_matches_done_items()
         total_budget_s: 5.0,
         routes: vec![RouteRule {
             pattern: "client-filter*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "up-secret-filter-model".to_string(),
             ..Default::default()
         }],
@@ -4171,12 +4189,13 @@ async fn redline_r1_proxy_model_writeback_duplicate_and_escaped_keys() {
         );
         let mock = spawn_sync_upstream(move |_req| MockResp::sse(sse)).await;
         let cfg = Config {
+            prefer_native_protocol: true,
             upstream: mock.base_url.clone(),
             max_retries: 0,
             total_budget_s: 5.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-A".to_string(),
                 ..Default::default()
             }],
@@ -4228,13 +4247,14 @@ async fn redline_r1_proxy_model_writeback_duplicate_and_escaped_keys() {
         let raw_body = "{\"id\":\"resp_dup2\",\"object\":\"response\",\"status\":\"completed\",\"model\":\"up-secret-A\",\"mo\\u0064el\":\"client-raw\",\"output\":[{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"dup ok\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":1,\"output_tokens\":2,\"total_tokens\":3}}";
         let mock = spawn_sync_upstream(move |_req| MockResp::json(200, raw_body)).await;
         let cfg = Config {
+            prefer_native_protocol: true,
             upstream: mock.base_url.clone(),
             convert_all_to_stream: false,
             max_retries: 0,
             total_budget_s: 5.0,
             routes: vec![RouteRule {
                 pattern: "client-raw*".to_string(),
-                url_response_api: mock.base_url.clone(),
+                response_api_url: mock.base_url.clone(),
                 model: "up-secret-A".to_string(),
                 ..Default::default()
             }],
@@ -4507,6 +4527,7 @@ async fn redline_cc1_keepalive_responses_json_id_only_body_fails_not_completed()
     })
     .await;
     let rig = ProxyRig::new_with_cfg(Config {
+        prefer_native_protocol: true,
         upstream: "http://unused.invalid".to_string(),
         max_retries: 1,
         retry_status_codes: vec![429],
@@ -4517,7 +4538,7 @@ async fn redline_cc1_keepalive_responses_json_id_only_body_fails_not_completed()
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "client-raw*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "up-secret-resp-model".to_string(),
             ..Default::default()
         }],

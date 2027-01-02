@@ -456,8 +456,10 @@ pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> {
     }
     if let Some(la) = c.lazy_apply.as_ref() {
         validate_lazy_apply_enums(la).map_err(ConfigError::Parse)?;
+        check_max_output_token("lazyApply", la.max_output_token)?;
     }
     if let Some(cr) = c.classifier_route.as_mut() {
+        check_max_output_token("classifier_route", cr.max_output_token)?;
         if cr.convert_off2low == "off" {
             cr.convert_off2low = String::new();
         }
@@ -521,6 +523,7 @@ pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> {
     for (i, rr) in c.routes.iter().enumerate() {
         let n = i + 1;
         let owner = format!("route #{n} (pattern {})", go_quote(&rr.pattern));
+        check_max_output_token(&owner, rr.max_output_token)?;
         match rr.thinking.as_str() {
             "" | "auto" | "adaptive" | "budget" => {}
             v => {
@@ -562,12 +565,15 @@ pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> {
 
     if let Some(fr) = c.fast_route.as_ref() {
         check_off2low("fast_route", &fr.convert_off2low)?;
+        check_max_output_token("fast_route", fr.max_output_token)?;
     }
     if let Some(mf) = c.multimodal_fallback.as_ref() {
         check_off2low("multimodal_fallback", &mf.convert_off2low)?;
+        check_max_output_token("multimodal_fallback", mf.max_output_token)?;
     }
     if let Some(sf) = c.search_fallback.as_ref() {
         check_off2low("search_fallback", &sf.convert_off2low)?;
+        check_max_output_token("search_fallback", sf.max_output_token)?;
         match sf.thinking.as_str() {
             "" | "auto" | "adaptive" | "budget" => {}
             v => {
@@ -594,6 +600,17 @@ pub fn validate_config_enums(c: &mut Config) -> Result<(), ConfigError> {
                     go_quote(v)
                 )))
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_max_output_token(owner: &str, v: Option<i64>) -> Result<(), ConfigError> {
+    if let Some(n) = v {
+        if n <= 0 {
+            return Err(ConfigError::Parse(format!(
+                "{owner} maxOutputToken must be a positive integer (got {n}; omit it or set null to inherit)"
+            )));
         }
     }
     Ok(())

@@ -230,6 +230,13 @@
     "status": "verified",
     "notes": "config-key coverage for JSON key 'log_request_detail', tested in tests/config_keys_tests.rs::config_key_log_request_detail."
   },
+  "config-key::maxOutputToken": {
+    "rust_tests": [
+      "config_key_maxOutputToken"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'maxOutputToken', tested in tests/config_keys_tests.rs::config_key_maxOutputToken."
+  },
   "config-key::max_delay_s": {
     "rust_tests": [
       "config_key_max_delay_s"
@@ -314,6 +321,13 @@
     "status": "verified",
     "notes": "config-key coverage for JSON key 'ping_interval_s', tested in tests/config_keys_tests.rs::config_key_ping_interval_s."
   },
+  "config-key::preferNativeProtocol": {
+    "rust_tests": [
+      "config_key_preferNativeProtocol"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'preferNativeProtocol', tested in tests/config_keys_tests.rs::config_key_preferNativeProtocol."
+  },
   "config-key::recent_sample_window": {
     "rust_tests": [
       "config_key_recent_sample_window"
@@ -327,6 +341,13 @@
     ],
     "status": "verified",
     "notes": "config-key coverage for JSON key 'respect_retry_after', tested in tests/config_keys_tests.rs::config_key_respect_retry_after."
+  },
+  "config-key::responseAPI_URL": {
+    "rust_tests": [
+      "config_key_responseAPI_URL"
+    ],
+    "status": "verified",
+    "notes": "config-key coverage for JSON key 'responseAPI_URL', tested in tests/config_keys_tests.rs::config_key_responseAPI_URL."
   },
   "config-key::responses_listen": {
     "rust_tests": [
@@ -593,13 +614,6 @@
     ],
     "status": "verified",
     "notes": "config-key coverage for JSON key 'url', tested in tests/config_keys_tests.rs::config_key_url."
-  },
-  "config-key::url_response_api": {
-    "rust_tests": [
-      "config_key_url_response_api"
-    ],
-    "status": "verified",
-    "notes": "config-key coverage for JSON key 'url_response_api', tested in tests/config_keys_tests.rs::config_key_url_response_api."
   },
   "config-key::vars": {
     "rust_tests": [

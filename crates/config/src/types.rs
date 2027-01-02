@@ -9,6 +9,8 @@ use crate::godecode::{self, GoFromMap};
 
 pub type ConfigPresenceInner = BTreeSet<String>;
 
+pub const DEFAULT_MAX_OUTPUT_TOKEN: i64 = 131072;
+
 /// Tracks which JSON object keys were literally present in source JSON.
 /// `Untracked` mirrors Go's nil `ConfigPresence` map (`written` falls back to `nonzero`);
 /// `Keys(set)` mirrors a non-nil map (empty `Keys` set = real JSON object with no recognized keys).
@@ -66,6 +68,9 @@ macro_rules! field_read {
     }};
     ($map:ident, $out:ident, $field:ident, opt_bool) => {{
         $out.$field = $crate::godecode::next_opt_bool(&mut $map)?;
+    }};
+    ($map:ident, $out:ident, $field:ident, opt_i64) => {{
+        $out.$field = $crate::godecode::next_opt_i64(&mut $map)?;
     }};
     ($map:ident, $out:ident, $field:ident, opt_struct) => {{
         let cur = std::mem::take(&mut $out.$field);
@@ -253,6 +258,13 @@ pub struct Config {
     )]
     pub convert_all_to_stream: bool,
     #[serde(
+        rename = "preferNativeProtocol",
+        default,
+        deserialize_with = "crate::godecode::null_default",
+        skip_serializing_if = "crate::godecode::is_false"
+    )]
+    pub prefer_native_protocol: bool,
+    #[serde(
         rename = "responses_listen",
         default,
         deserialize_with = "crate::godecode::null_default"
@@ -298,6 +310,7 @@ go_deserialize!(
         ("multimodal_fallback", multimodal_fallback, opt_struct),
         ("search_fallback", search_fallback, opt_struct),
         ("convertAlltoStream", convert_all_to_stream, bool),
+        ("preferNativeProtocol", prefer_native_protocol, bool),
         ("responses_listen", responses_listen, str),
         (
             "allowNoThinkBlock4Anthropic",
@@ -357,12 +370,18 @@ pub struct RouteRule {
     )]
     pub enhance_search: Option<EnhanceSearchConfig>,
     #[serde(
-        rename = "url_response_api",
+        rename = "responseAPI_URL",
         default,
         deserialize_with = "crate::godecode::null_default",
         skip_serializing_if = "crate::godecode::is_empty_str"
     )]
-    pub url_response_api: String,
+    pub response_api_url: String,
+    #[serde(
+        rename = "maxOutputToken",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_output_token: Option<i64>,
     #[serde(
         rename = "thinking",
         default,
@@ -425,7 +444,8 @@ go_deserialize!(
         ("text_only", text_only, bool),
         ("no_search", no_search, bool),
         ("enhance_search", enhance_search, opt_struct),
-        ("url_response_api", url_response_api, str),
+        ("responseAPI_URL", response_api_url, str),
+        ("maxOutputToken", max_output_token, opt_i64),
         ("thinking", thinking, str),
         ("effort", effort, str),
         ("convertOff2Low", convert_off2low, str),
@@ -485,6 +505,19 @@ pub struct ClassifierRoute {
     )]
     pub model: String,
     #[serde(
+        rename = "responseAPI_URL",
+        default,
+        deserialize_with = "crate::godecode::null_default",
+        skip_serializing_if = "crate::godecode::is_empty_str"
+    )]
+    pub response_api_url: String,
+    #[serde(
+        rename = "maxOutputToken",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_output_token: Option<i64>,
+    #[serde(
         rename = "classifier_thinking",
         default,
         deserialize_with = "crate::godecode::null_default",
@@ -534,6 +567,8 @@ go_deserialize!(
     ClassifierRoute,
     [
         ("url", url, str),
+        ("responseAPI_URL", response_api_url, str),
+        ("maxOutputToken", max_output_token, opt_i64),
         ("api", api, str),
         ("model", model, str),
         ("classifier_thinking", classifier_thinking, str),
@@ -566,6 +601,19 @@ pub struct FastRoute {
     )]
     pub model: String,
     #[serde(
+        rename = "responseAPI_URL",
+        default,
+        deserialize_with = "crate::godecode::null_default",
+        skip_serializing_if = "crate::godecode::is_empty_str"
+    )]
+    pub response_api_url: String,
+    #[serde(
+        rename = "maxOutputToken",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_output_token: Option<i64>,
+    #[serde(
         rename = "convertOff2Low",
         default,
         deserialize_with = "crate::godecode::null_default",
@@ -587,6 +635,8 @@ go_deserialize!(
     FastRoute,
     [
         ("url", url, str),
+        ("responseAPI_URL", response_api_url, str),
+        ("maxOutputToken", max_output_token, opt_i64),
         ("api", api, str),
         ("model", model, str),
         ("convertOff2Low", convert_off2low, str),
@@ -615,6 +665,19 @@ pub struct MultimodalRoute {
     )]
     pub model: String,
     #[serde(
+        rename = "responseAPI_URL",
+        default,
+        deserialize_with = "crate::godecode::null_default",
+        skip_serializing_if = "crate::godecode::is_empty_str"
+    )]
+    pub response_api_url: String,
+    #[serde(
+        rename = "maxOutputToken",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_output_token: Option<i64>,
+    #[serde(
         rename = "convertOff2Low",
         default,
         deserialize_with = "crate::godecode::null_default",
@@ -636,6 +699,8 @@ go_deserialize!(
     MultimodalRoute,
     [
         ("url", url, str),
+        ("responseAPI_URL", response_api_url, str),
+        ("maxOutputToken", max_output_token, opt_i64),
         ("api", api, str),
         ("model", model, str),
         ("convertOff2Low", convert_off2low, str),
@@ -663,6 +728,19 @@ pub struct SearchRoute {
         deserialize_with = "crate::godecode::null_default"
     )]
     pub model: String,
+    #[serde(
+        rename = "responseAPI_URL",
+        default,
+        deserialize_with = "crate::godecode::null_default",
+        skip_serializing_if = "crate::godecode::is_empty_str"
+    )]
+    pub response_api_url: String,
+    #[serde(
+        rename = "maxOutputToken",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_output_token: Option<i64>,
     #[serde(
         rename = "convertOff2Low",
         default,
@@ -730,6 +808,8 @@ go_deserialize!(
     SearchRoute,
     [
         ("url", url, str),
+        ("responseAPI_URL", response_api_url, str),
+        ("maxOutputToken", max_output_token, opt_i64),
         ("api", api, str),
         ("model", model, str),
         ("convertOff2Low", convert_off2low, str),
@@ -771,6 +851,19 @@ pub struct LazyApplyConfig {
         skip_serializing_if = "crate::godecode::is_empty_str"
     )]
     pub model: String,
+    #[serde(
+        rename = "responseAPI_URL",
+        default,
+        deserialize_with = "crate::godecode::null_default",
+        skip_serializing_if = "crate::godecode::is_empty_str"
+    )]
+    pub response_api_url: String,
+    #[serde(
+        rename = "maxOutputToken",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_output_token: Option<i64>,
     #[serde(
         rename = "text_only",
         default,
@@ -882,6 +975,8 @@ go_deserialize!(
     LazyApplyConfig,
     [
         ("url", url, str),
+        ("responseAPI_URL", response_api_url, str),
+        ("maxOutputToken", max_output_token, opt_i64),
         ("api", api, str),
         ("model", model, str),
         ("text_only", text_only, bool),

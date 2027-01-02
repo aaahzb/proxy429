@@ -1697,6 +1697,45 @@ pub fn responses_reasoning_label(body: &[u8]) -> String {
     effort
 }
 
+pub fn set_responses_reasoning_effort_word_any(body: &[u8], wire: &str) -> (Vec<u8>, bool) {
+    if wire.is_empty() {
+        return (body.to_vec(), false);
+    }
+    let cur_r = top_reasoning_value(body);
+    let base_r: &[u8] = match cur_r {
+        Some(r) if r.starts_with(b"{") => r,
+        _ => b"{}",
+    };
+    let raw_eff = format!("\"{wire}\"");
+    let Some(nr) = set_top_level_json_value(base_r, "effort", Some(raw_eff.as_bytes())) else {
+        return (body.to_vec(), false);
+    };
+    let Some(mut nb) = set_top_level_json_value(body, "reasoning", Some(&nr)) else {
+        return (body.to_vec(), false);
+    };
+    if matches!(wire, "low" | "none") {
+        if let Some(b2) = set_top_level_json_value(&nb, "temperature", None) {
+            nb = b2;
+        }
+        if let Some(b3) = set_top_level_json_value(&nb, "top_p", None) {
+            nb = b3;
+        }
+    }
+    let changed = nb != body;
+    (nb, changed)
+}
+
+pub fn search_thinking_level_to_responses_effort(level: &str) -> &'static str {
+    match level {
+        "off" => "none",
+        "low" => "low",
+        "mid" | "medium" => "medium",
+        "high" => "high",
+        "max" => "xhigh",
+        _ => "",
+    }
+}
+
 pub fn force_responses_reasoning_effort(body: &[u8], effort: &str) -> (Vec<u8>, String, bool) {
     let wire = responses_reasoning_effort_word(effort);
     if wire.is_empty() {
@@ -1850,6 +1889,20 @@ pub fn top_max_output_tokens_value(body: &[u8]) -> Option<i64> {
     None
 }
 
+pub fn top_chat_max_tokens_value(body: &[u8]) -> Option<i64> {
+    let spans = locate_top_fields(body)?;
+    for name in ["max_completion_tokens", "max_tokens"] {
+        for s in &spans {
+            if s.name == name {
+                if let Some(v) = parse_clean_json_int(span_slice(body, s)).filter(|v| *v > 0) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Anthropic `/v1/messages` requires a numeric `max_tokens` (omitting it returns HTTP 400),
 /// so lifting the limit sets `max_tokens` to at least `target` and never shrinks a larger one.
 /// Applied to every upstream Anthropic request (no thinking/effort condition) so downstream
@@ -1972,6 +2025,7 @@ pub fn next_anthropic_max_tokens_fallback(
     let (next_val, kind) = next_choice?;
     let raw = next_val.to_string();
     let nb = set_top_level_json_value(body, "max_tokens", Some(raw.as_bytes()))?;
+    let nb = reconcile_thinking_budget_with_max_tokens(&nb, next_val);
     if nb == body {
         return None;
     }
@@ -1979,6 +2033,167 @@ pub fn next_anthropic_max_tokens_fallback(
         nb,
         format!(
             "upstream rejected lifted max_tokens {cur_max} ({kind}); stepping max_tokens down to {next_val} (client original {orig})"
+        ),
+    ))
+}
+
+pub fn reconcile_thinking_budget_with_max_tokens(body: &[u8], max_tokens: i64) -> Vec<u8> {
+    if max_tokens <= 1024 {
+        return body.to_vec();
+    }
+    let max_allowed = max_tokens - 1;
+    let Some(spans) = locate_top_fields(body) else {
+        return body.to_vec();
+    };
+    for s in &spans {
+        if s.name != "thinking" {
+            continue;
+        }
+        let raw = &body[s.val_start..s.val_end];
+        if struct_str_field(raw, "type").ok().as_deref() != Some("enabled") {
+            continue;
+        }
+        let Ok(bt) = struct_i64_field(raw, "budget_tokens") else {
+            continue;
+        };
+        if bt <= max_allowed {
+            continue;
+        }
+        let Some(inner_spans) = locate_top_fields(raw) else {
+            return body.to_vec();
+        };
+        for ins in &inner_spans {
+            if ins.name == "budget_tokens" {
+                let start = s.val_start + ins.val_start;
+                let end = s.val_start + ins.val_end;
+                if end <= body.len() && start < end {
+                    let mut out = Vec::with_capacity(body.len());
+                    out.extend_from_slice(&body[..start]);
+                    out.extend_from_slice(max_allowed.to_string().as_bytes());
+                    out.extend_from_slice(&body[end..]);
+                    return out;
+                }
+            }
+        }
+    }
+    body.to_vec()
+}
+
+pub fn top_thinking_budget_tokens(body: &[u8]) -> Option<i64> {
+    let spans = locate_top_fields(body)?;
+    for s in &spans {
+        if s.name != "thinking" {
+            continue;
+        }
+        let raw = &body[s.val_start..s.val_end];
+        if struct_str_field(raw, "type").ok().as_deref() == Some("enabled") {
+            if let Ok(bt) = struct_i64_field(raw, "budget_tokens") {
+                return Some(bt);
+            }
+        }
+    }
+    None
+}
+
+fn set_top_thinking_budget_tokens(body: &[u8], new_budget: i64) -> Option<Vec<u8>> {
+    let spans = locate_top_fields(body)?;
+    for s in &spans {
+        if s.name != "thinking" {
+            continue;
+        }
+        let raw = &body[s.val_start..s.val_end];
+        let inner_spans = locate_top_fields(raw)?;
+        for ins in &inner_spans {
+            if ins.name == "budget_tokens" {
+                let start = s.val_start + ins.val_start;
+                let end = s.val_start + ins.val_end;
+                if end <= body.len() && start < end {
+                    let mut out = Vec::with_capacity(body.len());
+                    out.extend_from_slice(&body[..start]);
+                    out.extend_from_slice(new_budget.to_string().as_bytes());
+                    out.extend_from_slice(&body[end..]);
+                    return Some(out);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn budget_tokens_limit_hint_from_head(head_lc: &str, cur_budget: i64) -> Option<i64> {
+    let pos = head_lc.find("budget_tokens")?;
+    let end = (pos + 240).min(head_lc.len());
+    let window = &head_lc[pos..end];
+    max_tokens_limit_hint_from_head(window.as_bytes()).filter(|h| *h >= 1024 && *h < cur_budget)
+}
+
+/// Monotonic, bounded HTTP 400 recovery when an uncapped `thinking.budget_tokens` exceeds a
+/// model-specific thinking budget ceiling on a budget-only upstream. Every returned retry
+/// sets `budget_tokens` strictly lower than the current value (and `< max_tokens`, `>= 1024`),
+/// so it can never loop; once no valid lower budget remains, `None` lets the real 400 pass through.
+pub fn next_anthropic_thinking_budget_fallback(
+    body: &[u8],
+    head: &[u8],
+    status: u16,
+) -> Option<(Vec<u8>, String)> {
+    if status != 400 {
+        return None;
+    }
+    let head_lc = String::from_utf8_lossy(head).to_lowercase();
+    if !head_lc.contains("budget_tokens") && !head_lc.contains("budget tokens") {
+        return None;
+    }
+    if head_lc.contains("prompt is too long")
+        || head_lc.contains("context window")
+        || head_lc.contains("context length")
+    {
+        return None;
+    }
+    let cur_budget = top_thinking_budget_tokens(body)?;
+    if cur_budget <= 1024 {
+        return None;
+    }
+    let cur_max = top_max_tokens_value(body).unwrap_or(0);
+    let upper_bound = if cur_max > 1024 {
+        (cur_max - 1).min(cur_budget - 1)
+    } else {
+        cur_budget - 1
+    };
+    if upper_bound < 1024 {
+        return None;
+    }
+
+    let hint_choice = budget_tokens_limit_hint_from_head(&head_lc, cur_budget)
+        .map(|h| h.min(upper_bound))
+        .filter(|h| *h >= 1024 && *h < cur_budget);
+
+    let next_val = if let Some(h) = hint_choice {
+        h
+    } else {
+        [
+            cur_budget / 2 + (cur_budget % 2),
+            cur_budget * 3 / 4,
+            cur_budget / 2,
+            32768,
+            16384,
+            8192,
+            4096,
+            2048,
+            1024,
+        ]
+        .into_iter()
+        .map(|c| c.min(upper_bound))
+        .find(|c| *c >= 1024 && *c < cur_budget)?
+    };
+
+    let nb = set_top_thinking_budget_tokens(body, next_val)?;
+    if nb == body {
+        return None;
+    }
+    Some((
+        nb,
+        format!(
+            "upstream rejected thinking.budget_tokens {cur_budget}; stepping budget_tokens down to {next_val} (< max_tokens {cur_max})"
         ),
     ))
 }

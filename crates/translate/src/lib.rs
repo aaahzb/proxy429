@@ -3,6 +3,8 @@
 mod chat;
 mod chat_stream;
 mod dsml;
+mod native_gate;
+mod native_strip;
 mod off2low;
 mod responses;
 mod responses_stream;
@@ -60,19 +62,23 @@ pub use responses::{
     decode_search_envelope, decode_thinking_envelope, effective_key, effort_to_thinking_budget,
     encode_search_envelope, encode_search_envelope_at, encode_thinking_envelope,
     hold_search_query_echo_text, hold_search_query_echo_text as hold_search_echo,
-    match_passthrough_responses_route, match_search_triple_for_request, new_search_triple,
-    normalize_thinking_model_name, reasoning_explicitly_disabled, responses_has_web_search,
-    responses_think_mode, responses_to_anthropic, responses_to_anthropic_triple,
-    responses_to_anthropic_triple_uncapped, responses_to_anthropic_triple_uncapped_cutoff,
-    responses_tools, strip_kimi_search_preamble, strip_kimi_search_preamble as strip_kimi_preamble,
-    strip_search_blocks_in_body, strip_search_query_echo,
-    strip_search_query_echo as strip_search_echo, thinking_cannot_be_disabled,
-    uses_adaptive_thinking, UNCAPPED_MAX_TOKENS_TARGET,
+    match_search_triple_for_request, new_search_triple, normalize_thinking_model_name,
+    reasoning_explicitly_disabled, responses_has_web_search, responses_think_mode,
+    responses_to_anthropic, responses_to_anthropic_triple, responses_to_anthropic_triple_uncapped,
+    responses_to_anthropic_triple_uncapped_cutoff, responses_tools, strip_kimi_search_preamble,
+    strip_kimi_search_preamble as strip_kimi_preamble, strip_search_blocks_in_body,
+    strip_search_query_echo, strip_search_query_echo as strip_search_echo,
+    thinking_cannot_be_disabled, uses_adaptive_thinking, UNCAPPED_MAX_TOKENS_TARGET,
 };
 
 pub use chat::chat_to_responses;
 pub use chat_stream::{AnthToChatStream, ChatTranslatingWriter};
 pub use dsml::{dsml_event_json, split_dsml_text, DsmlCall, DsmlEvent, DsmlEventKind, DsmlScanner};
+pub use native_gate::{
+    client_reasoning_is_explicitly_off, input_has_proxy_minted_envelopes,
+    should_prefer_native_responses,
+};
+pub use native_strip::{strip_reasoning_in_responses_json, ResponsesReasoningStripper};
 pub use off2low::{
     low_thinking_budget, maybe_upgrade_off_to_low, maybe_upgrade_off_to_low_uncapped,
     ThinkingStripper,
@@ -112,11 +118,10 @@ pub mod test_internals {
         decode_search_envelope, decode_thinking_envelope, effective_key, effort_to_thinking_budget,
         encode_search_envelope, encode_search_envelope_at, encode_thinking_envelope,
         hold_search_echo, hold_search_query_echo_text, http_plain_error, low_thinking_budget,
-        match_passthrough_responses_route, match_search_triple_for_request,
-        maybe_upgrade_off_to_low, new_search_triple, normalize_thinking_model_name,
-        reasoning_explicitly_disabled, responses_has_web_search, responses_think_mode,
-        responses_to_anthropic, responses_to_anthropic_triple, responses_tools,
-        sanitize_tool_input, sanitize_tool_input_json, sanitize_tool_use_input,
+        match_search_triple_for_request, maybe_upgrade_off_to_low, new_search_triple,
+        normalize_thinking_model_name, reasoning_explicitly_disabled, responses_has_web_search,
+        responses_think_mode, responses_to_anthropic, responses_to_anthropic_triple,
+        responses_tools, sanitize_tool_input, sanitize_tool_input_json, sanitize_tool_use_input,
         sanitize_tool_use_input_json, split_dsml_text, strip_kimi_preamble,
         strip_kimi_search_preamble, strip_search_blocks_in_body, strip_search_echo,
         strip_search_query_echo, t_reg_json, thinking_cannot_be_disabled, uses_adaptive_thinking,

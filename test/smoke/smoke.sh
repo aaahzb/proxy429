@@ -631,7 +631,9 @@ r5id=$(echo "$r5row" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
 if [ -n "$r5id" ]; then
   r5up=$(curl -s --max-time 10 "http://127.0.0.1:18083/__flightreq?id=$r5id&side=up")
   echo "$r5up" | grep -q '"effort":"max"' && { echo "R5 CODEX TURN GOT THE SEARCH LEVEL"; groksearcheff=0; }
-  echo "$r5up" | grep -q '"budget_tokens":16384' || { echo "R5 CODEX TURN LOST ITS OWN THINKING SHAPE"; groksearcheff=0; }
+  echo "$r5up" | grep -q '"type":"enabled"' || { echo "R5 CODEX TURN THINKING NOT ENABLED"; groksearcheff=0; }
+  echo "$r5up" | grep -q '"max_tokens":131072' || { echo "R5 CODEX TURN MAX_TOKENS NOT 131072"; groksearcheff=0; }
+  echo "$r5up" | grep -q '"budget_tokens":131071' || { echo "R5 CODEX TURN BUDGET NOT UNCAPPED MAX_TOKENS-1 (131071)"; groksearcheff=0; }
 fi
 [ "$groksearcheff" = 1 ] && echo "GROK SEARCH EFFORT SMOKE PASS" || { echo "GROK SEARCH EFFORT SMOKE FAIL"; exit 1; }
 

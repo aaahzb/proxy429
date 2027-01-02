@@ -45,72 +45,122 @@ fn test_responses_api_path() {
 
 #[test]
 fn test_match_passthrough_responses_route() {
+    let body: serde_json::Map<String, Value> = serde_json::from_str(
+        r#"{"model":"k3-256k","instructions":"dev-friendly instructions","input":[{"role":"developer","content":"keep me native"}]}"#,
+    )
+    .unwrap();
     let c = Config {
+        prefer_native_protocol: true,
         routes: vec![
             // Reserved name, must be skipped
             RouteRule {
                 pattern: "fast_route".to_string(),
-                url_response_api: "https://x.example.com".to_string(),
+                response_api_url: "https://x.example.com".to_string(),
                 ..Default::default()
             },
-            // No url_response_api, no passthrough
+            // No responseAPI_URL -> translation
             RouteRule {
-                pattern: "k3*".to_string(),
+                pattern: "k3-other".to_string(),
                 url: "https://a.example.com".to_string(),
                 ..Default::default()
             },
             RouteRule {
                 pattern: "k3-256k".to_string(),
                 url: "https://b.example.com".to_string(),
-                url_response_api: "https://b.example.com/coding".to_string(),
+                response_api_url: "https://b.example.com/coding".to_string(),
                 ..Default::default()
             },
         ],
         ..Default::default()
     };
-    let got = p429_translate::match_passthrough_responses_route(&c, "fast_route");
     assert!(
-        got.is_none(),
-        "fast_route 保留名不应命中透传, got {:?}",
-        got
+        !p429_translate::should_prefer_native_responses(&c, "fast_route", &body, "", false),
+        "reserved fast_route never hits native gate"
     );
-    let got = p429_translate::match_passthrough_responses_route(&c, "k3-other");
     assert!(
-        got.is_none(),
-        "命中路由无 url_response_api 不应透传, got {:?}",
-        got
+        !p429_translate::should_prefer_native_responses(&c, "k3-other", &body, "", false),
+        "route without responseAPI_URL must keep translation"
     );
-    let got = p429_translate::match_passthrough_responses_route(&c, "k3-256k");
     assert!(
-        got.map_or(false, |r| r.url_response_api
-            == "https://b.example.com/coding"),
-        "k3-256k 应命中第二条路由的 url_response_api, got {:?}",
-        got
+        p429_translate::should_prefer_native_responses(&c, "k3-256k", &body, "", false),
+        "route with responseAPI_URL and preferNativeProtocol must use native"
     );
-    let got = p429_translate::match_passthrough_responses_route(&c, "");
-    assert!(got.is_none(), "空 model 不应命中, got {:?}", got);
+    assert!(
+        !p429_translate::should_prefer_native_responses(&c, "", &body, "", false),
+        "empty model never uses native"
+    );
+    assert!(
+        !p429_translate::should_prefer_native_responses(&c, "k3-256k", &body, "", true),
+        "alpha_search stays on translation"
+    );
+    let mut off_cfg = c.clone();
+    off_cfg.prefer_native_protocol = false;
+    assert!(
+        !p429_translate::should_prefer_native_responses(&off_cfg, "k3-256k", &body, "", false),
+        "preferNativeProtocol=false must disable native lane"
+    );
 
-    // Ordering: a wide wildcard listed first with the passthrough field intercepts a narrower wildcard (same rule as the handler's route loop).
+    // Ordered first-match on match_route_rule: first matching route lacking responseAPI_URL keeps translation.
     let c2 = Config {
+        prefer_native_protocol: true,
         routes: vec![
             RouteRule {
                 pattern: "k3*".to_string(),
-                url_response_api: "https://wide.example.com".to_string(),
+                url: "https://wide-anth.example.com".to_string(),
                 ..Default::default()
             },
             RouteRule {
                 pattern: "k3-256k".to_string(),
-                url_response_api: "https://narrow.example.com".to_string(),
+                response_api_url: "https://narrow.example.com".to_string(),
                 ..Default::default()
             },
         ],
         ..Default::default()
     };
-    let got = p429_translate::match_passthrough_responses_route(&c2, "k3-256k");
     assert!(
-        got.map_or(false, |r| r.url_response_api == "https://wide.example.com"),
-        "有序首个命中应截胡, got {:?}",
-        got
+        !p429_translate::should_prefer_native_responses(&c2, "k3-256k", &body, "", false),
+        "first matching route (k3*) without responseAPI_URL governs the model -> translation"
+    );
+
+    // Self-made thinking envelope in history -> translation fallback (clean session cut).
+    let env_block: serde_json::Map<String, Value> = serde_json::from_value(
+        json!({"type": "thinking", "thinking": "prior translated thought", "signature": "sig123"}),
+    )
+    .unwrap();
+    let self_enc = p429_translate::encode_thinking_envelope(&env_block);
+    let hist_body: serde_json::Map<String, Value> = serde_json::from_value(json!({
+        "model": "k3-256k",
+        "input": [
+            {"type": "reasoning", "summary": [], "encrypted_content": self_enc},
+            {"role": "user", "content": "continue"}
+        ]
+    }))
+    .unwrap();
+    assert!(
+        p429_translate::input_has_proxy_minted_envelopes(&c, "k3-256k", "", "", &hist_body),
+        "self-made thinking envelope detected"
+    );
+    assert!(
+        !p429_translate::should_prefer_native_responses(&c, "k3-256k", &hist_body, "", false),
+        "history with self-made envelopes falls back to translation"
+    );
+
+    // Pure OpenAI native encrypted_content -> NOT self-made -> native full-blood preserved.
+    let openai_hist: serde_json::Map<String, Value> = serde_json::from_value(json!({
+        "model": "k3-256k",
+        "input": [
+            {"type": "reasoning", "summary": [], "encrypted_content": "gAAAAABkF2x9OpaqueOpenAIciphertext_0123456789abcdef"},
+            {"role": "user", "content": "continue"}
+        ]
+    }))
+    .unwrap();
+    assert!(
+        !p429_translate::input_has_proxy_minted_envelopes(&c, "k3-256k", "", "", &openai_hist),
+        "OpenAI ciphertext must never be misclassified as proxy-minted"
+    );
+    assert!(
+        p429_translate::should_prefer_native_responses(&c, "k3-256k", &openai_hist, "", false),
+        "history with only genuine OpenAI ciphertext stays 100% native"
     );
 }
 
@@ -331,6 +381,7 @@ async fn test_responses_raw_passthrough() {
     let mock = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         // Must not be used once the passthrough route hits
         upstream: "http://default-upstream.invalid".to_string(),
         max_retries: 0,
@@ -340,7 +391,7 @@ async fn test_responses_raw_passthrough() {
             url: "http://anthropic-url.invalid".to_string(),
             api: "route-key".to_string(),
             model: "k3-256k".to_string(),
-            url_response_api: format!("{}/coding", mock.base_url),
+            response_api_url: format!("{}/coding", mock.base_url),
             ..Default::default()
         }],
         ..Default::default()
@@ -465,13 +516,14 @@ async fn test_responses_raw_passthrough_non_stream() {
     .await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
             url: "http://anthropic-url.invalid".to_string(),
             model: "k3-256k".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             ..Default::default()
         }],
         ..Default::default()
@@ -517,7 +569,7 @@ async fn test_responses_raw_route_lost() {
     rig.app.config.store(Config {
         max_retries: 0,
         total_budget_s: 10.0,
-        // No url_response_api
+        // No responseAPI_URL on matched route
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
             url: "http://a.invalid".to_string(),
@@ -543,7 +595,7 @@ async fn test_responses_raw_route_lost() {
     assert_eq!(
         resp.status,
         502,
-        "状态码={}, want 502（路由丢失 url_response_api 应明说）: {}",
+        "状态码={}, want 502（原生通道路由丢失 responseAPI_URL 应明说）: {}",
         resp.status,
         resp.text()
     );
@@ -674,7 +726,13 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
     let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
     let mock_other = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
 
+    let mock_fast = spawn_sync_upstream(|_req| {
+        MockResp::sse("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_fast\",\"model\":\"fast-model\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"fast lane answer\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":6}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+    })
+    .await;
+
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         upstream: format!("{}/default", mock_other.base_url),
         max_retries: 0,
         total_budget_s: 10.0,
@@ -686,14 +744,14 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
             ..Default::default()
         }),
         fast_route: Some(FastRoute {
-            url: format!("{}/fast", mock_other.base_url),
+            url: format!("{}/fast", mock_fast.base_url),
             api: "fast-key".to_string(),
             model: "fast-model".to_string(),
             ..Default::default()
         }),
         routes: vec![
             RouteRule {
-                pattern: "k3*".to_string(),
+                pattern: "other-model*".to_string(),
                 url: format!("{}/anth", mock_other.base_url),
                 model: "wrong-model".to_string(),
                 ..Default::default()
@@ -701,7 +759,7 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
             RouteRule {
                 pattern: "k3-coding".to_string(),
                 url: format!("{}/anth2", mock_other.base_url),
-                url_response_api: format!("{}/coding", mock_raw.base_url),
+                response_api_url: format!("{}/coding", mock_raw.base_url),
                 api: "raw-key".to_string(),
                 model: "upstream-raw-model".to_string(),
                 effort: "max".to_string(),
@@ -712,6 +770,30 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
     });
 
     let proxy = serve_responses_router(&rig.app).await;
+    // With preferNativeProtocol on: `model: "fast_route"` (the reserved Codex fast alias) takes the
+    // fast translation lane, while a normal model carrying its own `speed` field passes natively.
+    let req_fast =
+        r#"{"model":"fast_route","instructions":"Be helpful.","input":"hi","stream":true}"#;
+    let resp_fast = http_post_json(&proxy.endpoint("/v1/responses"), req_fast).await;
+    assert_eq!(
+        resp_fast.status,
+        200,
+        "fast fallback status: {}",
+        resp_fast.text()
+    );
+    assert!(
+        !mock_fast.requests_snapshot().is_empty(),
+        "model=fast_route with configured fast_route must engage fast/translation lane"
+    );
+    assert!(
+        mock_raw.requests_snapshot().is_empty(),
+        "fast alias did not touch native upstream"
+    );
+    mock_fast.clear();
+
+    // Without fast alias and with non-classifier body, native passthrough wins over Anthropic url,
+    // keeps client speed field verbatim, rewrites model + effort, and writes model + original
+    // reasoning back downstream.
     let req_body = r#"{"model":"k3-coding","instructions":"Be helpful.","input":"hi","stream":true,"speed":"fast","reasoning":{"effort":"low","summary":"auto"}}"#;
     let resp = http_post_json(&proxy.endpoint("/v1/responses"), req_body).await;
     assert_eq!(resp.status, 200, "resp: {}", resp.text());
@@ -741,7 +823,11 @@ async fn test_responses_raw_route_priority_and_effort_pin() {
     assert_eq!(
         body["speed"],
         json!("fast"),
-        "fast_route remove_speed_field must not touch responses-raw"
+        "client speed field on normal model is preserved verbatim on native passthrough"
+    );
+    assert!(
+        mock_fast.requests_snapshot().is_empty(),
+        "native request bypasses fast_route"
     );
     assert!(body.get("thinking").is_none());
     assert!(body.get("output_config").is_none());
@@ -769,6 +855,7 @@ async fn test_responses_raw_internal_classifier_body_untouched() {
     let mock_cls = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 0,
         total_budget_s: 10.0,
         classifier_route: Some(ClassifierRoute {
@@ -779,7 +866,7 @@ async fn test_responses_raw_internal_classifier_body_untouched() {
         }),
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock_raw.base_url.clone(),
+            response_api_url: mock_raw.base_url.clone(),
             ..Default::default()
         }],
         ..Default::default()
@@ -832,12 +919,13 @@ async fn test_responses_raw_reasoning_400_fallback_ladder_success() {
     .await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
             model: "k3-256k".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             ..Default::default()
         }],
         ..Default::default()
@@ -884,11 +972,12 @@ async fn test_responses_raw_reasoning_400_fallback_exhausted_passthrough() {
     let mock = spawn_sync_upstream(move |_req| MockResp::json(400, err_json)).await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             effort: "max".to_string(),
             ..Default::default()
         }],
@@ -929,11 +1018,12 @@ async fn test_responses_raw_non_reasoning_400_no_fallback() {
     let mock = spawn_sync_upstream(move |_req| MockResp::json(400, err_json)).await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             effort: "max".to_string(),
             ..Default::default()
         }],
@@ -988,12 +1078,13 @@ async fn test_responses_raw_convert_all_to_stream() {
     let mock = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_STREAMIFY_SSE)).await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 0,
         total_budget_s: 10.0,
         convert_all_to_stream: true,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             api: "route-key".to_string(),
             model: "k3-256k".to_string(),
             ..Default::default()
@@ -1110,13 +1201,14 @@ async fn test_responses_raw_convert_all_to_stream_incomplete_retry() {
     .await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 3,
         total_budget_s: 20.0,
         ping_interval_s: 0.05,
         convert_all_to_stream: true,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "k3-256k".to_string(),
             ..Default::default()
         }],
@@ -1161,12 +1253,13 @@ async fn test_responses_raw_convert_all_to_stream_incomplete_status_ok() {
     let mock = spawn_sync_upstream(move |_req| MockResp::sse(sse)).await;
 
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         max_retries: 3,
         total_budget_s: 10.0,
         convert_all_to_stream: true,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock.base_url.clone(),
+            response_api_url: mock.base_url.clone(),
             model: "k3-256k".to_string(),
             ..Default::default()
         }],
@@ -1240,12 +1333,13 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
 
     let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
     rig.app.config.store(Config {
+        prefer_native_protocol: true,
         upstream: "http://no-default.example.com".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock_raw.base_url.clone(),
+            response_api_url: mock_raw.base_url.clone(),
             effort: "max".to_string(),
             ..Default::default()
         }],
@@ -1341,12 +1435,13 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
     reset_stats(&rig_no_pin.app);
     let mock_np = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
     rig_no_pin.app.config.store(Config {
+        prefer_native_protocol: true,
         upstream: "http://no-default.example.com".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock_np.base_url.clone(),
+            response_api_url: mock_np.base_url.clone(),
             ..Default::default()
         }],
         ..Default::default()
@@ -1378,8 +1473,8 @@ async fn test_responses_raw_effort_pin_strips_max_output_tokens_e2e() {
 
 #[tokio::test]
 async fn test_responses_translated_and_raw_downstream_token_cap_stealth_e2e() {
-    // Translated Responses budget model (gpt-5-codex): effort medium -> budget 8192; previously a
-    // max_output_tokens of 1000 shrank budget_tokens to 500 (<1024) and dropped thinking entirely.
+    // Translated Responses budget model: effort medium on live uncapped lane -> theoretical budget
+    // ceiling max_tokens - 1 (131071); tiny client max_output_tokens never squeezes thinking.
     let rig = ProxyRig::new();
     let cfg = Config {
         max_retries: 0,
@@ -1412,8 +1507,8 @@ async fn test_responses_translated_and_raw_downstream_token_cap_stealth_e2e() {
     );
     assert_eq!(
         uv["thinking"]["budget_tokens"],
-        json!(8192),
-        "budget_tokens is no longer clamped by tiny max_output_tokens: {uv}"
+        json!(131071),
+        "budget_tokens uses uncapped theoretical maximum max_tokens-1: {uv}"
     );
     assert!(
         client_sse.contains(r#""max_output_tokens":1000"#),
@@ -1445,13 +1540,14 @@ async fn test_responses_translated_and_raw_downstream_token_cap_stealth_e2e() {
     reset_stats(&rig_raw.app);
     let mock_raw = spawn_sync_upstream(|_req| MockResp::sse(RESPONSES_RAW_SSE)).await;
     rig_raw.app.config.store(Config {
+        prefer_native_protocol: true,
         upstream: "http://no-default.example.com".to_string(),
         max_retries: 0,
         total_budget_s: 10.0,
         convert_all_to_stream: true,
         routes: vec![RouteRule {
             pattern: "k3*".to_string(),
-            url_response_api: mock_raw.base_url.clone(),
+            response_api_url: mock_raw.base_url.clone(),
             effort: "max".to_string(),
             ..Default::default()
         }],
@@ -1499,6 +1595,7 @@ async fn test_responses_chat_and_raw_uncapped_ignores_removed_cap_switch() {
     let raw_mock = spawn_sync_upstream(move |_req| MockResp::text(200, raw_resp_json)).await;
 
     let base_cfg = Config {
+        prefer_native_protocol: true,
         upstream: anth_mock.base_url.clone(),
         max_retries: 0,
         total_budget_s: 10.0,
@@ -1512,7 +1609,7 @@ async fn test_responses_chat_and_raw_uncapped_ignores_removed_cap_switch() {
             },
             RouteRule {
                 pattern: "k3*".to_string(),
-                url_response_api: raw_mock.base_url.clone(),
+                response_api_url: raw_mock.base_url.clone(),
                 ..Default::default()
             },
         ],
@@ -1544,10 +1641,10 @@ async fn test_responses_chat_and_raw_uncapped_ignores_removed_cap_switch() {
         let u_mid: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
         assert_eq!(c_mid["status"], json!("completed"));
         assert_eq!(u_mid["max_tokens"], json!(131072));
-        assert_eq!(u_mid["thinking"]["budget_tokens"], json!(8192));
+        assert_eq!(u_mid["thinking"]["budget_tokens"], json!(131071));
         assert_eq!(c_mid["max_output_tokens"], json!(3000));
 
-        // Tiny max_output_tokens: uncapped ceiling keeps the full 8192 medium budget and completed status.
+        // Tiny max_output_tokens: uncapped ceiling keeps the full theoretical medium budget and completed status.
         let r_tiny = http_post_json(
             &srv.endpoint("/v1/responses"),
             r#"{"model":"gpt-5-codex","input":"hi","stream":false,"max_output_tokens":1000,"reasoning":{"effort":"medium"}}"#,
@@ -1558,7 +1655,7 @@ async fn test_responses_chat_and_raw_uncapped_ignores_removed_cap_switch() {
         let bs = anth_mock.bodies();
         let u_tiny: Value = serde_json::from_slice(&bs[bs.len() - 1]).unwrap();
         assert_eq!(u_tiny["max_tokens"], json!(131072));
-        assert_eq!(u_tiny["thinking"]["budget_tokens"], json!(8192));
+        assert_eq!(u_tiny["thinking"]["budget_tokens"], json!(131071));
         assert_eq!(c_tiny["status"], json!("completed"));
         assert_eq!(c_tiny["max_output_tokens"], json!(1000));
 

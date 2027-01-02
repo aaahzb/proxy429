@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::godecode::{check_valid, unquote_go_bytes};
 use crate::load::{parse_config, ConfigError};
 
-pub const LAZY_APPLY_ROUTE_KEYS: [&str; 11] = [
+pub const LAZY_APPLY_ROUTE_KEYS: [&str; 13] = [
     "text_only",
     "no_search",
     "thinking",
@@ -17,9 +17,11 @@ pub const LAZY_APPLY_ROUTE_KEYS: [&str; 11] = [
     "url",
     "api",
     "model",
+    "responseAPI_URL",
+    "maxOutputToken",
 ];
 
-pub const LAZY_APPLY_SEARCH_FALLBACK_KEYS: [&str; 11] = [
+pub const LAZY_APPLY_SEARCH_FALLBACK_KEYS: [&str; 13] = [
     "thinking",
     "convertOff2Low",
     "summary_mode",
@@ -31,9 +33,11 @@ pub const LAZY_APPLY_SEARCH_FALLBACK_KEYS: [&str; 11] = [
     "url",
     "api",
     "model",
+    "responseAPI_URL",
+    "maxOutputToken",
 ];
 
-pub const LAZY_APPLY_CLASSIFIER_KEYS: [&str; 8] = [
+pub const LAZY_APPLY_CLASSIFIER_KEYS: [&str; 10] = [
     "classifier_thinking",
     "classifier_thinking_cc",
     "classifier_thinking_codex",
@@ -42,9 +46,18 @@ pub const LAZY_APPLY_CLASSIFIER_KEYS: [&str; 8] = [
     "url",
     "api",
     "model",
+    "responseAPI_URL",
+    "maxOutputToken",
 ];
 
-pub const LAZY_APPLY_FAST_IMAGE_KEYS: [&str; 4] = ["convertOff2Low", "url", "api", "model"];
+pub const LAZY_APPLY_FAST_IMAGE_KEYS: [&str; 6] = [
+    "convertOff2Low",
+    "url",
+    "api",
+    "model",
+    "responseAPI_URL",
+    "maxOutputToken",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JsonSpan {

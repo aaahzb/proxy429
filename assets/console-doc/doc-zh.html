@@ -139,7 +139,7 @@ claude</pre>
         <li><b>顺序决定结果</b>：按数组顺序匹配，第一个命中的生效，没有「更具体优先」。<code>*opus*</code> 写在 <code>*opus-4*</code> 前面时，<code>claude-opus-4-8</code> 只会命中前者。具体规则写在前面，<code>*</code> 兜底放最后。</li>
         <li><b>pattern 可以写数组</b>：<code>"pattern": ["*fable*", "*opus*"]</code> 等价于把同一条路由复制多份，每份一个 pattern。其余字段共享，位置和数组顺序就是匹配顺序。空数组或非字符串成员会在加载时报错。</li>
         <li><b>保留名</b>：纯 <code>*</code> 兜底路由在 Codex 菜单里固定叫 <code>Fallback</code>，fast 通道叫 <code>fast_route</code>。任何 pattern 不能整串正好等于这两个名字，撞名的路由不生效也不进菜单；pattern 是数组时只禁用撞名的那一项，其余成员照常生效。<code>Fall*</code> 这类通配不受影响。</li>
-        <li><b>上游硬输出上限统一悄悄拿掉</b>：发往上游的每一个请求都会拿掉下游的硬 token 上限（不看 thinking/effort 形态，普通、adaptive、budget、显式关思考一视同仁，仅 <code>count_tokens</code> 探针除外），对下游完全无感。原生 Responses 透传直接删掉可选的 <code>max_output_tokens</code>；Anthropic 协议必填 <code>max_tokens</code>（删掉上游会报 400），统一抬到允许的最大目标值（131072，客户端本来更大的值如 200000 保留不缩小；若上游回 400 报 <code>max_tokens</code> 超限，自动从报错解析上限或按 65536→32768→16384→8192 阶梯回落、最差回落到客户端原值，不占退避重试次数）。回给下游时：Anthropic / Chat 回包本就没有 <code>max_tokens</code> 字段，<code>stop_reason</code>/<code>finish_reason</code> 是上游真实的结束原因（上游正常结束即为 <code>end_turn</code>/<code>stop</code> 而非客户端小上限造成的截断），用量如实透传（超出客户端原上限也不改写）；Responses 回包把下游原本的 <code>max_output_tokens</code> 原样回写进 <code>response</code> 对象，<code>status</code>、<code>incomplete_details</code> 与用量如实（上游正常结束即为 <code>completed</code>；若终态真实触顶返回 <code>incomplete</code> 且 <code>incomplete_details.reason</code> 为 <code>max_output_tokens</code>，该终态帧不再用小上限覆盖 <code>max_output_tokens</code>，以免与真实截断自相矛盾）。在下游眼里，就是限制照常转达了，只是模型多吐了些字还正常结束；按实际生成量计费，单纯抬上限不多花钱。若某模型不接受 131072、触发自动下调 <code>max_tokens</code> 重发，状态页 model 列会在该行挂上亮黄色 <code>[cap 131072-&gt;64000]</code> 样式的徽标（显示从多少降到多少），在途和完成行都会显示，中英文一致，不翻日志也能一眼看到。路由 <code>effort</code>、<code>compactEffort</code>、<code>claudeSearchThinking</code> 改写、<code>convertOff2Low</code> 升级和 <code>url_response_api</code> 钉档及其 reasoning 400 阶梯都照常独立生效。原 <code>noMaxTokenCap</code> 配置项已删除：老配置文件里残留的该项（即使写成 <code>false</code>）也会被忽略，不影响上述行为。</li>
+        <li><b>上游硬输出上限统一悄悄拿掉</b>：发往上游的每一个请求都会拿掉下游的硬 token 上限（不看 thinking/effort 形态，普通、adaptive、budget、显式关思考一视同仁，仅 <code>count_tokens</code> 探针除外），对下游完全无感。原生 Responses 透传直接删掉可选的 <code>max_output_tokens</code>；Anthropic 协议必填 <code>max_tokens</code>（删掉上游会报 400），按命中模型条目的 <code>maxOutputToken</code> 抬升（默认 131072，可在 routes[] 等模型对象或 lazyApply 配置；直通 Anthropic 请求取 <code>max(客户端当前 max_tokens, maxOutputToken)</code> 保留更大的客户端值如 200000；翻译口则取 <code>max(客户端原始 max_output_tokens 或 max_tokens, maxOutputToken)</code>。若上游回 400 报 <code>max_tokens</code> 超限，自动从报错解析上限或按阶梯调低并同步调小 <code>budget_tokens</code>，最差回落到客户端原值；若上游 400 报 <code>budget_tokens</code> 预算超限，也按严格递减阶梯在 1024 到 <code>max_tokens-1</code> 之间自动降档，均不占退避重试次数）。回给下游时：Anthropic / Chat 回包本就没有 <code>max_tokens</code> 字段，<code>stop_reason</code>/<code>finish_reason</code> 是上游真实的结束原因（上游正常结束即为 <code>end_turn</code>/<code>stop</code> 而非客户端小上限造成的截断），用量如实透传（超出客户端原上限也不改写）；Responses 回包把下游原本的 <code>max_output_tokens</code> 原样回写进 <code>response</code> 对象，<code>status</code>、<code>incomplete_details</code> 与用量如实（上游正常结束即为 <code>completed</code>；若终态真实触顶返回 <code>incomplete</code> 且 <code>incomplete_details.reason</code> 为 <code>max_output_tokens</code>，该终态帧不再用小上限覆盖 <code>max_output_tokens</code>，以免与真实截断自相矛盾）。在下游眼里，就是限制照常转达了，只是模型多吐了些字还正常结束；按实际生成量计费，单纯抬上限不多花钱。若某模型不接受 131072、触发自动下调 <code>max_tokens</code> 重发，状态页 model 列会在该行挂上亮黄色 <code>[cap 131072-&gt;64000]</code> 样式的徽标（显示从多少降到多少），在途和完成行都会显示，中英文一致，不翻日志也能一眼看到。路由 <code>effort</code>、<code>compactEffort</code>、<code>claudeSearchThinking</code> 改写、<code>convertOff2Low</code> 升级和原生请求 reasoning 钉档及其 reasoning 400 阶梯都照常独立生效。原 <code>noMaxTokenCap</code> 配置项已删除：老配置文件里残留的该项（即使写成 <code>false</code>）也会被忽略，不影响上述行为。</li>
         <li><b>effort 钉住思考档位</b>：路由写了 <code>effort</code>（<code>low</code>/<code>mid</code>/<code>high</code>/<code>max</code>，<code>mid</code> 按 <code>medium</code> 发给上游）时，在钉住点（路由落定后、搜索改写与原生 off-&gt;low 升级之前）请求体顶层 thinking 为 adaptive 的，代理把顶层 <code>output_config.effort</code> 强制改成该档位，客户端原本的档位被忽略；已经是该档位的不动也不出徽标。请求体不是 adaptive 形态（budget、关思考、没有 thinking 字段）时一个字节都不动，明确关思考永不被钉住（convertOff2Low 的静默升级在两个口都保持自己的 low），不写 <code>effort</code> 也完全不动。只有真正服务的路由算数：分类器、fast、图片和搜索兜底、Responses 透传各走各的路。钉档只改发给上游的请求体：回给下游的 <code>reasoning</code>（Responses 回包与流内 <code>response.reasoning</code>）始终回显客户端自己请求里的原始 <code>reasoning</code>（含 <code>effort</code> 与 <code>summary</code>），客户端原本没发 <code>reasoning</code> 时也不会凭空造一个出来；搜索思考改写、400 兜底回关思考同样不改变下游这份回显。状态页 model 列在模型名后显示思考与 effort（模型改写时写成 <code>源模型[源档位] -&gt; 目标模型[目标档位]</code>，如 <code>deepseek-flash[low] -&gt; k3.2-flash[max]</code>；模型未改写但档位被改时写成 <code>模型[原档位-&gt;新档位]</code> 双色，模型与档位都没改时只写 <code>模型[档位]</code>），颜色按口径区分：绿 = OpenAI 口径（Responses/Chat 下游），橙 = Anthropic 口径（发给上游）。显示的是最后一次改写前后的实际值，只有真正改写了才出改写标签；请求体本来没有 thinking 字段的一侧不挂标签，400 兜底回关思考时如实显示 <code>off</code>。API 列只保留协议来源标签（宽 98px）。顶层 <code>compactEffort</code>（<code>low</code>/<code>mid</code>/<code>high</code>/<code>max</code>）对上下文压缩请求（Claude Code 的 compact、Codex CLI 的 checkpoint compaction、Grok Build 的 summary）做同样的钉档，而且优先级高于路由 <code>effort</code>：压缩请求一律用 <code>compactEffort</code> 的档位，路由钉住的档位在这些请求上让位；未设置时行为与原来完全一致。压缩流同样按上述规则在模型名后显示 compactEffort 改写前后的实际档位（如 <code>claude-fable[high-&gt;max]</code>，或模型同时被改写时两侧各自显示改写前后的档位）。</li>
       </ul>
       <p>命中了哪条路由，看日志的 <code>[route]</code> 行。状态页 model 列只在请求被分流到专用路由或兜底路由时显示蓝色分流标签：<code>[分类器]</code>（走 <code>classifier_route</code>）、<code>[Fast]</code>（走 <code>fast_route</code>）、<code>[多模态兜底]</code>（图片请求从 <code>text_only</code> 路由转到 <code>multimodal_fallback</code>）、<code>[搜索兜底]</code>（搜索请求从 <code>no_search</code> 路由转到 <code>search_fallback</code>）。普通的 <code>routes</code> 匹配和默认上游（<code>upstream</code>）不挂路由标签。</p>
@@ -165,12 +165,12 @@ claude</pre>
         <li><code>classifier_thinking</code> 可选 <code>off</code>、<code>low</code>、<code>inherit</code> 或不写。不写就保持请求原样，分类器命中也不会进入 <code>convertOff2Low</code>。<code>off</code> 把请求改写成关思考，分类返回更快。<code>low</code> 先关思考，再按 <code>convertOff2Low</code> 的机制悄悄升级成 low 发给上游，回传剥掉思考块，客户端无感。<code>inherit</code> 完全不做分类器改写（分类器只负责分流），请求保持客户端与翻译口生成的形态，然后照常走所属路由的 <code>convertOff2Low</code> 规则——上游不接受关思考时仍会无感地拿到 low 思考，而请求本身要思考的客户端也能保住自己的档位。</li>
         <li><code>classifier_thinking_cc</code>、<code>classifier_thinking_codex</code> 和 <code>classifier_thinking_grok</code> 按来源（Claude Code / Codex / Grok Build）分别覆盖共享值。</li>
         <li><code>convertOff2Low</code> 是分类器通道自己的静默升级开关：写 <code>"off"</code> 或 <code>""</code> 表示分类器请求永不升级（显式值优先于 <code>lazyApply</code>），写 <code>"translate"</code> / <code>"all"</code> 则用该范围覆盖 <code>lazyApply</code>；不写时依次回退到 <code>lazyApply</code>、再到命中的 <code>routes</code> 条目的生效值，老配置行为不变。<code>inherit</code> 策略消费这个值；<code>low</code> 策略本身就是明确要求升级，始终执行。</li>
-        <li>小 <code>max_tokens</code> 不会阻止静默升级：低思考预算按放开上限计算（<code>budget_tokens</code> 完整 2048、adaptive 直接升 low），发往上游的 <code>max_tokens</code> 一并抬到 131072（400 超限时自动阶梯回落），回传剥思考块且原生 Responses 回显客户端原 <code>max_output_tokens</code>，客户端无感。</li>
+        <li>小 <code>max_tokens</code> 不会阻止静默升级：低思考预算按放开上限计算（<code>budget_tokens</code> 完整 2048、adaptive 直接升 low），发往上游的 <code>max_tokens</code> 一并抬到 <code>maxOutputToken</code>（默认 131072，400 超限时自动阶梯回落），回传剥思考块且原生 Responses 回显客户端原 <code>max_output_tokens</code>，客户端无感。</li>
       </ul>
       <p>整体顺序：分类器特征请求先走 <code>classifier_route</code>，带 <code>"speed":"fast"</code> 的请求再走 <code>fast_route</code>，其余按 <code>routes</code> 通配匹配，最后落到 <code>upstream</code>。</p>
       <p>状态页的「分类器」卡片统计命中数，悬停看分来源明细，点击放大。</p>
       <h4>fast_route</h4>
-      <p>请求带 <code>"speed":"fast"</code> 且实际命中了已配置的 <code>fast_route</code>（未被 <code>classifier_route</code> 或 <code>url_response_api</code> 直通优先截走、<code>fast_route</code> 的 <code>url</code> 非空）时走 <code>fast_route</code>。Claude Code 的 <code>/fast</code> 和 Codex 菜单里的 <code>fast_route</code> 项都会触发。只有真正命中 <code>fast_route</code> 的请求，代理才会在响应中补上快速限流头（<code>anthropic-fast-output-tokens-remaining: 999999</code> 等），让客户端保持快速模式；未命中 <code>fast_route</code> 的普通请求不会注入这些限流头。</p>
+      <p>请求带 <code>"speed":"fast"</code> 且实际命中了已配置的 <code>fast_route</code>（未被 <code>classifier_route</code> 截走、<code>fast_route</code> 的 <code>url</code> 非空）时走 <code>fast_route</code>。Claude Code 的 <code>/fast</code> 和 Codex 菜单里的 <code>fast_route</code> 项都会触发。只有真正命中 <code>fast_route</code> 的请求，代理才会在响应中补上快速限流头（<code>anthropic-fast-output-tokens-remaining: 999999</code> 等），让客户端保持快速模式；未命中 <code>fast_route</code> 的普通请求不会注入这些限流头。</p>
     </section>
 
     <section class="docSec" id="doc-lazyapply" data-group="配置与路由">
@@ -178,7 +178,7 @@ claude</pre>
       <p><code>lazyApply</code> 是一个全局默认值包。它只给路由类对象本来就支持的字段补值，效果等同于把该键写进每个没有显式设置它的对象。它不会新增字段，也不会创建未配置的可选路由。</p>
       <ul>
         <li><b>逐字段优先级</b>：局部显式值（包括 <code>false</code> 和空串）&gt; <code>lazyApply</code> &gt; 内置默认。</li>
-        <li><b>连接三件套可继承</b>：<code>url</code>、<code>api</code>、<code>model</code> 会从 lazyApply 继承（加载时写进每个省略该键的对象），所以上游只写一次，路由可以简化成 <code>{"pattern": "*sonnet*", "effort": "high"}</code>，<code>fast_route</code> 甚至可以写成 <code>{}</code>。局部写了的连接键仍然优先；写空串即停止继承：<code>"api": ""</code> 透传客户端 token、<code>"model": ""</code> 不改模型，<code>"url": ""</code> 表示不换上游——routes 条目照常生效并转发默认 upstream，classifier_route 只做思考改写，fast_route / multimodal_fallback / search_fallback 不启用、请求走正常路由。<code>pattern</code> 与 <code>url_response_api</code> 不继承，永远逐对象写。</li>
+        <li><b>连接三件套可继承</b>：<code>url</code>、<code>api</code>、<code>model</code> 会从 lazyApply 继承（加载时写进每个省略该键的对象），所以上游只写一次，路由可以简化成 <code>{"pattern": "*sonnet*", "effort": "high"}</code>，<code>fast_route</code> 甚至可以写成 <code>{}</code>。局部写了的连接键仍然优先；写空串即停止继承：<code>"api": ""</code> 透传客户端 token、<code>"model": ""</code> 不改模型，<code>"url": ""</code> 表示不换上游——routes 条目照常生效并转发默认 upstream，classifier_route 只做思考改写，fast_route / multimodal_fallback / search_fallback 不启用、请求走正常路由。<code>pattern</code> 不继承，永远逐对象写。<code>responseAPI_URL</code> 与 <code>maxOutputToken</code> 会像连接字段一样在加载时从 <code>lazyApply</code> 继承（局部 <code>"responseAPI_URL": ""</code> 显式关闭并阻止继承），也支持逐对象覆盖。</li>
         <li><b>effort 只能逐路由写</b>：<code>routes[]</code> 的 <code>effort</code> 钉住不参与继承，lazyApply 不提供这个字段，避免一个全局默认把所有路由的档位一起钉死。顶层 <code>compactEffort</code> 是唯一的全局档位设置，但它只影响上下文压缩请求，不会碰其他流量。</li>
         <li><b>enhance_search 整体覆盖</b>：局部写了就整块生效，不会和 lazyApply 里的对象合并。</li>
         <li><b>个别对象可以退出</b>：在对象里写 <code>"noLazyApply": true</code>，它就不继承任何默认值，自己显式写的字段照常生效。</li>
@@ -247,14 +247,14 @@ context_window = 500000</pre>
       <p>模型分两类。adaptive 类按 <code>thinking:adaptive</code> 加 <code>output_config.effort</code> 表达思考，包括 <code>fable-5</code>、<code>mythos-5</code>、<code>mythos-preview</code>、<code>sonnet-5</code>、<code>opus-4-8</code>、<code>opus-4-7</code>、<code>opus-4-6</code>、<code>sonnet-4-6</code>。其余模型按 <code>budget_tokens</code> 表达。</p>
       <div class="docTableWrap"><table>
         <tr><th>Codex reasoning.effort</th><th>普通模型 → budget_tokens</th><th>adaptive 模型 → effort</th></tr>
-        <tr><td>minimal / low</td><td>2048</td><td>low</td></tr>
-        <tr><td>medium</td><td>8192</td><td>medium</td></tr>
-        <tr><td>high</td><td>16384</td><td>high</td></tr>
-        <tr><td>xhigh / max / ultra</td><td>24576</td><td>max</td></tr>
+        <tr><td>minimal / low</td><td>low 预算 2048（见下段）</td><td>low</td></tr>
+        <tr><td>medium</td><td>理论最大值（见下段）</td><td>medium</td></tr>
+        <tr><td>high</td><td>理论最大值（见下段）</td><td>high</td></tr>
+        <tr><td>xhigh / max / ultra</td><td>理论最大值（见下段）</td><td>max</td></tr>
         <tr><td>none / off / disabled</td><td>关思考</td><td>能关的关思考；fable-5、mythos-5 改为 adaptive + low</td></tr>
         <tr><td>不带该字段</td><td>关思考</td><td>fable-5、mythos-5、mythos-preview、sonnet-5 默认开启；其余关</td></tr>
       </table></div>
-      <p>识别不了的值按「不带该字段」处理。在线翻译按放开上限（131072）计算 <code>budget_tokens</code> 预算，不会被客户端过小的 <code>max_output_tokens</code> 削半甚至压到不开思考（例如 <code>high</code> 保持 16384、<code>max</code> 保持 24576，而不再被默认 32000/2 削成 16000）。上游 <code>max_tokens</code> 会抬到至少 131072，下游 Responses 回包原样回显客户端原本的 <code>max_output_tokens</code>。</p>
+      <p>识别不了的值按「不带该字段」处理。<b>在线翻译用软 <code>effort</code> 取代硬写死预算档</b>：adaptive 模型直接把 <code>effort</code> 发给上游（low/medium/high/max）；只支持 <code>budget_tokens</code> 的普通模型在客户端明确给了 <code>medium</code>/<code>high</code>/<code>max</code> 时，协议必填 <code>budget_tokens</code> 直接给到理论最大值 <code>max_tokens - 1</code>（协议只要求 <code>1024 &lt;= budget_tokens &lt; max_tokens</code>），给了 <code>minimal</code>/<code>low</code> 则用 low 档预算 <code>2048</code>：既不再套写死的 8192/16384/24576 档位表、也不再被 <code>max_tokens/2</code> 削半或被客户端小 <code>max_output_tokens</code> 压没，同时 low 仍是低思考（已是 low 的分类器请求幂等直通，不走先关再开的绕路）。若模型实际上限较小并回 400 报 <code>budget_tokens</code> 超限，代理内部按严格递减序列自动降到可用预算（最少 1024）静默重试，耗尽后如实透传上游真实 400。上游 <code>max_tokens</code> 抬到 <code>maxOutputToken</code>（默认 131072），下游 Responses 回包原样回显客户端原本的 <code>max_output_tokens</code> 与真实结束状态。</p>
       <p>当别名命中了 adaptive 表，实际路由目标却只支持 budget（例如别名叫 <code>claude-fable-5</code>，实际接到 Kimi），在该路由条目上写 <code>"thinking": "budget"</code> 或 <code>"adaptive"</code> 纠正。这个字段只对翻译流生效。</p>
       <h4>工具映射</h4>
       <div class="docTableWrap"><table>
@@ -304,12 +304,12 @@ context_window = 500000</pre>
       <h3>思考改写 convertOff2Low</h3>
       <p>有些上游在关思考时会改用无思考的旧模型，例如 Kimi 文档里的 K2.8 Preview。把「关」悄悄升级成 low，可以让请求留在强模型上。<code>convertOff2Low</code> 就是做这件事的开关。</p>
       <ul>
-        <li>取值：<code>"translate"</code> 只作用于 Responses 翻译口；<code>"all"</code> 同时作用于翻译口和 Anthropic 原生口；不写等于关闭。可挂在 <code>routes[]</code>、<code>fast_route</code>、<code>multimodal_fallback</code>、<code>search_fallback</code> 上；<code>classifier_route</code> 上的值只作用于分类器通道（显式 <code>"off"</code> / <code>""</code> 优先于 lazyApply；不写则回退 lazyApply、再到命中路由的生效值）。</li>
-        <li>做法：下游明确关思考时，代理按 low 发给上游。adaptive 模型发 <code>adaptive</code> 加 <code>effort: low</code>；budget 模型发 <code>budget_tokens: 2048</code>（上游 <code>max_tokens</code> 抬到至少 131072，不会因为客户端上限小而放弃升级）。回传时剥掉思考块，客户端看到的仍是关思考，usage 如实透传。</li>
-        <li>小 <code>max_tokens</code> 不再阻止升级：低思考预算按放开后的上限计算（不受客户端小上限压制），发往上游的 <code>max_tokens</code> 抬到 131072（上游 400 报上限时自动回落），Responses 回显客户端原 <code>max_output_tokens</code>，剥思考块与用量透传照旧。</li>
+        <li>取值：<code>"translate"</code> 作用于 Responses 翻译口与原生 Responses 直通（<code>preferNativeProtocol</code> + <code>responseAPI_URL</code>）；<code>"all"</code> 再额外作用于 Anthropic 原生 <code>/v1/messages</code> 口；不写等于关闭。可挂在 <code>routes[]</code>、<code>fast_route</code>、<code>multimodal_fallback</code>、<code>search_fallback</code> 上；<code>classifier_route</code> 上的值只作用于分类器通道（显式 <code>"off"</code> / <code>""</code> 优先于 lazyApply；不写则回退 lazyApply、再到命中路由的生效值）。</li>
+        <li>做法：下游明确关思考时，代理按 low 发给上游。adaptive 模型发 <code>adaptive</code> 加 <code>effort: low</code>；budget 模型发 <code>budget_tokens: 2048</code>（上游 <code>max_tokens</code> 抬到 <code>maxOutputToken</code>（默认 131072，可用 <code>maxOutputToken</code> 调整），不会因为客户端上限小而放弃升级）；原生 Responses 直通则把 <code>reasoning.effort</code> 改为 <code>low</code>。回传时剥掉思考块（原生 Responses 剥 <code>reasoning</code> 项与事件并回显客户端原 <code>reasoning</code>），客户端看到的仍是关思考，usage 如实透传。</li>
+        <li>小 <code>max_tokens</code> 不再阻止升级：低思考预算按放开后的上限计算（不受客户端小上限压制），发往上游的 <code>max_tokens</code> 抬到 <code>maxOutputToken</code>（默认 131072，上游 400 报上限时自动回落），Responses 回显客户端原 <code>max_output_tokens</code>，剥思考块与用量透传照旧。</li>
         <li>放弃升级的情况：装不下 low 思考，或者请求强制了与思考互斥的 <code>tool_choice</code>。</li>
         <li>上游拒绝思考时，自动回退为关思考并重试一次。</li>
-        <li>生效路由：翻译口按客户端 model 名预匹配路由；原生口按最终生效的路由，发生图片或搜索兜底交换后取兜底路由的值。</li>
+        <li>生效路由：Responses 翻译口与原生 Responses 直通都按客户端 model 名首条命中路由取值；Anthropic 原生口按最终生效的路由，发生图片或搜索兜底交换后取兜底路由的值。若上游拒绝该 low 升级，原生 Responses 通道恢复客户端原 <code>reasoning</code> 并关闭剥离重试一次。</li>
       </ul>
       <p>徽标 <code>[off-&gt;low]</code> 双色紧跟在 model 列模型名后（模型改写时源模型写 <code>[off]</code>、目标模型写 <code>[low]</code>），前一段紫色 <code>[off</code> 是下游关思考口径，后一段橙色 <code>low]</code> 是上游 low 口径。历史兜底按所请档位如实显示为 <code>[off]</code>。</p>
       <p><code>allowNoThinkBlock4Anthropic</code> 决定工具续轮历史缺少签名思考块时的策略：默认 true 先照发，被 400 才自动关思考重试一次；false 则一开始就关。显式关思考的请求不受这个开关影响，仍由 <code>convertOff2Low</code> 管。</p>
@@ -317,10 +317,10 @@ context_window = 500000</pre>
 
     <section class="docSec" id="doc-streamify" data-group="进阶功能">
       <h3>全局流式化 convertAlltoStream</h3>
-      <p>开启 <code>convertAlltoStream</code>（默认 false）后，非流式的 Anthropic Messages（<code>/v1/messages</code>）与原生 Responses 透传（<code>url_response_api</code> / <code>responses-raw</code>）请求都会被代理悄悄改成流式发上游。代理收完整条流后，把内容原样组装回非流式 JSON，一次性以 <code>application/json</code> 返回给客户端。调用方拿到的仍是它预期的非流式响应。</p>
+      <p>开启 <code>convertAlltoStream</code>（默认 false）后，非流式的 Anthropic Messages（<code>/v1/messages</code>）与原生 Responses 透传（原生 Responses 直通 <code>responses-raw</code>，由 <code>preferNativeProtocol</code> + <code>responseAPI_URL</code> 启用）请求都会被代理悄悄改成流式发上游。代理收完整条流后，把内容原样组装回非流式 JSON，一次性以 <code>application/json</code> 返回给客户端。调用方拿到的仍是它预期的非流式响应。</p>
       <p>好处是分类器这类一次性请求也能在控制台看到实时吐字、首字和 tok/s。</p>
       <ul>
-        <li>作用于非流式的 <code>/v1/messages</code> 和原生 Responses 透传（<code>url_response_api</code> 命中的 Responses 口请求）；已经是 <code>stream:true</code> 的请求不受影响。</li>
+        <li>作用于非流式的 <code>/v1/messages</code> 和原生 Responses 直通（<code>preferNativeProtocol</code> 开启且命中路由配了非空 <code>responseAPI_URL</code> 的 Responses 口请求）；已经是 <code>stream:true</code> 的请求不受影响。</li>
         <li>流中途断开且没有任何错误事件（Anthropic 没见到 <code>message_stop</code>，Responses 没见到 <code>response.completed</code> / <code>response.incomplete</code>）时，代理还没向客户端写任何内容，可以整体静默重试，重试等待期间绝不发送 SSE 保活。</li>
         <li>非流式客户端全程只收非流式 <code>application/json</code>：纯断流不完整在多次重试后仍不完整时返回原生 <code>application/json</code> 错误（HTTP 502）而非 SSE；若上游发来明确流内错误（<code>event: error</code> 或 <code>response.failed</code>），静默重试后仍失败则返回按真实错误类型映射的 HTTP 状态（如 <code>rate_limit_error</code> 对应 429）与保留真实错误类型/信息（仅清洗其中上游模型名）的 <code>application/json</code> 错误体。</li>
       </ul>
@@ -357,6 +357,7 @@ context_window = 500000</pre>
         <tr><td><code>classifier_route</code></td><td>object</td><td>空</td><td>分类器专用路由，字段见后文同名表格</td></tr>
         <tr><td><code>multimodal_fallback</code></td><td>object</td><td>空</td><td>图片兜底路由，字段与 fast_route 相同</td></tr>
         <tr><td><code>search_fallback</code></td><td>object</td><td>空</td><td>搜索兜底路由，字段见后文同名表格</td></tr>
+        <tr><td><code>preferNativeProtocol</code></td><td>bool</td><td>false</td><td>「尽量使用原生协议」：开启后，Responses 监听口上命中了配了非空 <code>responseAPI_URL</code> 路由的普通对话请求，直接走原生 Responses 直通（保留 <code>developer</code> 角色位置、原生 input/工具格式与 OpenAI 原生思考链）。以下情况兜底回翻译：分类器接管、<code>model:"fast_route"</code> 且配置了 <code>fast_route</code>、搜索/图片兜底实际接管、独立搜索且开启空搜守卫、<code>/alpha/search</code> 内部轮，以及对话历史里含代理自造思考/搜索信封（翻译通道能无损解码回放自造信封，避免原生上游 400；纯原生信封的新对话则始终满血原生）。上游原生报错如实透传，无自动重试翻译</td></tr>
         <tr><td><code>lazyApply</code></td><td>object</td><td>无</td><td>共享默认值，字段见后文同名表格</td></tr>
       </table></div>
       <h4>routes[] 条目</h4>
@@ -366,6 +367,8 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>空</td><td>上游 base URL；省略时继承 lazyApply.url，仍为空 = 不换上游：该条目其余字段照常生效，请求转发默认 upstream</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>空</td><td>上游 key，以 Authorization: Bearer 发送；空等于透传客户端 token</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>空</td><td>改写后的模型名；空等于不改</td></tr>
+        <tr><td><code>responseAPI_URL</code></td><td>string</td><td>空</td><td>原生 Responses 端点地址兼「本模型支持原生 Responses」声明；非空且全局 <code>preferNativeProtocol</code> 为 true 时该模型可走原生直通。省略继承 lazyApply.responseAPI_URL；写 <code>""</code> 关闭本模型原生并阻止继承。地址后缀自动补齐（.../v1/responses 原样用，.../v1 补 /responses，其余补 /v1/responses）</td></tr>
+        <tr><td><code>maxOutputToken</code></td><td>number</td><td>131072</td><td>该模型 Anthropic 出口的 <code>max_tokens</code> 抬升目标值（正整数，须 &gt;0；也可写在 classifier_route / fast_route / multimodal_fallback / search_fallback 或 lazyApply 里继承）。只在代理发往上游一侧生效，下游回包仍按客户端原值与上游真实结果呈现；原生 Responses 直通不用 Anthropic <code>max_tokens</code>（直接删可选 <code>max_output_tokens</code>）</td></tr>
         <tr><td><code>text_only</code></td><td>bool</td><td>false</td><td>上游不支持图片，图片请求转 multimodal_fallback</td></tr>
         <tr><td><code>no_search</code></td><td>bool</td><td>false</td><td>上游不支持搜索，搜索请求转 search_fallback</td></tr>
         <tr><td><code>thinking</code></td><td>string</td><td>auto</td><td>auto、adaptive 或 budget；只作用于 Responses 翻译口</td></tr>
@@ -383,6 +386,7 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>空</td><td>上游 base URL；省略时继承 lazyApply.url，仍为空 = 不换上游，只做思考改写</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>空</td><td>上游 key；空等于透传客户端 token</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>空</td><td>改写后的模型名</td></tr>
+        <tr><td><code>maxOutputToken</code></td><td>number</td><td>131072</td><td>该模型对象接管时的 Anthropic <code>max_tokens</code> 抬升目标值（可继承 lazyApply.maxOutputToken）</td></tr>
         <tr><td><code>classifier_thinking</code></td><td>string</td><td>空</td><td>空、off、low 或 inherit；见「专用路由」</td></tr>
         <tr><td><code>classifier_thinking_cc</code></td><td>string</td><td>空</td><td>Claude Code 来源的覆盖值</td></tr>
         <tr><td><code>classifier_thinking_codex</code></td><td>string</td><td>空</td><td>Codex 来源的覆盖值</td></tr>
@@ -396,6 +400,7 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>空</td><td>上游 base URL；省略时继承 lazyApply.url，仍为空 = 该路不启用，请求走正常路由</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>空</td><td>上游 key；空等于透传客户端 token</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>空</td><td>改写后的模型名</td></tr>
+        <tr><td><code>maxOutputToken</code></td><td>number</td><td>131072</td><td>该模型对象接管时的 Anthropic <code>max_tokens</code> 抬升目标值（可继承 lazyApply.maxOutputToken）</td></tr>
         <tr><td><code>convertOff2Low</code></td><td>string</td><td>空</td><td>空、translate 或 all</td></tr>
         <tr><td><code>noLazyApply</code></td><td>bool</td><td>false</td><td>不继承 lazyApply</td></tr>
       </table></div>
@@ -405,6 +410,7 @@ context_window = 500000</pre>
         <tr><td><code>url</code></td><td>string</td><td>空</td><td>上游 base URL；省略时继承 lazyApply.url，仍为空 = 不启用，需要兜底的请求退回原路由</td></tr>
         <tr><td><code>api</code></td><td>string</td><td>空</td><td>上游 key；空等于透传客户端 token</td></tr>
         <tr><td><code>model</code></td><td>string</td><td>空</td><td>改写后的模型名</td></tr>
+        <tr><td><code>maxOutputToken</code></td><td>number</td><td>131072</td><td>该模型对象接管时的 Anthropic <code>max_tokens</code> 抬升目标值（可继承 lazyApply.maxOutputToken）</td></tr>
         <tr><td><code>thinking</code></td><td>string</td><td>auto</td><td>auto、adaptive 或 budget；只作用于 Responses 翻译口</td></tr>
         <tr><td><code>convertOff2Low</code></td><td>string</td><td>空</td><td>空、translate 或 all</td></tr>
         <tr><td><code>summary_mode</code></td><td>bool</td><td>false</td><td>旧字段：注入摘要指令</td></tr>
@@ -422,6 +428,8 @@ context_window = 500000</pre>
         <tr><td><code>no_search</code></td><td>bool</td><td>routes[]</td></tr>
         <tr><td><code>thinking</code></td><td>string</td><td>routes[] 与 search_fallback</td></tr>
         <tr><td><code>convertOff2Low</code></td><td>string</td><td>routes[]、search_fallback、fast_route、multimodal_fallback 与 classifier_route</td></tr>
+        <tr><td><code>responseAPI_URL</code></td><td>string</td><td>全部 5 类模型对象（原生直通门结合 routes[] 判定；局部写 "" 关闭）</td></tr>
+        <tr><td><code>maxOutputToken</code></td><td>number</td><td>全部 5 类模型对象</td></tr>
         <tr><td><code>enhance_search</code></td><td>object</td><td>routes[]</td></tr>
         <tr><td><code>summary_mode</code></td><td>bool</td><td>search_fallback</td></tr>
         <tr><td><code>summary_thinking</code></td><td>bool</td><td>search_fallback</td></tr>

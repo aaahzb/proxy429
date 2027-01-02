@@ -578,12 +578,12 @@ async fn run_responses_thinking_case(
         assert_eq!(
             json_obj_str(th, "type"),
             "enabled",
-            "thinking={th:?}, want enabled/16384"
+            "thinking={th:?}, want enabled/131071 (uncapped theoretical budget max_tokens-1)"
         );
         assert_eq!(
             json_to_int64(th.and_then(|t| t.get("budget_tokens"))),
-            16384,
-            "thinking={th:?}, want enabled/16384"
+            131071,
+            "thinking={th:?}, want enabled/131071 (uncapped theoretical budget max_tokens-1)"
         );
         assert!(
             got_val.get("output_config").map_or(true, |v| v.is_null()),
@@ -847,12 +847,12 @@ async fn run_fallback_thinking_case(
         assert_eq!(
             json_obj_str(th, "type"),
             "enabled",
-            "thinking={th:?}, want enabled/16384"
+            "thinking={th:?}, want enabled/131071 (uncapped theoretical budget max_tokens-1)"
         );
         assert_eq!(
             json_to_int64(th.and_then(|t| t.get("budget_tokens"))),
-            16384,
-            "thinking={th:?}, want enabled/16384"
+            131071,
+            "thinking={th:?}, want enabled/131071 (uncapped theoretical budget max_tokens-1)"
         );
     } else {
         assert_eq!(

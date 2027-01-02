@@ -43,6 +43,7 @@ const CONFIG_TAGS: &[&str] = &[
     "multimodal_fallback",
     "search_fallback",
     "convertAlltoStream",
+    "preferNativeProtocol",
     "responses_listen",
     "allowNoThinkBlock4Anthropic",
     "keepMidConversationDeveloper",
@@ -56,7 +57,8 @@ const ROUTE_TAGS: &[&str] = &[
     "text_only",
     "no_search",
     "enhance_search",
-    "url_response_api",
+    "responseAPI_URL",
+    "maxOutputToken",
     "thinking",
     "effort",
     "convertOff2Low",
@@ -77,10 +79,20 @@ const CLASSIFIER_ROUTE_TAGS: &[&str] = &[
     "classifier_thinking_codex",
     "classifier_thinking_grok",
     "convertOff2Low",
+    "responseAPI_URL",
+    "maxOutputToken",
     "noLazyApply",
 ];
 
-const FAST_IMAGE_TAGS: &[&str] = &["url", "api", "model", "convertOff2Low", "noLazyApply"];
+const FAST_IMAGE_TAGS: &[&str] = &[
+    "url",
+    "api",
+    "model",
+    "convertOff2Low",
+    "responseAPI_URL",
+    "maxOutputToken",
+    "noLazyApply",
+];
 
 const SEARCH_ROUTE_TAGS: &[&str] = &[
     "url",
@@ -94,6 +106,8 @@ const SEARCH_ROUTE_TAGS: &[&str] = &[
     "claudeSearchThinking",
     "claudeSearchSummary",
     "noBullshitOnEmptyStandaloneSearch",
+    "responseAPI_URL",
+    "maxOutputToken",
     "noLazyApply",
 ];
 
@@ -116,6 +130,8 @@ const LAZY_APPLY_TAGS: &[&str] = &[
     "classifier_thinking_cc",
     "classifier_thinking_codex",
     "classifier_thinking_grok",
+    "responseAPI_URL",
+    "maxOutputToken",
 ];
 
 fn assert_keys_known(obj: &Map<String, Value>, allowed: &[&str], ctx: &str) {
@@ -1703,7 +1719,8 @@ fn test_materialize_lazy_apply() {
 			"summary_mode":true,"summary_thinking":true,"summary_level":"max",
 			"claudeSearchThinking":"$TH","claudeSearchSummary":"forceHigh",
 			"noBullshitOnEmptyStandaloneSearch":true,
-			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low"
+			"classifier_thinking":"off","classifier_thinking_cc":"low","classifier_thinking_codex":"off","classifier_thinking_grok":"low",
+			"responseAPI_URL":"https://la-native.example.com/v1","maxOutputToken":128000
 		},
 		"routes":[
 			{"pattern":"a","url":"http://a"},
@@ -1787,11 +1804,13 @@ fn lazy_apply_snapshot(c: &Config) -> String {
         let (inject, think) = resolve_search_behavior(Some(&ds));
         let _ = write!(
             b,
-            "route{} conn=({:?},{:?},{:?}) text={} no_search={} thinking={:?} conv={:?} direct=({:?},{:?}) guardDirect={} guardFallback={}\n",
+            "route{} conn=({:?},{:?},{:?}) nurl={:?} mout={} text={} no_search={} thinking={:?} conv={:?} direct=({:?},{:?}) guardDirect={} guardFallback={}\n",
             i,
             rr.url,
             rr.api,
             rr.model,
+            model_response_api_url(Some(c), rr),
+            model_max_output_token(Some(c), rr),
             effective_route_text_only(Some(c), Some(rr)),
             effective_route_no_search(Some(c), Some(rr)),
             effective_route_thinking(Some(c), Some(rr)),
@@ -2871,4 +2890,158 @@ fn extra_concurrent_reads_and_stores_on_one_config_state() {
         h.join().unwrap();
     }
     assert!(st.current().is_some());
+}
+
+#[test]
+fn test_model_max_output_and_response_api_inheritance_and_removed_key() {
+    assert_eq!(DEFAULT_MAX_OUTPUT_TOKEN, 131072);
+    let raw = r#"{
+        "upstream":"http://u",
+        "preferNativeProtocol":true,
+        "lazyApply":{"responseAPI_URL":"https://la-native.example.com/v1","maxOutputToken":128000},
+        "routes":[
+            {"pattern":"inherit","url_response_api":"https://legacy-ignored.example.com"},
+            {"pattern":"override","responseAPI_URL":"https://local-native.example.com","maxOutputToken":64000},
+            {"pattern":"off","responseAPI_URL":"","maxOutputToken":null},
+            {"pattern":"optout","noLazyApply":true},
+            {"pattern":"nullmot","maxOutputToken":null}
+        ],
+        "classifier_route":{},
+        "fast_route":{"responseAPI_URL":""},
+        "multimodal_fallback":{"noLazyApply":true,"maxOutputToken":32000},
+        "search_fallback":{}
+    }"#;
+    let (c, warns) = parse_config(raw.as_bytes()).expect("valid config");
+    assert!(warns.is_empty());
+    assert!(c.prefer_native_protocol);
+
+    let r0 = &c.routes[0];
+    assert_eq!(r0.response_api_url, "https://la-native.example.com/v1");
+    assert_eq!(
+        model_response_api_url(Some(&c), r0),
+        "https://la-native.example.com/v1"
+    );
+    assert_eq!(model_max_output_token(Some(&c), r0), 128000);
+    let ser0 = serde_json::to_value(r0).unwrap();
+    assert!(
+        ser0.get("url_response_api").is_none(),
+        "legacy url_response_api must not serialize"
+    );
+    assert!(
+        !ROUTE_TAGS.contains(&"url_response_api"),
+        "ROUTE_TAGS must not list removed key"
+    );
+
+    let r1 = &c.routes[1];
+    assert_eq!(
+        model_response_api_url(Some(&c), r1),
+        "https://local-native.example.com"
+    );
+    assert_eq!(model_max_output_token(Some(&c), r1), 64000);
+
+    let r2 = &c.routes[2];
+    assert_eq!(
+        model_response_api_url(Some(&c), r2),
+        "",
+        "explicit empty responseAPI_URL blocks lazyApply inheritance"
+    );
+    assert_eq!(
+        model_max_output_token(Some(&c), r2),
+        128000,
+        "null maxOutputToken inherits lazyApply"
+    );
+
+    let r3 = &c.routes[3];
+    assert_eq!(model_response_api_url(Some(&c), r3), "");
+    assert_eq!(
+        model_max_output_token(Some(&c), r3),
+        DEFAULT_MAX_OUTPUT_TOKEN
+    );
+
+    let r4 = &c.routes[4];
+    assert_eq!(
+        model_response_api_url(Some(&c), r4),
+        "https://la-native.example.com/v1"
+    );
+    assert_eq!(model_max_output_token(Some(&c), r4), 128000);
+
+    let cr = c.classifier_route.as_ref().unwrap();
+    assert_eq!(
+        model_response_api_url(Some(&c), cr),
+        "https://la-native.example.com/v1"
+    );
+    assert_eq!(model_max_output_token(Some(&c), cr), 128000);
+
+    let fr = c.fast_route.as_ref().unwrap();
+    assert_eq!(model_response_api_url(Some(&c), fr), "");
+    assert_eq!(model_max_output_token(Some(&c), fr), 128000);
+
+    let mf = c.multimodal_fallback.as_ref().unwrap();
+    assert_eq!(model_response_api_url(Some(&c), mf), "");
+    assert_eq!(model_max_output_token(Some(&c), mf), 32000);
+
+    let sf = c.search_fallback.as_ref().unwrap();
+    assert_eq!(
+        model_response_api_url(Some(&c), sf),
+        "https://la-native.example.com/v1"
+    );
+    assert_eq!(model_max_output_token(Some(&c), sf), 128000);
+
+    // Untracked presence (programmatic struct literals) resolves by nonzero local values.
+    let untracked = RouteRule {
+        response_api_url: "https://u.example.com/v1".to_string(),
+        max_output_token: Some(55555),
+        ..Default::default()
+    };
+    assert_eq!(
+        model_response_api_url(Some(&c), &untracked),
+        "https://u.example.com/v1"
+    );
+    assert_eq!(model_max_output_token(Some(&c), &untracked), 55555);
+    let untracked_empty = RouteRule::default();
+    assert_eq!(
+        model_response_api_url(Some(&c), &untracked_empty),
+        "https://la-native.example.com/v1"
+    );
+    assert_eq!(model_max_output_token(Some(&c), &untracked_empty), 128000);
+
+    for bad_model_doc in [
+        r#"{"upstream":"http://u","lazyApply":{"maxOutputToken":0}}"#,
+        r#"{"upstream":"http://u","lazyApply":{"maxOutputToken":-5}}"#,
+        r#"{"upstream":"http://u","routes":[{"pattern":"a","maxOutputToken":0}]}"#,
+        r#"{"upstream":"http://u","routes":[{"pattern":"a","maxOutputToken":-1}]}"#,
+        r#"{"upstream":"http://u","classifier_route":{"maxOutputToken":0}}"#,
+        r#"{"upstream":"http://u","fast_route":{"maxOutputToken":-10}}"#,
+        r#"{"upstream":"http://u","multimodal_fallback":{"maxOutputToken":0}}"#,
+        r#"{"upstream":"http://u","search_fallback":{"maxOutputToken":-100}}"#,
+    ] {
+        let err = parse_config(bad_model_doc.as_bytes())
+            .expect_err(bad_model_doc)
+            .to_string();
+        assert!(
+            err.contains("maxOutputToken must be a positive integer"),
+            "{bad_model_doc}: {err}"
+        );
+    }
+
+    // Type errors for non-integer maxOutputToken.
+    for type_doc in [
+        r#"{"upstream":"http://u","routes":[{"pattern":"a","maxOutputToken":"128k"}]}"#,
+        r#"{"upstream":"http://u","routes":[{"pattern":"a","maxOutputToken":1.5}]}"#,
+        r#"{"upstream":"http://u","lazyApply":{"maxOutputToken":"x"}}"#,
+    ] {
+        assert!(
+            parse_config(type_doc.as_bytes()).is_err(),
+            "must reject {type_doc}"
+        );
+    }
+
+    // Top-level preferNativeProtocol rejects wrong JSON types.
+    assert!(parse_config(br#"{"preferNativeProtocol":"yes"}"#).is_err());
+    assert!(
+        !parse_config(br#"{"preferNativeProtocol":null}"#)
+            .unwrap()
+            .0
+            .prefer_native_protocol
+    );
 }
