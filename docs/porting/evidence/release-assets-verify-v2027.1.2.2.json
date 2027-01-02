@@ -1,0 +1,67 @@
+{
+  "tag": "v2027.1.2.2",
+  "sha": "d2ffb9ad1707fff7ea42c602ca308f19e270b8a8",
+  "all_ok": true,
+  "results": {
+    "Proxy429-linux-x64.tar.gz": {
+      "ok": true,
+      "members": {
+        "proxy429": [
+          16226920,
+          "0o755",
+          true
+        ],
+        "usage.md": [
+          113137,
+          "0o644",
+          true
+        ],
+        "config.example.json": [
+          2908,
+          "0o644",
+          true
+        ]
+      },
+      "magic": "7f454c46",
+      "size": 5569777,
+      "usage_md_uncap_doc": true,
+      "usage_md_legacy_key_only_removal_note": true,
+      "usage_md_rate_limit_doc": true,
+      "config_example_no_max_token_cap_absent": true
+    },
+    "Proxy429-macOS-AppleSilicon-arm64.dmg": {
+      "udif_magic": "koly",
+      "size": 5860701,
+      "ok": true
+    },
+    "Proxy429-windows-x64.exe": {
+      "cli_version": "proxy429 release v2027.1.2.2",
+      "http_version": "release v2027.1.2.2",
+      "console_reports_expected_version": true,
+      "http_200": true,
+      "console_page_ok": true,
+      "e2e_nonstream_429_silent_retry_ok": true,
+      "e2e_nonstream_upstream_sse_assembled_json_ok": true,
+      "legacy_no_max_token_cap_false_ignored_upstream_caps_lifted_ok": true,
+      "upstream_seen_max_tokens": [
+        131072,
+        131072,
+        131072
+      ],
+      "e2e_chat_transport_error_four_key_no_url_ok": true,
+      "chat_err_sample": {
+        "status": 503,
+        "body": {
+          "error": {
+            "code": "server_error",
+            "message": "Overloaded",
+            "param": null,
+            "type": "overloaded_error"
+          }
+        }
+      },
+      "size": 12816896,
+      "ok": true
+    }
+  }
+}
